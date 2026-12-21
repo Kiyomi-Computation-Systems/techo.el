@@ -3168,8 +3168,9 @@ a plain date.  3. Each edited in turn: one PUT each, the other device
 reads it, and the sibling is untouched on the server and agreed here.
 4. A heading enrolled already DONE: the other device reads its
 `closed' as its CLOSED: time here.  5 to 8, into a heading
-\(`techo-e2e-into-tasks'); 9 to 11, Task commands
-\(`techo-e2e-task-commands').  Then each Task is forgotten at its
+\(`techo-e2e-into-tasks'); 9 to 12, Task commands
+\(`techo-e2e-task-commands'); 13 to 15, a Task command's 412
+\(`techo-e2e-command-met').  Then each Task is forgotten at its
 heading."
   (let* ((title (concat "Milk " techo-e2e-scripts))
          (file (techo-e2e-write "tasks.org"
@@ -3236,12 +3237,14 @@ heading."
         (techo-e2e-since mark) jam))
     ;; 5 to 8, into a heading (slice M3c5).
     (techo-e2e-into-tasks file (nth 0 ids) (nth 1 ids))
-    ;; 9 to 11, Task commands (slice M3c6).
+    ;; 9 to 12, Task commands (slice M3c6).
     (setq ids (append ids (list (techo-e2e-task-commands file))))
+    ;; 13 to 15, a Task command's 412 (slice M3c7).
+    (setq ids (append ids (techo-e2e-command-met file)))
     ;; The Tasks forgotten, each at its heading: nothing is sent.
     (setq mark (techo-e2e-mark))
     (with-current-buffer (find-file-noselect file)
-      (dolist (heading (list title "Bread" "Jam" "Eggs"))
+      (dolist (heading (list title "Bread" "Jam" "Eggs" "Figs" "Kale" "Sage" "Leek"))
         (goto-char (point-min))
         (search-forward heading)
         (techo-sync-forget file nil (point)))
@@ -3492,6 +3495,134 @@ on both.  Return Eggs's ID."
              (techo-e2e-task-agreed-p file eggs))
         (techo-e2e-since mark) node subtree))
     eggs))
+
+;;;; A Task command's 412 (slice M3c7)
+
+(defun techo-e2e-commands-since (count route)
+  "Return the request IDs of the commands ROUTE since COUNT of `techo-e2e-sent'."
+  (mapcar (lambda (s) (nth 5 s))
+          (seq-filter (lambda (s) (and (equal (nth 1 s) "POST")
+                                       (string-suffix-p (concat "/" route) (nth 2 s))))
+                      (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) count))))))
+
+(defun techo-e2e-command-met (file)
+  "Check a Task command's 412 (M3c7) in FILE, a Task file, with four new Tasks.
+Figs, Kale, Sage and Leek are enrolled and made, TODO.  13. The other
+device edits Figs's body; marked DONE here, `done' meets a 412: the
+head is read at once, merged into Figs's heading, DONE kept, and
+`done' goes again on it with a new request ID; both agree.  14. The
+other device marks Kale done; marked DONE here, `done' meets a 412,
+the head read shows it made, and nothing more goes.  15. The other
+device marks Sage and Leek won't-do; marked DONE here, each `done'
+meets a 412 and its head is a review `status', nothing more sent.
+Sage kept: the head is read again and `done' goes, the server DONE.
+Leek taken: CANCELLED is written into its keyword, the head is read
+again, and nothing is sent, the server WONTDO.  Return the four IDs."
+  (let ((start (float-time)) (mark nil) (sent nil) (ids nil)
+        (names '("Figs" "Kale" "Sage" "Leek")))
+    (techo-e2e-in-tasks file (lambda ()
+                               (goto-char (point-max))
+                               (dolist (name names)
+                                 (insert "* TODO " name "\nA few.\n"))
+                               (dolist (name names) (techo-e2e-enrol-heading name))))
+    (setq ids (last (techo-e2e-task-ids file) 4))
+    (techo-e2e-check "command met: four Tasks made, TODO"
+      (and (= 4 (length ids))
+           (cl-every (lambda (id) (equal (alist-get 'status (alist-get 'props (techo-e2e-node id)))
+                                         "TODO"))
+                     ids))
+      ids)
+    (techo-e2e-poll)
+    (pcase-let ((`(,figs ,kale ,sage ,leek) ids))
+      ;; 13. An edit elsewhere: the command's 412 read, merged, sent again.
+      (techo-e2e-edit-task figs "Figs" "A few, ripe.\n" '((status . "TODO")))
+      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+      (techo-e2e-keyword file "Figs" "TODO" "DONE")
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node figs)) (rids (techo-e2e-commands-since sent "done")))
+        (techo-e2e-check "command met: an edit elsewhere, the done's 412 read at once, merged, and \
+the done sent again with a new ID"
+          (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/done" 412)
+                                               ("GET" "/v1/nodes/ID" 200)
+                                               ("POST" "/v1/nodes/ID/done" 200)))
+               (= 2 (length rids)) (not (equal (car rids) (cadr rids)))
+               (equal (list (alist-get 'body node) (alist-get 'status (alist-get 'props node)))
+                      '("A few, ripe.\n" "DONE"))
+               (string-prefix-p "* DONE Figs\n" (techo-e2e-subtree file figs))
+               (string-suffix-p ":END:\nA few, ripe.\n" (techo-e2e-subtree file figs))
+               (techo-e2e-task-agreed-p file figs))
+          (techo-e2e-since mark) rids node (techo-e2e-subtree file figs))
+        (techo-e2e-check "command met: the person is told why the done went again"
+          (= 1 (techo-e2e-told start (file-name-nondirectory file)
+                               ": Figs.s done met revision [0-9]+ on the server, edited elsewhere"))
+          (seq-take techo-sync-log 6)))
+      ;; 14. The same change elsewhere: taken as made.
+      (techo-e2e-task-command kale "done")
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-keyword file "Kale" "TODO" "DONE")
+      (techo-e2e-wait)
+      (techo-e2e-check "command met: done elsewhere too, the done's 412 read, taken as made, \
+nothing more sent"
+        (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/done" 412)
+                                             ("GET" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'status (alist-get 'props (techo-e2e-node kale))) "DONE")
+             (string-prefix-p "* DONE Kale\n" (techo-e2e-subtree file kale))
+             (techo-e2e-task-agreed-p file kale)
+             (= 1 (techo-e2e-told start (file-name-nondirectory file)
+                                  ": Kale is DONE on the server already")))
+        (techo-e2e-since mark) (techo-sync-record kale))
+      ;; 15. DONE here, WONTDO there, on two Tasks: the review `status'.
+      (dolist (id (list sage leek)) (techo-e2e-task-command id "wontdo"))
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-keyword file "Sage" "TODO" "DONE")
+      (techo-e2e-wait)
+      (techo-e2e-keyword file "Leek" "TODO" "DONE")
+      (techo-e2e-wait)
+      (techo-e2e-check "command met: both changed the status, each to another: a review `status' \
+for each, nothing more sent, the keyword kept"
+        (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/done" 412)
+                                             ("GET" "/v1/nodes/ID" 200)
+                                             ("POST" "/v1/nodes/ID/done" 412)
+                                             ("GET" "/v1/nodes/ID" 200)))
+             (cl-every (lambda (id) (eq (plist-get (techo-sync-review-of (techo-sync-record id)) :kind)
+                                        'status))
+                       (list sage leek))
+             (string-prefix-p "* DONE Sage\n" (techo-e2e-subtree file sage))
+             (= 2 (techo-e2e-told start (file-name-nondirectory file)
+                                  ": \\(Sage\\|Leek\\) is in review: .* is DONE here and WONTDO \
+on the server")))
+        (techo-e2e-since mark) (techo-sync-record sage))
+      (setq mark (techo-e2e-mark))
+      (with-current-buffer (find-file-noselect file)
+        (goto-char (point-min))
+        (search-forward "Sage")
+        (techo-sync-resolve file nil (point))
+        (kill-buffer))
+      (techo-e2e-wait)
+      (techo-e2e-check "command met: kept, the head is read again and the done goes: the server \
+has Sage DONE"
+        (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200)
+                                             ("POST" "/v1/nodes/ID/done" 200)))
+             (equal (alist-get 'status (alist-get 'props (techo-e2e-node sage))) "DONE")
+             (null (techo-sync-review-of (techo-sync-record sage)))
+             (techo-e2e-task-agreed-p file sage))
+        (techo-e2e-since mark) (techo-sync-record sage))
+      (setq mark (techo-e2e-mark))
+      (with-current-buffer (find-file-noselect file)
+        (goto-char (point-min))
+        (search-forward "Leek")
+        (techo-sync-resolve file t (point))
+        (kill-buffer))
+      (techo-e2e-wait)
+      (techo-e2e-check "command met: taken, CANCELLED is written, the head is read again and \
+nothing is sent: the server has Leek WONTDO"
+        (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'status (alist-get 'props (techo-e2e-node leek))) "WONTDO")
+             (string-prefix-p "* CANCELLED Leek\n" (techo-e2e-subtree file leek))
+             (null (techo-sync-review-of (techo-sync-record leek)))
+             (techo-e2e-task-agreed-p file leek))
+        (techo-e2e-since mark) (techo-e2e-subtree file leek) (techo-sync-record leek)))
+    ids))
 
 ;;;; A move's 412 (slice M3b4b)
 
@@ -5185,6 +5316,37 @@ it again."
        file))
     (techo-e2e-kills-wait)))
 
+(defun techo-e2e-kills-merge-command ()
+  "A Task command's 412 in the merge trip, each step done once (slice M3c7).
+The other device changes the second line of kmt.org's Task, once; the
+person marks it DONE, once, leaving a marker first: `done' meets a
+412, the head is read at once and merged into the Task's heading, DONE
+kept, and `done' goes again on the head's revision.  A run after the
+person's save checks the file still shows DONE, and never marks it
+again."
+  (let* ((file (techo-e2e-kills-merge-task-file))
+         (marker (techo-e2e-kills-merge-marker "task-done"))
+         (id (techo-e2e-kills-merge-task-id)) (node (techo-e2e-node id))
+         (line (concat "* DONE " techo-e2e-kills-merge-task-title "\n")))
+    (unless (or (file-exists-p marker)
+                (string-search "second, theirs\n" (alist-get 'body node)))
+      (techo-e2e-edit id (alist-get 'title node)
+                      (string-replace "second\n" "second, theirs\n" (alist-get 'body node))))
+    (if (file-exists-p marker)
+        (techo-e2e-check "kills: the client lost the person's DONE in the Task"
+          (string-search line (techo-e2e-bytes file))
+          (techo-e2e-bytes file))
+      (techo-e2e-kills-visit
+       (lambda ()
+         (goto-char (point-min))
+         (techo-e2e-check "kills: kmt.org's Task is TODO as it was made"
+           (search-forward (concat "* TODO " techo-e2e-kills-merge-task-title "\n") nil t)
+           (buffer-string))
+         (replace-match line t t)
+         (write-region "saved\n" nil marker nil 'silent))
+       file))
+    (techo-e2e-kills-wait)))
+
 (defun techo-e2e-kills-merge-trip ()
   "The merge trip, each step done again unless it is done.
 Log in; make km.org, enrol and save it, which creates it.  A merge
@@ -5204,7 +5366,11 @@ and archives km.org; the person changes line 1: a 412, the head read,
 archived and taken, the merge sent into the archived Note.  A Task's
 412 (slice M3c5, `techo-e2e-kills-merge-task'): the other device
 changes a line of kmt.org's Task, the person another; the merge goes
-into the Task's heading, then to the server.  A settle read: a
+into the Task's heading, then to the server.  A Task command's 412
+\(slice M3c7, `techo-e2e-kills-merge-command'): the other device
+changes another line, the person marks the Task DONE; `done' meets a
+412, the head is merged into its heading, and `done' goes again.  A
+settle read: a
 slice-8 cursor planted once, the other device changes
 line 9 before the poll, and the poll's 410 starts the feed again; the
 read of km.org it makes writes that change into the file.  After each
@@ -5291,6 +5457,8 @@ holds what was typed, and never types it again.  Then a restore
                                                             '(8 . "EIGHT, theirs")))
     ;; A Task's 412 (slice M3c5): merged into its heading.
     (techo-e2e-kills-merge-task)
+    ;; A Task command's 412 (slice M3c7): merged, then sent again.
+    (techo-e2e-kills-merge-command)
     ;; A settle read.  Once: a kill right after the plant's commit plants
     ;; it again.  Its 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -5412,13 +5580,15 @@ back.
 - A write refused with a 412 named a revision the server no longer
   held.  The node was read after it, and the next write the server
   applied carried another body than the refused one, but after a
-  move's (`MOVE', slice M3b4b): a move has no text to merge, and goes
-  again as it was, on the head.
+  move's (`MOVE', slice M3b4b) or a Task command's (`COMMAND', slice
+  M3c7): neither has text to merge, and goes again as it was, on the
+  head.  A command has no body, so none is compared.
 - The give-up rule: a write refused otherwise (a 4xx but 401 and
   412) is given up.  After a 412, the next applied write goes only
   once each request given up was looked up (`LOOKUP') after the read.
   Not a move's: a move's given-up ID is settled by a base advance,
-  never looked up (the owner's decision O5).
+  never looked up (the owner's decision O5); nor a Task command's,
+  which no refusal gives up (slice M3c7).
 Pure."
   (let ((shown (make-hash-table :test #'equal)) (open (make-hash-table :test #'equal))
         (given (make-hash-table :test #'equal)) (asked nil)
@@ -5454,12 +5624,12 @@ shown revision %d: %s" .if_match newest named)))
                        (not (and (equal .if_none_match "*") (null .before) (eql .revision 1))))
                      (setq problem (concat "the server applied a write on a revision it did not \
 name: " named)))
-                    ((member .body bodies)
+                    ((and .body (member .body bodies))
                      (setq problem (concat "a second applied write of the same body: " named)))
                     ((and at-412 (not (plist-get at-412 :read)))
                      (setq problem (concat "a write after a 412 with no read of the node \
 between: " named)))
-                    ((and at-412 (not (equal (plist-get at-412 :method) "MOVE"))
+                    ((and at-412 (not (member (plist-get at-412 :method) '("MOVE" "COMMAND")))
                           (equal .body (plist-get at-412 :body)))
                      (setq problem (concat "the refused write's body sent again on the head, \
 unmerged: " named)))
@@ -5467,7 +5637,7 @@ unmerged: " named)))
                      (setq problem (format "a write after a 412, %s given up and not looked up \
 after the read: %s" (cl-set-difference (gethash .node given) asked :test #'equal) named)))
                     (t (remhash .node open) (remhash .node given) (setq asked nil)
-                       (push .body bodies)
+                       (when .body (push .body bodies))
                        (push (list .rid .if_match .revision) applied)
                        (unless (member .rid lost) (puthash .node .revision shown))))))
            ((eql .status 412)
@@ -5476,7 +5646,8 @@ after the read: %s" (cl-set-difference (gethash .node given) asked :test #'equal
                                       named))
               (puthash .node (list :rid .rid :head .before :body .body :read nil :method .method)
                        open)))
-           ((and (<= 400 .status 499) (not (eql .status 401)) (not (equal .method "MOVE")))
+           ((and (<= 400 .status 499) (not (eql .status 401))
+                 (not (member .method '("MOVE" "COMMAND"))))
             (puthash .node (cons .rid (gethash .node given)) given))))))
     (or problem
         (let ((left nil))
@@ -5580,23 +5751,31 @@ under kmp.org: eleven changes, none twice"
                     (plist-get record :settle) (plist-get record :behind)
                     (plist-get record :gone) (plist-get record :apply-held))))
       record)
-    ;; Slice M3c5: the Task's merge, made once, in its heading.
+    ;; Slice M3c5: the Task's merge, made once, in its heading; slice M3c7:
+    ;; its command's 412, merged, and the command made once.
     (let* ((task (techo-e2e-node tid)) (task-record (techo-sync-record tid))
-           (merged "first, theirs\nsecond\nthird, mine\n")
+           (merged "first, theirs\nsecond, theirs\nthird, mine\n")
            (value (plist-get (techo-sync--node-project
                               task-record (techo-e2e-bytes (techo-e2e-kills-merge-task-file)))
                              :value)))
-      (techo-e2e-check "kills: the Task's two lines merged, on the server at revision 3, three \
-changes, none twice"
-        (and (equal (list (alist-get 'title task) (alist-get 'body task) (alist-get 'revision task))
-                    (list techo-e2e-kills-merge-task-title merged 3))
-             (= 3 (seq-count (lambda (i) (equal (alist-get 'id i) tid)) items)))
+      (techo-e2e-check "kills: the Task's lines merged and DONE, on the server at revision 5, \
+five changes, none twice, done once"
+        (and (equal (list (alist-get 'title task) (alist-get 'body task) (alist-get 'revision task)
+                          (alist-get 'status (alist-get 'props task)))
+                    (list techo-e2e-kills-merge-task-title merged 5 "DONE"))
+             (= 5 (seq-count (lambda (i) (equal (alist-get 'id i) tid)) items))
+             (= 1 (seq-count (lambda (i) (and (equal (alist-get 'id i) tid)
+                                              (equal (alist-get 'op i) "done")))
+                             items)))
         task items)
-      (techo-e2e-check "kills: the Task's heading holds the merge, agreed, its record at rest"
+      (techo-e2e-check "kills: the Task's heading holds the merge and DONE, agreed, its record at \
+rest"
         (and (equal (plist-get value :body) merged)
+             (equal (car (techo-sync--finished value)) "DONE")
              (techo-e2e-task-agreed-p (techo-e2e-kills-merge-task-file) tid)
              (eq (plist-get task-record :state) 'idle)
-             (eql (plist-get (plist-get task-record :base) :revision) 3)
+             (null (plist-get task-record :move))
+             (eql (plist-get (plist-get task-record :base) :revision) 5)
              (not (or (plist-get task-record :in-flight) (plist-get task-record :owed)
                       (plist-get task-record :given-up) (plist-get task-record :intent)
                       (plist-get task-record :review) (plist-get task-record :stopped)
@@ -5648,6 +5827,10 @@ the Task's merge, the settle read and the restore"
                  ("PUT" "/v1/nodes/ID" 201)
                  ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
                  ("PUT" "/v1/nodes/ID" 200)
+                 ;; A Task command's 412 (M3c7): the head read, merged, the
+                 ;; command again.
+                 ("POST" "/v1/nodes/ID/done" 412) ("GET" "/v1/nodes/ID" 200)
+                 ("POST" "/v1/nodes/ID/done" 200)
                  ;; The planted 410: latest, the settle reads of km.org,
                  ;; kmp.org and the Task, the page.
                  ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
@@ -5670,6 +5853,11 @@ the Task's merge, the settle read and the restore"
       (techo-e2e-check "kills: the trip, run whole, told the person why the move went again"
         (cl-some (lambda (l) (string-match-p "\\`km.org's move under Kill merge project .* met \
 revision 4 on the server, edited elsewhere" (nth 2 l)))
+                 techo-sync-log)
+        (seq-take techo-sync-log 8))
+      (techo-e2e-check "kills: the trip, run whole, told the person why the done went again"
+        (cl-some (lambda (l) (string-match-p "\\`kmt.org: Kill task .*.s done met revision 4 on \
+the server, edited elsewhere" (nth 2 l)))
                  techo-sync-log)
         (seq-take techo-sync-log 8)))))
 

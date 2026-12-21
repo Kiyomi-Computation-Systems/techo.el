@@ -122,8 +122,9 @@ close-out under **Close-outs**, newest first.
   local-only text kept in place. M3c2 (2026-12-20): a Task
   heading in Org, pure. M3c3 (2026-12-20): the node seam.
   M3c4 (2026-12-20): Task files. M3c5 (2026-12-21): writes into
-  a heading. M3c6 (2026-12-21): Task commands. **M3c7 is next:**
-  a command's `412`, the review `status`.
+  a heading. M3c6 (2026-12-21): Task commands. M3c7
+  (2026-12-21): a command's `412` and the review `status`.
+  **M3c8a is next:** promotion, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -255,6 +256,35 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c7: a command's `412`, the review `status` (2026-12-21)
+
+- **Delivers:** a command that meets a newer version is read and
+  decided at once; different status changes on two devices are a
+  review
+  ([one-note.md](one-note.md#a-commands-412-and-the-review-status-m3c7)).
+  Eleven more checks against a real server; the merge trip at 112
+  points. No model, table or trace changed.
+- **Two reviews, three rounds.** The first found the slice sound
+  on every status triple and **a wrong command from M3c6:** keep
+  in a prose review took the file's untouched keyword as the
+  person's choice and sent a `reopen` over the other device's
+  done. Keep now rebases the status. The second found that fix
+  writing over a status the person had synced, after a restore,
+  and two reviews alternating forever (older).
+- **Decided on the way** (told to the owner): `C-u` in any review
+  takes the server's status; after a restore keep sends the
+  file's status.
+- **The merge kill trip can be sampled:** whole 1,196 s, every
+  third point 403 s. This gate ran it whole.
+- **For a later slice:** keep refused after a kept parent review
+  (M3b4b's); M3b4b's move stand-ins.
+- **The gate:** `make check-slice` 1059 s; the round trip 153 s
+  (600 checks); all three kill trips, whole, 1741 s.
+- **Under the gate:** build 85 minutes, its kill runs in them;
+  reviews 16 and 14; fixes 32 and 40.
+- **Evidence:** 1,366 ERT tests; twenty-two new shell mutants,
+  each killed by name.
 
 ### M3 slice M3c6: Task commands (2026-12-21)
 

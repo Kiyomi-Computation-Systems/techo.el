@@ -85,6 +85,7 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(PYTHON) -B $(PLANS)/check-model-output.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
+	$(PYTHON) -B test/check-kill-sample.py
 	$(BATCH) -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
 
 # The M0 prototypes' own specs, out of the gates since 2026-12-19
@@ -224,10 +225,20 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 # the client takes it, is a kill point too. KILL_TRIPS picks the trips, as --trip takes
 # them: `all' unless set; a slice runs `both', the two shorter ones, with
 # TRANSPORT=url.
+# KILL_SAMPLE=N runs every Nth kill point of a trip only, from point
+# KILL_OFFSET + 1 (at random from 0 to N - 1 for each trip unless set); each
+# trip's lines name both, so a failing sample is run again with the same
+# values. An N past a sampled trip's points is refused.
+# KILL_SAMPLED=merge samples the merge trip alone, the others run whole; `all'
+# unless set (slice M3c7: the merge trip has grown past 100 points).
 KILL_TRIPS ?= all
-check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right; KILL_TRIPS=0k|trash|merge|both|all (default all)
+KILL_SAMPLE ?= 1
+KILL_OFFSET ?=
+KILL_SAMPLED ?= all
+check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right; KILL_TRIPS=0k|trash|merge|both|all (default all), KILL_SAMPLE=N every Nth point from KILL_OFFSET+1, KILL_SAMPLED=merge|all
 	@scripts/require-tools "$(GOAL)" guix git
-	scripts/server-env python3 -B test/check-e2e.py --kills --trip $(KILL_TRIPS) --transport $(TRANSPORT)
+	scripts/server-env python3 -B test/check-e2e.py --kills --trip $(KILL_TRIPS) --transport $(TRANSPORT) \
+	  --sample $(KILL_SAMPLE) $(if $(KILL_OFFSET),--offset $(KILL_OFFSET)) --sampled $(KILL_SAMPLED)
 
 # Each deliberate breakage of the shell must fail check-e2e: a few minutes.
 # MERGE_TRIP=0 leaves out the merge trip's kill sweep and the breakages only

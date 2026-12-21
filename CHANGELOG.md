@@ -55,7 +55,8 @@ Note round trip against a disposable server (`make check-e2e`).
   and a conflict is merged there; deadline and scheduled are
   reviewed when both sides changed one. Changing a Task's
   keyword and saving marks it done, won't-do or open again on
-  every device, offline too.
+  every device, offline too. When two devices change the status
+  differently you are asked which to keep.
 - A Note keeps its clocks, LOGBOOK and other log or clock drawers,
   logged notes and clocktables in place, and never sends them.
   Before, a Note holding any of these was refused. When a version

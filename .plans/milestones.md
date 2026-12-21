@@ -547,6 +547,9 @@ kind.
 - **M3c6, done 2026-12-21:** `done`, `wontdo`, `reopen` sent from
   the keyword; the status rebase for two of its three outcomes;
   the done-when's first half.
+- **M3c7, done 2026-12-21:** a command's `412` read at once, the
+  review `status`, keep's status rebase; the merge kill trip can
+  be sampled.
 
 ### M3d. Contacts, bodies that are not Org, links
 
