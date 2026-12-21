@@ -122,7 +122,8 @@ close-out under **Close-outs**, newest first.
   local-only text kept in place. M3c2 (2026-12-20): a Task
   heading in Org, pure. M3c3 (2026-12-20): the node seam.
   M3c4 (2026-12-20): Task files. M3c5 (2026-12-21): writes into
-  a heading. **M3c6 is next:** Task commands.
+  a heading. M3c6 (2026-12-21): Task commands. **M3c7 is next:**
+  a command's `412`, the review `status`.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -254,6 +255,33 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c6: Task commands (2026-12-21)
+
+- **Delivers:** a keyword change is sent as `done`, `wontdo` or
+  `reopen` ([one-note.md](one-note.md#task-commands-m3c6)). **The
+  done-when's first half runs against a real server:** a Task
+  marked DONE while writes are held; on release one `done` goes
+  and the other device reads it. No model, table or trace
+  changed.
+- **Two reviews, three rounds.** Neither found a wrong, doubled
+  or misplaced command, a keyword written over, or lost text.
+  The first found two ways a status was never sent: an edit's
+  `412` with a status pending waited on the command, which waited
+  on the merge; a command held for the trash never went when the
+  untrash came with another change. The fix is the status rebase,
+  pulled forward from M3c7. The second found the rebase sound and
+  three stuck or silent cases around it.
+- **A command's `409` meets no table row** and stops; the plan
+  had it refused and kept. Reported, no row edited.
+- **No third review:** round 3 only makes the client wait or
+  speak in more cases.
+- **The gate:** `make check-slice` 871 s; the round trip 154 s
+  (589 checks); all three kill trips 1624 s.
+- **Under the gate:** build 49 minutes; reviews 14 and 16; fixes
+  29 and 28.
+- **Evidence:** 1,329 ERT tests; sixteen new shell mutants, each
+  killed by name; the 0k trip at 48 points.
 
 ### M3 slice M3c5: into a heading (2026-12-21)
 

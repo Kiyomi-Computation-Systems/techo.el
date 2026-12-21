@@ -1895,12 +1895,59 @@ records (the benchmark, `test/techo-queue-bench.el')."
 (ert-deftest techo-queue-test-a-note-node-is-the-core-s-node ()
   "A Note's node in the core's form: its title and body one prose value.
 Its kind, revision, state, parent, tags, content type and props as the
-shell keeps them; no mentions, no status.  No node stays no node."
+shell keeps them; no mentions, and, no Task, no status.  No node stays
+no node."
   (should (equal (techo-queue-note-node (techo-queue-test-note))
                  (list :kind "note" :revision 2 :state "active" :parent nil
                        :text '("Shopping" "* apples\n") :mentions nil :tags ["work"]
                        :status nil :content-type "text/org" :props '((at . "2026-12-18")))))
   (should (equal (list (techo-queue-note-node nil) (techo-queue-note-node 'gone)) '(nil gone))))
+
+(ert-deftest techo-queue-test-a-task-node-has-its-status ()
+  "A Task's node has the status its props name, TODO when they name none.
+A Note's has none (slice M3c6)."
+  (should (equal (mapcar (lambda (props)
+                           (plist-get (techo-queue-note-node
+                                       (techo-queue-test-note :kind "task" :props props))
+                                      :status))
+                         '(((status . "DONE") (closed . 1)) ((status . "WONTDO")) nil))
+                 '("DONE" "WONTDO" "TODO")))
+  (should-not (plist-get (techo-queue-note-node (techo-queue-test-note :props '((status . "DONE"))))
+                         :status)))
+
+(ert-deftest techo-queue-test-a-task-s-status-step-follows-content-and-a-move ()
+  "A status step the latest save asks for is queued after content and a move.
+Content goes first; a move waiting on its new parent lets the status
+step pass (operations.md E); on a base in the server's trash it is
+held (C).  Refused, it holds the op the latest save asks for now, as a
+refused move holds the save's parent (slice M3c6)."
+  (let* ((parent "019ae000-0000-7000-8000-0000000000f0")
+         (task (techo-queue-test-note :kind "task" :props '((status . "TODO"))))
+         (view (lambda (pending moving status &optional base move)
+                 (techo-queue-note-view (list :id "N" :machine 'upload :state 'idle
+                                              :base (or base task) :move move)
+                                        pending moving status)))
+         (waiting (list :records (list (techo-queue-note-view
+                                        (list :id parent :machine 'create :state 'queued
+                                              :save (list :id parent :kind "project"))
+                                        nil)))))
+    (should (equal (plist-get (funcall view t (list parent) '(done)) :queue)
+                   (list (techo-queue-note-step 'replace) (techo-queue-note-step 'move parent)
+                         (techo-queue-note-step 'done))))
+    (should (equal (techo-queue-eligible (funcall view t (list parent) '(done)) waiting)
+                   (list (techo-queue-note-step 'replace))))
+    (should (equal (techo-queue-eligible (funcall view nil (list parent) '(done)) waiting)
+                   (list (techo-queue-note-step 'done))))
+    (should (equal (techo-queue-eligible (funcall view nil nil '(wontdo)
+                                                  (techo-queue-test-note :kind "task"
+                                                                         :state "trashed"))
+                                         nil)
+                   '(nil . held)))
+    (let ((refused (list :state 'refused :queue (list (techo-queue-note-step 'done)) :sends 0)))
+      (should (equal (plist-get (funcall view nil nil '(wontdo) nil refused) :queue)
+                     (list (techo-queue-note-step 'wontdo))))
+      (should (equal (plist-get (funcall view nil nil nil nil refused) :queue)
+                     (list (techo-queue-note-step 'done)))))))
 
 (ert-deftest techo-queue-test-same-node-compares-content-type-and-props ()
   "Two Notes' nodes differing in their content type or their props are not the same."
