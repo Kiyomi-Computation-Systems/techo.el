@@ -202,6 +202,11 @@ gate took seventeen minutes on 18 cores that day.
   and the two shorter kill trips (`TRANSPORT=curl`,
   `KILL_TRIPS=both`) and `make check-e2e-breakages`. The merge
   trip runs on url.el alone: it tests recovery from the store.
+  The merge kill trip may be sampled at a slice's gate
+  (`KILL_SAMPLE=3 KILL_SAMPLED=merge`: every third point from an
+  offset chosen at random and printed; `KILL_OFFSET` repeats a
+  run): whole it is 112 points and twenty minutes (2026-12-21).
+  The exit and the canary run it whole.
   A breakage that is a shell mutant's change, byte for byte, is
   not kept. M3b's exit took 88 minutes in six parts, none over
   forty-two (2026-12-20): past the hour in all. The breakages

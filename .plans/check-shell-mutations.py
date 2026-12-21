@@ -1338,10 +1338,11 @@ MUTANTS = (
      '                (let* ((record record)\n'),
     # M2d1: re-pointed to the state test the write now asks (`techo-sync-state-takeable-p').
     # M3b3b round 2: re-pointed; the Note behind keeps the parent the node is under.
+    # M3c7: re-pointed; the review `status' is opened before it.
     (SYNC, 'catch-up-writes-an-archived-note',
-     '     (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node))\n'
+     '     (third (techo-sync--status-review-opened id node settle))\n'
      '     ((not (techo-sync-state-takeable-p base node))',
-     '     (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node))\n'
+     '     (third (techo-sync--status-review-opened id node settle))\n'
      '     ((not (or t (techo-sync-state-takeable-p base node)))'),
     # M2a1a, round three (the second review): a catch-up read the server did not answer leaves the Note as it
     # was and asks the page, the rest of the catch-up dropped (a 401 still pauses); a conflict settled outside
@@ -1856,10 +1857,11 @@ MUTANTS = (
     # M3a1: re-pointed to the TECHO_AT Decide merges as one value.
     # M3c5: re-pointed; a Task's props merge too.
     # M3c6's review: re-pointed; the status rebases from the base.
+    # M3c7: re-pointed; the status rebased is Decide's, given.
     (SYNC, 'merge-keeps-the-saves-props',
      '                                      (plist-put :props (techo-sync--merged-props\n'
      '                                                         save head base (car at) (car deadline)\n'
-     '                                                         (car scheduled)))',
+     '                                                         (car scheduled) (car status)))',
      '                                      (plist-put :props (plist-get save :props))'),
     (SYNC, 'kept-ignores-the-props', '             (equal (car at) (techo-sync--at save))\n', ''),
     (SYNC, 'merge-another-id-taken', '          ((not (equal (plist-get local :id) (plist-get record :id)))',
@@ -2755,10 +2757,11 @@ MUTANTS = (
     (SYNC, 'at-conflict-taken', "       ((null at) '(:fact merge-conflict :reason at))\n", ''),
     # M3c5: re-pointed; a Task's props merge too.
     # M3c6's review: re-pointed; the status rebases from the base.
+    # M3c7: re-pointed; the status rebased is Decide's, given.
     (SYNC, 'at-merged-from-the-head',
      '                                      (plist-put :props (techo-sync--merged-props\n'
      '                                                         save head base (car at) (car deadline)\n'
-     '                                                         (car scheduled)))',
+     '                                                         (car scheduled) (car status)))',
      '                                      (plist-put :props (plist-get (techo-sync--node-value head)\n'
      '                                                                   :props))'),
     (SYNC, 'content-type-change-merged', "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n"
@@ -2797,10 +2800,16 @@ MUTANTS = (
     (SYNC, 'merge-not-judged-as-it-is-written', '                (limit (techo-sync-precheck value (techo-sync--save-base merged))))',
      '                (limit nil))'),
     # M3b4b: re-pointed; the ways out are told with the Note's move to make.
-    (SYNC, 'ways-out-by-the-reason', '            (techo-sync--ways-out (plist-get record :head) record))))',
+    # M3c7's second review: re-pointed; a held request's review says what keeping its file sends.
+    (SYNC, 'ways-out-by-the-reason',
+     '            (techo-sync--ways-out (plist-get record :head) record\n'
+     '                                  (plist-get decision :restored)))))',
      "            (if (eq (plist-get decision :reason) 'content-type) techo-sync--foreign-ways-out\n"
      '              techo-sync--review-ways-out))))'),
-    (SYNC, 'settle-review-offers-a-version-not-org', '(ways (techo-sync--ways-out node record))', '(ways techo-sync--review-ways-out)'),
+    # M3c7's review: re-pointed; the ways out are judged under the read's mark.  Its second
+    # review: re-pointed; judged as a review `restored'.
+    (SYNC, 'settle-review-offers-a-version-not-org', '(ways (techo-sync--ways-out node record t))',
+     '(ways techo-sync--review-ways-out)'),
     (SYNC, 'revision-words-hide-the-content-type', '  (if (techo-sync--foreign-p node)\n      (format "%s, %s, not Org"',
      '  (if nil\n      (format "%s, %s, not Org"'),
     (SYNC, 'behind-says-only-the-hold', '        (if why (concat why "; " words) words)))))', '        words))))'),
@@ -3187,25 +3196,29 @@ MUTANTS = (
      "                       (plist-put :result nil)\n                       (plist-put :state 'checking)\n",
      "                       (plist-put :result nil)\n                       (plist-put :state 'idle)\n"),
     # A review `parent' resolved with no head read: the move on a stale revision, no merge.
+    # M3c7: re-pointed; a review `status' is resolved the same way, below.
     (SYNC, 'parent-resolved-unread',
-     "                       (plist-put :may-have-landed nil)\n                       (plist-put :state 'checking)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n",
-     "                       (plist-put :may-have-landed nil)\n                       (plist-put :state 'idle)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n"),
+     "                       (plist-put :state 'checking)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n                                                 :if-match (plist-get base :revision)\n                                                 :hash hash :mark (plist-get record :base-mark)\n                                                 :was base\n                                                 :parents",
+     "                       (plist-put :state 'idle)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n                                                 :if-match (plist-get base :revision)\n                                                 :hash hash :mark (plist-get record :base-mark)\n                                                 :was base\n                                                 :parents"),
     # Taking the server's parent drops the move without writing the file.
     (SYNC, 'parent-taken-without-the-write',
      "         (why (or (plist-get new :refused)\n                  (and write\n                       (condition-case failure\n                           (progn\n                             (techo-sync--check-lock)\n                             (techo-sync--node-write record file (car (techo-note-buffers file))",
      "         (why (or (plist-get new :refused)\n                  (and write\n                       (condition-case failure\n                           (progn\n                             (techo-sync--check-lock)\n                             (ignore record file (car (techo-note-buffers file))"),
     # Taking the server's parent writes the file but keeps the move.
-    (SYNC, 'parent-written-but-kept', "                                                      (if write (plist-get new :text) text)",
-     "                                                      text"),
+    # M3c7: re-pointed; a review `status' is resolved the same way.
+    (SYNC, 'parent-written-but-kept',
+     "(techo-sync--parent-resolved (plist-get record :id)\n                                                      (if write (plist-get new :text) text)",
+     "(techo-sync--parent-resolved (plist-get record :id)\n                                                      text"),
     (SYNC, 'move-sent-while-the-parent-review-is-open',
      "       (not (plist-get record :review)) (not (plist-get record :settle))",
      "       (not (and (plist-get record :review)\n                 (not (eq (plist-get (plist-get record :review) :reason) 'parent))))\n       (not (plist-get record :settle))"),
     (SYNC, 'parent-kept-unchecked',
      "      (let ((held (techo-sync--parent-held (techo-sync--parent-rebased record node) value)))",
      "      (let ((held nil))"),
+    # M3c7: re-pointed; a review `status' is resolved the same way.
     (SYNC, 'parent-taken-over-a-changed-file',
-     "               (techo-sync--new-id-problem record read \"resolve it again\")))",
-     "               nil))"),
+     "               (techo-sync--new-id-problem record read \"resolve it again\")))\n      (let ((held",
+     "               nil))\n      (let ((held"),
     # A cancel whose event failed after its write: a retry must judge the file on disk.
     (SYNC, 'retry-of-a-move-judges-the-record',
      "                        ((eq (plist-get (plist-get record :move) :state) 'refused)\n                         (techo-sync--retry-disk-problem record)))))",
@@ -3224,11 +3237,12 @@ MUTANTS = (
      "                     ((and (memq 'held-never facts) (not (plist-get attempt :taken))\n",
      "                     ((and (memq 'held-never facts)\n"),
     # No review opens over a move out or stalled: the undo is refused then.
+    # M3c7: re-pointed; the words name a Task's command too.
     (SYNC, 'undo-opens-a-review-over-a-move-out',
      "          ((memq (plist-get (plist-get record :move) :state) '(out stalled read look review))\n"
-     "           (format \"%s's merge cannot be undone now: its move %s %s, then undo\" name\n",
+     "           (format \"%s's merge cannot be undone now: its %s %s, then undo\" name\n",
      "          (nil\n"
-     "           (format \"%s's merge cannot be undone now: its move %s %s, then undo\" name\n"),
+     "           (format \"%s's merge cannot be undone now: its %s %s, then undo\" name\n"),
     # A move's read holds a request ID never sent: a restore's lookup of it is a true one.
     (SYNC, 'move-read-request-without-an-id',
      "                       (plist-put :attempt (list :value (plist-get record :save)\n                                                 :rid (techo-sync-uuid)\n",
@@ -3336,8 +3350,10 @@ MUTANTS = (
     (SYNC, 'task-recovered-by-the-file-s-hash',
      '         (read (and (file-exists-p file) (techo-sync--node-read record)))\n         (hash',
      '         (read (and (file-exists-p file) (techo-sync--node-read nil file)))\n         (hash'),
+    # M3c7: re-pointed; a third status no longer holds the write: it opens the review `status'.
     (SYNC, 'server-keyword-over-a-held-status',
-     '          ((and node (techo-sync--status-write-held record node (funcall disk))))\n', ''),
+     '         (third (and (not took) (techo-sync--status-third-p record value node)))',
+     '         (third nil)'),
     (SYNC, 'keyword-saved-alone-agreed',
      '                     (plist-put record :save (techo-sync--with-status (plist-get record :save)\n'
      '                                                                      value))',
@@ -3368,9 +3384,10 @@ MUTANTS = (
     (SYNC, 'task-agreed-though-a-sent-field-differs',
      '         (techo-sync--sent-fields-equal-p\n          value (techo-sync--with-status',
      '         (or t\n          value (techo-sync--with-status'),
+    # M3c7: re-pointed; no version is judged here: the rebase judges it.
     (SYNC, 'status-both-set-written-over-an-edit',
-     '         (techo-sync--sent-fields-equal-p value (techo-sync--with-status agreed value))\n',
-     '         t\n'),
+     '         (techo-sync--sent-fields-equal-p value (techo-sync--with-status agreed value)))))',
+     '         t)))'),
     # M3c5's second review: a pending write's own bytes are no save of the person's, nor an edit on top of
     # them under a context the write was not made under; recovery keeps such an edit's intent; a context
     # that moved holds only a Task it reads otherwise.
@@ -3389,11 +3406,12 @@ MUTANTS = (
      '         nil)))'),
     # M3c5's third review: a write is judged on the read it is made from, the feed's and the merge's.
     # M3c6's review: re-pointed; the person's status kept by the rebase.
+    # M3c7: re-pointed; the third status is judged on that read first.
     (SYNC, 'write-judged-on-another-read',
-     '         (injected (and (not problem) (plist-get read :text)\n'
+     '         (injected (and (not problem) (not third) (plist-get read :text)\n'
      '                        (techo-sync--node-inject\n'
      '                         record (plist-get read :text)\n',
-     '         (injected (and (not problem) (plist-get read :text)\n'
+     '         (injected (and (not problem) (not third) (plist-get read :text)\n'
      '                        (techo-sync--node-inject\n'
      '                         record (plist-get (setq read (techo-sync--node-read record)) :text)\n'),
     (SYNC, 'merge-judged-on-another-read',
@@ -3435,8 +3453,10 @@ MUTANTS = (
      "    (if (and move (eq (plist-get move :state) 'idle))"),
     (SYNC, 'cancelled-keyword-sent-as-a-change', "    (when text\n      (let ((value (plist-get (techo-sync--node-project record text) :value))",
      "    (when (and text (not status))\n      (let ((value (plist-get (techo-sync--node-project record text) :value))"),
-    (SYNC, 'server-keyword-over-an-unanswered-status', "    (and there here (not (equal there here)))))",
-     "    nil))"),
+    # M3c7: re-pointed; the hold is gone: Decide reviews a third status after a 412 or in a
+    # merge, which this drops, the head's status then written over the keyword.
+    (SYNC, 'server-keyword-over-an-unanswered-status',
+     "       ((null status) '(:fact merge-conflict :reason status))\n", ''),
     (SYNC, 'command-for-a-keyword-of-the-same-status',
      "           (and (not (equal here (techo-sync--status-out record)))",
      "           (and t"),
@@ -3451,8 +3471,9 @@ MUTANTS = (
     # version is known to wait.
     (SYNC, 'rebase-keyword-replaced-by-the-base-s', "      (techo-sync--with-status version value)",
      "      version"),
+    # M3c7: re-pointed; the head written without the keyword kept, V the base's.
     (SYNC, 'rebase-merge-takes-the-head-s-status',
-     "         (if (and (equal v b) (not (equal k b))) k v))))", "         v)))"),
+     "      (cond ((member v was) (list k))", "      (cond ((member v was) (list v))"),
     (SYNC, 'rebase-step-dropped-after-a-kept-write',
      "                               (plist-put :save value)\n"
      "                               (plist-put :agreed (if kept",
@@ -3464,9 +3485,96 @@ MUTANTS = (
     (SYNC, 'command-sent-while-a-newer-version-waits',
      "       (not (techo-sync--newer-waits-p record))\n",
      "       t\n"),
+    # M3c7: a Task command's 412, and the review `status'.  The 412 read at once, the copy read
+    # first for a replay past, never the same request again; the head's status taken into the
+    # base, so a command the head shows made goes no more; a third status reviewed, its ways out
+    # each sending what it says on the head; the status Techo wrote never sent as the person's.
+    (SYNC, 'command-copy-not-read',
+     "                   (plist-put :state (if copy 'fetching 'checking))",
+     "                   (plist-put :state 'checking)"),
+    (SYNC, 'command-412-sent-again-with-its-id',
+     "         (event (car decoded)))\n    (ignore token)",
+     "         (event (if (and (eq (car decoded) 'precondition-failed) (techo-sync--status-step-p record))\n                    'timeout (car decoded))))\n    (ignore token)"),
+    (SYNC, 'command-again-though-the-head-shows-it',
+     "             (list :base head\n                   :agreed (techo-sync--agreed-on head text (plist-get record :tag-ack)",
+     "             (list :base (techo-sync--with-status head (plist-get record :base))\n                   :agreed (techo-sync--agreed-on head text (plist-get record :tag-ack)"),
+    (SYNC, 'given-up-command-not-looked-up',
+     "         (given (and (not copy)\n", "         (given (and nil (not copy)\n"),
+    (SYNC, 'status-kept-asks-again-at-the-base',
+     "                                                 :statuses (if theirs (list there)\n"
+     "                                                             (list there\n",
+     "                                                 :statuses (if theirs (list there)\n"
+     "                                                             (list\n"),
+    (SYNC, 'status-resolved-unread',
+     "                       (plist-put :state 'checking)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n                                                 :if-match (plist-get base :revision)\n                                                 :hash hash :mark (plist-get record :base-mark)\n                                                 :was base\n                                                 :statuses",
+     "                       (plist-put :state 'idle)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n                                                 :if-match (plist-get base :revision)\n                                                 :hash hash :mark (plist-get record :base-mark)\n                                                 :was base\n                                                 :statuses"),
+    (SYNC, 'status-taken-without-the-keyword',
+     "(techo-sync--status-resolved (plist-get record :id)\n                                                      (if write (plist-get new :text) text)",
+     "(techo-sync--status-resolved (plist-get record :id)\n                                                      text"),
+    # M3c7's second review: re-pointed; a keep carries the parent a review `parent' took.
+    (SYNC, 'taken-status-sent-as-a-command',
+     "                                                 :taken (if theirs\n"
+     "                                                            (list :status there\n",
+     "                                                 :taken (if nil\n"
+     "                                                            (list :status there\n"),
+    (SYNC, 'take-theirs-keeps-a-command-to-make',
+     "                         (if took (techo-sync--node-value node)\n",
+     "                         (if nil (techo-sync--node-value node)\n"),
+    # M3c7's review: keeping the file in any review rebases the status as Decide does, so a
+    # keyword the person did not change takes the server's status, and no command goes; a read's
+    # stand-in, held by a restore and found as it was, is never sent; a copy read back agrees
+    # no edit the person has not sent.
+    (SYNC, 'keep-takes-an-unchanged-keyword-as-the-person-s', "            (t 'take)))))",
+     "            (t 'send)))))"),
+    (SYNC, 'rebase-unchanged-keyword-reviewed', '            ((or (member k was) (equal k v)) (list v))))))',
+     '            ((equal k v) (list v))))))'),
+    (SYNC, 'stand-in-sent-when-found-as-it-was', '          ((techo-sync--stand-in-due-p record state)',
+     '          ((and nil (techo-sync--stand-in-due-p record state))'),
+    (SYNC, 'landed-command-copy-agrees-an-unsent-edit',
+     "                              (list :value (techo-sync--with-status\n"
+     "                                            (plist-get record :agreed)\n",
+     "                              (list :value (techo-sync--with-status\n"
+     "                                            (plist-get record :save)\n"),
     (SYNC, 'command-sent-while-a-write-is-unacknowledged',
      "       ;; one before that write (slice M3c6's second review).\n       (not (plist-get record :intent))\n",
      "       ;; one before that write (slice M3c6's second review).\n       t\n"),
+    # M3c7's second review: keeping the file in a review `restored' keeps its keyword, the
+    # person's, and sends its command; a review `parent' and a review `status' on one Task each
+    # keep the other's choice, and the field Techo took, and their resolves carry both on; an
+    # undo leaves the merge's status, so keeping the file sends no command.
+    (SYNC, 'restored-keep-takes-the-server-s-status', "            (restored 'send)\n", ''),
+    (SYNC, 'choice-not-kept-in-the-other-review',
+     "            (and (plist-get attempt key) (list key (plist-get attempt key)))\n", ''),
+    (SYNC, 'taken-not-kept-in-the-other-review', "                 (list :taken taken)))))",
+     "                 nil))))"),
+    (SYNC, 'parent-choice-not-carried-by-a-status-resolve',
+     "                                                 :parents (plist-get (plist-get record :review)\n"
+     "                                                                     :parents)\n",
+     "                                                 :parents nil\n"),
+    (SYNC, 'status-choice-not-carried-by-a-parent-resolve',
+     "                                                 :statuses (plist-get (plist-get record :review)\n"
+     "                                                                      :statuses)\n",
+     "                                                 :statuses nil\n"),
+    (SYNC, 'parent-taken-dropped-by-a-status-keep',
+     "                                                                  (plist-get node :revision))\n"
+     "                                                          (plist-get (plist-get record :review)\n"
+     "                                                                     :taken))))))\n",
+     "                                                                  (plist-get node :revision))\n"
+     "                                                          nil)))))\n"),
+    (SYNC, 'status-taken-dropped-by-a-parent-keep',
+     "                                                            (list there (plist-get node :revision))\n"
+     "                                                          (plist-get (plist-get record :review)\n"
+     "                                                                     :taken))))))\n",
+     "                                                            (list there (plist-get node :revision))\n"
+     "                                                          nil)))))\n"),
+    (SYNC, 'undo-puts-the-person-s-keyword-back', '(techo-sync--with-status local merged)', 'local'),
+    # The status kept stands against a head gone back to the base's status, so its command goes
+    # once on it; the review is not asked again.
+    (SYNC, 'status-kept-asks-again-with-the-head-back-at-the-base',
+     "                                                             (list there\n"
+     "                                                                   (techo-sync--server-status\n"
+     "                                                                    record)))\n",
+     "                                                             (list there))\n"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

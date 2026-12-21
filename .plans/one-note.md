@@ -1127,7 +1127,7 @@ A keyword change the person saves is sent as `done`, `wontdo` or
   (the answer has no body); the bytes are agreed only when the
   keyword shows the new status. No answer, `429`, `503`, no echo:
   the same ID again. `404`: dead. A `412`, and a replay past the
-  revision: the Task stops with words (M3c7 reads and decides).
+  revision, are read at once (M3c7, below).
 - **A `409` meets no row** of the queue table for a command, so
   the Task stops with words; nothing is resent. The guide's fixed
   order of checks means a `409` cannot follow a right revision.
@@ -1142,7 +1142,7 @@ A keyword change the person saves is sent as `done`, `wontdo` or
   |---|---|---|
   | is B: the other side left the status | written with the person's keyword kept; the base takes V's revision | stays, and goes on the new revision |
   | is K: both made the change | written | dropped |
-  | a third status | held, with words | waits (M3c7: review `status`) |
+  | a third status | the review `status` (M3c7) | waits for it |
 
   After a kept write the base is the version, `:save` the bytes
   written, `:agreed` those with the base's status, and no agreed
@@ -1163,6 +1163,60 @@ A keyword change the person saves is sent as `done`, `wontdo` or
   answer's whole props; a `409` stops.
 - **Tests:** a strict server (`techo-sync-test-strict`) answers
   `412` to a write not on the current revision.
+
+## A command's `412`, and the review `status` (M3c7)
+
+- **Read at once,** M3b4b's way: a command's `412` hands the
+  upload a stand-in request and the head is read; a replay past
+  the revision reads the copy at `/revisions/{r}` first. The
+  status rebase then decides. The other side left the status: the
+  head is written with the keyword kept and the command goes
+  again on its revision under a new request ID. The head shows
+  the keyword's status: taken as made, said once. A third: the
+  review. The person's unsent body edit is merged and sent once,
+  before the command.
+- **A given-up command** goes to the give-up rule's lookups at
+  that read: found landed, its copy is read back and the rebase
+  decides; not found, it goes again under a new ID.
+- **A stand-in never reaches the wire.** It carries `:stand-in`;
+  where the table would send one found "as it was" after a
+  restore, the shell rests the upload on the base and drops it.
+  The strict test server fails on a stand-in's ID. M3b4b's move
+  stand-ins are not so marked and still send an empty replace
+  there (known).
+- **The review `status`:** both sides changed the status to
+  different values, met at a command's `412`, a feed write, a
+  merge or a settle. Idle, like `parent`. Keep: the server's
+  version is written with the keyword kept and the person's op
+  goes on the head. `C-u`: the server's keyword is written, no
+  command; the request is marked `:taken`, so a restore during
+  its read is a review `restored`, never a command.
+- **`C-u` in any review takes the server's status** and drops a
+  command not yet made, with words, as it drops a move.
+- **Keep in any other review rebases the status** as Decide does
+  (the review, M3c7: keep had sent a `reopen` nobody made).
+
+  | The file's keyword | The review's version | Keep |
+  |---|---|---|
+  | the status last agreed | another status | writes the server's keyword first; no command |
+  | changed by the person | the status last agreed | keeps it; the command goes after the file |
+  | the version's status | | nothing |
+  | changed by the person | a third status | the review `status` |
+  | any, in a review `restored` | another status | keeps it; the command goes after the file |
+
+  After a restore the base is no history of who changed what, so
+  there the file is what the person keeps, status and text alike
+  (decided 2026-12-21, told to the owner).
+- **Two reviews on one Task** (parent and status) each carry the
+  other's choice: each is asked once, then the move and the
+  command go once each.
+- **No status is left held.** Every triple of base, keyword and
+  version over the three statuses ends at rest or in a review.
+- **Known, from M3b4b:** after a review `parent` is kept, a prose
+  review that follows refuses keep until the parent line is put
+  back (`techo-sync--keep-parent-problem` ignores the choice made).
+  A Task with its parent and its status both taken holds one
+  `:taken`.
 
 ## Pre-checks
 

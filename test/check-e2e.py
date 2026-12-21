@@ -25,6 +25,7 @@ the round trip sees from outside the client what reached the server.
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
                                                     [--report PATH] [--script FILE] [--kills]
                                                     [--trip 0k|trash|merge|both|all]
+                                                    [--sample N [--offset K] [--sampled all|merge]]
 
 --script runs FILE, an Emacs Lisp file, instead of the round trip, with the
 same environment: for reproducing what a transport does.
@@ -48,6 +49,15 @@ the client had been shown, and each lost answer replayed. Every trip also has
 a kill point at each answer to a PUT the server applied, before the client
 takes it. Each trip runs for each transport, and its wall time is printed.
 --script also keeps the node log, so a script can run a kill trip whole.
+
+--sample N (slice M3c7, a gate-time measure) runs every Nth kill point of a
+trip only, from point K + 1, K the --offset (at random from 0 to N - 1, for
+each trip, when not given): each trip's lines name KILL_SAMPLE=N and
+KILL_OFFSET=K, so a failing sample is run again with the same values.
+--sampled merge samples the merge trip alone, the others running whole. The
+sweep's end checks hold for a sample too: the whole run passed fewer points
+than the first k past them, and no fewer than the last k killed; an N past
+a trip's points is refused (`sweep`; test/check-kill-sample.py).
 """
 
 import argparse
@@ -245,6 +255,8 @@ class Proxy(http.server.ThreadingHTTPServer):
 
 NODE_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})')
 MOVE_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})/move')
+# A Task command (slice M3c7), logged as COMMAND: no body.
+COMMAND_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})/(?:done|wontdo|reopen)')
 REQUEST_PATH = re.compile(r'/v1/requests/([0-9a-f-]{36})')
 
 
@@ -256,7 +268,8 @@ def if_match_revision(value):
 
 def node_entry(method, node, headers, body, before, status, answer_headers, data):
     """One line of the node log: the request, the node's revision before it, and the answer.
-    BODY is the request's bytes, kept only as a SHA-256 hash, a write's: a PUT's or a MOVE's.
+    BODY is the request's bytes, kept only as a SHA-256 hash, a write's: a PUT's or a MOVE's;
+    a Task's COMMAND has none (slice M3c7).
     BEFORE is the revision a read just before a write showed: None for no node (404), the
     read's status as text when it showed neither. Never a header's value but these."""
     try:
@@ -373,16 +386,18 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             return
         node = NODE_PATH.fullmatch(self.path.split('?')[0])
         move = MOVE_PATH.fullmatch(self.path.split('?')[0]) if self.command == 'POST' else None
+        command = COMMAND_PATH.fullmatch(self.path.split('?')[0]) if self.command == 'POST' else None
         lookup = REQUEST_PATH.fullmatch(self.path.split('?')[0])
         if self.server.nodes_log and lookup and self.command == 'GET':
             with self.server.nodes_lock:
                 answer, data = self.upstream(body)
                 self.node_log({'method': 'LOOKUP', 'node': None, 'rid': lookup.group(1),
                                'status': answer.status, 'time': time.time()})
-        elif self.server.nodes_log and ((node and self.command in ('GET', 'PUT')) or move):
+        elif self.server.nodes_log and ((node and self.command in ('GET', 'PUT')) or move or command):
             # One node request at a time, so the read before a write is the revision it met.
             with self.server.nodes_lock:
-                method, found = ('MOVE', move) if move else (self.command, node)
+                method, found = (('MOVE', move) if move else ('COMMAND', command) if command
+                                 else (self.command, node))
                 before = self.revision_before(found.group(1)) if method != 'GET' else None
                 answer, data = self.upstream(body)
                 entry = node_entry(method, found.group(1), self.headers, body, before, answer.status,
@@ -568,14 +583,76 @@ def kills_result(output, what):
     return result
 
 
-def kill_sweep(server_dir, transport, revision, trip=None):
+def kill_points(sample=1, offset=0):
+    """The kill points a sweep runs, in order: every SAMPLE-th from point OFFSET + 1.
+
+    SAMPLE 1 (OFFSET 0) is every point, 1, 2, 3, ...; SAMPLE 3 at OFFSET 1 is 2, 5, 8,
+    .... Endless: the sweep stops at the first past the trip's points (slice M3c7)."""
+    if sample < 1 or not 0 <= offset < sample:
+        raise ValueError(f'a sample of every {sample}th point from offset {offset}: the offset '
+                         'is from 0 to the sample less one')
+    k = offset + 1
+    while True:
+        yield k
+        k += sample
+
+
+def chosen_offset(sample, offset=None):
+    """OFFSET, or, not given, one chosen at random from 0 to SAMPLE less one."""
+    return secrets.randbelow(sample) if offset is None else offset
+
+
+def trip_samples(trips, sample, offset=None, sampled='all', chooser=chosen_offset):
+    """Each of TRIPS with the (SAMPLE, OFFSET) its sweep runs, in order.
+
+    The trips SAMPLED names, every one (`all`) or the merge trip alone (`merge`), run every
+    SAMPLE-th point from OFFSET + 1, OFFSET chosen for each trip (CHOOSER, at random) when
+    not given, so a small trip never shares a large one's; the others run every point.
+    A trip is named as --trip takes it, None for slice 0k's."""
+    return [(trip, *((sample, chooser(sample, offset)) if sampled == 'all' or trip == 'merge'
+                     else (1, 0)))
+            for trip in trips]
+
+
+def sample_words(sample, offset):
+    """How a sweep's sample is named in its lines: the variables that run it again."""
+    return f'KILL_SAMPLE={sample} KILL_OFFSET={offset}'
+
+
+def sweep(run_at, sample=1, offset=0, what='the sweep'):
+    """Run the kill points `kill_points` selects, till one is past the trip's points.
+
+    RUN_AT(k) runs the trip killed right after its k-th point and finishes it, failing
+    loudly on anything wrong, and returns None; or, k past every point, runs it whole
+    and returns how many points it passed. That count must be below k, and at least
+    the last k killed, a point: with SAMPLE 1, k - 1 exactly, the sweep's end check
+    since slice M1a. A SAMPLE past the trip's points is refused, in words that say so,
+    whether or not a point ran. Return (kill points run, points, the ks killed)."""
+    killed = []
+    for k in kill_points(sample, offset):
+        points = run_at(k)
+        if points is None:
+            killed.append(k)
+            continue
+        assert sample <= points, \
+            (f'{what}: KILL_SAMPLE={sample} is more than the trip\'s {points} kill points; '
+             f'sample this trip with {points} or fewer, or leave it whole (KILL_SAMPLED=merge)')
+        assert points < k and (not killed or points >= killed[-1]), \
+            f'{what}: {points} kill points, but no kill at {k}'
+        break
+    assert killed, f'{what}: no kill point ran'
+    return len(killed), points, killed
+
+
+def kill_sweep(server_dir, transport, revision, trip=None, sample=1, offset=0):
     """For k = 1, 2, ...: the round trip killed right after its k-th kill point, then finished.
 
     TRIP, when given, is the trip TECHO_E2E_KILL_TRIP names: `trash` (slice M2d1) or
     `merge`, whose end checks each write's `If-Match` in the proxy's node log, kept in
     the run's directory across the kill. One server; a new account and directory for
-    each k. Return (kill points run, points)."""
-    what = f'{transport}{" " + trip if trip else ""}'
+    each k. SAMPLE and OFFSET run every SAMPLE-th k from OFFSET + 1 only (`sweep`,
+    slice M3c7). Return (kill points run, points)."""
+    what = f'{transport}{" " + trip if trip else ""} ({sample_words(sample, offset)})'
     script = ROOT / 'test' / 'techo-e2e.el'
     with tempfile.TemporaryDirectory(prefix='techo-e2e-kills-') as temp:
         directory = Path(temp)
@@ -583,53 +660,55 @@ def kill_sweep(server_dir, transport, revision, trip=None):
             proxy = Proxy(server.port, server)
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
+            started = []
+
+            def run_at(k):
+                """The trip killed after its k-th point and finished: None; or, k past
+                its points, run whole: how many it passed."""
+                # The server keeps its login limits (20 tries from one address in 15
+                # minutes) in memory, and a restart forgets them (running.md, "Login
+                # limits"): each k logs in up to four times.
+                if started:
+                    server.stop()
+                    server.start(server.port)
+                started.append(k)
+                run = directory / f'k{k}'
+                (run / 'home').mkdir(parents=True)
+                email, password = new_account(server, f'k{k}')
+                secret = run / 'password'
+                secret.write_text(password)
+                secret.chmod(0o600)
+                env = {key: value for key, value in os.environ.items() if 'proxy' not in key.lower()}
+                env.update(HOME=str(run / 'home'),
+                           TECHO_E2E_URL=f'http://127.0.0.1:{proxy.server_address[1]}',
+                           TECHO_E2E_DIRECT=f'http://127.0.0.1:{server.port}',
+                           TECHO_E2E_EMAIL=email, TECHO_E2E_PASSWORD_FILE=str(secret),
+                           TECHO_E2E_DIR=str(run), TECHO_E2E_TRANSPORT=transport)
+                if trip:
+                    env['TECHO_E2E_KILL_TRIP'] = trip
+                proxy.nodes_log = run / 'nodes.jsonl' if trip == 'merge' else None
+                code, output = run_emacs(script, 'techo-e2e-kills-batch',
+                                         dict(env, TECHO_E2E_KILL_AT=str(k)), 300)
+                assert password not in output, f'{what}: the password is in the output'
+                if code == 0:
+                    # k is past the run's kill points: it ran whole.
+                    return kills_result(output, f'{what}: the whole run')['points']
+                tail = failure_tail(output, 30)
+                assert code == -9, f'{what}: kill at {k}: Emacs exited {code}, not by the kill:\n{tail}'
+                killed = run / 'killed'
+                assert killed.exists() and killed.read_text() == str(k), \
+                    f'{what}: kill at {k}: not killed at that point'
+                code, output = run_emacs(script, 'techo-e2e-kills-batch', env, 300)
+                assert password not in output, f'{what}: the password is in the output'
+                kills_result(output, f'{what}: after a kill right after point {k}')
+                assert code == 0, f'{what}: after a kill right after point {k}: exit {code}'
+                return None
+
             try:
-                ran, k = 0, 1
-                while True:
-                    # The server keeps its login limits (20 tries from one address in 15
-                    # minutes) in memory, and a restart forgets them (running.md, "Login
-                    # limits"): each k logs in up to four times.
-                    if k > 1:
-                        server.stop()
-                        server.start(server.port)
-                    run = directory / f'k{k}'
-                    (run / 'home').mkdir(parents=True)
-                    email, password = new_account(server, f'k{k}')
-                    secret = run / 'password'
-                    secret.write_text(password)
-                    secret.chmod(0o600)
-                    env = {key: value for key, value in os.environ.items() if 'proxy' not in key.lower()}
-                    env.update(HOME=str(run / 'home'),
-                               TECHO_E2E_URL=f'http://127.0.0.1:{proxy.server_address[1]}',
-                               TECHO_E2E_DIRECT=f'http://127.0.0.1:{server.port}',
-                               TECHO_E2E_EMAIL=email, TECHO_E2E_PASSWORD_FILE=str(secret),
-                               TECHO_E2E_DIR=str(run), TECHO_E2E_TRANSPORT=transport)
-                    if trip:
-                        env['TECHO_E2E_KILL_TRIP'] = trip
-                    proxy.nodes_log = run / 'nodes.jsonl' if trip == 'merge' else None
-                    code, output = run_emacs(script, 'techo-e2e-kills-batch',
-                                             dict(env, TECHO_E2E_KILL_AT=str(k)), 300)
-                    assert password not in output, f'{what}: the password is in the output'
-                    if code == 0:
-                        # k is past the run's kill points: it ran whole.
-                        points = kills_result(output, f'{what}: the whole run')['points']
-                        assert points == k - 1, f'{what}: {points} kill points, but no kill at {k}'
-                        break
-                    tail = failure_tail(output, 30)
-                    assert code == -9, f'{what}: kill at {k}: Emacs exited {code}, not by the kill:\n{tail}'
-                    killed = run / 'killed'
-                    assert killed.exists() and killed.read_text() == str(k), \
-                        f'{what}: kill at {k}: not killed at that point'
-                    code, output = run_emacs(script, 'techo-e2e-kills-batch', env, 300)
-                    assert password not in output, f'{what}: the password is in the output'
-                    kills_result(output, f'{what}: after a kill right after point {k}')
-                    assert code == 0, f'{what}: after a kill right after point {k}: exit {code}'
-                    ran += 1
-                    k += 1
+                ran, points, _ = sweep(run_at, sample, offset, what)
             finally:
                 proxy.shutdown()
                 proxy.server_close()
-    assert ran > 0, f'{what}: no kill point ran'
     return ran, points
 
 
@@ -645,7 +724,19 @@ def main():
     parser.add_argument('--trip', choices=('0k', 'trash', 'merge', 'both', 'all'), default='all',
                         help='with --kills: the kill trip to run, slice 0k\'s, the trash trip (M2d1), the merge '
                              'trip, both of the first two, or all three')
+    parser.add_argument('--sample', type=int, default=1,
+                        help='with --kills: run every SAMPLE-th kill point only (default 1, every one)')
+    parser.add_argument('--offset', type=int,
+                        help='with --sample: the first point run is OFFSET + 1 (default: at random for '
+                             'each trip, from 0 to SAMPLE less one)')
+    parser.add_argument('--sampled', choices=('all', 'merge'), default='all',
+                        help='with --sample: the trips sampled, every one run (default), or the merge trip '
+                             'alone, the others run whole')
     args = parser.parse_args()
+    if args.sample < 1:
+        parser.error('--sample is 1 or more')
+    if args.offset is not None and not 0 <= args.offset < args.sample:
+        parser.error('--offset is from 0 to --sample less one')
     server = args.server.resolve()
     revision = subprocess.run(['git', '-C', str(server), 'rev-parse', args.revision],
                               check=True, capture_output=True, text=True).stdout.strip()
@@ -656,17 +747,33 @@ def main():
         print('check-e2e: no curl on PATH; the curl transport is not run')
         transports.remove('curl')
     if args.kills:
+        sampled = False
         for transport in transports:
-            for trip in {'0k': (None,), 'trash': ('trash',), 'merge': ('merge',), 'both': (None, 'trash'),
-                         'all': (None, 'trash', 'merge')}[args.trip]:
+            # Slice M3c7: every SAMPLE-th point from OFFSET + 1, of every trip or of the
+            # merge trip alone, each trip its own offset unless one is given; the line
+            # names the values that run it again.
+            for trip, sample, offset in trip_samples(
+                    {'0k': (None,), 'trash': ('trash',), 'merge': ('merge',), 'both': (None, 'trash'),
+                     'all': (None, 'trash', 'merge')}[args.trip],
+                    args.sample, args.offset, args.sampled):
+                sampled = sampled or sample > 1
+                name = trip or '0k'
+                print(f'check-e2e: {transport}: kill sweep, {name} trip, starts: {sample_words(sample, offset)}',
+                      flush=True)
                 start = time.monotonic()
-                ran, points = kill_sweep(server, transport, revision, trip)
-                print(f'check-e2e: {transport}: kill sweep{f", {trip} trip" if trip else ""}: {ran} kill points '
-                      f'ran, one after each of the {points} commits, file writes and moves; each run finished '
-                      f'right ({time.monotonic() - start:.0f} s)', flush=True)
+                ran, points = kill_sweep(server, transport, revision, trip, sample, offset)
+                kind = (f'{ran} kill points ran, one in {sample} of its {points} commits, file writes '
+                        f'and moves, from point {offset + 1}'
+                        if sample > 1 else
+                        f'{ran} kill points ran, one after each of the {points} commits, file writes '
+                        'and moves')
+                print(f'check-e2e: {transport}: kill sweep, {name} trip, {sample_words(sample, offset)}: '
+                      f'{kind}; each run finished right ({time.monotonic() - start:.0f} s)', flush=True)
         trips = {'0k': "slice 0k's trip", 'trash': 'the trash trip', 'merge': 'the merge trip',
                  'both': "slice 0k's trip and the trash trip", 'all': 'all three trips'}[args.trip]
-        print(f'check-e2e: {trips} survived a kill after every commit, file write and move, against Techo '
+        print(f'check-e2e: {trips} survived a kill after '
+              + ('each sampled' if sampled else 'every')
+              + ' commit, file write and move, against Techo '
               + revision[:7] + ' with ' + ' and '.join(transports))
         return
     results = {}
