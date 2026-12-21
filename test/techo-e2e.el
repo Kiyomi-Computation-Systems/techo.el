@@ -3167,7 +3167,9 @@ kind `task', with their status; a deadline with a repeater is read as
 a plain date.  3. Each edited in turn: one PUT each, the other device
 reads it, and the sibling is untouched on the server and agreed here.
 4. A heading enrolled already DONE: the other device reads its
-`closed' as its CLOSED: time here.  Then each Task is forgotten at its
+`closed' as its CLOSED: time here.  5 to 8, into a heading
+\(`techo-e2e-into-tasks'); 9 to 11, Task commands
+\(`techo-e2e-task-commands').  Then each Task is forgotten at its
 heading."
   (let* ((title (concat "Milk " techo-e2e-scripts))
          (file (techo-e2e-write "tasks.org"
@@ -3234,10 +3236,12 @@ heading."
         (techo-e2e-since mark) jam))
     ;; 5 to 8, into a heading (slice M3c5).
     (techo-e2e-into-tasks file (nth 0 ids) (nth 1 ids))
+    ;; 9 to 11, Task commands (slice M3c6).
+    (setq ids (append ids (list (techo-e2e-task-commands file))))
     ;; The Tasks forgotten, each at its heading: nothing is sent.
     (setq mark (techo-e2e-mark))
     (with-current-buffer (find-file-noselect file)
-      (dolist (heading (list title "Bread" "Jam"))
+      (dolist (heading (list title "Bread" "Jam" "Eggs"))
         (goto-char (point-min))
         (search-forward heading)
         (techo-sync-forget file nil (point)))
@@ -3373,6 +3377,121 @@ Milk alone"
 it was"
         (and (equal (techo-e2e-bytes file) bytes) (null (assoc bread (techo-missing))))
         (techo-e2e-bytes file) (assoc bread (techo-missing))))))
+
+;;;; Task commands (slice M3c6)
+
+(defun techo-e2e-keyword (file title from to)
+  "In FILE, change the keyword FROM of the heading TITLE to TO; save it.
+No wait for the shell: the caller waits, or checks while a request is
+held at the proxy."
+  (with-current-buffer (find-file-noselect file)
+    (goto-char (point-min))
+    (re-search-forward (concat "^\\* " (regexp-quote from) " " (regexp-quote title) "$"))
+    (replace-match (concat "* " to " " title) t t)
+    (save-buffer)
+    (kill-buffer)))
+
+(defun techo-e2e-task-commands (file)
+  "Check Task commands (M3c6) in FILE, a Task file, with a new Task, Eggs.
+9. The milestone's done-when, part one: Eggs enrolled and created; the
+proxy holds writes; the person marks Eggs DONE; nothing reaches the
+server while held; released, `POST .../done' goes once, and the other
+device reads `status' DONE with a `closed'.  10. The other device
+reopens Eggs: a poll writes TODO into its keyword here, and nothing is
+sent.  11. The other device trashes Eggs, and a poll shows it; marked
+CANCELLED here, nothing goes, the command held for the trash; untrashed
+there, a poll moves the base, and `POST .../wontdo' goes once: the
+other device reads WONTDO.  12. Both devices edit Eggs, the other its
+title, this one its body, marking it DONE in the same save: the edit
+meets a 412, the merge keeps the keyword (the status rebase, slice
+M3c6's review) and goes once, then `done': Eggs ends merged and DONE
+on both.  Return Eggs's ID."
+  (let ((mark (techo-e2e-mark)) (eggs nil))
+    ;; 9. The done-when.
+    (techo-e2e-in-tasks file (lambda ()
+                               (goto-char (point-max))
+                               (insert "* TODO Eggs\nA dozen.\n")
+                               (techo-e2e-enrol-heading "Eggs")))
+    (setq eggs (car (last (techo-e2e-task-ids file))))
+    (techo-e2e-check "commands: Eggs enrolled and created"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
+           (equal (alist-get 'status (alist-get 'props (techo-e2e-node eggs))) "TODO"))
+      (techo-e2e-since mark))
+    (techo-e2e-poll)
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-control "hold" '((method . "POST") (prefix . "/v1/nodes/")))
+    (techo-e2e-keyword file "Eggs" "TODO" "DONE")
+    (let ((deadline (+ (float-time) 2)))
+      (while (< (float-time) deadline) (accept-process-output nil 0.05)))
+    (let ((node (techo-e2e-node eggs)))
+      (techo-e2e-check "commands: held at the proxy, nothing of Eggs's DONE reaches the server"
+        (and (null (techo-e2e-since mark)) techo-sync--out
+             (equal (alist-get 'status (alist-get 'props node)) "TODO")
+             (null (alist-get 'closed (alist-get 'props node))))
+        (techo-e2e-since mark) node))
+    (techo-e2e-control "release")
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node eggs)))
+      (techo-e2e-check "commands: released, done goes once; the other device reads DONE, closed"
+        (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/done" 200)))
+             (equal (alist-get 'status (alist-get 'props node)) "DONE")
+             (natnump (alist-get 'closed (alist-get 'props node)))
+             (string-search "* DONE Eggs\n" (techo-e2e-subtree file eggs))
+             (techo-e2e-task-agreed-p file eggs))
+        (techo-e2e-since mark) node (techo-sync-record eggs)))
+    ;; 10. Reopened on the other device: the keyword goes back here.
+    (techo-e2e-task-command eggs "reopen")
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-poll)
+    (techo-e2e-check "commands: reopened there, TODO here; nothing sent"
+      (and (string-prefix-p "* TODO Eggs\n" (techo-e2e-subtree file eggs))
+           (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+           (techo-e2e-task-agreed-p file eggs)
+           (equal (techo-sync--server-status (techo-sync-record eggs)) "TODO"))
+      (techo-e2e-subtree file eggs) (techo-e2e-since mark))
+    ;; 11. A wontdo held while Eggs is in the trash, sent after the untrash.
+    (techo-e2e-check "commands: the other device trashes Eggs" (eql (techo-e2e-put-away eggs "trash") 200))
+    (techo-e2e-poll)
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-keyword file "Eggs" "TODO" "CANCELLED")
+    (techo-e2e-wait)
+    (techo-e2e-check "commands: CANCELLED on a Task in the trash: held, nothing sent"
+      (and (null (seq-remove (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark)))
+           (eq (techo-sync-held (techo-sync-record eggs)) 'held))
+      (techo-e2e-since mark) (techo-sync-record eggs))
+    (techo-e2e-check "commands: the other device untrashes Eggs"
+      (eql (techo-e2e-put-away eggs "untrash") 200))
+    (techo-e2e-poll)
+    (let ((node (techo-e2e-node eggs)))
+      (techo-e2e-check "commands: untrashed, wontdo goes once; the other device reads WONTDO"
+        (and (equal (seq-remove (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+                    '(("POST" "/v1/nodes/ID/wontdo" 200)))
+             (equal (alist-get 'status (alist-get 'props node)) "WONTDO")
+             (string-search "* CANCELLED Eggs\n" (techo-e2e-subtree file eggs))
+             (techo-e2e-task-agreed-p file eggs))
+        (techo-e2e-since mark) node (techo-sync-record eggs)))
+    ;; 12. Both edit Eggs, this one marking it DONE: merged, then done.
+    (techo-e2e-edit-task eggs "Eggs, brown" "A dozen.\n" '((status . "WONTDO")))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda ()
+                               (re-search-forward "^\\* CANCELLED Eggs$")
+                               (replace-match "* DONE Eggs" t t)
+                               (search-forward "A dozen.")
+                               (replace-match "Two dozen." t t)))
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node eggs)) (subtree (techo-e2e-subtree file eggs)))
+      (techo-e2e-check "commands: both edited Eggs, this one DONE: merged, then done, once each"
+        (and (equal (techo-e2e-since mark)
+                    '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                      ("PUT" "/v1/nodes/ID" 200) ("POST" "/v1/nodes/ID/done" 200)))
+             (equal (list (alist-get 'title node) (alist-get 'body node)
+                          (alist-get 'status (alist-get 'props node)))
+                    '("Eggs, brown" "Two dozen.\n" "DONE"))
+             (string-prefix-p "* DONE Eggs, brown\n" subtree)
+             (string-suffix-p ":END:\nTwo dozen.\n" subtree)
+             (techo-e2e-task-agreed-p file eggs))
+        (techo-e2e-since mark) node subtree))
+    eggs))
 
 ;;;; A move's 412 (slice M3b4b)
 
@@ -4363,10 +4482,10 @@ A point is a commit that writes, or a worker's write, move or create
 of a Note file that returned: the next point after it is its
 acknowledgement's commit.  A move's new name made, before its old
 one's removal, is one too, and so is a create's name made, before its
-temporary name's removal.  So is the answer to a PUT or a Note's move
-\(`POST .../move', slice M3b4b) the server applied (200 or 201),
-arrived and not yet taken: none of it is committed, and the write
-landed."
+temporary name's removal.  So is the answer to a PUT, a Note's move
+\(`POST .../move', slice M3b4b) or a Task's `POST .../done' (slice
+M3c6) the server applied (200 or 201), arrived and not yet taken:
+none of it is committed, and the write landed."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -4388,7 +4507,9 @@ landed."
                 (when (and (eql token (plist-get techo-sync--out :token))
                            (or (equal (plist-get request :method) "PUT")
                                (and (equal (plist-get request :method) "POST")
-                                    (string-suffix-p "/move" (plist-get request :url))))
+                                    (or (string-suffix-p "/move" (plist-get request :url))
+                                        ;; A Task command (slice M3c6).
+                                        (string-suffix-p "/done" (plist-get request :url)))))
                            (memql (plist-get answer :status) '(200 201)))
                   (techo-e2e-kills-point
                    at (cdr (assoc "Techo-Request-Id" (plist-get request :headers))))))))
@@ -4438,7 +4559,8 @@ and saved, which replaces it (slice M3c4); plant a slice-8 cursor,
 once (M2a2), and poll: the feed starts again, on the 410 this build
 gives such a cursor (what this build does, not the guide's promise);
 the other device edits kill.org, once; a poll; the other device edits
-the Task, once, and a poll writes it into its heading (slice M3c5)."
+the Task, once, and a poll writes it into its heading (slice M3c5);
+the Task marked DONE, which sends its `done', and a poll (slice M3c6)."
   (let ((file (techo-e2e-file "kill.org")) (id nil)
         (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
@@ -4481,6 +4603,17 @@ the Task, once, and a poll writes it into its heading (slice M3c5)."
       (unless (equal (alist-get 'body (techo-e2e-node task-id)) techo-e2e-kills-task-remote)
         (techo-e2e-edit task-id (alist-get 'title (techo-e2e-node task-id))
                         techo-e2e-kills-task-remote)))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    ;; Slice M3c6: the Task marked DONE, which sends its command; a
+    ;; keyword DONE already is saved again, sending nothing.
+    (techo-e2e-kills-visit (lambda ()
+                             (goto-char (point-min))
+                             (when (re-search-forward "^\\* TODO Errand" nil t)
+                               (replace-match "* DONE Errand" t t)))
+                           (techo-e2e-kills-tasks-file))
+    (techo-e2e-kills-wait)
+    ;; The feed then shows the command, which is the base's already.
     (techo-sync-poll)
     (techo-e2e-kills-wait)))
 
@@ -4549,26 +4682,34 @@ the feed's end; and no write of this session met a 412."
                            items)))
       items)
     ;; Slice M3c4: one Task for its one heading, made once and replaced
-    ;; once; slice M3c5: the other device's edit written into it, once.
+    ;; once; slice M3c5: the other device's edit written into it, once;
+    ;; slice M3c6: marked DONE here, its command applied once.
     (let ((task (techo-e2e-node task-id)) (record (techo-sync-record task-id))
           (value (plist-get (techo-sync--node-project
                              (techo-sync-record task-id)
                              (techo-e2e-bytes (techo-e2e-kills-tasks-file)))
                             :value)))
       (techo-e2e-check "kills: one Task for its heading, made once, replaced once, edited \
-there once"
+there once, done once"
         (and (= 1 (length task-ids))
-             (equal (list (alist-get 'kind task) (alist-get 'body task) (alist-get 'revision task))
-                    (list "task" techo-e2e-kills-task-remote 3))
-             (= 3 (seq-count (lambda (i) (equal (alist-get 'id i) task-id)) items)))
-        task-ids task)
-      (techo-e2e-check "kills: the Task's heading holds the other device's edit"
-        (equal (plist-get value :body) techo-e2e-kills-task-remote)
+             (equal (list (alist-get 'kind task) (alist-get 'body task) (alist-get 'revision task)
+                          (alist-get 'status (alist-get 'props task)))
+                    (list "task" techo-e2e-kills-task-remote 4 "DONE"))
+             (= 4 (seq-count (lambda (i) (equal (alist-get 'id i) task-id)) items))
+             (= 1 (seq-count (lambda (i) (and (equal (alist-get 'id i) task-id)
+                                              (equal (alist-get 'op i) "done")))
+                             items)))
+        task-ids task items)
+      (techo-e2e-check "kills: the Task's heading holds the other device's edit, and DONE"
+        (and (equal (plist-get value :body) techo-e2e-kills-task-remote)
+             (equal (car (techo-sync--finished value)) "DONE"))
         value)
       (techo-e2e-check "kills: the Task's record is at rest, its heading agreed"
         (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
              (eq (plist-get record :shape) 'heading)
-             (eql (plist-get (plist-get record :base) :revision) 3)
+             (eql (plist-get (plist-get record :base) :revision) 4)
+             (equal (techo-sync--server-status record) "DONE")
+             (null (plist-get record :move))
              (techo-e2e-task-agreed-p (techo-e2e-kills-tasks-file) task-id)
              (not (or (plist-get record :in-flight) (plist-get record :owed)
                       (plist-get record :given-up) (plist-get record :stopped)

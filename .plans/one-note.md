@@ -1074,15 +1074,14 @@ the settle.
   out is the setting put back, or forget. A heading cut into
   another file drops the intent; that file's save then meets a
   `412` and merges to nothing.
-- **Status, until M3c6 sends it.** The keyword agreeing with the
-  server's status: an incoming status is written as the keyword,
-  one that already shows it kept. The keyword showing another
-  status than the base's: a write is held only when it would put
-  a third status over it; when the version written shows the
-  person's status it goes. The comparison is with the base's
-  status, not `:agreed`'s, which can hold the person's own. A
-  keyword saved alone while a write is out is not agreed by that
-  write's answer.
+- **Status.** The keyword agreeing with the server's status: an
+  incoming status is written as the keyword, one that already
+  shows it kept. The keyword showing another status than the
+  base's is the person's change, sent as a command since M3c6;
+  what a write does then is the status rebase, below. The
+  comparison is with the base's status, not `:agreed`'s, which
+  can hold the person's own. A keyword saved alone while a write
+  is out is not agreed by that write's answer.
 - **Agreed again** (headings only): a save whose every sent
   field equals the agreed value with the server's status, with
   nothing out, pending or held, agrees its bytes whatever the
@@ -1106,6 +1105,64 @@ the settle.
 - **Cost,** byte-compiled, one Task's write in a 500-Task file:
   14 ms; the whole answer 46 ms. A file's headings are remembered
   for the last text read.
+
+## Task commands (M3c6)
+
+A keyword change the person saves is sent as `done`, `wontdo` or
+`reopen`.
+
+- **One step, on the node's `:move` record** (the owner's C6),
+  beside a parent move: handed over at rest and handed back, as
+  the move is. No stored key was added. Order: content, a move,
+  the status step; a step passes a move waiting on its parent.
+- **The op is worked out at dispatch** from the latest save
+  against the status the Task will have once any command out is
+  made (A7): TODO, DONE, TODO before it goes sends nothing; a
+  keyword of the same status (`NEXT`) is no step. A Task created
+  finished needs none: its create carries the status.
+- **The request:** `POST /v1/nodes/{id}/{op}`, `If-Match`, a new
+  request ID at each dispatch, the mark, no body.
+- **The answers.** `200`, or a replay at the revision: the base
+  takes the revision and the answer's props and keeps its prose
+  (the answer has no body); the bytes are agreed only when the
+  keyword shows the new status. No answer, `429`, `503`, no echo:
+  the same ID again. `404`: dead. A `412`, and a replay past the
+  revision: the Task stops with words (M3c7 reads and decides).
+- **A `409` meets no row** of the queue table for a command, so
+  the Task stops with words; nothing is resent. The guide's fixed
+  order of checks means a `409` cannot follow a right revision.
+  Cancel and retry of a refused command are built and cannot be
+  reached in production; a row is model work, not done.
+- **The status rebase** (operations.md D, two of its three
+  outcomes). B is the base's status, K the keyword's, V that of
+  a version about to be written: the feed's, the head after a
+  `412`, the merge, a settle's.
+
+  | V | The write | The step |
+  |---|---|---|
+  | is B: the other side left the status | written with the person's keyword kept; the base takes V's revision | stays, and goes on the new revision |
+  | is K: both made the change | written | dropped |
+  | a third status | held, with words | waits (M3c7: review `status`) |
+
+  After a kept write the base is the version, `:save` the bytes
+  written, `:agreed` those with the base's status, and no agreed
+  hash until the command's `200`. So an edit and DONE saved
+  together, meeting a `412`, merge and then send `done`.
+- **A command is not sent** while a newer version is known to
+  wait (it is written first), nor while a write waits for its
+  acknowledgment. When that version cannot be written the Task
+  says which command waits and why.
+- **The trash.** A command for a Task in the server's trash is
+  held and said once. A Task whose only pending work is a command
+  takes a trash or untrash into its base, writing nothing, and is
+  read like any Task behind once the feed shows it out: the
+  command goes after that write.
+- **`CLOSED:`** is never touched by an answer. A repeating Task
+  Org marks done and back sends its new date and no command.
+- **Production differs:** A7, by decision; the base takes the
+  answer's whole props; a `409` stops.
+- **Tests:** a strict server (`techo-sync-test-strict`) answers
+  `412` to a write not on the current revision.
 
 ## Pre-checks
 

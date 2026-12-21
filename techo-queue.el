@@ -2282,9 +2282,11 @@ no counter."
 (defun techo-queue-note-node (node)
   "Return NODE, a Note's node as the shell has it, as the core's node.
 The title and the body are the prose, one value, (TITLE BODY); a Note
-sends no `id:' link (`:mentions' nil) and has no status.  The tags,
-the content type and the props are as NODE has them, as are the kind,
-the revision, the state and the parent: so two nodes are the same here
+sends no `id:' link (`:mentions' nil).  A Task's status is its props'
+`status', TODO when they name none, as the guide makes a Task (slice
+M3c6); any other kind has none.  The tags, the content type and the
+props are as NODE has them, as are the kind, the revision, the state
+and the parent: so two nodes are the same here
 \(`techo-queue--same-node-p') exactly when the shell finds a node as it
 was (`techo-sync--as-it-was-p').  NODE that is no node, nil or `gone',
 is returned as it is.  Pure."
@@ -2292,11 +2294,13 @@ is returned as it is.  Pure."
       (list :kind (plist-get node :kind) :revision (plist-get node :revision)
             :state (plist-get node :state) :parent (plist-get node :parent)
             :text (list (plist-get node :title) (plist-get node :body)) :mentions nil
-            :tags (plist-get node :tags) :status nil
+            :tags (plist-get node :tags)
+            :status (and (equal (plist-get node :kind) "task")
+                         (or (alist-get 'status (plist-get node :props)) "TODO"))
             :content-type (plist-get node :content-type) :props (plist-get node :props))
     node))
 
-(defun techo-queue-note-view (record pending &optional moving)
+(defun techo-queue-note-view (record pending &optional moving status)
   "Return RECORD, a Note's record in the shell, as a queue record.
 RECORD runs on the create or the upload machine (`:machine'); the
 queue table steps no Note's content (the owner's decision 2,
@@ -2321,7 +2325,11 @@ the view is in its state, and its frozen request is the view's.  The
 move the latest save asks for, MOVING, (PARENT) or nil, the shell's
 judgement (`techo-sync--move-wanted'), is a step the save's
 TECHO_PARENT names, given to the table when it is handed over; a
-refused step goes there too.
+refused step goes there too.  A Task's status step (slice M3c6, the
+owner's decision C6) runs in that same record, after the move: STATUS,
+\(OP) or nil, the Task command the latest save's keyword asks for
+\(`techo-sync--status-wanted'), so a move waiting on its new parent lets
+it pass, and a base in the server's trash holds it.
 Pure."
   (let* ((create (not (eq (plist-get record :machine) 'upload)))
          (states (alist-get (if create 'create 'upload) techo-queue-note-states))
@@ -2332,7 +2340,7 @@ Pure."
                       (plist-get (or (plist-get record :frozen) (plist-get record :save))
                                  :parent)))
          (attempt (plist-get record :attempt))
-         (move (and (not create) (techo-queue-note-move record moving)))
+         (move (and (not create) (techo-queue-note-move record moving status)))
          (busy (and move (not (eq (plist-get move :state) 'idle)))))
     (list :id (plist-get record :id)
           :kind (plist-get (or base (plist-get record :save)) :kind)
@@ -2342,7 +2350,8 @@ Pure."
                                ((eq op 'create) (list (techo-queue-note-step 'create parent)))
                                (pending (list (techo-queue-note-step 'replace))))
                          (or (plist-get move :queue)
-                             (and moving (list (techo-queue-note-step 'move (car moving))))))
+                             (append (and moving (list (techo-queue-note-step 'move (car moving))))
+                                     (and status (list (techo-queue-note-step (car status)))))))
           :state (if busy (plist-get move :state) state)
           :attempt (cond (busy (plist-get move :attempt))
                          ((eq state 'out)
@@ -2354,7 +2363,7 @@ Pure."
           :base-mark (plist-get record :base-mark) :held (plist-get record :held)
           :dependency nil)))
 
-(defun techo-queue-note-move (record &optional moving)
+(defun techo-queue-note-move (record &optional moving status)
   "Return the queue record of the move of RECORD, a Note's upload record; or nil.
 The owner's decision O5 (slice M3b4a): the queue table runs a Note's
 move, its content stays on the create and upload tables, and the two
@@ -2370,19 +2379,25 @@ B, D2).  At rest it holds no step: the move the latest save asks for
 is worked out each time, MOVING, (PARENT) or nil
 \(`techo-sync--move-wanted'), and given to the table at its dispatch.
 A refused step goes to MOVING's parent when the save asks for one.
+The same record runs a Task's status step (slice M3c6, the owner's
+decision C6): STATUS, (OP) or nil, the Task command the latest save's
+keyword asks for (`techo-sync--status-wanted'), and a refused status
+step is that command when the save asks for one.
 With nothing frozen or given up at rest, nil: handed back.  Nil when
 RECORD has none.  Pure."
   (let ((move (plist-get record :move)))
     (and move
          (let* ((base (techo-queue-note-node (plist-get record :base)))
                 (state (plist-get move :state))
-                (queue (cond ((eq state 'idle) nil)
-                             (moving (mapcar (lambda (step)
-                                               (if (eq (plist-get step :op) 'move)
-                                                   (techo-queue--put step :arg (car moving))
-                                                 step))
-                                             (plist-get move :queue)))
-                             (t (plist-get move :queue))))
+                (queue (if (eq state 'idle) nil
+                         (mapcar (lambda (step)
+                                   (let ((op (plist-get step :op)))
+                                     (cond ((and moving (eq op 'move))
+                                            (techo-queue--put step :arg (car moving)))
+                                           ((and status (memq op '(done wontdo reopen)))
+                                            (techo-queue--put step :op (car status)))
+                                           (t step))))
+                                 (plist-get move :queue))))
                 (given (if (memq state '(idle refused))
                            (seq-filter (lambda (request)
                                          (eql (plist-get request :if-match)

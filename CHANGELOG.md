@@ -53,8 +53,9 @@ Note round trip against a disposable server (`make check-e2e`).
   body, deadline and scheduled time; other headings stay plain
   Org. A change from another device is written into the heading,
   and a conflict is merged there; deadline and scheduled are
-  reviewed when both sides changed one. Not yet: a change of
-  status you make is kept and not sent.
+  reviewed when both sides changed one. Changing a Task's
+  keyword and saving marks it done, won't-do or open again on
+  every device, offline too.
 - A Note keeps its clocks, LOGBOOK and other log or clock drawers,
   logged notes and clocktables in place, and never sends them.
   Before, a Note holding any of these was refused. When a version

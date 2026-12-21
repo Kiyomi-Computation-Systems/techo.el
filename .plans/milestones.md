@@ -544,6 +544,9 @@ kind.
   replace. Feed writes, the `412` and status are held.
 - **M3c5, done 2026-12-21:** the feed, the merge, undo, resolve
   and recovery write into a heading. Status is still not sent.
+- **M3c6, done 2026-12-21:** `done`, `wontdo`, `reopen` sent from
+  the keyword; the status rebase for two of its three outcomes;
+  the done-when's first half.
 
 ### M3d. Contacts, bodies that are not Org, links
 
