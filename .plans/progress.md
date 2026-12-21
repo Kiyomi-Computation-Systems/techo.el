@@ -124,7 +124,8 @@ close-out under **Close-outs**, newest first.
   M3c4 (2026-12-20): Task files. M3c5 (2026-12-21): writes into
   a heading. M3c6 (2026-12-21): Task commands. M3c7
   (2026-12-21): a command's `412` and the review `status`.
-  **M3c8a is next:** promotion, pure.
+  M3c8a (2026-12-21): promotion, pure. **M3c8b is next:**
+  promotion in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -256,6 +257,32 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c8a: promotion, pure (2026-12-21)
+
+- **Delivers:** the cut, the intent and the recovery decision as
+  pure functions
+  ([one-note.md](one-note.md#promotion-pure-m3c8a)); a twin for
+  every row of the probe's interruption table. The shell does
+  not call them yet. No model, table or trace changed.
+- **The review found one way to end with the TODO in both
+  files:** a link to the TODO already in the Note was taken for
+  promotion's own, so an uncut Note read as cut. It also found
+  prose that would stop syncing (a drawer local in the Task and
+  body in the Note), a link that Org could later delete, and
+  file-wide settings carried into the capture file. Each is
+  refused now.
+- **Kept, against the document's row:** an edit elsewhere in the
+  Note does not stop a promotion (told to the owner; the review
+  agreed once tightened).
+- **For M3c8b:** tell the person what `:made-local` names; a Task
+  with blank lines after it projects them into its body at
+  finalise.
+- **The gate:** `make check-slice` 1155 s; the round trip 154 s
+  (600 checks); the two shorter kill trips 549 s.
+- **Under the gate:** build 40 minutes; review 16; fixes 18.
+- **Evidence:** 1,405 ERT tests; twenty new shell mutants, each
+  killed by name.
 
 ### M3 slice M3c7: a command's `412`, the review `status` (2026-12-21)
 

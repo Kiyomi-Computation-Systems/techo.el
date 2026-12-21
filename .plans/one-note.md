@@ -1218,6 +1218,55 @@ A keyword change the person saves is sent as `done`, `wontdo` or
   A Task with its parent and its status both taken holds one
   `:taken`.
 
+## Promotion, pure (M3c8a)
+
+Pure code in `techo-note.el`; the shell does not call it yet.
+
+- **The cut** (`techo-note-promote-cut`): a TODO subtree leaves a
+  Note, `[[id:ID][TITLE]]` stands where its heading line began,
+  and the Task is appended to the capture file's text at level 1
+  with its drawer. Keyword, priority, native tags, planning,
+  `CLOSED:`, its own properties and local text travel byte for
+  byte but for the stars. No `TECHO_PARENT` (C8). The TODO's own
+  v7 `ID` is kept, so the Task's ID is the cut's `:task-id`.
+- **Refused, by name:** no keyword, done or won't-do; already or
+  nested managed; not in a Note; the link line already in the
+  Note (`link-taken`); and `unrepresentable` when the Task would
+  read otherwise in the capture file (`:capture`), when a line
+  is local text in one reading and body in the other
+  (`:local-in-task`, `:local-in-note`), when the link would join
+  the element above it (`:link-joins`: an affiliated keyword, a
+  footnote, a list item), or when the subtree holds a setting
+  Org reads file-wide (`:file-setting`).
+- **`:made-local`** names what of the TODO stops syncing once it
+  is a Task: native tags, the priority, `CLOSED:`, a repeater, a
+  range's end, its own properties. In a Note they were body. The
+  shell tells the person (M3c8b).
+- **The intent** (`techo-note-promote-intent`): both IDs, the
+  capture file, the Note's hashes before and after, the cut's
+  start, subtree and link, the Task's text and value, and the
+  write-start marker. The after-text is rebuilt from these, not
+  stored.
+- **Recovery** (`techo-note-promote-recover`) decides the next
+  step from the two texts as they are: `write-target`,
+  `write-source`, `finalise`, `retire` or `review`. The Task is
+  found by its own ID: one heading whose subtree is the intent's,
+  blank lines at its end aside, whatever else in the file
+  changed. Absent before the marker: written. Absent after it,
+  twice, or differing: a review.
+- **Production differs from [task-promotion.md](task-promotion.md):**
+  an edit elsewhere in the Note does not stop a promotion. When
+  the subtree's exact bytes still stand at a heading, once, and
+  the link is nowhere, only those bytes become the link. A Note
+  is taken as already cut only when the link stands once, the
+  subtree at no heading, and no line equals its heading line.
+  Anything else is a review. A blank line is not added inside an
+  open Task; the blank lines after the subtree stay in the Note.
+- **Known, safe:** a review where none is needed for twin TODOs
+  after the cut, for a subtree at the end of a Note with no final
+  newline once a heading follows it, and for a Task refiled to
+  another level.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
