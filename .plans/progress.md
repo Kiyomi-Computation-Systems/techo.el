@@ -121,8 +121,8 @@ close-out under **Close-outs**, newest first.
   decided on 2026-12-20, eleven slices. M3c1 (2026-12-20):
   local-only text kept in place. M3c2 (2026-12-20): a Task
   heading in Org, pure. M3c3 (2026-12-20): the node seam.
-  M3c4 (2026-12-20): Task files. **M3c5 is next:** writes into a
-  heading.
+  M3c4 (2026-12-20): Task files. M3c5 (2026-12-21): writes into
+  a heading. **M3c6 is next:** Task commands.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -254,6 +254,38 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c5: into a heading (2026-12-21)
+
+- **Delivers:** a change from another device shows in the Task's
+  heading; a `412` merges into it; undo, resolve and recovery
+  work per Task
+  ([one-note.md](one-note.md#into-a-heading-m3c5)). Ten more
+  checks against a real server; the kill trips at 43, 56 and 102
+  points. No model, table or trace changed.
+- **Three reviews, three rounds. The first found text lost:** the
+  file's context lines are outside a Task's subtree, so a drawer
+  setting or `#+TODO:` line changed on disk without a save was
+  never seen. A feed write then deleted a log drawer, stripped a
+  keyword, and a merge sent a private log as body. **The second,
+  on the fix,** found the new hold itself sending a log: a save
+  took a cut write's own bytes as the person's edit under the
+  changed context. It found the two loosened guards sound.
+- **The third,** on the narrowed hold, found its argument sound
+  and a gap older than it: the write was judged on one read of
+  the file and made from a second. A write now reads once.
+- **Decided on the way** (told to the owner): undo keeps the
+  server's status; a Task with the same status on both sides is
+  written; the context hold applies only when the Task reads
+  otherwise.
+- **The gate:** `make check-slice` 972 s; the round trip 151 s
+  (576 checks); all three kill trips 1598 s. The merge
+  trip grew to 102 points: to be sampled by the exit at the
+  latest.
+- **Under the gate:** build 105 minutes, its own kill run in
+  them; reviews 18, 16 and 8; fixes 24, 22 and 18.
+- **Evidence:** 1,300 ERT tests; twenty-one new shell mutants,
+  each killed by name.
 
 ### M3 slice M3c4: Task files (2026-12-20)
 

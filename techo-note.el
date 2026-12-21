@@ -1674,6 +1674,21 @@ local-only text.  From `techo-body-project', for a heading."
       (list :value (techo-note--heading-value
                     (techo-note--parse-heading (substring text start end) context))))))
 
+(defun techo-note-heading-local-text-p (text start end &optional context)
+  "Return non-nil when there is local-only text in the Task START to END of TEXT.
+As `techo-note-local-text-p' reads a file node's, for a heading's
+subtree read by its file's CONTEXT, read from TEXT when nil; nil for
+bounds that are no subtree, or a heading that is no Task.  Local text
+elsewhere in TEXT, in a sibling or between Tasks, is not this one's."
+  (eq (catch 'techo-note-refused
+        (and (techo-note--subtree-level text start end)
+             (assq 'local (plist-get (techo-note--parse-heading
+                                      (substring text start end)
+                                      (or context (techo-note-file-context text)))
+                                     :elements))
+             'local))
+      'local))
+
 ;;;; Writing a value into a Task
 
 (defun techo-note--first-keyword (status context)

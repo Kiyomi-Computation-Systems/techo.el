@@ -1030,20 +1030,82 @@ record, hash, create and replace.
   offsets came from. It is made before the store change that
   depends on it, inside the event.
 - **Held for later slices,** each with words and never a write:
-  a keyword change that maps to another status (M3c6); anything
-  the feed would write into a Task, a Task's `412`, resolve,
-  undo-merge, cancel of a refused move, restore (M3c5). The local
-  trash never moves a Task file.
-- **For M3c5:** a keyword-only save makes no save event, so with
-  a write out its answer agrees the new bytes while `:agreed`
-  holds the old status. A write into that heading would put the
-  server's keyword over the person's.
+  a keyword change that maps to another status (M3c6); restore of
+  a Task (M3e). The local trash never moves a Task file. The
+  writes into a heading are M3c5's, below.
 - **Known limits:** a change made to a Task file outside Emacs is
   seen at its next save; an ID edited together with the body is a
   new Task, the old one held as missing; file-node enrolment
   inserts its drawer after the store event, as M1 decided.
 - **Cost,** byte-compiled, a 500-Task file: one Task changed,
   25 ms; the context changed, 574 ms; 500 new Tasks, 768 ms.
+
+## Into a heading (M3c5)
+
+The server's versions are written into a Task's heading: the
+feed's write, the merge after a `412`, undo, resolve, recovery,
+the settle.
+
+- **The write.** The seam injects into the subtree found by its
+  ID and splices it back; the write is the guarded whole-file
+  write. The receipt, the agreement and the intent hold the
+  subtree's hash. No byte outside the subtree changes, and a
+  sibling's unsent edit is no reason to hold. After a write the
+  agreed value, both hashes and the latest save describe the
+  bytes written: nothing is sent.
+- **When a Task is written:** its subtree is the agreed one,
+  nothing of it is pending, and no mark holds it. A buffer of the
+  file with unsaved edits holds every Task in it (A3).
+- **The file's context is judged at every read for a write or a
+  send.** The lines that set it are outside the subtree, so its
+  hash cannot show them changing on disk (git, another editor).
+  When the Task, projected under the context now, reads otherwise
+  than under the record's `:context`, nothing is written, merged
+  or sent: local text could be read as body. Reading the same,
+  the path goes on and the record takes the new context in that
+  path's commit. A changed `techo-wontdo-keywords` is such a
+  change.
+- **One read.** A write is judged on the text it is made from;
+  a file changed after that read makes the guarded write give up.
+- **A write cut before its acknowledgment.** Recovery finds the
+  subtree by ID in its file and judges by its hash. A save never
+  takes the intent's own bytes as the person's edit. Under a
+  context that reads the Task otherwise the intent waits; the way
+  out is the setting put back, or forget. A heading cut into
+  another file drops the intent; that file's save then meets a
+  `412` and merges to nothing.
+- **Status, until M3c6 sends it.** The keyword agreeing with the
+  server's status: an incoming status is written as the keyword,
+  one that already shows it kept. The keyword showing another
+  status than the base's: a write is held only when it would put
+  a third status over it; when the version written shows the
+  person's status it goes. The comparison is with the base's
+  status, not `:agreed`'s, which can hold the person's own. A
+  keyword saved alone while a write is out is not agreed by that
+  write's answer.
+- **Agreed again** (headings only): a save whose every sent
+  field equals the agreed value with the server's status, with
+  nothing out, pending or held, agrees its bytes whatever the
+  bytes before were. So a keyword put back, with the log line
+  Org adds, releases the Task.
+- **`closed` is set aside** when two saves are compared; only a
+  create sends it.
+- **The merge.** `deadline` and `scheduled` each merge as one
+  value, with reviews `deadline` and `scheduled`. The status is
+  the head's. Undo puts back the person's body and dates and
+  keeps the server's status: the old keyword written back would
+  read as the person's change.
+- **`WONTDO` with no keyword to show it** (C7) is held with words
+  that say to add a new keyword after the bar in `#+TODO:`; the
+  read is not kept as tried, and such a merge waits.
+- **Elsewhere:** a Task trashed or purged on another device stays
+  in place, held and listed. A Task made on another device is not
+  written here (M3c8c).
+- **Not fixed:** an edit on top of a write cut before its
+  acknowledgment opens a prose review, as for a Note.
+- **Cost,** byte-compiled, one Task's write in a 500-Task file:
+  14 ms; the whole answer 46 ms. A file's headings are remembered
+  for the last text read.
 
 ## Pre-checks
 
