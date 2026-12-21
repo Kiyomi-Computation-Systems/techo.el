@@ -144,8 +144,9 @@ MUTANTS = (
      '(substring bare (match-end group))'),
     # M3c1's review: a write's answer agrees the latest save's bytes only when that save
     # projects to exactly what was sent; one holding a prose edit besides stays unagreed.
+    # M3c5: re-pointed; the latest save is compared with a Task's status, its closed aside.
     (SYNC, 'agreement-moved-over-an-unsent-edit',
-     '  (if (and (cdr sender) (plist-get record :hash) (equal (plist-get record :save) (car sender)))',
+     '  (if (and (cdr sender) (plist-get record :hash)\n           (techo-sync--same-save-p (plist-get record :save) (car sender)))',
      '  (if (and (cdr sender) (plist-get record :hash))'),
     # The transports.
     (HTTP, 'http-header-case-kept', 'collect (cons (downcase (match-string 1 line))',
@@ -285,11 +286,12 @@ MUTANTS = (
     # M2b1: re-pointed from any open buffer to the check that one can take the server's version.
     (SYNC, 'sync-open-buffer-unchecked', '          ((techo-sync--open-buffer-problem file))\n',
      '          ((and nil (techo-sync--open-buffer-problem file)))\n'),
+    # M3c5's third review: re-pointed; the file is judged on one read.
     (SYNC, 'sync-disk-hash-unchecked',
-     '          ((and (not took)\n                (not (equal (plist-get (techo-sync--node-read record) :hash)',
-     '          ((and nil (not took)\n                (not (equal (plist-get (techo-sync--node-read record) :hash)'),
-    # M3c4: re-pointed; a Task is held first.
-    (SYNC, 'sync-gone-file-unnamed', '    (cond ((techo-sync--heading-p record) (techo-sync--heading-held-words record))\n          ((not (file-exists-p file))', '    (cond ((techo-sync--heading-p record) (techo-sync--heading-held-words record))\n          ((and nil (not (file-exists-p file)))'),
+     '          ((and (not took)\n                (not (equal (plist-get (funcall disk) :hash)',
+     '          ((and nil (not took)\n                (not (equal (plist-get (funcall disk) :hash)'),
+    # M3c5: re-pointed; a Task is judged by its own subtree, no longer held first.
+    (SYNC, 'sync-gone-file-unnamed', '    (cond ((not (file-exists-p file))\n           ;; A local trash is not enrolled', '    (cond ((and nil (not (file-exists-p file)))\n           ;; A local trash is not enrolled'),
     (SYNC, 'sync-feed-error-swallowed', "     (error (techo-sync--feed-stop\n             (format \"an error while applying the feed: %s\"",
      "     (error (ignore\n             (format \"an error while applying the feed: %s\""),
     # Since M1c1 the record's first write before the file's is the intent's commit, so the base moves there.
@@ -753,9 +755,10 @@ MUTANTS = (
      '                   (plist-put :base-mark (plist-get intent :mark))',
      '                   (plist-put :base-mark\n'
      '                              (plist-get (techo-store-sync techo-sync--store) :synced))'),
+    # M3c5's second review: re-pointed; a Task's acknowledgement takes the context it was written under.
     (SYNC, 'acknowledgement-keeps-the-intent',
-     '                               (plist-put :agreed-hash hash)\n                               (plist-put :intent nil))))\n',
-     '                               (plist-put :agreed-hash hash))))\n'),
+     '                               (plist-put :agreed-hash hash)\n                               (plist-put :intent nil)\n',
+     '                               (plist-put :agreed-hash hash)\n'),
     (SYNC, 'unsynced-write-agreed',
      'the next poll tries again" (file-name-nondirectory file)))\n                   nil)',
      'the next poll tries again" (file-name-nondirectory file)))\n                   (nth 2 problem))'),
@@ -850,10 +853,10 @@ MUTANTS = (
      '(problem (or (techo-sync--file-problem record nil node)\n                      (techo-sync--write-problem id record))))',
      '(problem (techo-sync--file-problem record nil node)))'),
     # M3b3b round 2: re-pointed; the file is judged with the node to write.
+    # M3c5's third review: re-pointed; the write is judged on the read it is made from.
     (SYNC, 'blocked-unchecked-before-the-intent',
-     '(problem (or (techo-sync--file-problem record took node)\n                      (techo-sync--write-problem id record)))\n'
-     '         (read',
-     '(problem (techo-sync--file-problem record took node))\n         (read'),
+     '(problem (or (techo-sync--file-problem record took node read)\n                      (techo-sync--write-problem id record)))\n',
+     '(problem (techo-sync--file-problem record took node read))\n'),
     (SYNC, 'blocked-not-kept',
      '      (techo-store-put-record techo-sync--store id\n'
      '                              (plist-put (copy-sequence record) :blocked reason)))',
@@ -1610,8 +1613,10 @@ MUTANTS = (
     # M2c1 round 2: the hold only for the bytes written; an auto-save file newer than the file holds it (J10);
     # its words kept on the intent and said by the judge, techo-sync-behind, resume and undo, the judge
     # leaving it to them; the drop that would take another program's bytes as the write.
-    (SYNC, 'recovery-holds-any-bytes', '((and (equal hash (plist-get intent :after))\n           (setq held',
-     '((and (setq held'),
+    # M3c5's review: re-pointed; a Task's context holds its intent first, as the buffers do.
+    (SYNC, 'recovery-holds-any-bytes',
+     '((and (equal hash (plist-get intent :after))\n           (setq held (techo-sync--recovery-buffers-problem',
+     '((and (setq held (techo-sync--recovery-buffers-problem'),
     (SYNC, 'recovery-auto-save-unchecked',
      '(let ((auto-save (techo-note-newer-auto-save file)))\n        (and auto-save (techo-sync--auto-save-words',
      '(let ((auto-save nil))\n        (and auto-save (techo-sync--auto-save-words'),
@@ -1665,7 +1670,8 @@ MUTANTS = (
      '          ((or (plist-get record :in-flight) (plist-get record :owed))\n',
      '          ((and nil (or (plist-get record :in-flight) (plist-get record :owed)))\n'),
     # M3c4: re-pointed; a Task is refused first.
-    (SYNC, 'resolve-not-in-review', '          ((null review)\n           (format "%s is not in review', '          ((and nil (null review))\n           (format "%s is not in review'),
+    # M3c5: re-pointed; a Task's review is resolved as a Note's.
+    (SYNC, 'resolve-not-in-review', '    (cond ((null review)\n           (format "%s is not in review', '    (cond ((and nil (null review))\n           (format "%s is not in review'),
     (SYNC, 'resolve-outside-an-event', '  (let ((said (techo-sync--event\n               (lambda ()',
      '  (let ((said (funcall\n               (lambda ()'),
     # M3b4b: re-pointed; a review `parent' is resolved on its own path first.
@@ -1678,8 +1684,8 @@ MUTANTS = (
     (SYNC, 'take-held-by-its-edit', '     ((and (not took)\n           (or (techo-sync-local-edit-p record)',
      '     ((and t\n           (or (techo-sync-local-edit-p record)'),
     (SYNC, 'take-held-by-the-disk',
-     '          ((and (not took)\n                (not (equal (plist-get (techo-sync--node-read record) :hash)',
-     '          ((and t\n                (not (equal (plist-get (techo-sync--node-read record) :hash)'),
+     '          ((and (not took)\n                (not (equal (plist-get (funcall disk) :hash)',
+     '          ((and t\n                (not (equal (plist-get (funcall disk) :hash)'),
     # M2b4: re-pointed into the loop that now keeps an undone merge's review.
     (SYNC, 'confirmation-keeps-the-review', "    (dolist (key '(:settle :gone :review))\n",
      "    (dolist (key '(:settle :gone))\n"),
@@ -1689,12 +1695,13 @@ MUTANTS = (
     # under any command but the resolve itself.
     (SYNC, 'resolve-drops-settle', '                  (plist-put :base (plist-get review :node))\n',
      '                  (plist-put :settle nil)\n                  (plist-put :base (plist-get review :node))\n'),
+    # M3c5's second review: re-pointed; a Task resolved takes its file's context.
     (SYNC, 'resolve-drops-a-newer-revision',
-     '                  (plist-put :hash (techo-sync--node-hash record text))\n                  (techo-sync-behind-settled))))',
-     '                  (plist-put :hash (techo-sync--node-hash record text))\n                  (plist-put :behind nil))))'),
+     '                  (techo-sync--with-context text)\n                  (techo-sync-behind-settled))))',
+     '                  (techo-sync--with-context text)\n                  (plist-put :behind nil))))'),
     (SYNC, 'resolve-keeps-a-revision-it-holds',
-     '                  (plist-put :hash (techo-sync--node-hash record text))\n                  (techo-sync-behind-settled))))',
-     '                  (plist-put :hash (techo-sync--node-hash record text)))))'),
+     '                  (techo-sync--with-context text)\n                  (techo-sync-behind-settled))))',
+     '                  (techo-sync--with-context text))))'),
     (SYNC, 'resolve-keeps-a-wait', ':refusal-code :head :result\n                           :waiting :untrashed))',
      ':refusal-code :head :result\n                           :untrashed))'),
     # M3a4: a resolve, a person's act, releases an edit held since the untrash.
@@ -1800,8 +1807,9 @@ MUTANTS = (
      ''),
     (SYNC, 'apply-from-the-last-save', '      (let* ((merging (plist-put (copy-sequence record) :save local))',
      '      (let* ((merging (copy-sequence record))'),
-    (SYNC, 'apply-write-unblocked', '                       (or (techo-sync--file-problem record t)\n                           (techo-sync--write-problem id record))))',
-     '                       (techo-sync--file-problem record t)))'),
+    # M3c5's review: re-pointed; the merge's file problem is judged with the head it writes.
+    (SYNC, 'apply-write-unblocked', '                       (or (techo-sync--file-problem record t (plist-get record :head) read)\n                           (techo-sync--write-problem id record))))',
+     '                       (techo-sync--file-problem record t (plist-get record :head) read)))'),
     (SYNC, 'apply-file-unchecked', '         (why (or problem (techo-sync--merge-problem record read local))))',
      '         (why problem))'),
     (SYNC, 'apply-busy-ignored', '         (why (techo-sync--judge-buffers file buffers (plist-get read :text)\n                                         (techo-sync--busy-p))))',
@@ -1842,9 +1850,12 @@ MUTANTS = (
     (SYNC, 'merge-under-a-missed-restore', '     ((not (equal (plist-get record :base-mark) synced))\n      ;; Rule 2',
      '     ((and nil (not (equal (plist-get record :base-mark) synced)))\n      ;; Rule 2'),
     # M3a1: re-pointed to the TECHO_AT Decide merges as one value.
+    # M3c5: re-pointed; a Task's props merge too.
     (SYNC, 'merge-keeps-the-saves-props',
-     "                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))",
-     '                                      (plist-put :props (plist-get save :props)))'),
+     '                                      (plist-put :props (techo-sync--merged-props\n'
+     '                                                         save head (car at) (car deadline)\n'
+     '                                                         (car scheduled)))',
+     '                                      (plist-put :props (plist-get save :props))'),
     (SYNC, 'kept-ignores-the-props', '             (equal (car at) (techo-sync--at save))\n', ''),
     (SYNC, 'merge-another-id-taken', '          ((not (equal (plist-get local :id) (plist-get record :id)))',
      '          ((and nil (not (equal (plist-get local :id) (plist-get record :id))))'),
@@ -1864,7 +1875,8 @@ MUTANTS = (
     # changes the body drops the undo record; recovery of an undo cut short; the undo's own command is no
     # command to wait for; an undone merge's review survives a confirmation and keeps an older mark.
     # M3c4: re-pointed; a Task is refused first.
-    (SYNC, 'undo-no-merge-unchecked', '          ((null merge) (format "%s has no merge to undo" name))', '          ((and nil (null merge)) (format "%s has no merge to undo" name))'),
+    # M3c5: re-pointed; a Task's merge is undone as a Note's.
+    (SYNC, 'undo-no-merge-unchecked', '    (cond ((null merge) (format "%s has no merge to undo" name))', '    (cond ((and nil (null merge)) (format "%s has no merge to undo" name))'),
     (SYNC, 'undo-stopped-unchecked', '          (hold (format "%s\'s merge cannot be undone now: %s" name hold))',
      '          ((and nil hold) (format "%s\'s merge cannot be undone now: %s" name hold))'),
     (SYNC, 'undo-review-unchecked', '          ((plist-get record :review)\n           (format "%s is in review: resolve it first',
@@ -1875,8 +1887,9 @@ MUTANTS = (
      "          ((and nil (or (plist-get record :in-flight) (plist-get record :owed)\n               (not (eq (plist-get record :state) 'idle))))\n"),
     (SYNC, 'undo-unsaved-edits-unchecked', '          (modified (format "%s has unsaved edits in a buffer: revert them',
      '          ((and nil modified) (format "%s has unsaved edits in a buffer: revert them'),
-    (SYNC, 'undo-changed-file-unchecked', '          ((not (equal value (plist-get merge :merged)))\n',
-     '          ((and nil (not (equal value (plist-get merge :merged))))\n'),
+    # M3c5's review: re-pointed; a Task's closed is aside when the file is compared with the merge.
+    (SYNC, 'undo-changed-file-unchecked', '          ((not (techo-sync--same-save-p value (plist-get merge :merged)))\n',
+     '          ((and nil (not (techo-sync--same-save-p value (plist-get merge :merged))))\n'),
     # M3a1: re-pointed; the undo writes the file's projection before the merge, TECHO_AT too.
     # M3b3b: re-pointed; the undone value keeps a parent the merge took.
     (SYNC, 'undo-writes-the-merge', '        (copy-sequence local)\n',
@@ -1910,16 +1923,25 @@ MUTANTS = (
      '          ((and nil theirs (plist-get record :gone))'),
     (SYNC, 'undo-gone-unchecked', '          ((plist-get record :gone)\n           (format "%s is gone on the server, so its merge',
      '          ((and nil (plist-get record :gone))\n           (format "%s is gone on the server, so its merge'),
-    (SYNC, 'save-drops-the-undo-on-the-body-only', '(and merged (not (equal value merged)))',
+    # M3c5's review: re-pointed; a Task's closed is aside when saves are compared.
+    (SYNC, 'save-drops-the-undo-on-the-body-only', '(and merged (not (techo-sync--same-save-p value merged)))',
      '(and merged (not (equal (plist-get value :body) (plist-get merged :body))))'),
-    (SYNC, 'merge-undo-not-chained', '(chained (and earlier (equal (plist-get intent :local) (plist-get earlier :merged)))))',
+    (SYNC, 'merge-undo-not-chained',
+     '(chained (and earlier (techo-sync--same-save-p (plist-get intent :local)\n'
+     '                                                        (plist-get earlier :merged)))))',
      '(chained nil))'),
     # M3a1: what this once killed is the rule now; the old rule, the merge's TECHO_AT kept, is the mutant.
     # M3b3b: re-pointed; the undone value keeps a parent the merge took.
     (SYNC, 'undo-keeps-the-merges-techo-at', '        (copy-sequence local)\n',
      '        (plist-put (copy-sequence local) :props\n                   (plist-get (plist-get merge :merged) :props))\n'),
-    (SYNC, 'undo-write-unblocked', '                    (or (techo-sync--file-problem record t)\n                        (techo-sync--write-problem id record)))))',
-     '                    (techo-sync--file-problem record t))))'),
+    # M3c5's review: re-pointed; the undo's file problem is judged with the value it writes.
+    (SYNC, 'undo-write-unblocked', '                    (or (techo-sync--file-problem record t\n'
+     '                                                  (plist-get (plist-get record :merge) :merged)\n'
+     '                                                  read)\n'
+     '                        (techo-sync--write-problem id record)))))',
+     '                    (techo-sync--file-problem record t\n'
+     '                                              (plist-get (plist-get record :merge) :merged)\n'
+     '                                              read))))'),
     (SYNC, 'undo-hold-says-poll-again', '"then poll again" "then run M-x techo-sync-undo-merge again"',
      '"then poll again" "then poll again"'),
     (SYNC, 'undo-changed-review-keeps-its-words', '(techo-sync--undone-words record t)',
@@ -2726,10 +2748,13 @@ MUTANTS = (
     # M3c4: re-pointed; a Task's props end alike.
     (SYNC, 'note-props-removal-omitted', "            (assq-delete-all 'at (copy-alist base-props)))\n          (make-hash-table)))))\n", "            (assq-delete-all 'at (copy-alist base-props)))\n          nil))))\n"),
     (SYNC, 'at-conflict-taken', "       ((null at) '(:fact merge-conflict :reason at))\n", ''),
+    # M3c5: re-pointed; a Task's props merge too.
     (SYNC, 'at-merged-from-the-head',
-     "                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))",
+     '                                      (plist-put :props (techo-sync--merged-props\n'
+     '                                                         save head (car at) (car deadline)\n'
+     '                                                         (car scheduled)))',
      '                                      (plist-put :props (plist-get (techo-sync--node-value head)\n'
-     '                                                                   :props)))'),
+     '                                                                   :props))'),
     (SYNC, 'content-type-change-merged', "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n"
      "        '(:fact merge-conflict :reason content-type))\n", ''),
     (SYNC, 'review-words-at-unsaid', "              ('at (format \"and the server's revision %s both changed the TECHO_AT of \\\n"
@@ -3129,7 +3154,8 @@ MUTANTS = (
      "         (same t)\n"),
     # Round 2: cancel decides first, writes second.
     # M3c4: re-pointed; a Task is refused first.
-    (SYNC, 'cancel-writes-before-it-is-taken', '                        ((plist-get taken :stop)\n                         (format "the queue does not take it now', '                        (nil\n                         (format "the queue does not take it now'),
+    # M3c5: re-pointed; a Task's refused move is cancelled as a Note's.
+    (SYNC, 'cancel-writes-before-it-is-taken', '         (problem (cond ((plist-get taken :stop)\n                         (format "the queue does not take it now', '         (problem (cond (nil\n                         (format "the queue does not take it now'),
     # Round 2: a move to make holds the feed's write, whatever the file's bytes.
     (SYNC, 'feed-writes-over-a-move-to-make',
      "            (not (techo-sync-pending-p record))\n            (not (techo-sync--move-pending-p record)))))",
@@ -3255,15 +3281,10 @@ MUTANTS = (
      "          ((techo-sync--enrolled-p truename)\n           (user-error \"Techo: %s is enrolled already, as a Note's file",
      "          (nil\n           (user-error \"Techo: %s is enrolled already, as a Note's file"),
     (SYNC, 'local-trash-moves-a-task-s-file', "          ((techo-sync--heading-p record) nil)\n", ''),
-    (SYNC, 'feed-writes-into-a-task',
-     '    (cond ((techo-sync--heading-p record) (techo-sync--heading-held-words record))\n          ((not',
-     '    (cond ((not'),
     (SYNC, 'task-twice-in-a-file-sent', "     ((plist-get node :twice)\n", "     (nil\n"),
     (SYNC, 'task-copy-in-another-file-taken',
      "           (techo-sync--holds-id-p (plist-get record :file) id))\n      ;; Decision J9, across files",
      "           nil)\n      ;; Decision J9, across files"),
-    (SYNC, 'task-412-decided', "  (and (techo-sync--heading-p record) (memq event '(head revision not-so-far))",
-     "  (and nil (techo-sync--heading-p record) (memq event '(head revision not-so-far))"),
     # M3c4's review: forget in a Task file never un-enrols it while it holds Tasks; a Task gone from its
     # file sends nothing; an ID edited in place is no new Task; a context change alone sends no Task.
     (SYNC, 'task-file-un-enrolled-holding-tasks', '     ((or records headings)\n      (user-error',
@@ -3281,6 +3302,88 @@ MUTANTS = (
     (SYNC, 'buffer-edited-without-its-text-check',
      '      (unless (and (equal (buffer-substring-no-properties (point-min) (point-max)) old)\n',
      '      (unless (or t (equal (buffer-substring-no-properties (point-min) (point-max)) old)\n'),
+    # M3c5: into a heading.  A Task's subtree is put back only over the bytes it was made from; its intent,
+    # its acknowledgment and its recovery judge its subtree, never its file; a keyword showing a status
+    # changed here holds every write of the server's; a keyword saved alone is never agreed by an answer
+    # for the status sent; a mark that holds a Task holds its write; a deadline both sides changed is
+    # reviewed, never merged away; an undo keeps the server's status as the keyword.
+    (SYNC, 'task-splice-without-expected',
+     '                                           (plist-get injected :text)\n'
+     '                                           (plist-get injected :hash))))',
+     '                                           (plist-get injected :text)\n'
+     '                                           nil)))'),
+    (SYNC, 'task-intent-by-the-file-s-hash',
+     '                           :after (techo-sync--node-hash record text)\n                           :node node',
+     '                           :after (techo-sync--node-hash nil text)\n                           :node node'),
+    (SYNC, 'task-acknowledged-by-the-file-s-hash',
+     "      ('heading (plist-put (copy-sequence receipt) :hash (techo-sync--node-hash record text))))))",
+     "      ('heading receipt))))"),
+    (SYNC, 'task-recovered-by-the-file-s-hash',
+     '         (read (and (file-exists-p file) (techo-sync--node-read record)))\n         (hash',
+     '         (read (and (file-exists-p file) (techo-sync--node-read nil file)))\n         (hash'),
+    (SYNC, 'server-keyword-over-a-held-status',
+     '          ((and node (techo-sync--status-write-held record node (funcall disk))))\n', ''),
+    (SYNC, 'keyword-saved-alone-agreed',
+     '                     (plist-put record :save (techo-sync--with-status (plist-get record :save)\n'
+     '                                                                      value))',
+     '                     record'),
+    (SYNC, 'task-written-though-held-for-its-context',
+     "        ((plist-get record :held-context)\n         \"the Task reads otherwise",
+     "        (nil\n         \"the Task reads otherwise"),
+    (SYNC, 'deadline-conflict-merged-away', "       ((null deadline) '(:fact merge-conflict :reason deadline))\n", ''),
+    (SYNC, 'undo-writes-the-old-keyword', '         (local (if (equal (plist-get local :kind) "task")', '         (local (if nil'),
+    # M3c5's review: a Task's file's context, outside its subtree, changed outside Emacs: nothing is
+    # written into the Task, merged, sent or agreed from a read under it; a save showing exactly what
+    # the server holds agrees, and only that; a status both sides set holds no write, and lets no
+    # edit be written over; a save's own closed drops no merge's undo.
+    (SYNC, 'task-written-under-another-context',
+     '          ((techo-sync--context-held-words record (plist-get (funcall disk) :text)))\n', ''),
+    (SYNC, 'task-sent-under-another-context',
+     '          ((techo-sync--context-held-words record text)\n           (format "%s cannot be resolved: %s" name',
+     '          ((and nil (techo-sync--context-held-words record text))\n           (format "%s cannot be resolved: %s" name'),
+    (SYNC, 'task-agreed-under-another-context',
+     '     ((and hash (techo-sync--context-held-words record (plist-get read :text))\n',
+     '     ((and hash nil (techo-sync--context-held-words record (plist-get read :text))\n'),
+    (SYNC, 'task-parent-written-under-another-context',
+     '                        ((and text (techo-sync--context-held-words record text)))',
+     '                        ((and nil text (techo-sync--context-held-words record text)))'),
+    (SYNC, 'task-move-retried-under-another-context',
+     '          ((techo-sync--context-held-words record (plist-get read :text))\n           (format "%s cannot be retried',
+     '          ((and nil (techo-sync--context-held-words record (plist-get read :text)))\n           (format "%s cannot be retried'),
+    (SYNC, 'task-agreed-though-a-sent-field-differs',
+     '         (techo-sync--sent-fields-equal-p\n          value (techo-sync--with-status',
+     '         (or t\n          value (techo-sync--with-status'),
+    (SYNC, 'status-both-set-written-over-an-edit',
+     '         (techo-sync--sent-fields-equal-p value (techo-sync--with-status agreed value))\n',
+     '         t\n'),
+    # M3c5's second review: a pending write's own bytes are no save of the person's, nor an edit on top of
+    # them under a context the write was not made under; recovery keeps such an edit's intent; a context
+    # that moved holds only a Task it reads otherwise.
+    (SYNC, 'pending-write-s-own-bytes-taken-as-a-save',
+     '            ((and record (techo-sync--own-bytes-pending-p record node))',
+     '            ((and nil record (techo-sync--own-bytes-pending-p record node))'),
+    (SYNC, 'edit-on-a-pending-write-sent-under-another-context',
+     '            ((and record (techo-sync--write-pending-p record)\n',
+     '            ((and nil record (techo-sync--write-pending-p record)\n'),
+    (SYNC, 'edit-on-a-pending-write-dropped-under-another-context',
+     '     ((and hash (techo-sync--context-held-words record (plist-get read :text))\n',
+     '     ((and (equal hash (plist-get intent :after))\n'
+     '           (techo-sync--context-held-words record (plist-get read :text))\n'),
+    (SYNC, 'context-moved-read-as-the-same',
+     '         (not (and now was (techo-sync--sent-fields-equal-p now was))))))',
+     '         nil)))'),
+    # M3c5's third review: a write is judged on the read it is made from, the feed's and the merge's.
+    (SYNC, 'write-judged-on-another-read',
+     '         (injected (and (not problem) (plist-get read :text)\n'
+     '                        (techo-sync--node-inject record (plist-get read :text)',
+     '         (injected (and (not problem) (plist-get read :text)\n'
+     '                        (techo-sync--node-inject record (plist-get (setq read (techo-sync--node-read record)) :text)'),
+    (SYNC, 'merge-judged-on-another-read',
+     '         (local (and (not problem) (plist-get read :text)\n',
+     '         (local (and (not problem) (plist-get (setq read (techo-sync--node-read record)) :text)\n'),
+    (SYNC, 'merge-undo-dropped-for-a-save-s-closed',
+     '         (record (if (and merged (not (techo-sync--same-save-p value merged)))',
+     '         (record (if (and merged (not (equal value merged)))'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

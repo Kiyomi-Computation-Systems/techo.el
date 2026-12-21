@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1331 mutants: 1327 killed, 4 survived.
+1352 mutants: 1348 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1304 met only the tests the previous record names for them, and one of
+1322 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 27 met the whole suite and stopped
+only those that failed. The other 30 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1030 tests.
+Baseline: `shell-ert` 1078 tests.
 
 ## Survivors
 
@@ -1032,9 +1032,9 @@ Baseline: `shell-ert` 1030 tests.
 | `forget-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-finds-a-note-in-its-trash-by-either-name` (its recorded tests, run alone) |
 | `forget-says-a-stranger-was-synced` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-finds-a-note-in-its-trash-by-either-name` (its recorded tests, run alone) |
 | `resume-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-commands-find-a-note-in-its-trash-by-its-own-name` (its recorded tests, run alone) |
-| `resolve-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-resolve-and-undo-read-a-note-in-its-trash-by-its-own-name` |
-| `undo-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-resolve-and-undo-read-a-note-in-its-trash-by-its-own-name` |
-| `node-at-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent`, `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` and 6 more |
+| `resolve-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-resolve-and-undo-read-a-note-in-its-trash-by-its-own-name` (its recorded tests, run alone) |
+| `undo-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-resolve-and-undo-read-a-note-in-its-trash-by-its-own-name` (its recorded tests, run alone) |
+| `node-at-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent`, `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` (its recorded tests, run alone) |
 | `purge-after-a-404-not-confirmed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purge-confirmed-after-a-read-404-moves-the-file` (its recorded tests, run alone) |
 | `trash-name-ignores-other-records` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-name-another-note-holds-is-not-taken-again` (its recorded tests, run alone) |
 | `claimer-counts-its-own-record` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired`, `sync-test-a-cut-move-at-two-different-files-deletes-neither` (its recorded tests, run alone) |
@@ -1352,20 +1352,41 @@ Baseline: `shell-ert` 1030 tests.
 | `folder-trash-moves-the-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active`, `sync-test-in-the-trash-with-a-folder-is-not-told-again-after-a-restart` (its recorded tests, run alone) |
 | `folder-trash-holds-the-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active` (its recorded tests, run alone) |
 | `untrashed-folder-judged-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes` (its recorded tests, run alone) |
-| `task-hash-is-the-file-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-held-task-s-saved-edit-waits`, `sync-test-a-file-s-context-change-alone-sends-no-task`, `sync-test-a-sibling-s-edit-leaves-the-other-task-agreed` and 2 more |
-| `task-projects-another-heading` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-held-task-s-saved-edit-waits`, `sync-test-a-file-s-context-change-alone-sends-no-task`, `sync-test-a-missing-task-s-edit-is-not-sent-at-its-create-s-201` and 5 more |
-| `task-replace-sends-status-and-closed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-replace-sends-its-dates-and-what-it-does-not-know` |
-| `task-props-rebuilt-from-known-members` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-replace-sends-its-dates-and-what-it-does-not-know` |
-| `task-closed-sent-while-todo` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-file-s-save-takes-each-task`, `sync-test-a-task-s-create-sends-its-status-dates-and-closed` |
-| `note-offered-as-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-whose-drawer-is-deleted-is-no-task-file` |
-| `note-enrolled-as-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-whose-drawer-is-deleted-is-no-task-file` |
-| `local-trash-moves-a-task-s-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-trashed-elsewhere-never-moves-its-file` |
-| `feed-writes-into-a-task` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-newer-version-is-held-and-its-file-kept` |
-| `task-twice-in-a-file-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-an-id-yanked-twice-blocks-both` |
-| `task-copy-in-another-file-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refiled-task-keeps-its-record`, `sync-test-a-refiled-task-s-edit-goes-once-its-old-file-lets-it-go` |
-| `task-412-decided` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-412-stops-it-and-writes-nothing`, `sync-test-the-words-of-a-task-held` |
-| `task-file-un-enrolled-holding-tasks` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-at-a-task-not-synced-keeps-its-task-file`, `sync-test-the-task-at-point-is-the-one-forgotten` |
-| `missing-task-s-step-dispatched` | `techo-sync.el` | killed | shell-ert: `sync-test-a-missing-task-s-edit-is-not-sent-at-its-create-s-201`, `sync-test-a-task-deleted-before-its-request-left-is-not-sent` |
-| `edited-id-created-as-a-new-task` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-id-edited-in-place-is-not-sent-as-a-new-task`, `sync-test-two-tasks-alike-both-ids-edited-neither-is-created` |
-| `context-change-alone-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-held-task-s-saved-edit-waits`, `sync-test-a-file-s-context-change-alone-sends-no-task` |
-| `buffer-edited-without-its-text-check` | `techo-sync.el` | killed | shell-ert: `sync-test-a-buffer-changed-since-it-was-read-is-not-edited` |
+| `task-hash-is-the-file-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-held-task-s-saved-edit-waits`, `sync-test-a-file-s-context-change-alone-sends-no-task`, `sync-test-a-sibling-s-edit-leaves-the-other-task-agreed` (its recorded tests, run alone) |
+| `task-projects-another-heading` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-held-task-s-saved-edit-waits`, `sync-test-a-file-s-context-change-alone-sends-no-task`, `sync-test-a-missing-task-s-edit-is-not-sent-at-its-create-s-201` (its recorded tests, run alone) |
+| `task-replace-sends-status-and-closed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-replace-sends-its-dates-and-what-it-does-not-know` (its recorded tests, run alone) |
+| `task-props-rebuilt-from-known-members` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-replace-sends-its-dates-and-what-it-does-not-know` (its recorded tests, run alone) |
+| `task-closed-sent-while-todo` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-file-s-save-takes-each-task`, `sync-test-a-task-s-create-sends-its-status-dates-and-closed` (its recorded tests, run alone) |
+| `note-offered-as-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-whose-drawer-is-deleted-is-no-task-file` (its recorded tests, run alone) |
+| `note-enrolled-as-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-whose-drawer-is-deleted-is-no-task-file` (its recorded tests, run alone) |
+| `local-trash-moves-a-task-s-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-trashed-elsewhere-never-moves-its-file` (its recorded tests, run alone) |
+| `task-twice-in-a-file-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-an-id-yanked-twice-blocks-both` (its recorded tests, run alone) |
+| `task-copy-in-another-file-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refiled-task-keeps-its-record`, `sync-test-a-refiled-task-s-edit-goes-once-its-old-file-lets-it-go` (its recorded tests, run alone) |
+| `task-file-un-enrolled-holding-tasks` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-at-a-task-not-synced-keeps-its-task-file`, `sync-test-the-task-at-point-is-the-one-forgotten` (its recorded tests, run alone) |
+| `missing-task-s-step-dispatched` | `techo-sync.el` | killed | shell-ert: `sync-test-a-missing-task-s-edit-is-not-sent-at-its-create-s-201`, `sync-test-a-task-deleted-before-its-request-left-is-not-sent` (its recorded tests, run alone) |
+| `edited-id-created-as-a-new-task` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-id-edited-in-place-is-not-sent-as-a-new-task`, `sync-test-two-tasks-alike-both-ids-edited-neither-is-created` (its recorded tests, run alone) |
+| `context-change-alone-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-held-task-s-saved-edit-waits`, `sync-test-a-file-s-context-change-alone-sends-no-task` (its recorded tests, run alone) |
+| `buffer-edited-without-its-text-check` | `techo-sync.el` | killed | shell-ert: `sync-test-a-buffer-changed-since-it-was-read-is-not-edited` (its recorded tests, run alone) |
+| `task-splice-without-expected` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-subtree-from-a-stale-read-is-refused` |
+| `task-intent-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-that-reads-the-task-the-same-is-acknowledged`, `sync-test-a-cut-write-waits-for-its-task-s-context`, `sync-test-a-save-while-a-cut-write-waits-takes-none-of-its-bytes` and 2 more |
+| `task-acknowledged-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-into-a-task-keeps-every-other-byte`, `sync-test-a-feed-write-keeps-a-task-s-repeater-and-local-text`, `sync-test-a-status-both-sides-set-holds-no-write` and 2 more |
+| `task-recovered-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-moved-after-a-merge-s-judgement-loses-no-log`, `sync-test-a-context-that-reads-the-task-the-same-is-acknowledged`, `sync-test-a-cut-write-waits-for-its-task-s-context` and 3 more |
+| `server-keyword-over-a-held-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keyword-put-back-with-its-log-takes-the-server-s-version`, `sync-test-a-task-s-merge-waits-for-a-status-changed-here`, `sync-test-a-task-s-status-changed-here-holds-the-server-s-version` |
+| `keyword-saved-alone-agreed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keyword-saved-alone-while-a-write-is-out-is-not-agreed` |
+| `task-written-though-held-for-its-context` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-held-by-a-mark-takes-no-write` |
+| `deadline-conflict-merged-away` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-deadline-changed-on-both-sides-is-reviewed` |
+| `undo-writes-the-old-keyword` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-412-is-merged-into-its-heading` |
+| `task-written-under-another-context` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-changed-on-disk-holds-a-feed-write`, `sync-test-a-context-changed-on-disk-holds-every-way-in-and-out`, `sync-test-a-context-moved-after-a-merge-s-judgement-loses-no-log` and 2 more |
+| `task-sent-under-another-context` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-changed-on-disk-holds-every-way-in-and-out` |
+| `task-agreed-under-another-context` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-write-waits-for-its-task-s-context`, `sync-test-a-save-while-a-cut-merge-waits-sends-nothing`, `sync-test-a-save-while-a-cut-undo-waits-sends-nothing` and 3 more |
+| `task-parent-written-under-another-context` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-move-waits-for-its-task-s-context` |
+| `task-move-retried-under-another-context` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-move-waits-for-its-task-s-context` |
+| `task-agreed-though-a-sent-field-differs` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-save-agrees-again-only-as-the-server-holds-it` |
+| `status-both-set-written-over-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-status-both-sides-set-writes-over-no-edit`, `sync-test-a-task-s-own-edit-holds-the-server-s-version`, `sync-test-each-task-of-a-file-settles-on-its-own` |
+| `pending-write-s-own-bytes-taken-as-a-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-while-a-cut-write-waits-takes-none-of-its-bytes` |
+| `edit-on-a-pending-write-sent-under-another-context` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-held-on-a-cut-write-is-told-the-ways-out`, `sync-test-an-edit-on-a-cut-write-under-another-context-waits` |
+| `edit-on-a-pending-write-dropped-under-another-context` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-held-on-a-cut-write-is-told-the-ways-out`, `sync-test-an-edit-on-a-cut-write-under-another-context-waits` |
+| `context-moved-read-as-the-same` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-changed-on-disk-holds-a-feed-write`, `sync-test-a-context-changed-on-disk-holds-every-way-in-and-out`, `sync-test-a-context-moved-after-a-merge-s-judgement-loses-no-log` and 9 more |
+| `write-judged-on-another-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-moved-after-its-judgement-loses-no-log` |
+| `merge-judged-on-another-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-moved-after-a-merge-s-judgement-loses-no-log` |
+| `merge-undo-dropped-for-a-save-s-closed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-in-a-merged-done-task-keeps-its-undo` |

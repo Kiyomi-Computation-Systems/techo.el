@@ -542,6 +542,8 @@ kind.
 - **M3c3, done 2026-12-20:** the node seam; no behaviour changed.
 - **M3c4, done 2026-12-20:** Task files: enrol, save, create,
   replace. Feed writes, the `412` and status are held.
+- **M3c5, done 2026-12-21:** the feed, the merge, undo, resolve
+  and recovery write into a heading. Status is still not sent.
 
 ### M3d. Contacts, bodies that are not Org, links
 

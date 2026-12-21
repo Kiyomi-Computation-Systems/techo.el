@@ -61,8 +61,9 @@ BREAKAGES = (
     (HTTP, 'url-headers-not-unibyte', '(url-request-extra-headers (plist-get sendable :headers))',
      '(url-request-extra-headers (plist-get request :headers))'),
     # M3b5: re-pointed; since M3b3b the undo keeps a parent the merge took.
-    (SYNC, 'undo-writes-the-merge', '  (let ((local (plist-get merge :local))\n',
-     '  (let ((local (plist-get merge :merged))\n'),
+    # M3c5: re-pointed; a Task's undo keeps the server's status.
+    (SYNC, 'undo-writes-the-merge', '  (let* ((local (plist-get merge :local))\n',
+     '  (let* ((local (plist-get merge :merged))\n'),
     # M2b5: after a 412 every request given up is looked up before the merge goes (the give-up rule); a merge sent
     # unasked could land beside a given-up copy that landed after all.
     (SYNC, 'given-up-never-looked-up', "            ((techo-sync--pending given-up) (add 'given-up-open))",

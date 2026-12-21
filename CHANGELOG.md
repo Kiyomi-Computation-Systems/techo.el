@@ -51,8 +51,10 @@ Note round trip against a disposable server (`make check-e2e`).
   a Task file; `M-x techo-sync-enrol` on a heading in it makes
   that heading a Task. A save creates it and sends its title,
   body, deadline and scheduled time; other headings stay plain
-  Org. Not yet: a change of status is kept and not sent, and a
-  change from another device waits.
+  Org. A change from another device is written into the heading,
+  and a conflict is merged there; deadline and scheduled are
+  reviewed when both sides changed one. Not yet: a change of
+  status you make is kept and not sent.
 - A Note keeps its clocks, LOGBOOK and other log or clock drawers,
   logged notes and clocktables in place, and never sends them.
   Before, a Note holding any of these was refused. When a version

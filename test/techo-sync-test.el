@@ -23014,23 +23014,6 @@ status, NEXT for TODO, says nothing."
                           "t.org")
     (should-not (or techo-sync-test-wire (techo-sync-test-logged "on the server")))))
 
-(ert-deftest techo-sync-test-a-task-s-newer-version-is-held-and-its-file-kept ()
-  "A newer version of a Task, from the feed, is held: its file byte for byte.
-Nothing is read; the Task is behind, the words saying why.  The
-sibling's own item is held the same way, and the feed goes on."
-  (techo-sync-test-session
-    (techo-sync-test-tasks-created)
-    (let ((bytes (techo-sync-test-bytes "t.org")))
-      (techo-sync-test-polled
-       (techo-sync-test-item 1 techo-sync-test-task-a 2 nil '((kind . "task") (snapshot . 2)))
-       (techo-sync-test-item 2 techo-sync-test-task-b 2 nil '((kind . "task") (snapshot . 2))))
-      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
-                           (techo-sync-test-behind :revision techo-sync-test-task-a)
-                           (techo-sync-test-behind :revision techo-sync-test-task-b)
-                           (techo-sync-field :seq))
-                     (list bytes nil 2 2 2)))
-      (should (string-search "a Task" (techo-sync-test-behind :why techo-sync-test-task-a))))))
-
 (ert-deftest techo-sync-test-a-task-trashed-elsewhere-never-moves-its-file ()
   "A Task trashed or purged on another device leaves its file where it is.
 No local trash for a heading: no move is owed, the file keeps every
@@ -23154,24 +23137,6 @@ file holds."
                             (techo-sync-test-two-tasks)))))
         (set-buffer-modified-p nil)
         (kill-buffer)))))
-
-(ert-deftest techo-sync-test-a-task-s-412-stops-it-and-writes-nothing ()
-  "A Task's replace that meets a 412 stops the Task: nothing is written or sent.
-Its head is read, and the Task stops with words that a merge of a
-Task is a later build's; its file keeps the person's edit."
-  (techo-sync-test-session
-    (techo-sync-test-tasks-created)
-    (let ((text (techo-sync-test-two-tasks
-                 (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Three litres.\n"))))
-      (techo-sync-test-save text "t.org")
-      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
-      (techo-sync-test-reply (techo-sync-test-answer
-                              200 (techo-sync-test-task-node techo-sync-test-task-a 2 "Milk"
-                                                             nil "Four litres.\n")))
-      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire)
-                     (list text nil)))
-      (should (string-search "merge" (plist-get (techo-sync-record techo-sync-test-task-a)
-                                                :stopped))))))
 
 (ert-deftest techo-sync-test-an-old-store-opens-as-before ()
   "A store from before Task files opens as before: no shape and no `:task-files'.
@@ -23412,8 +23377,10 @@ save there is taken at once."
                    "Six litres.\n"))))
 
 (ert-deftest techo-sync-test-a-task-s-refused-move-names-its-way-out ()
-  "A Task's refused move: the cancel is refused, and names the way out that works.
-Putting TECHO_PARENT back and saving drops the move."
+  "A Task's refused move: cancel writes its parent line back, in its heading alone.
+Milk's TECHO_PARENT goes, as on the server, Bread and the text between
+them byte for byte, and nothing is sent (slice M3c5).  Putting the line
+back and saving drops a move too."
   (techo-sync-test-session
     (techo-sync-test-project-created)
     (techo-sync-test-tasks-created)
@@ -23429,8 +23396,20 @@ Putting TECHO_PARENT back and saving drops the move."
                  (search-forward "Milk")
                  (techo-sync-cancel "t.org" (point)))
         (kill-buffer)))
-    (should (techo-sync-test-logged "was not cancelled"))
-    (should (techo-sync-test-logged "put its TECHO_PARENT line back as it was and save"))
+    (should (techo-sync-test-logged "Milk.s move is cancelled"))
+    (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                         (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :move)
+                                    :state))
+                   (list (techo-sync-test-two-tasks) nil 'idle))))
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Two litres.\n"
+                                                 :parent techo-sync-test-parent))
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (setq techo-sync-log nil)
     (techo-sync-test-save (techo-sync-test-two-tasks) "t.org")
     (should (techo-sync-test-logged "Milk: its refused move is dropped"))
     (should (eq (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :move) :state)
@@ -23791,11 +23770,8 @@ Other specs assert only why each is said."
       (should (equal
                (list (techo-sync--twice-words "t.org" techo-sync-test-task-a)
                      (techo-sync--not-here-words milk)
-                     (techo-sync--heading-held-words milk)
-                     (techo-sync--heading-read-stop milk 'head)
                      (techo-sync--status-held milk done)
                      (techo-sync--task-file-drawer-words "t.org")
-                     (techo-sync--heading-review-words milk)
                      (techo-sync--heading-restore-words milk)
                      (techo-sync--wontdo-words "t.org" "CANCELLED"))
                (list
@@ -23803,73 +23779,1564 @@ Other specs assert only why each is said."
 copy: neither is synced until one is removed or given a new ID")
                 "t.org: Milk is no longer in t.org: nothing is sent for it, and nothing is \
 deleted on the server; M-x techo-missing lists it"
-                "t.org: Milk is a Task, and this build writes no version of the server's into a \
-Task file: its file is kept as it is, and the server's version waits"
-                "t.org: Milk met a newer version on the server: this build does not merge a \
-Task, so nothing was written or sent, and its file keeps your text"
                 "t.org: Milk is DONE here and TODO on the server: this build sends no change of \
 a Task's status, so its keyword is kept here and nothing of it is sent"
                 "t.org is a Task file, and a Techo drawer at its top would make it a Note's: \
 nothing of it was sent.  Take the drawer out, then save it"
-                "t.org: Milk is a Task, and this build neither resolves a Task's review nor \
-undoes its merge: nothing was changed; M-x techo-sync-forget at its heading stops syncing it"
                 (concat "a Task is not restored by this build: put its heading back in t.org, \
 its drawer holding :ID: " techo-sync-test-task-a ", or forget it with M-x techo-sync-forget there, \
 point in no Task")
                 "t.org has no keyword for a Task marked won't-do on another device.  Add \
 CANCELLED to its #+TODO line? "))))))
 
-(ert-deftest techo-sync-test-what-would-write-into-a-task-is-refused ()
-  "Every way a person writes the server's text into a Task is refused, in words.
-Resolve, either way, on a Task in review, an undo of a merge it keeps,
-a restore of its deleted file, and a cancel of its refused move each
-say a Task is a later build's, and its file stays byte for byte, where
-a file node's would be written.  A Task file that gains a drawer of
-its own sends nothing."
+(ert-deftest techo-sync-test-what-still-holds-a-task ()
+  "What this build still refuses for a Task, in words, its file byte for byte.
+A restore of its deleted file is a later build's (decision C5), and a
+Task file that gains a drawer of its own sends nothing."
   (techo-sync-test-session
     (techo-sync-test-tasks-created)
     (let ((bytes (techo-sync-test-bytes "t.org")) (after-save-hook nil))
-      (with-current-buffer (find-file-noselect "t.org")
-        (unwind-protect
-            (progn
-              (search-forward "Milk")
-              ;; A review, as a file node's would be written from: either way.
-              (let ((milk (techo-sync-record techo-sync-test-task-a)))
-                (techo-store-put-record
-                 techo-sync--store techo-sync-test-task-a
-                 (thread-first (copy-sequence milk)
-                               (plist-put :review (list :kind 'prose :reason 'prose
-                                                        :node (plist-put (copy-sequence
-                                                                          (plist-get milk :base))
-                                                                         :body "Theirs.\n")
-                                                        :mark techo-sync-test-m0
-                                                        :words "both changed"))
-                               ;; A merge kept, as an undo would write back.
-                               (plist-put :merge (list :merged (plist-get milk :save)
-                                                       :local (plist-get milk :save))))))
-              (dolist (theirs '(t nil))
-                (setq techo-sync-log nil)
-                (techo-sync-resolve "t.org" theirs (point))
-                (should (techo-sync-test-logged "neither resolves a Task's review")))
-              (setq techo-sync-log nil)
-              (techo-sync-undo-merge "t.org" (point))
-              (should (techo-sync-test-logged "nor undoes its merge"))
-              (setq techo-sync-log nil)
-              (techo-sync--cancel-move (file-truename "t.org")
-                                       (plist-put (techo-sync-record techo-sync-test-task-a)
-                                                  :move '(:state refused)))
-              (should (techo-sync-test-logged "writes no parent back into a Task")))
-          (kill-buffer)))
-      (should (equal (techo-sync-test-bytes "t.org") bytes))
       (setq techo-sync-log nil)
       (techo-sync-test-save (concat (techo-sync-test-text) bytes) "t.org")
       (should (and (null techo-sync-test-wire)
-                   (techo-sync-test-logged "a Techo drawer at its top would make it a Note's")))
+                   (techo-sync-test-logged "a Techo drawer at its top would make it a Note")))
       (delete-file "t.org")
       (setq techo-sync-log nil)
       (should-not (techo-sync--restore (expand-file-name "t.org")))
       (should (techo-sync-test-logged "a Task is not restored by this build"))
       (should-not techo-sync-test-wire))))
+
+;;;; Into a heading: the feed, the merge, recovery, missing (slice M3c5)
+
+(defun techo-sync-test-task-read (id revision title body &optional props)
+  "Return the answer to a read of Task ID at REVISION: TITLE, BODY and PROPS.
+PROPS, an alist, `((status . \"TODO\"))' by default."
+  (techo-sync-test-answer 200 (techo-sync-test-task-node id revision title props body)))
+
+(defun techo-sync-test-task-item (seq id revision &optional title props)
+  "Return feed item SEQ of Task ID at REVISION, its body changed then.
+TITLE is its node's, Milk by default; PROPS its props, TODO by default."
+  (techo-sync-test-item seq id revision nil
+                        `((kind . "task") (title . ,(or title "Milk"))
+                          (props . ,(or props '((status . "TODO")))))))
+
+(defun techo-sync-test-node-url-of (id)
+  "Return the URL of node ID."
+  (concat "http://techo.test/v1/nodes/" id))
+
+(defun techo-sync-test-write-file (file text)
+  "Write TEXT into FILE as another program would: no save reaches the shell."
+  (let ((coding-system-for-write 'utf-8-unix))
+    (write-region text nil file nil 'silent)))
+
+(defun techo-sync-test-task-agreed (id file)
+  "Return node ID's record facts in FILE.
+\(REVISION HASH AGREED-HASH SUBTREE PENDING): SUBTREE is the hash of
+ID's subtree in FILE now."
+  (let ((record (techo-sync-record id)))
+    (list (plist-get (plist-get record :base) :revision) (plist-get record :hash)
+          (plist-get record :agreed-hash)
+          (techo-sync-test-subtree-hash (techo-sync-test-bytes file) id)
+          (techo-sync-pending-p record))))
+
+(ert-deftest techo-sync-test-a-feed-write-into-a-task-keeps-every-other-byte ()
+  "The server's version of one Task goes into its subtree, and nowhere else.
+Bread's edit, on disk and not yet saved here, and the text between the
+Tasks stay byte for byte: neither holds Milk's write, which is judged
+by Milk's own subtree.  Milk rests on the revision read, its subtree's
+hash agreed and saved: no request follows, nor at a save of the file,
+which sends Bread's edit alone."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let* ((bread (techo-sync-test-task techo-sync-test-task-b "Bread" :body "A loaf, mine.\n"))
+           (between "* Notes\nplain text, mine\n")
+           (props '((status . "TODO") (deadline . "2026-12-04"))))
+      (techo-sync-test-write-file
+       "t.org" (concat "#+title: Errands\n"
+                       (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Two litres.\n")
+                       between bread))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 nil props))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                   techo-sync-test-task-a))))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "Three litres.\n" props))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (concat "#+title: Errands\n"
+                             (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                   :planning "DEADLINE: <2026-12-04 Fri>\n"
+                                                   :body "Three litres.\n")
+                             between bread)))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,pending)
+                   (techo-sync-test-task-agreed techo-sync-test-task-a "t.org")))
+        (should (equal (list revision hash agreed pending techo-sync-test-wire)
+                       (list 2 subtree subtree nil nil))))
+      (techo-sync-saved "t.org")
+      (should (equal (mapcar (lambda (e) (plist-get (car e) :url)) techo-sync-test-wire)
+                     (list (techo-sync-test-node-url-of techo-sync-test-task-b)))))))
+
+(ert-deftest techo-sync-test-two-tasks-of-one-file-are-written-from-one-page ()
+  "A page with an item for each Task of one file writes each into its own heading.
+Each write reads the file again: the second keeps the first's text,
+and the text between them is kept.  Both rest agreed, nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2)
+                            (techo-sync-test-task-item 2 techo-sync-test-task-b 2 "Bread"))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                      "Three litres.\n"))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-b 2 "Rye bread"
+                                                      "Sliced.\n"))
+    (should (equal (techo-sync-test-bytes "t.org")
+                   (techo-sync-test-two-tasks
+                    (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Three litres.\n")
+                    (techo-sync-test-task techo-sync-test-task-b "Rye bread" :body "Sliced.\n"))))
+    (dolist (id (list techo-sync-test-task-a techo-sync-test-task-b))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,pending)
+                   (techo-sync-test-task-agreed id "t.org")))
+        (should (equal (list revision hash agreed pending) (list 2 subtree subtree nil)))))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :seq)) '(nil 2)))))
+
+(defun techo-sync-test-milk-written-unacknowledged ()
+  "Write Milk's revision 2 from the feed, its acknowledgement cut, as by a kill.
+Return the file's text then: Milk's subtree holds \"Three litres.\"."
+  (techo-sync-test-tasks-created)
+  (cl-letf (((symbol-function 'techo-sync--acknowledge) #'ignore))
+    (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                      "Three litres.\n")))
+  (should (plist-get (techo-sync-record techo-sync-test-task-a) :intent))
+  (techo-sync-test-bytes "t.org"))
+
+(defun techo-sync-test-milk-three ()
+  "Return Milk's subtree once its revision 2 is written."
+  (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Three litres.\n"))
+
+(ert-deftest techo-sync-test-a-task-s-cut-write-is-acknowledged-by-its-subtree ()
+  "A write into a Task cut before its acknowledgement is decided by its subtree.
+Its sibling edited meanwhile, and the text between them, change the
+file's bytes, not Milk's: recovery acknowledges Milk, which rests on
+revision 2 with its subtree agreed, and Bread's edit stays."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (edited (string-replace "plain text" "plain text, later"
+                                   (string-replace (techo-sync-test-task techo-sync-test-task-b
+                                                                         "Bread")
+                                                   (techo-sync-test-task techo-sync-test-task-b
+                                                                         "Bread" :body "Rye.\n")
+                                                   written))))
+      (should (string-search (techo-sync-test-milk-three) written))
+      (techo-sync-test-write-file "t.org" edited)
+      (techo-sync--recover-intents)
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,pending)
+                   (techo-sync-test-task-agreed techo-sync-test-task-a "t.org")))
+        (should (equal (list revision hash agreed pending
+                             (plist-get (techo-sync-record techo-sync-test-task-a) :intent))
+                       (list 2 subtree subtree nil nil))))
+      (should (equal (techo-sync-test-bytes "t.org") edited)))))
+
+(ert-deftest techo-sync-test-a-task-s-cut-write-is-dropped-when-its-subtree-changed ()
+  "A cut write whose Task's own subtree changed since is not acknowledged.
+The person's edit of Milk stays in the file; the intent is dropped and
+Milk still rests on revision 1, so the edit goes as an edit, on the
+base it was made from, and nothing of it is lost."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (mine (string-replace "Three litres." "Three litres, mine." written)))
+      (techo-sync-test-write-file "t.org" mine)
+      (techo-sync--recover-intents)
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (plist-get record :intent)
+                             (plist-get (plist-get record :base) :revision)
+                             (techo-sync-test-bytes "t.org"))
+                       (list nil 1 mine))))
+      (techo-sync-saved "t.org")
+      (should (equal (list (plist-get (techo-sync-test-request) :url)
+                           (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request))))
+                     (list (techo-sync-test-node-url-of techo-sync-test-task-a) "\"1\""
+                           "Three litres, mine.\n"))))))
+
+(ert-deftest techo-sync-test-a-task-s-cut-write-follows-its-heading-or-is-dropped ()
+  "Recovery finds the Task's heading by its ID, wherever it is in its file.
+Moved below its sibling, its subtree as written: acknowledged.  Cut
+into another Task file, or deleted: not in its file, so the intent is
+dropped, and no byte of either file changes."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (moved (concat "#+title: Errands\n* Notes\nplain text\n"
+                          (techo-sync-test-task techo-sync-test-task-b "Bread")
+                          (techo-sync-test-milk-three))))
+      (techo-sync-test-write-file "t.org" moved)
+      (should (string-search (techo-sync-test-milk-three) written))
+      (techo-sync--recover-intents)
+      (let ((record (techo-sync-record techo-sync-test-task-a))
+            (subtree (techo-sync-test-subtree-hash moved techo-sync-test-task-a)))
+        (should (equal (list (plist-get record :intent)
+                             (plist-get (plist-get record :base) :revision)
+                             (plist-get record :hash) (plist-get record :agreed-hash)
+                             (techo-sync-test-bytes "t.org"))
+                       (list nil 2 subtree subtree moved))))))
+  (dolist (where '(cut deleted))
+    (techo-sync-test-session
+      (techo-sync-test-milk-written-unacknowledged)
+      (techo-sync-test-task-file "u.org")
+      (let ((left (techo-sync-test-two-tasks "")) (there (techo-sync-test-milk-three)))
+        (techo-sync-test-write-file "t.org" left)
+        (when (eq where 'cut) (techo-sync-test-write-file "u.org" there))
+        (techo-sync--recover-intents)
+        (should (equal (list (plist-get (techo-sync-record techo-sync-test-task-a) :intent)
+                             (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :base)
+                                        :revision)
+                             (techo-sync-test-bytes "t.org")
+                             (and (eq where 'cut) (techo-sync-test-bytes "u.org")))
+                       (list nil 1 left (and (eq where 'cut) there))))))))
+
+(ert-deftest techo-sync-test-a-task-s-status-from-the-server-shows-as-its-keyword ()
+  "Rule (a): a Task whose keyword shows the server's status takes the server's.
+DONE from another device: its keyword becomes DONE, its `CLOSED:'
+line, none, is not added; the Task rests agreed on it, and nothing is
+sent.  Reopened there: TODO again."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((done '((status . "DONE") (closed . 1795515226123))))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 nil done))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "Two litres.\n" done))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks
+                      (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                            :body "Two litres.\n"))))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,_)
+                   (techo-sync-test-task-agreed techo-sync-test-task-a "t.org")))
+        (should (equal (list revision hash agreed techo-sync-test-wire)
+                       (list 2 subtree subtree nil))))
+      (techo-sync-test-polled (techo-sync-test-task-item 2 techo-sync-test-task-a 3))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 3 "Milk"
+                                                        "Two litres.\n"))
+      (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-two-tasks))))))
+
+(defun techo-sync-test-milk-done-and-three ()
+  "Return t.org's text with Milk marked DONE here and its body edited."
+  (techo-sync-test-two-tasks (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                                   :body "Three litres.\n")))
+
+(ert-deftest techo-sync-test-a-task-s-status-changed-here-holds-the-server-s-version ()
+  "Rule (b): a keyword showing another status than the server's holds every write.
+Milk marked DONE here with an edit of its body: the edit is sent and
+agreed, its status not (A10).  The server's next version, its status
+TODO, is not written into Milk: its keyword would go over the
+person's, so the file stays byte for byte, and the words say why.
+Put back to TODO and saved, the next poll writes it."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((mine (techo-sync-test-milk-done-and-three)))
+      (techo-sync-test-save mine "t.org")
+      (should-not (assq 'status (alist-get 'props (techo-sync-test-body
+                                                    (techo-sync-test-request)))))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-task-node techo-sync-test-task-a 2 "Milk" nil
+                                                             "Three litres.\n")))
+      (should (equal (plist-get (techo-sync-record techo-sync-test-task-a) :hash)
+                     (plist-get (techo-sync-record techo-sync-test-task-a) :agreed-hash)))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 3))
+      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                           (techo-sync-test-behind :revision techo-sync-test-task-a))
+                     (list mine nil 3)))
+      (should (string-search "is DONE here and TODO on the server"
+                             (techo-sync-test-behind :why techo-sync-test-task-a)))
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                   :body "Three litres.\n"))
+                            "t.org")
+      (should-not techo-sync-test-wire)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 3 "Milk"
+                                                        "Four litres.\n"))
+      (when techo-sync-test-wire
+        (techo-sync-test-reply (techo-sync-test-empty-page 1)))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks
+                      (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                            :body "Four litres.\n")))))))
+
+(ert-deftest techo-sync-test-a-keyword-saved-alone-while-a-write-is-out-is-not-agreed ()
+  "Rule (c): a keyword saved alone while an edit is out: its answer agrees it not.
+Milk's body edit is sent; then its keyword alone, DONE, is saved, which
+sends nothing.  The edit's 200 agrees the bytes it was sent from, not
+the latest ones, whose status the server does not hold: so the latest
+save keeps the status, and the server's next version is held."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((three (techo-sync-test-two-tasks (techo-sync-test-milk-three)))
+          (done (techo-sync-test-milk-done-and-three)))
+      (techo-sync-test-save three "t.org")
+      (techo-sync-test-save done "t.org")
+      (should (equal (length techo-sync-test-wire) 1))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-task-node techo-sync-test-task-a 2 "Milk" nil
+                                                             "Three litres.\n")))
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (plist-get record :hash) (plist-get record :agreed-hash)
+                             (alist-get 'status (plist-get (plist-get record :save) :props)))
+                       (list (techo-sync-test-subtree-hash done techo-sync-test-task-a)
+                             (techo-sync-test-subtree-hash three techo-sync-test-task-a)
+                             "DONE"))))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 3))
+      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire) (list done nil))))))
+
+(ert-deftest techo-sync-test-a-wontdo-task-waits-for-a-keyword-to-show-it ()
+  "A Task WONTDO elsewhere, with no keyword in its file to show it, is held (C7).
+Nothing is written, the words name the fix, and the read is not kept
+as tried: once the file's #+TODO: line has CANCELLED and is saved, the
+next poll reads it again and writes it, CANCELLED."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((bytes (techo-sync-test-bytes "t.org"))
+          (wontdo '((status . "WONTDO") (closed . 1795515226123))))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 nil wontdo))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "Two litres.\n" wontdo))
+      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                           (techo-sync-test-behind :revision techo-sync-test-task-a)
+                           (techo-sync-test-behind :tried techo-sync-test-task-a))
+                     (list bytes nil 2 nil)))
+      (should (string-search "techo-wontdo-keywords"
+                             (techo-sync-test-behind :why techo-sync-test-task-a)))
+      (techo-sync-test-save (concat "#+TODO: TODO | DONE CANCELLED\n" bytes) "t.org")
+      (should-not techo-sync-test-wire)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "Two litres.\n" wontdo))
+      (when techo-sync-test-wire (techo-sync-test-reply (techo-sync-test-empty-page 1)))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (concat "#+TODO: TODO | DONE CANCELLED\n"
+                             (techo-sync-test-two-tasks
+                              (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                    :keyword "CANCELLED"
+                                                    :body "Two litres.\n")))))
+      (should-not (techo-sync-test-behind nil techo-sync-test-task-a)))))
+
+(defconst techo-sync-test-logbook
+  ":LOGBOOK:\nCLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 10:30] =>  0:30\n:END:\n"
+  "A Task's LOGBOOK holding one clock: local-only text.")
+
+(defun techo-sync-test-milk-dated (when body)
+  "Return Milk's subtree with a deadline WHEN repeating weekly, a LOGBOOK, BODY."
+  (techo-sync-test-task techo-sync-test-task-a "Milk"
+                        :planning (format "DEADLINE: <%s +1w>\n" when)
+                        :body (concat techo-sync-test-logbook body)))
+
+(ert-deftest techo-sync-test-a-feed-write-keeps-a-task-s-repeater-and-local-text ()
+  "A new deadline from the server keeps the repeater; a new body keeps the LOGBOOK.
+The other device moved Milk's deadline a week and edited its body:
+the planning line's timestamp takes the date, its repeater kept, and
+the LOGBOOK and its clock stay where they were, never sent."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (let ((props '((status . "TODO") (deadline . "2026-12-04"))))
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-milk-dated "2026-12-04 Fri" "Two litres.\n"))
+                            "t.org")
+      (should (equal (alist-get 'props (techo-sync-test-body (techo-sync-test-request))) props))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk" props
+                                                             "Two litres.\n")))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread"))))
+    (let ((props '((status . "TODO") (deadline . "2026-12-11"))))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 nil props))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "Three litres.\n" props))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks
+                      (techo-sync-test-milk-dated "2026-12-11 Fri" "Three litres.\n"))))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,pending)
+                   (techo-sync-test-task-agreed techo-sync-test-task-a "t.org")))
+        (should (equal (list revision hash agreed pending techo-sync-test-wire)
+                       (list 2 subtree subtree nil nil)))))))
+
+(defun techo-sync-test-milk-of (body &optional when)
+  "Return Milk's subtree holding BODY, with a deadline WHEN when given."
+  (techo-sync-test-task techo-sync-test-task-a "Milk" :body body
+                        :planning (and when (format "DEADLINE: <%s>\n" when))))
+
+(defun techo-sync-test-milk-props (deadline)
+  "Return Milk's props on the server: TODO, with DEADLINE when given."
+  (append '((status . "TODO")) (and deadline (list (cons 'deadline deadline)))))
+
+(defun techo-sync-test-milk-made (body &optional deadline when)
+  "Make t.org, Milk of BODY and DEADLINE, written as WHEN, and Bread; create both."
+  (techo-sync-test-task-file)
+  (techo-sync-test-save (techo-sync-test-two-tasks (techo-sync-test-milk-of body when)) "t.org")
+  (techo-sync-test-reply (techo-sync-test-echoed
+                          201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk"
+                                                         (techo-sync-test-milk-props deadline)
+                                                         body)))
+  (techo-sync-test-reply (techo-sync-test-echoed
+                          201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread"))))
+
+(defun techo-sync-test-milk-met (mine theirs &optional deadline when theirs-deadline)
+  "Save Milk as MINE, its DEADLINE written as WHEN; meet a 412, read the head.
+The head, revision 2, holds THEIRS and THEIRS-DEADLINE."
+  (techo-sync-test-save (techo-sync-test-two-tasks (techo-sync-test-milk-of mine when)) "t.org")
+  (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match") "\"1\""))
+  (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+  (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                               techo-sync-test-task-a))))
+  (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk" theirs
+                                                    (techo-sync-test-milk-props
+                                                     (or theirs-deadline deadline))))
+  (ignore deadline))
+
+(ert-deftest techo-sync-test-a-task-s-412-is-merged-into-its-heading ()
+  "A Task's 412 reads its head and merges it into its subtree; then it goes.
+This device changed Milk's last line; the other device its first line,
+its deadline and its status, DONE.  The merge is written into Milk's
+heading alone, Bread byte for byte: both lines, the head's deadline,
+and the head's status as its keyword, no status step being ours.  It
+goes as a new request on the head.  Its undo puts back Milk's body and
+dates as they were before the merge, its keyword the server's, and
+nothing else, the text between the Tasks edited since kept, and leaves
+it in review."
+  (techo-sync-test-session
+    (techo-sync-test-milk-made "first\nsecond\nthird\n")
+    (let* ((done '((status . "DONE") (closed . 1795515226123) (deadline . "2026-12-06")))
+           (undone (techo-sync-test-two-tasks
+                    (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                          :body "first\nsecond\nthird, mine\n")))
+           (merged (techo-sync-test-two-tasks
+                    (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                          :planning "DEADLINE: <2026-12-06 Sun>\n"
+                                          :body "first, theirs\nsecond\nthird, mine\n"))))
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-milk-of "first\nsecond\nthird, mine\n"))
+                            "t.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "first, theirs\nsecond\nthird\n" done))
+      (should (equal (techo-sync-test-bytes "t.org") merged))
+      (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                           (alist-get 'props (techo-sync-test-body (techo-sync-test-request))))
+                     (list "\"2\"" "first, theirs\nsecond\nthird, mine\n" nil)))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-task-node
+                                   techo-sync-test-task-a 3 "Milk" done
+                                   "first, theirs\nsecond\nthird, mine\n")))
+      ;; Bread edited since the merge, in its own subtree: the undo keeps it.
+      (techo-sync-test-write-file "t.org" (string-replace "plain text" "plain text, later"
+                                                          (techo-sync-test-bytes "t.org")))
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect
+            (progn (search-forward "Milk")
+                   (techo-sync-undo-merge "t.org" (point)))
+          (kill-buffer)))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (string-replace "plain text" "plain text, later" undone)))
+      (should (eq (plist-get (techo-sync-review-of (techo-sync-record techo-sync-test-task-a)) :kind)
+                  'undone))
+      (should-not techo-sync-test-wire))))
+
+(ert-deftest techo-sync-test-a-task-s-merge-waits-for-a-status-changed-here ()
+  "Rule (b) after a 412: the merge is not written over a keyword changed here.
+Milk marked DONE with an edit of its last line; the other device edited
+its first.  The merge would show the head's status, TODO, over the
+person's DONE: it waits, the file byte for byte, nothing sent, the
+words saying why.  The keyword put back and saved, it is written."
+  (techo-sync-test-session
+    (techo-sync-test-milk-made "first\nsecond\nthird\n")
+    (let ((mine (techo-sync-test-two-tasks
+                 (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                       :body "first\nsecond\nthird, mine\n"))))
+      (techo-sync-test-save mine "t.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "first, theirs\nsecond\nthird\n"))
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                             (plist-get record :state))
+                       (list mine nil 'merging)))
+        (should (string-search "is DONE here and TODO on the server"
+                               (plist-get record :apply-held))))
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-milk-of "first\nsecond\nthird, mine\n"))
+                            "t.org")
+      (techo-sync--apply-due)
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks
+                      (techo-sync-test-milk-of "first, theirs\nsecond\nthird, mine\n")))))))
+
+(ert-deftest techo-sync-test-a-task-s-deadline-changed-on-both-sides-is-reviewed ()
+  "Both devices changed Milk's deadline: a review `deadline', nothing written.
+Keeping the file sends this device's deadline on the head; taking the
+server's, with a prefix, writes the head's into Milk's planning line alone, and
+sends nothing."
+  (dolist (theirs '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-milk-made "Two litres.\n" "2026-12-04" "2026-12-04 Fri")
+      (let ((mine (techo-sync-test-two-tasks (techo-sync-test-milk-of "Two litres.\n"
+                                                                      "2026-12-05 Sat"))))
+        (techo-sync-test-milk-met "Two litres.\n" "Two litres.\n" "2026-12-05" "2026-12-05 Sat"
+                                  "2026-12-06")
+        (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                             (plist-get (techo-sync-review-of
+                                         (techo-sync-record techo-sync-test-task-a))
+                                        :kind))
+                       (list mine nil 'deadline)))
+        (with-current-buffer (find-file-noselect "t.org")
+          (unwind-protect
+              (progn (search-forward "Milk")
+                     (techo-sync-resolve "t.org" theirs (point)))
+            (kill-buffer)))
+        (if theirs
+            (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire)
+                           (list (techo-sync-test-two-tasks
+                                  (techo-sync-test-milk-of "Two litres.\n" "2026-12-06 Sun"))
+                                 nil)))
+          (should (equal (list (techo-sync-test-bytes "t.org")
+                               (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                               (alist-get 'props (techo-sync-test-body (techo-sync-test-request))))
+                         (list mine "\"2\"" '((deadline . "2026-12-05"))))))))))
+
+(ert-deftest techo-sync-test-an-unknown-task-in-the-feed-writes-nothing ()
+  "A Task made on another device, which no record here knows, is not written.
+A later build appends it to the capture file: its item is passed over
+as any unknown node's, nothing read or written, and the cursor moves."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((bytes (techo-sync-test-bytes "t.org"))
+          (other "019ae000-0000-7000-8000-00000000000c"))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 other 1 "Eggs"))
+      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                           (techo-sync-record other) (techo-sync-field :seq))
+                     (list bytes nil nil 1))))))
+
+(ert-deftest techo-sync-test-a-task-trashed-elsewhere-stays-held-in-place ()
+  "A Task trashed on another device stays in its file, held and listed (C5).
+Its edit saved since is kept and not sent; the file is never moved,
+and the other Task still takes the server's versions."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-polled
+     (techo-sync-test-item 1 techo-sync-test-task-a 2 "trash"
+                           '((kind . "task") (state . "trashed") (snapshot . 1)
+                             (title . "Milk") (props . ((status . "TODO"))))))
+    ;; A poll runs the moves owed: none for a Task.
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (should-not (file-exists-p "t.org_trash"))
+    (let ((mine (techo-sync-test-two-tasks (techo-sync-test-milk-three))))
+      (techo-sync-test-save mine "t.org")
+      (should (equal (list techo-sync-test-wire (file-exists-p "t.org_trash")
+                           (techo-sync-held (techo-sync-record techo-sync-test-task-a)))
+                     '(nil nil held)))
+      (techo-sync-test-polled (techo-sync-test-task-item 2 techo-sync-test-task-b 2 "Rye bread"))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                   techo-sync-test-task-b))))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-b 2 "Rye bread" ""))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks (techo-sync-test-milk-three)
+                                                (techo-sync-test-task techo-sync-test-task-b
+                                                                      "Rye bread"))))
+      (should (equal (mapcar (lambda (entry) (list (nth 0 entry) (nth 3 entry)))
+                             (techo-sync--missing-now))
+                     (list (list techo-sync-test-task-a 'trashed)))))))
+
+(ert-deftest techo-sync-test-a-task-file-s-buffer-takes-or-holds-the-server-s-version ()
+  "An open Task file takes the server's version, or with unsaved edits holds all.
+Narrowed to Bread, unmodified, the buffer takes Milk's version: the
+narrowing, point and the buffer's state are kept, and it is marked
+saved.  With unsaved edits, every Task in it is held, each item
+behind, the file and the buffer byte for byte (A3)."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((buffer (techo-sync-test-seeded "t.org")) (start nil) (point nil))
+      (unwind-protect
+          (progn
+            (with-current-buffer buffer
+              (setq start (techo-sync-test-narrowed-to "Bread"))
+              (goto-char (point-max))
+              (setq point (point)))
+            (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+            (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                              "Three litres.\n"))
+            (let ((text (techo-sync-test-two-tasks (techo-sync-test-milk-three))))
+              (should (equal (techo-sync-test-bytes "t.org") text))
+              (with-current-buffer buffer
+                (should (equal (list (save-restriction (widen) (buffer-string))
+                                     (buffer-substring-no-properties (point-min) (point-max))
+                                     (- (point) (point-min)) (buffer-modified-p))
+                               (list text
+                                     (techo-sync-test-task techo-sync-test-task-b "Bread")
+                                     (- point start) nil))))))
+        (techo-sync-test-kill buffer)))
+    (let ((buffer (find-file-noselect "t.org")) (bytes (techo-sync-test-bytes "t.org")))
+      (unwind-protect
+          (progn
+            (with-current-buffer buffer
+              (goto-char (point-max))
+              (insert "* An unsaved heading\n"))
+            (techo-sync-test-polled (techo-sync-test-task-item 2 techo-sync-test-task-a 3)
+                                    (techo-sync-test-task-item 3 techo-sync-test-task-b 2 "Bread"))
+            (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                                 (techo-sync-test-behind :revision techo-sync-test-task-a)
+                                 (techo-sync-test-behind :revision techo-sync-test-task-b)
+                                 (with-current-buffer buffer
+                                   (string-suffix-p "* An unsaved heading\n" (buffer-string))))
+                           (list bytes nil 3 2 t))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-task-s-own-edit-holds-the-server-s-version ()
+  "A Task whose own subtree is not its agreed one takes no version of the server's.
+Milk edited on disk and not saved here: the feed's version of it is
+not written, Milk's edit byte for byte, and the words say to save it,
+which merges; its sibling's own version is still written."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((mine (techo-sync-test-two-tasks
+                 (techo-sync-test-milk-of "Two litres, mine.\n"))))
+      (techo-sync-test-write-file "t.org" mine)
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2)
+                              (techo-sync-test-task-item 2 techo-sync-test-task-b 2 "Bread"))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                   techo-sync-test-task-b))))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-b 2 "Bread"
+                                                        "Rye.\n"))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks
+                      (techo-sync-test-milk-of "Two litres, mine.\n")
+                      (techo-sync-test-task techo-sync-test-task-b "Bread" :body "Rye.\n"))))
+      (should (string-search "changed on disk since its last agreement"
+                             (techo-sync-test-behind :why techo-sync-test-task-a))))))
+
+(ert-deftest techo-sync-test-a-task-held-by-a-mark-takes-no-write ()
+  "Each mark that holds a Task holds a write into it: its file byte for byte.
+Gone from its file, its ID edited, read otherwise for its context, its
+ID in two files: the server's version of it is not written."
+  (dolist (mark (list '(:missing t) '(:held-context (:todo ("TODO")))
+                      (list :id-changed "019ae000-0000-7000-8000-00000000000c")
+                      '(:conflict "u.org")))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (let ((bytes (techo-sync-test-bytes "t.org")))
+        ;; The copy the mark names holds the ID (decision J9).
+        (when (eq (car mark) :conflict)
+          (techo-sync-test-task-file "u.org")
+          (techo-sync-test-write-file "u.org" (techo-sync-test-milk-three))
+          (setq mark (list :conflict (file-truename "u.org"))))
+        (techo-store-put-record techo-sync--store techo-sync-test-task-a
+                                (append (techo-sync-record techo-sync-test-task-a) mark))
+        (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+        (when (techo-sync-test-urls)
+          (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                            "Three litres.\n")))
+        (should (equal (list (car mark) (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                             (techo-sync-test-behind :revision techo-sync-test-task-a))
+                       (list (car mark) bytes nil 2)))))))
+
+(ert-deftest techo-sync-test-a-task-s-subtree-from-a-stale-read-is-refused ()
+  "A subtree made from one read is put back only over the bytes it was made from.
+Made from t.org as it was, then spliced into t.org with Milk edited
+since: refused, `changed-underneath', so a stale read never goes over
+the person's edit.  With Bread edited since instead, it goes in, and
+Bread's edit stays."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let* ((record (techo-sync-record techo-sync-test-task-a))
+           (was (techo-sync-test-two-tasks))
+           (value (techo-note-normal (list :id techo-sync-test-task-a :kind "task" :title "Milk"
+                                           :body "Three litres.\n" :content-type "text/org"
+                                           :tags [] :props '((status . "TODO")))))
+           (made (techo-sync--heading-inject record was value))
+           (mine (techo-sync-test-two-tasks (techo-sync-test-milk-of "Two litres, mine.\n")))
+           (bread (techo-sync-test-two-tasks nil (techo-sync-test-task techo-sync-test-task-b
+                                                                       "Bread" :body "Rye.\n"))))
+      (should (equal (plist-get (techo-sync--heading-splice record mine made) :refused)
+                     'changed-underneath))
+      (should (equal (techo-sync--heading-splice record bread made)
+                     (list :text (techo-sync-test-two-tasks
+                                  (techo-sync-test-milk-three)
+                                  (techo-sync-test-task techo-sync-test-task-b "Bread"
+                                                        :body "Rye.\n"))))))))
+
+(ert-deftest techo-sync-test-each-task-of-a-file-settles-on-its-own ()
+  "After the feed starts again each Task is read and settled by its own subtree.
+Milk's read shows a newer revision: written into Milk's heading alone,
+and settled.  Bread, edited on disk since its agreement, reads a newer
+one too: settled, and held behind as a feed item is, nothing written,
+its edit byte for byte."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (dolist (id (list techo-sync-test-task-a techo-sync-test-task-b))
+      (techo-store-put-record techo-sync--store id (plist-put (techo-sync-record id) :settle t)))
+    (let ((bread (techo-sync-test-task techo-sync-test-task-b "Bread" :body "Mine.\n")))
+      (techo-sync-test-write-file "t.org" (techo-sync-test-two-tasks nil bread))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                         "Three litres.\n")))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-task-read techo-sync-test-task-b 2 "Bread"
+                                                         "Theirs.\n")))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks (techo-sync-test-milk-three) bread)))
+      (let ((milk (techo-sync-record techo-sync-test-task-a))
+            (other (techo-sync-record techo-sync-test-task-b)))
+        (should (equal (list (plist-get milk :settle)
+                             (plist-get (plist-get milk :base) :revision)
+                             (plist-get other :settle)
+                             (plist-get (plist-get other :behind) :revision))
+                       '(nil 2 nil 2)))
+        (should (string-search "changed on disk"
+                               (plist-get (plist-get other :behind) :why)))))))
+
+(ert-deftest techo-sync-test-local-text-in-a-task-s-way-is-its-own ()
+  "Local text stands in a Task's way only when its own subtree holds it.
+A refusal of the text that would not read back is put down to local
+text, and read again at each poll, for Bread, whose LOGBOOK is its
+own; never for Milk, its sibling, whose subtree holds none."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((text (techo-sync-test-two-tasks
+                 nil (techo-sync-test-task techo-sync-test-task-b "Bread"
+                                           :body techo-sync-test-logbook)))
+          (refusal '(:refused unrepresentable :detail :changed)))
+      (should (equal (list (techo-sync--local-in-the-way-p
+                            (techo-sync-record techo-sync-test-task-a) refusal text)
+                           (techo-sync--local-in-the-way-p
+                            (techo-sync-record techo-sync-test-task-b) refusal text))
+                     '(nil t))))))
+
+(ert-deftest techo-sync-test-the-words-of-a-task-written-into ()
+  "The sentences of the writes into a Task held or reviewed, whole (slice M3c5).
+Other specs assert only why each is said."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let* ((milk (thread-first (copy-sequence (techo-sync-record techo-sync-test-task-a))
+                               (plist-put :head (techo-sync--node
+                                                 (techo-sync-test-node techo-sync-test-task-a 2)))))
+           (done (plist-put (copy-sequence (plist-get milk :save)) :props '((status . "DONE"))))
+           (wontdo (list :props '((status . "WONTDO"))))
+           (gone nil) (twice nil))
+      (techo-sync-test-write-file "t.org" (techo-sync-test-two-tasks ""))
+      (setq gone (techo-sync--heading-gone-words milk))
+      (techo-sync-test-write-file "t.org" (concat (techo-sync-test-two-tasks)
+                                                  (techo-sync-test-milk-three)))
+      (setq twice (techo-sync--heading-gone-words milk))
+      (should (equal
+               (list (techo-sync--status-write-words milk done) gone twice
+                     (techo-sync--keyword-words '(:refused no-wontdo-keyword) wontdo)
+                     (techo-sync--keyword-words '(:refused no-done-keyword)
+                                                '(:props ((status . "DONE"))))
+                     (techo-sync--keyword-words '(:refused no-todo-keyword) nil)
+                     (techo-sync--conflict-words milk '(:reason deadline))
+                     (techo-sync--conflict-words milk '(:reason scheduled)))
+               (list
+                "t.org: Milk is DONE here and TODO on the server: this build sends no change of \
+a Task's status, and the server's version is not written over it, so it waits.  Put the \
+keyword back to one that shows TODO and save, and the server's version is written"
+                "t.org: Milk is no longer in t.org, so the server's version is not written into \
+it: put its heading back and save, or forget it"
+                "t.org holds the ID of t.org: Milk twice, so the server's version is written into \
+neither: remove the copy or give it a new ID, and save"
+                "it is WONTDO on the server, and its file has no keyword to show that: add \
+CANCELLED, one of techo-wontdo-keywords, as a new done keyword after the bar in its #+TODO: line; \
+save the file with it, which reads its Tasks again, and the next poll writes it"
+                "it is DONE on the server, and its file has no keyword to show that: add a new done \
+keyword, one not among techo-wontdo-keywords such as DONE, after the bar in its #+TODO: line; save \
+the file with it, which reads its Tasks again, and the next poll writes it"
+                "it is TODO on the server, and its file has no keyword to show that: add a keyword \
+before the bar in its #+TODO: line; save the file with it, which reads its Tasks again, and the \
+next poll writes it"
+                "t.org: Milk and the server's revision 2 both changed the deadline of revision 1; \
+nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it on top of the \
+server's version; C-u M-x techo-sync-resolve takes the server's version into the file"
+                "t.org: Milk and the server's revision 2 both changed the scheduled time of \
+revision 1; nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it on top \
+of the server's version; C-u M-x techo-sync-resolve takes the server's version into the file"))))))
+
+;;;; The review of slice M3c5: a file's context, a status both sides set
+
+(defconst techo-sync-test-logged-done
+  ":LOGBOOK:\n- State \"DONE\"       from \"TODO\"       [2026-12-01 Tue 10:00]\n:END:\n"
+  "A LOGBOOK holding the state note Org logs when a Task is marked DONE.")
+
+(defconst techo-sync-test-logged-back
+  (concat ":LOGBOOK:\n- State \"TODO\"       from \"DONE\"       [2026-12-01 Tue 10:05]\n"
+          "- State \"DONE\"       from \"TODO\"       [2026-12-01 Tue 10:00]\n:END:\n")
+  "The LOGBOOK once the Task is put back to TODO: Org logs that too.")
+
+(defconst techo-sync-test-log-setting "#+PROPERTY: LOG_INTO_DRAWER MYLOG\n"
+  "A file's setting that makes the drawer MYLOG local text.")
+
+(defconst techo-sync-test-mylog
+  ":MYLOG:\n- Note taken on [2026-12-01 Tue 10:00] \\\\\n  my own note\n:END:\n"
+  "A Task's drawer of the person's logged notes, local text under the setting.")
+
+(defun techo-sync-test-answer-wire (read &optional seq)
+  "Answer every request on the wire: a node read with READ, a page empty at SEQ.
+SEQ is the stored seq by default.  Return the URLs answered."
+  (let ((urls nil))
+    (while techo-sync-test-wire
+      (let ((url (plist-get (techo-sync-test-request) :url)))
+        (push url urls)
+        (techo-sync-test-reply
+         (if (string-search "/v1/changes" url)
+             (techo-sync-test-empty-page (or seq (techo-sync-field :seq)))
+           read))))
+    (nreverse urls)))
+
+(defun techo-sync-test-milk-as (keyword body)
+  "Return t.org with Milk of KEYWORD and BODY, Bread as made."
+  (techo-sync-test-two-tasks
+   (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword keyword :body body)))
+
+(defun techo-sync-test-with-log-setting (body)
+  "Return t.org naming MYLOG a log drawer, Milk's body BODY after its MYLOG drawer."
+  (string-replace "#+title: Errands\n" (concat "#+title: Errands\n" techo-sync-test-log-setting)
+                  (techo-sync-test-two-tasks
+                   (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                         :body (concat techo-sync-test-mylog body)))))
+
+(defun techo-sync-test-logged-milk-made (body)
+  "Make t.org with the log setting, Milk's BODY after its log; create both Tasks."
+  (techo-sync-test-task-file)
+  (techo-sync-test-save (techo-sync-test-with-log-setting body) "t.org")
+  (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request))) body))
+  (techo-sync-test-reply (techo-sync-test-echoed
+                          201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk" nil body)))
+  (techo-sync-test-reply (techo-sync-test-echoed
+                          201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread")))
+  (should-not techo-sync-test-wire))
+
+(ert-deftest techo-sync-test-a-context-changed-on-disk-holds-a-feed-write ()
+  "The #+TODO: line changed by another program: Milk now reads otherwise.
+Under `#+TODO: NEXT | DONE' the word TODO is no keyword, so Milk's
+title reads \"TODO Milk\".  Its subtree's bytes are the agreed ones, so
+only the context says so: the feed write is held, for the context."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((moved (string-replace "#+title: Errands\n" "#+title: Errands\n#+TODO: NEXT | DONE\n"
+                                 (techo-sync-test-two-tasks))))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+      (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                              "Three litres.\n"))
+      (should (equal (techo-sync-test-bytes "t.org") moved))
+      (should (string-search "TODO keywords or drawer settings"
+                             (techo-sync-test-behind :why techo-sync-test-task-a))))))
+
+(ert-deftest techo-sync-test-a-log-drawer-setting-gone-on-disk-keeps-the-log ()
+  "The file's LOG_INTO_DRAWER line removed by another program; Milk's log stays.
+Milk's :MYLOG: drawer was local text, never sent, while the file named
+it.  Its subtree's bytes are the agreed ones; a feed write would drop
+the person's log, which now reads as body: it is held."
+  (techo-sync-test-session
+    (techo-sync-test-logged-milk-made "Two litres.\n")
+    (techo-sync-test-write-file "t.org" (string-replace techo-sync-test-log-setting ""
+                                                        (techo-sync-test-with-log-setting
+                                                         "Two litres.\n")))
+    (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+    (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                            "Three litres.\n"))
+    (should (string-search "my own note" (techo-sync-test-bytes "t.org")))
+    (should-not (string-search "Three litres." (techo-sync-test-bytes "t.org")))))
+
+(ert-deftest techo-sync-test-a-log-drawer-setting-gone-on-disk-is-not-merged-or-sent ()
+  "The setting goes while Milk's edit meets a 412: nothing is merged or sent.
+Read by the file's context now, Milk's :MYLOG: log is body: merged,
+written and sent, the person's local log would reach the server as
+text they typed.  The merge waits, for the context, the file byte for
+byte."
+  (techo-sync-test-session
+    (techo-sync-test-logged-milk-made "first\nsecond\nthird\n")
+    (techo-sync-test-save (techo-sync-test-with-log-setting "first, mine\nsecond\nthird\n")
+                          "t.org")
+    (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                   "first, mine\nsecond\nthird\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (let ((gone (string-replace techo-sync-test-log-setting ""
+                                (techo-sync-test-with-log-setting "first, mine\nsecond\nthird\n"))))
+      (techo-sync-test-write-file "t.org" gone)
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "first\nsecond\nthird, theirs\n"))
+      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire)
+                     (list gone nil)))
+      (should (string-search "TODO keywords or drawer settings"
+                             (plist-get (techo-sync-record techo-sync-test-task-a)
+                                        :apply-held))))))
+
+(defun techo-sync-test-milk-in-review ()
+  "Put Milk in a review `prose' on revision 2, with a merge to undo."
+  (let ((milk (techo-sync-record techo-sync-test-task-a)))
+    (techo-store-put-record
+     techo-sync--store techo-sync-test-task-a
+     (thread-first (copy-sequence milk)
+                   (plist-put :review (list :kind 'prose :reason 'prose
+                                            :node (thread-first
+                                                    (copy-sequence (plist-get milk :base))
+                                                    (plist-put :body "Theirs.\n")
+                                                    (plist-put :revision 2))
+                                            :mark techo-sync-test-m0 :words "both changed"))
+                   (plist-put :merge (list :merged (plist-get milk :save)
+                                           :local (plist-get milk :save)))))))
+
+(ert-deftest techo-sync-test-a-context-changed-on-disk-holds-every-way-in-and-out ()
+  "Under a context its record was not saved under, nothing goes into a Task or out.
+The file's #+TODO: line, set by another program, makes TODO no keyword:
+Milk's title would read \"TODO Milk\".  Resolve keeping the file sends
+nothing; taking the server's writes nothing; nor does an undo, nor the
+settle read's take.  The file byte for byte throughout, each refusal
+saying it is the context."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-milk-in-review)
+    (let ((moved (concat "#+TODO: NEXT | DONE\n" (techo-sync-test-two-tasks)))
+          (after-save-hook nil))
+      (techo-sync-test-write-file "t.org" moved)
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect
+            (progn
+              (search-forward "Milk")
+              (dolist (theirs '(nil t))
+                (setq techo-sync-log nil)
+                (techo-sync-resolve "t.org" theirs (point))
+                (should (techo-sync-test-logged "cannot be resolved: .*TODO keywords or drawer")))
+              ;; Resolved elsewhere, the merge still kept: its undo.
+              (techo-store-put-record techo-sync--store techo-sync-test-task-a
+                                      (plist-put (techo-sync-record techo-sync-test-task-a)
+                                                 :review nil))
+              (setq techo-sync-log nil)
+              (techo-sync-undo-merge "t.org" (point))
+              (should (techo-sync-test-logged "cannot be undone now: .*TODO keywords or drawer")))
+          (kill-buffer)))
+      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire) (list moved nil)))
+      ;; The settle's take: the review gone, the Note read again.
+      (techo-store-put-record techo-sync--store techo-sync-test-task-a
+                              (thread-first (techo-sync-record techo-sync-test-task-a)
+                                            (plist-put :review nil) (plist-put :merge nil)
+                                            (plist-put :settle t)))
+      (techo-sync-poll)
+      (techo-sync-test-answer-wire (techo-sync-test-marked
+                                    techo-sync-test-m0
+                                    (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                               "Three litres.\n")))
+      (should (equal (techo-sync-test-bytes "t.org") moved))
+      (should (string-search "TODO keywords or drawer settings"
+                             (techo-sync-test-behind :why techo-sync-test-task-a))))))
+
+(ert-deftest techo-sync-test-a-cut-write-waits-for-its-task-s-context ()
+  "A write cut before its acknowledgement, the file's context changed since: kept.
+Acknowledged, Milk's text would be agreed as it reads under a context
+its record was not saved under.  The intent waits, in the context's
+words; with the line back, it is acknowledged."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (moved (concat "#+TODO: NEXT | DONE\n" written)))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync--recover-intents)
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (and (plist-get record :intent) t)
+                             (plist-get (plist-get record :base) :revision))
+                       '(t 1)))
+        (should (string-search "was not finished" (plist-get (plist-get record :intent) :held))))
+      (techo-sync-test-write-file "t.org" written)
+      (techo-sync--recover-intents)
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (plist-get record :intent)
+                             (plist-get (plist-get record :base) :revision))
+                       '(nil 2)))))))
+
+(ert-deftest techo-sync-test-a-refused-move-waits-for-its-task-s-context ()
+  "A Task's refused move, its file's context changed since: no cancel, no retry.
+Cancel would write its parent line, retry send its move, from a read
+under a context its record was not saved under: each refuses, saying
+so, and nothing is written or sent."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Two litres.\n"
+                                                 :parent techo-sync-test-parent))
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (let ((moved (concat "#+TODO: NEXT | DONE\n" (techo-sync-test-bytes "t.org"))))
+      (techo-sync-test-write-file "t.org" moved)
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect
+            (progn (search-forward "Milk")
+                   (setq techo-sync-log nil)
+                   (techo-sync-cancel "t.org" (point))
+                   (should (techo-sync-test-logged "was not cancelled: .*TODO keywords or drawer"))
+                   (setq techo-sync-log nil)
+                   (techo-sync-retry "t.org" (point))
+                   (should (techo-sync-test-logged "cannot be retried: .*TODO keywords or drawer")))
+          (kill-buffer)))
+      (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                           (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :move)
+                                      :state))
+                     (list moved nil 'refused))))))
+
+(ert-deftest techo-sync-test-a-keyword-put-back-with-its-log-takes-the-server-s-version ()
+  "Marked DONE and put back to TODO as `org-todo' does, state changes logged.
+The held write's words say to put the keyword back to TODO and save;
+Org's state notes are local text, so the file then shows exactly what
+the server holds: those bytes are agreed, and the next poll writes the
+server's version, the log kept in place."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (techo-sync-test-milk-as "DONE" (concat techo-sync-test-logged-done
+                                                                  "Two litres.\n"))
+                          "t.org")
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+    (should (string-search "is DONE here and TODO on the server"
+                           (techo-sync-test-behind :why techo-sync-test-task-a)))
+    (techo-sync-test-save (techo-sync-test-milk-as "TODO" (concat techo-sync-test-logged-back
+                                                                  "Two litres.\n"))
+                          "t.org")
+    (should-not techo-sync-test-wire)
+    (let ((record (techo-sync-record techo-sync-test-task-a)))
+      (should (equal (plist-get record :hash) (plist-get record :agreed-hash))))
+    (techo-sync-poll)
+    (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                            "Three litres.\n"))
+    (should (equal (techo-sync-test-bytes "t.org")
+                   (techo-sync-test-milk-as "TODO" (concat techo-sync-test-logged-back
+                                                           "Three litres.\n"))))))
+
+(ert-deftest techo-sync-test-a-task-s-save-agrees-again-only-as-the-server-holds-it ()
+  "A Task's save agrees its bytes, the old ones not agreed, only as the server's.
+Its value is the agreement in every field a write sends: agreed.  One
+field else, each in turn, body, title, tags, parent, deadline,
+scheduled or status: not agreed this way.  Milk at rest, its bytes
+before the save not the agreed ones."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let* ((record (plist-put (copy-sequence (techo-sync-record techo-sync-test-task-a))
+                              :hash "not the agreed bytes"))
+           (agreed (plist-get record :agreed))
+           (with (lambda (key value) (plist-put (copy-sequence agreed) key value)))
+           (props (lambda (&rest more) (funcall with :props (append '((status . "TODO")) more)))))
+      (should (techo-sync--local-save-p record agreed))
+      (dolist (case (list (list 'body (funcall with :body "Three litres.\n"))
+                          (list 'title (funcall with :title "Oat milk"))
+                          (list 'tags (funcall with :tags ["shop"]))
+                          (list 'parent (techo-sync--with-parent agreed techo-sync-test-parent))
+                          (list 'deadline (funcall props '(deadline . "2026-12-04")))
+                          (list 'scheduled (funcall props '(scheduled . "2026-12-04")))
+                          (list 'status (funcall with :props '((status . "DONE"))))))
+        (should (equal (list (car case) (techo-sync--local-save-p record (cadr case)))
+                       (list (car case) nil)))))))
+
+(ert-deftest techo-sync-test-a-status-both-sides-set-holds-no-write ()
+  "Marked DONE here and DONE on the server: the keyword shows the server's status.
+Writing the server's version changes no keyword: it is written, and
+Milk then rests on it, its status no longer a change of its own."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((done '((status . "DONE") (closed . 1795515226123))))
+      (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org")
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 nil done))
+      (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                              "Three litres.\n" done))
+      (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-milk-as "DONE" "Three litres.\n")))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,_)
+                   (techo-sync-test-task-agreed techo-sync-test-task-a "t.org")))
+        (should (equal (list revision hash agreed (techo-sync--server-status
+                                                   (techo-sync-record techo-sync-test-task-a)))
+                       (list 2 subtree subtree "DONE")))))))
+
+(ert-deftest techo-sync-test-a-status-both-sides-set-writes-over-no-edit ()
+  "DONE here and on the server, and Milk's body edited on disk, not saved here.
+The keyword is the only change both sides made; the body edit is the
+person's alone: the server's version is not written over it."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((done '((status . "DONE") (closed . 1795515226123)))
+          (mine (techo-sync-test-milk-as "DONE" "Two litres, mine.\n")))
+      (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org")
+      (techo-sync-test-write-file "t.org" mine)
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 nil done))
+      (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                              "Three litres.\n" done))
+      (should (equal (techo-sync-test-bytes "t.org") mine))
+      (should (string-search "changed on disk"
+                             (techo-sync-test-behind :why techo-sync-test-task-a))))))
+
+(ert-deftest techo-sync-test-a-status-both-sides-set-lets-the-merge-go ()
+  "DONE here and DONE on the server, then the person edits Milk's body.
+The edit meets a 412, and the head, DONE, is merged: its keyword shows
+the person's DONE already, so the merge is written and goes."
+  (techo-sync-test-session
+    (techo-sync-test-milk-made "first\nsecond\nthird\n")
+    (let ((done '((status . "DONE") (closed . 1795515226123))))
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                                   :body "first\nsecond\nthird\n"))
+                            "t.org")
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                                   :body "first\nsecond\nthird, mine\n"))
+                            "t.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "first, theirs\nsecond\nthird\n" done))
+      (should-not (plist-get (techo-sync-record techo-sync-test-task-a) :apply-held))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks
+                      (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                            :body "first, theirs\nsecond\nthird, mine\n"))))
+      (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                     "first, theirs\nsecond\nthird, mine\n")))))
+
+(ert-deftest techo-sync-test-a-status-both-sides-set-is-taken-from-a-review-or-a-settle ()
+  "DONE here, and in the version a review or a settle read takes: written.
+Taking the server's version from a review writes no keyword over the
+person's; nor does the settle read's take.  Each is written."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((done '((status . "DONE") (closed . 1795515226123)))
+          (after-save-hook nil))
+      (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org")
+      (let ((milk (techo-sync-record techo-sync-test-task-a)))
+        (techo-store-put-record
+         techo-sync--store techo-sync-test-task-a
+         (plist-put (copy-sequence milk) :review
+                    (list :kind 'prose :reason 'prose
+                          :node (thread-first (copy-sequence (plist-get milk :base))
+                                              (plist-put :body "Theirs.\n")
+                                              (plist-put :props done)
+                                              (plist-put :revision 2))
+                          :mark techo-sync-test-m0 :words "both changed"))))
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect (progn (search-forward "Milk")
+                               (techo-sync-resolve "t.org" t (point)))
+          (kill-buffer)))
+      (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-milk-as "DONE" "Theirs.\n"))))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (let ((done '((status . "DONE") (closed . 1795515226123))))
+        (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org")
+        (techo-store-put-record techo-sync--store techo-sync-test-task-a
+                                (plist-put (techo-sync-record techo-sync-test-task-a) :settle t))
+        (techo-sync-poll)
+        (techo-sync-test-answer-wire (techo-sync-test-marked
+                                      techo-sync-test-m0
+                                      (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                                 "Theirs.\n" done)))
+        (should (equal (techo-sync-test-bytes "t.org")
+                       (techo-sync-test-milk-as "DONE" "Theirs.\n")))))))
+
+(ert-deftest techo-sync-test-a-clock-in-a-merged-done-task-keeps-its-undo ()
+  "A merge made Milk DONE, with no CLOSED: line; the person clocks in and saves.
+A LOGBOOK is local text: the save leaves the merge's projection as it
+was, the save's own time for `closed' no change of Milk's, so the
+merge can still be undone, as a Note's can (M3c1's review)."
+  (techo-sync-test-session
+    (techo-sync-test-milk-made "first\nsecond\nthird\n")
+    (let* ((done '((status . "DONE") (closed . 1795515226123) (deadline . "2026-12-06")))
+           (merged-milk (lambda (body)
+                          (techo-sync-test-two-tasks
+                           (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                                 :planning "DEADLINE: <2026-12-06 Sun>\n"
+                                                 :body body))))
+           (merged (funcall merged-milk "first, theirs\nsecond\nthird, mine\n"))
+           (clocked (funcall merged-milk (concat techo-sync-test-logbook
+                                                 "first, theirs\nsecond\nthird, mine\n"))))
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-milk-of "first\nsecond\nthird, mine\n"))
+                            "t.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "first, theirs\nsecond\nthird\n" done))
+      (should (equal (techo-sync-test-bytes "t.org") merged))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-task-node
+                                   techo-sync-test-task-a 3 "Milk" done
+                                   "first, theirs\nsecond\nthird, mine\n")))
+      (techo-sync-test-save clocked "t.org")
+      (should-not techo-sync-test-wire)
+      (should (plist-get (techo-sync-record techo-sync-test-task-a) :merge)))))
+
+;;;; The second review of slice M3c5: a pending write, the catch-up, a context that reads the same
+
+(defun techo-sync-test-milk-requests ()
+  "Return the requests of Milk on the wire, as JSON bodies (nil for none)."
+  (mapcar (lambda (e) (and (plist-get (car e) :body) (techo-sync-test-body (car e))))
+          (seq-filter (lambda (e) (equal (plist-get (car e) :url)
+                                         (techo-sync-test-node-url-of techo-sync-test-task-a)))
+                      techo-sync-test-wire)))
+
+(defconst techo-sync-test-todo-no-keyword "#+TODO: NEXT | DONE\n"
+  "A #+TODO: line under which the word TODO is no keyword: Milk reads otherwise.")
+
+(defconst techo-sync-test-todo-and-next "#+TODO: TODO NEXT | DONE\n"
+  "A #+TODO: line that moves a file's context, and reads Milk as it was.")
+
+(ert-deftest techo-sync-test-a-save-while-a-cut-write-waits-for-its-context-sends-nothing ()
+  "A cut write held for the context; the person saves the file, no Task edited.
+Milk's bytes are Techo's own write, not acknowledged: no save takes
+them, and nothing of Milk goes, its record's context as it was."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (moved (concat techo-sync-test-todo-no-keyword written))
+           (context (plist-get (techo-sync-record techo-sync-test-task-a) :context)))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync--recover-intents)
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-save (string-replace "plain text" "plain text, mine" moved) "t.org")
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (techo-sync-test-milk-requests) (plist-get record :context)
+                             (and (plist-get record :intent) t))
+                       (list nil context t)))))))
+
+(ert-deftest techo-sync-test-a-save-while-a-cut-write-waits-takes-none-of-its-bytes ()
+  "A cut write, its file's context as it was; the person saves the file.
+Milk's bytes are Techo's own write, not acknowledged: the save sends
+nothing of Milk and leaves its record as it was, the server's own text
+never sent back as an edit.  Its recovery then acknowledges it, and
+nothing is sent; so too under a #+TODO: line Milk reads the same by,
+the save leaving its record's context as it was, the recovery taking
+the new one."
+  (dolist (line (list "" techo-sync-test-todo-and-next))
+    (techo-sync-test-session
+      (let* ((written (concat line (techo-sync-test-milk-written-unacknowledged)))
+             (record (techo-sync-record techo-sync-test-task-a)))
+        (techo-sync-test-write-file "t.org" written)
+        (techo-sync-test-save (string-replace "plain text" "plain text, mine" written) "t.org")
+        (should (equal (list line (techo-sync-test-milk-requests)
+                             (techo-sync-record techo-sync-test-task-a))
+                       (list line nil record)))
+        (techo-sync--recover-intents)
+        (let ((after (techo-sync-record techo-sync-test-task-a)))
+          (should (equal (list line (plist-get after :intent)
+                               (plist-get (plist-get after :base) :revision)
+                               (plist-get after :context) (techo-sync-test-milk-requests))
+                         (list line nil 2 (techo-sync-test-context-of "t.org") nil))))))))
+
+(ert-deftest techo-sync-test-a-save-while-a-cut-write-waits-sends-no-local-log ()
+  "As above, the setting that made MYLOG local text gone on disk.
+Milk's log, local text, now reads as body: a save of the file that
+edits no Task sends none of it."
+  (techo-sync-test-session
+    (techo-sync-test-logged-milk-made "Two litres.\n")
+    (cl-letf (((symbol-function 'techo-sync--acknowledge) #'ignore))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "Three litres.\n")))
+    (should (plist-get (techo-sync-record techo-sync-test-task-a) :intent))
+    (let ((gone (string-replace techo-sync-test-log-setting "" (techo-sync-test-bytes "t.org"))))
+      (should (string-search "Three litres." gone))
+      (techo-sync-test-write-file "t.org" gone)
+      (techo-sync--recover-intents)
+      (setq techo-sync-test-wire nil)
+      (techo-sync-test-save (string-replace "plain text" "plain text, mine" gone) "t.org")
+      (should-not (seq-find (lambda (json) (string-search "my own note"
+                                                          (or (alist-get 'body json) "")))
+                            (techo-sync-test-milk-requests))))))
+
+(ert-deftest techo-sync-test-an-edit-on-a-cut-write-under-another-context-waits ()
+  "Milk edited on top of a cut write, its file's context moved: nothing goes.
+The edit's projection was made under a context the write was not made
+under: no save sends it, and recovery keeps the intent, in the
+context's words.  The line put back, the intent is dropped and the
+edit goes, on the base it was made from."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (mine (string-replace "Three litres." "Three litres, mine." written))
+           (moved (concat techo-sync-test-todo-no-keyword mine)))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync--recover-intents)
+      (setq techo-sync-log nil)
+      (techo-sync-test-save moved "t.org")
+      (should-not (techo-sync-test-milk-requests))
+      (should (techo-sync-test-logged "was not finished"))
+      (techo-sync--recover-intents)
+      (should (string-search "was not finished"
+                             (plist-get (plist-get (techo-sync-record techo-sync-test-task-a)
+                                                   :intent)
+                                        :held)))
+      (techo-sync-test-write-file "t.org" mine)
+      (techo-sync--recover-intents)
+      (should-not (plist-get (techo-sync-record techo-sync-test-task-a) :intent))
+      (techo-sync-test-save mine "t.org")
+      (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request))))
+                     '("\"1\"" "Three litres, mine.\n"))))))
+
+(ert-deftest techo-sync-test-a-save-while-a-cut-merge-waits-sends-nothing ()
+  "A merge's write cut before its acknowledgement, the file's context moved.
+A save of the file sends nothing of Milk: the merge's bytes are left to
+its recovery, which waits for the context, and, the line back,
+acknowledges the merge, which then goes."
+  (techo-sync-test-session
+    (techo-sync-test-milk-made "first\nsecond\nthird\n")
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-milk-of "first\nsecond\nthird, mine\n"))
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (cl-letf (((symbol-function 'techo-sync--applied) #'ignore))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "first, theirs\nsecond\nthird\n")))
+    (should (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :intent) :apply))
+    (let* ((merged (techo-sync-test-bytes "t.org"))
+           (moved (concat techo-sync-test-todo-no-keyword merged)))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync--recover-intents)
+      (techo-sync-test-save (string-replace "plain text" "plain text, mine" moved) "t.org")
+      (should-not (techo-sync-test-milk-requests))
+      (should (plist-get (techo-sync-record techo-sync-test-task-a) :intent))
+      (techo-sync-test-write-file "t.org" (string-replace "plain text" "plain text, mine" merged))
+      (techo-sync--recover-intents)
+      (techo-sync--pump)
+      (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                     "first, theirs\nsecond\nthird, mine\n")))))
+
+(ert-deftest techo-sync-test-a-save-while-a-cut-undo-waits-sends-nothing ()
+  "An undo's write cut before its acknowledgement, the file's context moved.
+A save of the file sends nothing of Milk: the undo's bytes are left to
+its recovery, which waits for the context, the review kept."
+  (techo-sync-test-session
+    (techo-sync-test-milk-made "first\nsecond\nthird\n")
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-milk-of "first\nsecond\nthird, mine\n"))
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                      "first, theirs\nsecond\nthird\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-task-node techo-sync-test-task-a 3 "Milk" nil
+                                                           "first, theirs\nsecond\nthird, mine\n")))
+    (cl-letf (((symbol-function 'techo-sync--undone) #'ignore))
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect (progn (search-forward "Milk")
+                               (techo-sync-undo-merge "t.org" (point)))
+          (kill-buffer))))
+    (should (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :intent) :undo))
+    (let ((moved (concat techo-sync-test-todo-no-keyword (techo-sync-test-bytes "t.org"))))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync--recover-intents)
+      (techo-sync-test-save (string-replace "plain text" "plain text, mine" moved) "t.org")
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (techo-sync-test-milk-requests) (and (plist-get record :intent) t)
+                             (plist-get (techo-sync-review-of record) :kind))
+                       '(nil t undone)))))))
+
+(ert-deftest techo-sync-test-a-status-both-sides-set-is-caught-up-too ()
+  "DONE here, DONE on the server: held first by a buffer, then caught up.
+The catch-up knows no version before its read, so it does not judge the
+status: it reads, and the write, which knows the version, goes."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((done '((status . "DONE") (closed . 1795515226123))))
+      (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org")
+      (should-not techo-sync-test-wire)
+      (let ((buffer (find-file-noselect "t.org")))
+        (with-current-buffer buffer (goto-char (point-max)) (insert "x"))
+        (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 nil done))
+        (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                                "Three litres.\n" done))
+        (should (equal (techo-sync-test-behind :revision techo-sync-test-task-a) 2))
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer))
+      (techo-sync-poll)
+      (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                              "Three litres.\n" done))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-milk-as "DONE" "Three litres.\n"))))))
+
+(defun techo-sync-test-context-of (file)
+  "Return the context FILE's text gives its Tasks now."
+  (techo-note-file-context (techo-sync-test-bytes file)))
+
+(ert-deftest techo-sync-test-a-context-that-reads-the-task-the-same-holds-no-feed-write ()
+  "`techo-wontdo-keywords' customised, or a #+TODO: line Milk reads the same by.
+The feed's write goes, and Milk's record takes the context it was
+written under, in the write's own commit."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((techo-wontdo-keywords '("CANCELLED" "WONTFIX")))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+      (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                              "Three litres.\n"))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (techo-sync-test-two-tasks (techo-sync-test-milk-three))))
+      (should (equal (plist-get (techo-sync-record techo-sync-test-task-a) :context)
+                     (techo-sync-test-context-of "t.org")))))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((moved (concat techo-sync-test-todo-and-next (techo-sync-test-two-tasks))))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+      (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                              "Three litres.\n"))
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (concat techo-sync-test-todo-and-next
+                             (techo-sync-test-two-tasks (techo-sync-test-milk-three)))))
+      (should (equal (plist-get (techo-sync-record techo-sync-test-task-a) :context)
+                     (techo-sync-test-context-of "t.org"))))))
+
+(ert-deftest techo-sync-test-a-context-that-reads-the-task-the-same-holds-no-merge ()
+  "A #+TODO: line Milk reads the same by, set while its edit meets a 412.
+The merge is written and goes; Milk takes that context in the merge's
+commit."
+  (techo-sync-test-session
+    (techo-sync-test-milk-made "first\nsecond\nthird\n")
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-milk-of "first\nsecond\nthird, mine\n"))
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-write-file "t.org" (concat techo-sync-test-todo-and-next
+                                                (techo-sync-test-bytes "t.org")))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                      "first, theirs\nsecond\nthird\n"))
+    (should (equal (techo-sync-test-bytes "t.org")
+                   (concat techo-sync-test-todo-and-next
+                           (techo-sync-test-two-tasks
+                            (techo-sync-test-milk-of "first, theirs\nsecond\nthird, mine\n")))))
+    (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                   "first, theirs\nsecond\nthird, mine\n"))
+    (should (equal (plist-get (techo-sync-record techo-sync-test-task-a) :context)
+                   (techo-sync-test-context-of "t.org")))))
+
+(ert-deftest techo-sync-test-a-context-that-reads-the-task-the-same-holds-no-resolve ()
+  "A #+TODO: line Milk reads the same by: resolve keeping the file sends it.
+Milk rests on the review's version, takes the context in that commit,
+and its file goes as an edit on it."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-milk-in-review)
+    (let ((moved (concat techo-sync-test-todo-and-next (techo-sync-test-two-tasks)))
+          (after-save-hook nil))
+      (techo-sync-test-write-file "t.org" moved)
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect (progn (search-forward "Milk")
+                               (techo-sync-resolve "t.org" nil (point)))
+          (kill-buffer)))
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (techo-sync-review-of record) (plist-get record :context)
+                             (techo-sync-test-header (techo-sync-test-request) "If-Match"))
+                       (list nil (techo-sync-test-context-of "t.org") "\"2\"")))))))
+
+(ert-deftest techo-sync-test-a-context-that-reads-the-task-the-same-is-acknowledged ()
+  "A cut write, a #+TODO: line Milk reads the same by set since: acknowledged.
+Recovery takes the write as its own and Milk the context, in one commit."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (moved (concat techo-sync-test-todo-and-next written)))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync--recover-intents)
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (plist-get record :intent)
+                             (plist-get (plist-get record :base) :revision)
+                             (plist-get record :context))
+                       (list nil 2 (techo-sync-test-context-of "t.org"))))))))
+
+(ert-deftest techo-sync-test-a-context-that-reads-the-task-the-same-holds-no-cancel ()
+  "A refused move, a #+TODO: line Milk reads the same by set since: cancelled.
+Its parent line goes, as on the server, and Milk takes the context."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Two litres.\n"
+                                                 :parent techo-sync-test-parent))
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-write-file "t.org" (concat techo-sync-test-todo-and-next
+                                                (techo-sync-test-bytes "t.org")))
+    (with-current-buffer (find-file-noselect "t.org")
+      (unwind-protect (progn (search-forward "Milk")
+                             (techo-sync-cancel "t.org" (point)))
+        (kill-buffer)))
+    (should (equal (list (techo-sync-test-bytes "t.org")
+                         (plist-get (techo-sync-record techo-sync-test-task-a) :context))
+                   (list (concat techo-sync-test-todo-and-next (techo-sync-test-two-tasks))
+                         (techo-sync-test-context-of "t.org"))))))
+
+;;;; The third review of slice M3c5: one read judged and written from
+
+(defmacro techo-sync-test-with-setting-dropped-at (n &rest body)
+  "Run BODY; at the Nth judgement of a write's blocks, drop the log setting.
+As another program would, between a read of t.org and its write."
+  (declare (indent 1) (debug t))
+  `(let ((orig (symbol-function 'techo-sync--write-problem)) (calls 0))
+     (cl-letf (((symbol-function 'techo-sync--write-problem)
+                (lambda (id record)
+                  (setq calls (1+ calls))
+                  (let ((bytes (techo-sync-test-bytes "t.org")))
+                    (when (and (>= calls ,n) (string-search techo-sync-test-log-setting bytes))
+                      (techo-sync-test-write-file
+                       "t.org" (string-replace techo-sync-test-log-setting "" bytes))))
+                  (funcall orig id record))))
+       ,@body
+       (should (>= calls ,n)))))
+
+(ert-deftest techo-sync-test-a-context-moved-after-its-judgement-loses-no-log ()
+  "The log setting goes between a feed write's judgement and its write.
+The write is judged on the text it is made from, one read: its file no
+longer that read at the write, nothing is written, Milk's log stays,
+and its record keeps the context it was judged under."
+  (techo-sync-test-session
+    (techo-sync-test-logged-milk-made "Two litres.\n")
+    (let ((context (plist-get (techo-sync-record techo-sync-test-task-a) :context)))
+      (techo-sync-test-with-setting-dropped-at 2
+        (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2))
+        (techo-sync-test-answer-wire (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                                "Three litres.\n")))
+      (should (string-search "my own note" (techo-sync-test-bytes "t.org")))
+      (should (equal (plist-get (techo-sync-record techo-sync-test-task-a) :context) context)))))
+
+(ert-deftest techo-sync-test-a-context-moved-after-a-merge-s-judgement-loses-no-log ()
+  "The log setting goes between a merge's judgement and its write.
+The merge is judged and made from one read: its file no longer that
+read at the write, nothing is written or sent, the log stays, and the
+next try holds the merge for the context."
+  (techo-sync-test-session
+    (techo-sync-test-logged-milk-made "first\nsecond\nthird\n")
+    (techo-sync-test-save (techo-sync-test-with-log-setting "first, mine\nsecond\nthird\n")
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-with-setting-dropped-at 1
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "first\nsecond\nthird, theirs\n")))
+    (should (string-search "my own note" (techo-sync-test-bytes "t.org")))
+    (should-not techo-sync-test-wire)
+    ;; The next poll: the write's intent, never written, retired; the merge again.
+    (techo-sync--recover-intents)
+    (should-not (plist-get (techo-sync-record techo-sync-test-task-a) :intent))
+    (techo-sync--apply-due)
+    (should (string-search "my own note" (techo-sync-test-bytes "t.org")))
+    (should-not techo-sync-test-wire)
+    (should (string-search "TODO keywords or drawer settings"
+                           (plist-get (techo-sync-record techo-sync-test-task-a) :apply-held)))))
+
+(ert-deftest techo-sync-test-an-edit-held-on-a-cut-write-is-told-the-ways-out ()
+  "Milk edited on a cut write under a context it reads otherwise by: the words.
+The save takes nothing, and both it and recovery say why in words of
+their own: a write of Techo's not finished, what changed, and the ways
+out that work, put it back or forget and enrol; never a save of an
+edit, which sends nothing in that state."
+  (techo-sync-test-session
+    (let* ((written (techo-sync-test-milk-written-unacknowledged))
+           (mine (string-replace "Three litres." "Three litres, mine." written))
+           (moved (concat techo-sync-test-todo-no-keyword mine)))
+      (techo-sync-test-write-file "t.org" moved)
+      (techo-sync--recover-intents)
+      (setq techo-sync-log nil)
+      (techo-sync-test-save moved "t.org")
+      (techo-sync--recover-intents)
+      (let ((said (techo-sync-test-logged "was not finished"))
+            (held (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :intent)
+                             :held)))
+        (dolist (words (list said held))
+          (should (string-search "#+TODO: line" words))
+          (should (string-search "techo-sync-forget" words))
+          (should-not (string-search "save an edit" words)))))))
 
 (provide 'techo-sync-test)
 

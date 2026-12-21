@@ -3232,6 +3232,8 @@ heading."
              (eql (alist-get 'closed (alist-get 'props jam))
                   (* 1000 (time-convert (encode-time '(0 0 10 30 11 2026 nil -1 nil)) 'integer))))
         (techo-e2e-since mark) jam))
+    ;; 5 to 8, into a heading (slice M3c5).
+    (techo-e2e-into-tasks file (nth 0 ids) (nth 1 ids))
     ;; The Tasks forgotten, each at its heading: nothing is sent.
     (setq mark (techo-e2e-mark))
     (with-current-buffer (find-file-noselect file)
@@ -3246,6 +3248,131 @@ heading."
       (and (null (techo-e2e-since mark)) (null (techo-e2e-task-ids file))
            (cl-notany #'techo-sync-record ids))
       (techo-e2e-since mark) (techo-e2e-bytes file))))
+
+;;;; Into a heading (slice M3c5)
+
+(defun techo-e2e-subtree (file id)
+  "Return Task ID's subtree as FILE's bytes hold it, or nil."
+  (let* ((text (techo-e2e-bytes file))
+         (node (seq-find (lambda (node) (equal (plist-get node :id) id))
+                         (techo-note-file-nodes text))))
+    (and node (substring text (plist-get node :start) (plist-get node :end)))))
+
+(defun techo-e2e-edit-task (id title body props)
+  "As the other device, replace Task ID's TITLE, BODY and PROPS at its revision."
+  (let* ((revision (alist-get 'revision (techo-e2e-node id)))
+         (answer (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                  `((title . ,title) (body . ,body) (content_type . "text/org")
+                                    (props . ,props))
+                                  (list (cons "If-Match" (format "\"%d\"" revision))))))
+    (techo-e2e-check "the other device's write of a Task applies"
+      (eql (plist-get answer :status) 200)
+      answer)))
+
+(defun techo-e2e-task-command (id route)
+  "As the other device, send Task ID the command ROUTE: done, wontdo or reopen."
+  (let ((answer (techo-e2e-other "POST" (concat "/v1/nodes/" id "/" route) nil
+                                 (list (cons "If-Match"
+                                             (format "\"%d\""
+                                                     (alist-get 'revision (techo-e2e-node id))))))))
+    (techo-e2e-check (format "the other device's %s of a Task applies" route)
+      (eql (plist-get answer :status) 200)
+      answer)))
+
+(defun techo-e2e-poll ()
+  "Poll, and wait until the shell has nothing out."
+  (techo-sync-poll)
+  (techo-e2e-wait))
+
+(defun techo-e2e-into-tasks (file milk bread)
+  "Check the writes into a heading (M3c5), Tasks MILK and BREAD of FILE.
+5. The other device edits Milk's body and deadline and marks it done:
+one poll writes each into Milk's heading alone, the repeater kept, the
+keyword DONE, Bread and the text around them byte for byte, Milk agreed,
+and nothing is sent.  6. Both devices edit Bread, its title there, its
+body here: the 412's merge goes into Bread's heading and is sent once,
+on the head.  7. Both change Milk's deadline: a review `deadline', and
+resolve with a prefix takes the server's into Milk's heading, sending
+nothing.
+8. The other device trashes Bread: its heading stays, the file byte
+for byte, and `techo-missing' lists it trashed; untrashed again."
+  (let ((mark (techo-e2e-mark))
+        (around (lambda (text) (string-replace (techo-e2e-subtree file milk) "" text))))
+    ;; 5. The feed into one Task.
+    (let ((before (funcall around (techo-e2e-bytes file)))
+          (bread-before (techo-e2e-subtree file bread)))
+      (techo-e2e-edit-task milk (concat "Milk " techo-e2e-scripts) "Four litres.\n"
+                           '((deadline . "2026-12-11")))
+      (techo-e2e-task-command milk "done")
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-poll)
+      (let ((subtree (techo-e2e-subtree file milk)))
+        (techo-e2e-check "into a heading: the other device's body, deadline and status, in \
+Milk alone"
+          (and (string-prefix-p (concat "* DONE Milk " techo-e2e-scripts
+                                        "\nDEADLINE: <2026-12-11 Fri +1w>\n")
+                                subtree)
+               (string-suffix-p ":END:\nFour litres.\n" subtree)
+               (equal (funcall around (techo-e2e-bytes file)) before)
+               (equal (techo-e2e-subtree file bread) bread-before)
+               (techo-e2e-task-agreed-p file milk)
+               (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark)))
+          subtree (techo-e2e-since mark))))
+    ;; 6. Both edit Bread: merged.
+    (techo-e2e-edit-task bread "Rye bread" "Two loaves.\n" '((status . "TODO")))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda ()
+                               (search-forward "Two loaves.")
+                               (replace-match "Two loaves, sliced." t t)))
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node bread)) (subtree (techo-e2e-subtree file bread)))
+      (techo-e2e-check "into a heading: both edited Bread, merged into its heading and sent once"
+        (and (string-prefix-p "* TODO Rye bread\n" subtree)
+             (string-suffix-p ":END:\nTwo loaves, sliced.\n" subtree)
+             (equal (list (alist-get 'title node) (alist-get 'body node))
+                    '("Rye bread" "Two loaves, sliced.\n"))
+             (equal (seq-filter (lambda (r) (equal (car r) "PUT")) (techo-e2e-since mark))
+                    '(("PUT" "/v1/nodes/ID" 412) ("PUT" "/v1/nodes/ID" 200)))
+             (techo-e2e-task-agreed-p file bread))
+        subtree node (techo-e2e-since mark)))
+    ;; 7. Both change Milk's deadline: a review, the server's taken.
+    (techo-e2e-edit-task milk (concat "Milk " techo-e2e-scripts) "Four litres.\n"
+                         '((deadline . "2026-12-18")))
+    (techo-e2e-in-tasks file (lambda () (search-forward "<2026-12-11 Fri +1w>")
+                               (replace-match "<2026-12-25 Fri +1w>" t t)))
+    (techo-e2e-wait)
+    (techo-e2e-check "into a heading: both changed Milk's deadline, a review"
+      (eq (plist-get (techo-sync-review-of (techo-sync-record milk)) :kind) 'deadline)
+      (techo-sync-record milk))
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (techo-sync-resolve file t (point))
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "into a heading: C-u resolve takes the server's deadline, its repeater kept"
+      (and (string-search "DEADLINE: <2026-12-18 Fri +1w>" (techo-e2e-subtree file milk))
+           (null (techo-sync-review-of (techo-sync-record milk)))
+           (null (techo-e2e-since mark))
+           (techo-e2e-task-agreed-p file milk))
+      (techo-e2e-subtree file milk) (techo-e2e-since mark))
+    ;; 8. Bread trashed on the other device: held in place, listed.
+    (let ((bytes (techo-e2e-bytes file)))
+      (techo-e2e-put-away bread "trash")
+      (techo-e2e-poll)
+      (techo-e2e-poll)
+      (techo-e2e-check "into a heading: a Task trashed elsewhere stays in its file, listed"
+        (and (equal (techo-e2e-bytes file) bytes)
+             (not (file-exists-p (concat file "_trash")))
+             (eq (nth 3 (assoc bread (techo-missing))) 'trashed))
+        (techo-e2e-bytes file) (assoc bread (techo-missing)))
+      (techo-e2e-put-away bread "untrash")
+      (techo-e2e-poll)
+      (techo-e2e-check "into a heading: untrashed, Bread leaves the missing list, its file as \
+it was"
+        (and (equal (techo-e2e-bytes file) bytes) (null (assoc bread (techo-missing))))
+        (techo-e2e-bytes file) (assoc bread (techo-missing))))))
 
 ;;;; A move's 412 (slice M3b4b)
 
@@ -4299,6 +4426,9 @@ FILE is kill.org unless given."
     (and (file-exists-p file)
          (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
 
+(defconst techo-e2e-kills-task-remote "A line.\nAnother line.\nA line of theirs.\n"
+  "The body the other device gives the 0k trip's Task (slice M3c5).")
+
 (defun techo-e2e-kills-trip ()
   "The round trip of slice 0k, each step done again unless it is done.
 Log in; enrol kill.org and save it, which creates it; add a line and
@@ -4307,7 +4437,8 @@ heading enrolled and saved, which creates its Task, then a line added
 and saved, which replaces it (slice M3c4); plant a slice-8 cursor,
 once (M2a2), and poll: the feed starts again, on the 410 this build
 gives such a cursor (what this build does, not the guide's promise);
-the other device edits kill.org, once; a poll."
+the other device edits kill.org, once; a poll; the other device edits
+the Task, once, and a poll writes it into its heading (slice M3c5)."
   (let ((file (techo-e2e-file "kill.org")) (id nil)
         (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
@@ -4342,6 +4473,14 @@ the other device edits kill.org, once; a poll."
     (setq id (techo-e2e-kills-id))
     (unless (equal (alist-get 'title (techo-e2e-node id)) (car techo-e2e-kills-remote))
       (techo-e2e-edit id (car techo-e2e-kills-remote) (cdr techo-e2e-kills-remote)))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    ;; Slice M3c5: the other device edits the Task, once; a poll writes it
+    ;; into its heading.
+    (let ((task-id (car (techo-e2e-task-ids (techo-e2e-kills-tasks-file)))))
+      (unless (equal (alist-get 'body (techo-e2e-node task-id)) techo-e2e-kills-task-remote)
+        (techo-e2e-edit task-id (alist-get 'title (techo-e2e-node task-id))
+                        techo-e2e-kills-task-remote)))
     (techo-sync-poll)
     (techo-e2e-kills-wait)))
 
@@ -4409,17 +4548,27 @@ the feed's end; and no write of this session met a 412."
                                             (equal (alist-get 'id i) task-id)))
                            items)))
       items)
-    ;; Slice M3c4: one Task for its one heading, made once and replaced once.
-    (let ((task (techo-e2e-node task-id)) (record (techo-sync-record task-id)))
-      (techo-e2e-check "kills: one Task for its heading, made once and replaced once"
+    ;; Slice M3c4: one Task for its one heading, made once and replaced
+    ;; once; slice M3c5: the other device's edit written into it, once.
+    (let ((task (techo-e2e-node task-id)) (record (techo-sync-record task-id))
+          (value (plist-get (techo-sync--node-project
+                             (techo-sync-record task-id)
+                             (techo-e2e-bytes (techo-e2e-kills-tasks-file)))
+                            :value)))
+      (techo-e2e-check "kills: one Task for its heading, made once, replaced once, edited \
+there once"
         (and (= 1 (length task-ids))
              (equal (list (alist-get 'kind task) (alist-get 'body task) (alist-get 'revision task))
-                    '("task" "A line.\nAnother line.\n" 2)))
+                    (list "task" techo-e2e-kills-task-remote 3))
+             (= 3 (seq-count (lambda (i) (equal (alist-get 'id i) task-id)) items)))
         task-ids task)
+      (techo-e2e-check "kills: the Task's heading holds the other device's edit"
+        (equal (plist-get value :body) techo-e2e-kills-task-remote)
+        value)
       (techo-e2e-check "kills: the Task's record is at rest, its heading agreed"
         (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
              (eq (plist-get record :shape) 'heading)
-             (eql (plist-get (plist-get record :base) :revision) 2)
+             (eql (plist-get (plist-get record :base) :revision) 3)
              (techo-e2e-task-agreed-p (techo-e2e-kills-tasks-file) task-id)
              (not (or (plist-get record :in-flight) (plist-get record :owed)
                       (plist-get record :given-up) (plist-get record :stopped)
@@ -4830,6 +4979,71 @@ the Project, and never files it again."
                                                           (techo-e2e-kills-merge-project-id)))))))
     (techo-e2e-kills-wait)))
 
+(defun techo-e2e-kills-merge-task-file ()
+  "Return the path of kmt.org, the merge trip's Task file (slice M3c5)."
+  (techo-e2e-file "kmt.org"))
+
+(defconst techo-e2e-kills-merge-task-title (concat "Kill task " techo-e2e-scripts)
+  "The title of kmt.org's one Task.")
+
+(defun techo-e2e-kills-merge-task-id ()
+  "Return the ID of kmt.org's one Task, or nil."
+  (let ((file (techo-e2e-kills-merge-task-file)))
+    (and (file-exists-p file) (car (techo-e2e-task-ids file)))))
+
+(defun techo-e2e-kills-merge-task ()
+  "A Task's 412 in the merge trip, each step done once (slice M3c5).
+kmt.org, a Task file, its one heading enrolled at point and saved,
+which creates the Task.  The other device changes its first line, once;
+the person its third, and saves, leaving a marker first: the PUT meets
+a 412, the head is read, the merge goes into the Task's heading, then
+to the server, `If-Match' the head's revision.  A run after the
+person's save checks the file still holds the line, and never types
+it again."
+  (let ((file (techo-e2e-kills-merge-task-file))
+        (marker (techo-e2e-kills-merge-marker "task-mine")))
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (concat "#+title: Kill tasks\n* TODO " techo-e2e-kills-merge-task-title
+                              "\nfirst\nsecond\nthird\n")
+                      nil file nil 'silent)))
+    (unless (techo-sync--task-file-p file)
+      (techo-e2e-kills-visit
+       (lambda ()
+         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "tasks"))
+                   ((symbol-function 'y-or-n-p) (lambda (_) nil)))
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'techo-sync-enrol))))
+       file)
+      (techo-e2e-kills-wait))
+    (techo-e2e-kills-visit
+     (lambda ()
+       (unless (techo-note-file-nodes (buffer-string))
+         (goto-char (point-min))
+         (search-forward "* TODO Kill task")
+         (techo-sync-enrol nil (point))))
+     file)
+    (techo-e2e-kills-wait)
+    (let* ((id (techo-e2e-kills-merge-task-id)) (node (techo-e2e-node id)))
+      (unless (or (file-exists-p marker)
+                  (string-prefix-p "first, theirs\n" (alist-get 'body node)))
+        (techo-e2e-edit id (alist-get 'title node)
+                        (string-replace "first\n" "first, theirs\n" (alist-get 'body node)))))
+    (if (file-exists-p marker)
+        (techo-e2e-check "kills: the client lost the person's line in the Task"
+          (string-search "third, mine\n" (techo-e2e-bytes file))
+          (techo-e2e-bytes file))
+      (techo-e2e-kills-visit
+       (lambda ()
+         (goto-char (point-min))
+         (techo-e2e-check "kills: kmt.org's Task holds its third line as it was made"
+           (search-forward "third\n" nil t)
+           (buffer-string))
+         (replace-match "third, mine\n" t t)
+         (write-region "saved\n" nil marker nil 'silent))
+       file))
+    (techo-e2e-kills-wait)))
+
 (defun techo-e2e-kills-merge-trip ()
   "The merge trip, each step done again unless it is done.
 Log in; make km.org, enrol and save it, which creates it.  A merge
@@ -4846,8 +5060,11 @@ takes the tag out and changes line 3: a 412, the head read, the
 given-up request looked up (`unknown_request'), the merge.  A merge
 into an archived head (slice M3a4): the other device changes line 7
 and archives km.org; the person changes line 1: a 412, the head read,
-archived and taken, the merge sent into the archived Note.
-A settle read: a slice-8 cursor planted once, the other device changes
+archived and taken, the merge sent into the archived Note.  A Task's
+412 (slice M3c5, `techo-e2e-kills-merge-task'): the other device
+changes a line of kmt.org's Task, the person another; the merge goes
+into the Task's heading, then to the server.  A settle read: a
+slice-8 cursor planted once, the other device changes
 line 9 before the poll, and the poll's 410 starts the feed again; the
 read of km.org it makes writes that change into the file.  After each
 merge, while the file holds it, its undo record puts back the
@@ -4931,6 +5148,8 @@ holds what was typed, and never types it again.  Then a restore
                                                             '(3 . "THREE, mine") '(5 . "FIVE, theirs")
                                                             '(6 . "SIX, theirs") '(7 . "SEVEN, theirs")
                                                             '(8 . "EIGHT, theirs")))
+    ;; A Task's 412 (slice M3c5): merged into its heading.
+    (techo-e2e-kills-merge-task)
     ;; A settle read.  Once: a kill right after the plant's commit plants
     ;; it again.  Its 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -5168,6 +5387,7 @@ and was replayed (`techo-e2e-kills-replay-problem').  A run that went
 whole, never killed, sent exactly the trip's wire."
   (let* ((id (techo-e2e-kills-merge-id))
          (pid (techo-e2e-kills-merge-project-id))
+         (tid (techo-e2e-kills-merge-task-id))
          (file (techo-e2e-kills-merge-file))
          (node (techo-e2e-node id))
          (record (techo-sync-record id))
@@ -5180,10 +5400,13 @@ whole, never killed, sent exactly the trip's wire."
          (log (techo-e2e-kills-node-log)) (lost (techo-e2e-kills-lost))
          (problem (techo-e2e-kills-writes-problem log lost))
          (replay (techo-e2e-kills-replay-problem log lost)))
-    (techo-e2e-check "kills: exactly two nodes on the server, km.org and kmp.org, each created \
-once"
+    (techo-e2e-check "kills: exactly three nodes on the server, km.org, kmp.org and kmt.org's \
+Task, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
-                  (sort (list id pid) #'string<))
+                  (sort (list id pid tid) #'string<))
+           (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
+                                            (equal (alist-get 'id i) tid)))
+                           items))
            (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
                                             (equal (alist-get 'id i) id)))
                            items))
@@ -5216,6 +5439,29 @@ under kmp.org: eleven changes, none twice"
                     (plist-get record :settle) (plist-get record :behind)
                     (plist-get record :gone) (plist-get record :apply-held))))
       record)
+    ;; Slice M3c5: the Task's merge, made once, in its heading.
+    (let* ((task (techo-e2e-node tid)) (task-record (techo-sync-record tid))
+           (merged "first, theirs\nsecond\nthird, mine\n")
+           (value (plist-get (techo-sync--node-project
+                              task-record (techo-e2e-bytes (techo-e2e-kills-merge-task-file)))
+                             :value)))
+      (techo-e2e-check "kills: the Task's two lines merged, on the server at revision 3, three \
+changes, none twice"
+        (and (equal (list (alist-get 'title task) (alist-get 'body task) (alist-get 'revision task))
+                    (list techo-e2e-kills-merge-task-title merged 3))
+             (= 3 (seq-count (lambda (i) (equal (alist-get 'id i) tid)) items)))
+        task items)
+      (techo-e2e-check "kills: the Task's heading holds the merge, agreed, its record at rest"
+        (and (equal (plist-get value :body) merged)
+             (techo-e2e-task-agreed-p (techo-e2e-kills-merge-task-file) tid)
+             (eq (plist-get task-record :state) 'idle)
+             (eql (plist-get (plist-get task-record :base) :revision) 3)
+             (not (or (plist-get task-record :in-flight) (plist-get task-record :owed)
+                      (plist-get task-record :given-up) (plist-get task-record :intent)
+                      (plist-get task-record :review) (plist-get task-record :stopped)
+                      (plist-get task-record :settle) (plist-get task-record :behind)
+                      (plist-get task-record :apply-held))))
+        value task-record))
     (let ((before (with-temp-buffer
                     (insert-file-contents (techo-e2e-kills-merge-marker "restored"))
                     (buffer-string))))
@@ -5239,7 +5485,7 @@ been shown, in order"
       replay)
     (unless (file-exists-p (expand-file-name "killed" (techo-e2e-getenv "DIR")))
       (techo-e2e-check "kills: the trip, run whole, crosses the three merges, the move's 412, \
-the settle read and the restore"
+the Task's merge, the settle read and the restore"
         (equal (seq-drop-while (lambda (r) (not (equal (car r) "PUT"))) (techo-e2e-since 0))
                '(("PUT" "/v1/nodes/ID" 201)
                  ;; A merge after a final 412.
@@ -5257,17 +5503,23 @@ the settle read and the restore"
                  ;; A merge into an archived head (M3a4).
                  ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
                  ("PUT" "/v1/nodes/ID" 200)
-                 ;; The planted 410: latest, the settle reads of km.org and
-                 ;; kmp.org, the page.
+                 ;; A Task's 412 (M3c5): its create, its merge.
+                 ("PUT" "/v1/nodes/ID" 201)
+                 ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                 ("PUT" "/v1/nodes/ID" 200)
+                 ;; The planted 410: latest, the settle reads of km.org,
+                 ;; kmp.org and the Task, the page.
                  ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
                  ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/nodes/ID" 200)
+                 ("GET" "/v1/nodes/ID" 200)
                  ("GET" "/v1/changes" 200)
                  ;; Revision 12 polled in; then, restored, the page's 410, the
                  ;; sync's read, latest, the reads, km.org's taking, the page.
                  ("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)
                  ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
                  ("GET" "/v1/changes/latest" 200) ("GET" "/v1/nodes/ID" 200)
-                 ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)))
+                 ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/nodes/ID" 200)
+                 ("GET" "/v1/changes" 200)))
         (techo-e2e-since 0))
       (techo-e2e-check "kills: the trip, run whole, told the person revision 12 was lost"
         (cl-some (lambda (l) (string-prefix-p "km.org: the server no longer holds revision 12"
