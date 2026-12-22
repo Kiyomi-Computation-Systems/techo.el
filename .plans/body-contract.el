@@ -94,7 +94,24 @@ A Contact's props are all in its block.  Any other member is the store's.")
 (defconst techo-body--source-languages
   '(("text/markdown" . "markdown") ("text/plain" . "text") ("text/html" . "html")
     ("application/json" . "json"))
-  "The source block language shown for a content type that is not Org.")
+  "The source block language shown for a content type that is not Org.
+Keyed by the type's part before any `;', in lower case; any other
+type is shown as `text'.")
+
+(defun techo-body--bare-type (type)
+  "Return the content TYPE's part before any `;', without spaces at its ends."
+  (string-trim (substring type 0 (string-search ";" type)) " +" " +"))
+
+(defun techo-body-org-type-p (type)
+  "Return non-nil when the content TYPE, a string, is Org.
+The guide's reading rule (\"A link written in a body\", at Techo
+`99b1b40'): the type before any `;', without regard to case, so
+`Text/Org; charset=utf-8' is Org.  Any other type is not."
+  (and (stringp type) (string-equal-ignore-case (techo-body--bare-type type) "text/org")))
+
+(defun techo-body--org-body-p (type)
+  "Return non-nil when a body read under TYPE is Org: :keep, no type, is."
+  (or (eq type :keep) (techo-body-org-type-p type)))
 
 ;;; Small helpers
 
@@ -702,7 +719,7 @@ The ID is a node ID, or an Org ID that CONFIG's index maps to one."
                                            "[ \t\r]+" "[ \t\r]+"))
                      ""))
           :body (techo-body--normal-body
-                 (if (member type '("text/org" :keep)) (apply #'concat lines) (techo-body--source-block lines)))
+                 (if (techo-body--org-body-p type) (apply #'concat lines) (techo-body--source-block lines)))
           :content-type type
           :parent (techo-body--parent (techo-body--drawer-get drawer "TECHO_PARENT") config)
           :tags (techo-body--tags (techo-body--drawer-get drawer "TECHO_TAGS"))
@@ -870,13 +887,15 @@ whole in the TECHO_KEY property."
 An Org body's headings go LEVEL deeper; any other body goes in a source
 block, escaped as Org escapes one, reusing DOC's block lines."
   (let ((type (plist-get value :content-type)) (body (plist-get value :body)))
-    (if (member type '("text/org" :keep))
+    (if (techo-body--org-body-p type)
         (mapcar (lambda (line) (techo-body--absolute line level)) (techo-body--lines body))
       (let* ((old (techo-body--body-lines (plist-get doc :elements)))
              (reuse (and old (equal (techo-body--block-length old) (length old)))))
         (append (list (if reuse (car old)
                         (format "#+begin_src %s\n"
-                                (or (cdr (assoc type techo-body--source-languages)) "text"))))
+                                (or (cdr (assoc (downcase (techo-body--bare-type type))
+                                                techo-body--source-languages))
+                                    "text"))))
                 (techo-body--lines (org-escape-code-in-string body))
                 (list (if reuse (car (last old)) "#+end_src\n")))))))
 
@@ -1167,7 +1186,7 @@ Only an Org body has links.  Org's own parser finds them with the body
 under a heading and its drawer, as it is in a node: a link in a source
 block or a comment is none, and one in a drawer the body starts with is
 one."
-  (when (member (plist-get value :content-type) '("text/org" :keep))
+  (when (techo-body--org-body-p (plist-get value :content-type))
     (with-temp-buffer
       (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
       (insert "* Node\n:PROPERTIES:\n:END:\n" (plist-get value :body))
@@ -1194,7 +1213,7 @@ one."
 When LOCAL's content type is :keep and the agreed one is not Org, it is
 the source block's body, or nil when the text holds no one block."
   (if (and (eq (plist-get local :content-type) :keep)
-           (not (equal (techo-body--agreed-type base) "text/org")))
+           (not (techo-body-org-type-p (techo-body--agreed-type base))))
       (let ((body (catch 'techo-body-refused
                     (techo-body--source-block (techo-body--lines (plist-get local :body))))))
         (and (stringp body) (techo-body--normal-body body)))
@@ -1207,7 +1226,7 @@ contract owns, but a Task's status, which a command changes."
   (let ((owned (lambda (v) (assq-delete-all 'status (copy-alist (plist-get v :props))))))
     (or (not (equal (techo-body--normal-title (plist-get local :title))
                     (techo-body--normal-title (plist-get base :title))))
-        (and (equal (techo-body--agreed-type base) "text/org")
+        (and (techo-body-org-type-p (techo-body--agreed-type base))
              (not (equal (techo-body--normal-body (plist-get local :body))
                          (techo-body--normal-body (plist-get base :body)))))
         (not (or (eq (plist-get local :tags) :keep)
@@ -1229,10 +1248,12 @@ related and blocks properties, once each.  A body's `id:' links make
 no step.  A local refusal blocks the node and asks
 for nothing else: (refused identity-changed) for an edited ID or kind,
 \(refused content-type-changed), or (refused read-only-body) for an
-edited body that is not Org."
+edited body that is not Org.  Which types are Org is the guide's
+reading rule (`techo-body-org-type-p'); an edited type is any other
+string than the agreed one."
   (let* ((agreed (techo-body--agreed-type base))
          (type (if (eq (plist-get local :content-type) :keep) agreed (plist-get local :content-type)))
-         (org (equal type "text/org"))
+         (org (techo-body-org-type-p type))
          (status (lambda (v) (and (equal (plist-get v :kind) "task")
                                   (alist-get 'status (plist-get v :props)))))
          steps)
@@ -1240,7 +1261,8 @@ edited body that is not Org."
                                (equal (plist-get local :org-id) (plist-get base :org-id))
                                (equal (plist-get local :kind) (plist-get base :kind)))))
            (push '(refused identity-changed) steps))
-          ((not (equal type agreed)) (push '(refused content-type-changed) steps))
+          ;; Its type edited, or a new node's not Org: it would be converted.
+          ((if base (not (equal type agreed)) (not org)) (push '(refused content-type-changed) steps))
           ((null base) (push '(create) steps))
           ((and (not org)
                 (not (equal (techo-body--local-body local base)

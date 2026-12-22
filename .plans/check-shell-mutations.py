@@ -99,6 +99,18 @@ MUTANTS = (
     (NOTE, 'anchor-match-past-its-bound', '(while (and (not found) (<= d limit))', '(while (not found)'),
     (NOTE, 'local-heading-chain-unchecked',
      '(equal (plist-get back :runs) (plist-get changed :expected))', 't'),
+    # M3d1: a body that is not Org is one source block, never changed by Emacs.
+    (NOTE, 'block-content-not-unescaped',
+     "(org-unescape-code-in-string (apply #'concat (butlast (cdr lines)))))",
+     "(apply #'concat (butlast (cdr lines))))"),
+    (NOTE, 'block-written-unescaped', '(techo-note--lines (org-escape-code-in-string body))',
+     '(techo-note--lines body)'),
+    (NOTE, 'read-only-body-not-raised', "(list :refused 'read-only-body :detail agreed)", 'nil'),
+    (NOTE, 'content-type-change-not-raised', "(list :refused 'content-type-changed :detail type)", 'nil'),
+    # The guide's reading rule: a type with a parameter or in another case is Org, never a block.
+    (NOTE, 'org-type-compared-exactly',
+     '(and (stringp type) (string-equal-ignore-case (techo-note--bare-type type) "text/org")))',
+     '(equal type "text/org"))'),
     # M3c2: a Task, a heading in a Task file, written into its own subtree alone.
     (NOTE, 'heading-splice-touches-a-sibling',
      '(new (concat (substring text 0 start) subtree (substring text end)))',
@@ -3841,6 +3853,40 @@ MUTANTS = (
      '        (techo-sync-not-open (signal (car problem) (cdr problem)))\n'
      '        (techo-note-not-synced',
      '        (techo-note-not-synced'),
+    # M3d1: until M3d2 the shell refuses every content type but exactly text/org where the core
+    # refused it before M3d1: at the seam, a file's ID, a promotion's cut and recovery, a
+    # heading's enrolment and a new ID at forget.
+    (SYNC, 'type-guard-takes-org-variants', '  (and (stringp type) (not (equal type "text/org"))))',
+     '  (and (stringp type) (not (techo-note-org-type-p type))))'),
+    (SYNC, 'type-guard-save-sends-another-type',
+     "  (techo-sync--type-refusal\n   (pcase-exhaustive (techo-sync--node-shape record)\n     ('file (techo-note-project text))",
+     "  (identity\n   (pcase-exhaustive (techo-sync--node-shape record)\n     ('file (techo-note-project text))"),
+    (SYNC, 'type-guard-writes-another-type',
+     "          ((techo-sync--type-outside-slice-p (plist-get value :content-type))\n"
+     "           (list :refused 'unrepresentable",
+     "          ((and nil (techo-sync--type-outside-slice-p (plist-get value :content-type)))\n"
+     "           (list :refused 'unrepresentable"),
+    (SYNC, 'type-guard-writes-over-an-edited-type', '          ((plist-get now :refused) now)\n',
+     '          ((and nil (plist-get now :refused)) now)\n'),
+    (SYNC, 'type-guard-promotes-from-another-type', "    (cond (refused (list :refused 'not-a-note :detail refused))",
+     "    (cond (nil (list :refused 'not-a-note :detail refused))"),
+    (SYNC, 'type-guard-recovers-a-promotion-into-another-type',
+     '             (techo-sync--type-outside-slice-p\n'
+     '              (plist-get (plist-get (techo-note-project note) :value) :content-type))',
+     '             (and nil (techo-sync--type-outside-slice-p\n'
+     '              (plist-get (plist-get (techo-note-project note) :value) :content-type)))'),
+    # M3d1: the shell's own check is all that keeps a Task not text/org from arriving as a block.
+    (SYNC, 'arrival-of-a-task-not-org',
+     '(and node (equal (plist-get node :kind) "task") (not (techo-sync--foreign-p node))',
+     '(and node (equal (plist-get node :kind) "task")'),
+    (SYNC, 'type-guard-promotes-a-todo-of-another-type', '          ((plist-get task :refused) task)\n',
+     '          ((and nil (plist-get task :refused)) task)\n'),
+    (SYNC, 'type-guard-enrols-a-heading-of-another-type',
+     '    (if (plist-get read :refused)\n        (list :refused (plist-get read :refused) :detail (plist-get read :detail))',
+     '    (if nil\n        (list :refused (plist-get read :refused) :detail (plist-get read :detail))'),
+    (SYNC, 'type-guard-new-id-for-another-type',
+     '    (if (and (plist-get new :text) (plist-get (techo-sync--node-project record text) :refused))',
+     '    (if nil'),
     # Only into an enrolled Task file: a poll asks nothing.
     (SYNC, 'arrival-into-a-file-not-a-task-file',
      '(file (and name (techo-sync--task-file-p name) name)))',

@@ -1405,6 +1405,49 @@ Task arrives when it next changes.
   enrolled file; ID lines are scanned again only when a file's
   text changed. Not timed.
 
+## A body that is not Org, pure (M3d1)
+
+Pure code in `techo-note.el`. The shell takes no such body until
+M3d2.
+
+- **Which types are Org** (`techo-note-org-type-p`): the guide's
+  rule. The part before any `;`, spaces trimmed, equals `text/org`
+  without regard to case. The value keeps the server's string
+  exactly, an Org variant's too.
+- **A body that is not Org is one source block,** `#+begin_src
+  LANG`, escaped as Org escapes source lines; the projection
+  unescapes it. The language comes from the type before `;`
+  (`text/markdown`: `markdown`), else `text`. A block already
+  there keeps its fence lines.
+- **Read back exactly:** CR LF, a lone CR, `#+end_src` lines,
+  lines starting `*`, `#+`, `,*` and `,,`, an empty body.
+  **A body with no final newline is read with one,** as an Org
+  body is; the server's copy is kept exact by M3d2, which sends
+  the base's body, never the block.
+- **Refused** (`unrepresentable`): U+0000 in the body; a type
+  with a space at either end. `foreign-body-malformed`: a type
+  that is not Org whose text is not exactly one block.
+- **The save check** (`techo-note-save-refusal`, base and value):
+  `read-only-body` for an edited block, `content-type-changed`
+  for an edited type, an Org variant included. Nothing calls it
+  yet.
+- **The shell's guard, until M3d2**
+  (`techo-sync--type-outside-slice-p`): every type but exactly
+  `text/org`, the Org variants too, is refused as before M3d1.
+  Nothing is written, sent or agreed. Guarded: the seam's read and
+  write, an ID held by two files, promotion's cut (the Note and
+  the TODO) and its recovery, a heading's enrolment, the new ID
+  at forget. Arrivals are kept out by their own check.
+- **Known:** where such a node also breaks another rule, the
+  refusal may name that rule and not the type's. The guard reads
+  the text once more at each write (a 600-heading Note: 184 to
+  240 ms); it goes with M3d2.
+- **For M3d2:** Org's own `C-c '` indents the block's lines and
+  `delete-trailing-whitespace` strips Markdown's line-break
+  spaces; either would read as an edit. A replace on a base that
+  is not Org sends the base's body and type. A body that is not
+  Org is never merged.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and

@@ -3,13 +3,13 @@
 Mutants of the Org contract prototype, [body-contract.el](body-contract.el), each run
 against the whole ERT suite in [check-body-contract.el](check-body-contract.el).
 
-162 mutants: 162 killed, 0 survived.
+163 mutants: 163 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-body-contract.el` 83 tests.
+Baseline: `check-body-contract.el` 84 tests.
 
 ## Killed
 
@@ -21,7 +21,7 @@ Baseline: `check-body-contract.el` 83 tests.
 | `clocks-not-local` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `broken-drawers-are-refused`, `fuzz-agrees-with-org` and 6 more |
 | `logbooks-not-local` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `contact-block`, `fuzz-agrees-with-org` and 13 more |
 | `drawer-name-case-sensitive` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org` |
-| `element-takes-its-blank-lines` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `broken-drawers-are-refused`, `contact-block` and 40 more |
+| `element-takes-its-blank-lines` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `broken-drawers-are-refused`, `contact-block` and 41 more |
 | `notes-never-local` | `body-contract.el` | killed | check-body-contract.el: `hostile-incoming-bodies`, `local-only-text-in-every-position`, `merge-runs-on-projected-bodies` and 3 more |
 | `note-is-its-first-line` | `body-contract.el` | killed | check-body-contract.el: `local-only-text-in-every-position`, `merge-runs-on-projected-bodies`, `remote-body-keeps-local-text-in-place` and 2 more |
 | `log-position-outlives-prose` | `body-contract.el` | killed | check-body-contract.el: `contact-block`, `hostile-incoming-bodies`, `injected-value-projects-back` and 4 more |
@@ -30,7 +30,7 @@ Baseline: `check-body-contract.el` 83 tests.
 | `log-position-never-closes` | `body-contract.el` | killed | check-body-contract.el: `contact-block` |
 | `nested-managed-allowed` | `body-contract.el` | killed | check-body-contract.el: `hostile-incoming-bodies`, `nested-managed-heading-is-refused` |
 | `own-heading-read-as-nested` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `broken-drawers-are-refused`, `contact-block` and 49 more |
-| `titles-not-read` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `content-type-invalid`, `foreign-body-malformed` and 15 more |
+| `titles-not-read` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `content-type-invalid`, `foreign-body-malformed` and 16 more |
 | `contact-lines-not-joined` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `contact-block`, `contact-projects-exactly` and 5 more |
 | `state-note-needs-a-keyword` | `body-contract.el` | killed | check-body-contract.el: `local-only-text-in-every-position` |
 | `B9-only-state-note-and-closing-headings-are-notes` | `body-contract.el` | killed | check-body-contract.el: `local-only-text-in-every-position` |
@@ -77,6 +77,7 @@ Baseline: `check-body-contract.el` 83 tests.
 | `unknown-agreed-type-not-org` | `body-contract.el` | killed | check-body-contract.el: `empty-tags-value-clears`, `missing-tags-are-kept-and-restored` |
 | `kept-type-reads-the-block-as-org` | `body-contract.el` | killed | check-body-contract.el: `missing-content-type-keeps-the-agreed-one` |
 | `content-type-change-sent` | `body-contract.el` | killed | check-body-contract.el: `missing-content-type-keeps-the-agreed-one` |
+| `org-type-compared-exactly` | `body-contract.el` | killed | check-body-contract.el: `org-is-read-by-the-guide-rule` |
 | `wontdo-keywords-mean-done` | `body-contract.el` | killed | check-body-contract.el: `injected-value-projects-back`, `keywords-map-to-status`, `new-task-shows-its-status` and 3 more |
 | `unknown-keyword-means-done` | `body-contract.el` | killed | check-body-contract.el: `injected-value-projects-back`, `keywords-map-to-status`, `markdown-task-keeps-its-commands` and 8 more |
 | `at-not-validated` | `body-contract.el` | killed | check-body-contract.el: `note-at` |
@@ -84,7 +85,7 @@ Baseline: `check-body-contract.el` 83 tests.
 | `contact-not-an-object-accepted` | `body-contract.el` | killed | check-body-contract.el: `contact-block` |
 | `contact-props-as-hash-table` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `contact-block`, `contact-projects-exactly` and 5 more |
 | `foreign-body-loose` | `body-contract.el` | killed | check-body-contract.el: `foreign-body-malformed` |
-| `foreign-body-not-unescaped` | `body-contract.el` | killed | check-body-contract.el: `injected-value-projects-back`, `markdown-is-a-read-only-source-block`, `missing-content-type-keeps-the-agreed-one` and 2 more |
+| `foreign-body-not-unescaped` | `body-contract.el` | killed | check-body-contract.el: `injected-value-projects-back`, `markdown-is-a-read-only-source-block`, `missing-content-type-keeps-the-agreed-one` and 3 more |
 | `props-compared-in-order` | `body-contract.el` | killed | check-body-contract.el: `props-are-owned-members-in-any-order` |
 | `unknown-props-kept` | `body-contract.el` | killed | check-body-contract.el: `props-are-owned-members-in-any-order` |
 | `json-members-in-order` | `body-contract.el` | killed | check-body-contract.el: `props-are-owned-members-in-any-order` |
@@ -118,7 +119,7 @@ Baseline: `check-body-contract.el` 83 tests.
 | `parent-line-always-rewritten` | `body-contract.el` | killed | check-body-contract.el: `normal-text-round-trips-byte-for-byte`, `parent-is-a-node-id` |
 | `link-property-written-from-a-value-without-it` | `body-contract.el` | killed | check-body-contract.el: `inject-keeps-link-properties-it-is-not-given` |
 | `empty-link-set-written` | `body-contract.el` | killed | check-body-contract.el: `mentions-property-is-checked`, `related-and-blocks` |
-| `content-type-not-restored` | `body-contract.el` | killed | check-body-contract.el: `enrolled-ids-are-kept`, `markdown-is-a-read-only-source-block`, `missing-content-type-keeps-the-agreed-one` and 2 more |
+| `content-type-not-restored` | `body-contract.el` | killed | check-body-contract.el: `enrolled-ids-are-kept`, `markdown-is-a-read-only-source-block`, `missing-content-type-keeps-the-agreed-one` and 3 more |
 | `contact-block-before-notes` | `body-contract.el` | killed | check-body-contract.el: `contact-block` |
 | `contact-block-rewritten-for-order` | `body-contract.el` | killed | check-body-contract.el: `props-are-owned-members-in-any-order` |
 | `new-property-unindented` | `body-contract.el` | killed | check-body-contract.el: `unchanged-lines-are-kept` |

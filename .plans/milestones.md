@@ -609,6 +609,9 @@ kind.
   M3d7, M3d8 Contacts, pure then shell; M3d8b Contacts made
   elsewhere; M3d9 the exit.
 - **M3d0, done 2026-12-22:** the contract and its prototype re-cut.
+- **M3d1, done 2026-12-22:** a body that is not Org, pure; which
+  types are Org is the guide's rule at `99b1b40`, not an exact
+  match. The shell is guarded until M3d2.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 
