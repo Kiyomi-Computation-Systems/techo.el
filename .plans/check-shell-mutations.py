@@ -925,14 +925,16 @@ MUTANTS = (
      "         (when nil\n           (techo-sync--log 'user"),
     (SYNC, 'blocked-words-without-the-reason', '(format "%s %s [%s]: %s, then poll again"',
      '(format "%s %s%.0s: %s, then poll again"'),
-    (SYNC, 'auto-save-unchecked', '         (auto-save (techo-note-newer-auto-save file)))',
-     '         (auto-save nil))'),
+    # M3c8b's review: re-pointed; the block and the auto-save are judged in one function, which
+    # every worker's write asks, a promotion's too.
+    (SYNC, 'auto-save-unchecked', '  (let ((auto-save (techo-note-newer-auto-save file)))\n    (cond (reason',
+     '  (let ((auto-save nil))\n    (cond (reason'),
     (SYNC, 'auto-save-told-before-the-block',
      '    (cond (reason (techo-sync--blocked-words file reason))\n          (auto-save',
      '    (cond ((and (not auto-save) reason) (techo-sync--blocked-words file reason))\n          (auto-save'),
-    (SYNC, 'auto-save-kept-as-a-block', '         (reason (techo-note-blocked file))\n',
+    (SYNC, 'auto-save-kept-as-a-block', '         (reason (techo-note-blocked file)))\n    (unless',
      "         (reason (or (techo-note-blocked file)\n"
-     "                     (and (techo-note-newer-auto-save file) 'file-auto-saved)))\n"),
+     "                     (and (techo-note-newer-auto-save file) 'file-auto-saved))))\n    (unless"),
     # M1d2: a create being sent stalls at the models' budget, every request of the frozen create counted;
     # the stall names that count; the backoff between resends doubles with it. The shell's cap is gone.
     (SYNC, 'create-budget-spent-late', "(when (>= sends techo-sync-attempt-budget) (add 'budget-spent)))",
@@ -2126,8 +2128,11 @@ MUTANTS = (
     (SYNC, 'poll-not-asked-now', "(techo-sync--command-now #'techo-sync--poll))", "(techo-sync--command #'techo-sync--poll))"),
     (SYNC, 'push-not-asked-now', '(techo-sync--command-now (lambda () (techo-sync--open) (techo-sync--pump))))',
      '(techo-sync--command (lambda () (techo-sync--open) (techo-sync--pump))))'),
-    # M3c4: re-pointed; a command is given its position.
-    (SYNC, 'resume-not-asked-now', '  (techo-sync--command-now\n   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file)))) position))', '  (techo-sync--command\n   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file)))) position))'),
+    # M3c4: re-pointed; a command is given its position.  M3c8b: re-pointed; a Note a
+    # promotion reserves carries the promotion on first.
+    (SYNC, 'resume-not-asked-now',
+     '  (techo-sync--command-now\n   (lambda ()\n     (techo-sync--open)\n     (let ((record (techo-sync--node-at file)))\n       (if (plist-get record :promotion)',
+     '  (techo-sync--command\n   (lambda ()\n     (techo-sync--open)\n     (let ((record (techo-sync--node-at file)))\n       (if (plist-get record :promotion)'),
     # M2d1: re-pointed past the Note found by its old name.
     (SYNC, 'resolve-not-asked-now',
      '  (techo-sync--command-now\n   (lambda ()\n     (techo-sync--open)\n     ;; A Note in its local trash',
@@ -2994,10 +2999,11 @@ MUTANTS = (
      "  (and t\n       (not (memq (plist-get record :state) '(empty queued refused)))\n       (not (techo-sync--identity-p record))))"),
     (SYNC, 'may-have-landed-when-refused', "       (not (memq (plist-get record :state) '(empty queued refused)))\n       (not (techo-sync--identity-p record))))",
      "       (not (memq (plist-get record :state) '(empty queued)))\n       (not (techo-sync--identity-p record))))"),
-    (SYNC, 'forget-warning-dropped', '    (if (and record (not anyway) (techo-sync-may-have-landed-p record))',
-     '    (if nil'),
-    (SYNC, 'forget-anyway-ignored', '    (if (and record (not anyway) (techo-sync-may-have-landed-p record))',
-     '    (if (and record (techo-sync-may-have-landed-p record))'),
+    # M3c8b's review: re-pointed; a refusal is judged first, so the branches are a cond.
+    (SYNC, 'forget-warning-dropped', '     ((and record (not anyway) (techo-sync-may-have-landed-p record))',
+     '     ((and nil record (not anyway) (techo-sync-may-have-landed-p record))'),
+    (SYNC, 'forget-anyway-ignored', '     ((and record (not anyway) (techo-sync-may-have-landed-p record))',
+     '     ((and record (techo-sync-may-have-landed-p record))'),
     (SYNC, 'never-left-never', '  (null (plist-get record :ids)))', '  nil)'),
     # M3a4, round 2: a held Note that missed its untrash is released by the person's
     # save, resume or resolve; the marks go once nothing waits on them; true words.
@@ -3621,6 +3627,134 @@ MUTANTS = (
      "                                                                   (techo-sync--server-status\n"
      "                                                                    record)))\n",
      "                                                             (list there))\n"),
+    # Slice M3c8b: promotion in the shell.  The Note's replace waits for the Task's create
+    # (D9): the seam drops the wait, or a hand-off from the Note's create does.
+    ('techo-queue.el', 'promotion-note-sent-before-the-task-is-made',
+     '          :dependency (plist-get record :dependency))))', '          :dependency nil)))'),
+    (SYNC, 'promotion-wait-lost-at-the-hand-off',
+     ':review :settle :owed :in-flight :retry-at :promotion :dependency)',
+     ':review :settle :owed :in-flight :retry-at :promotion)'),
+    # The intent is committed before any write, the marker before the capture file's.
+    (SYNC, 'promotion-intent-committed-after-a-write',
+     '      (techo-sync--promotion-commit (plist-get record :id)\n',
+     '      (techo-sync--promote-write capture (techo-sync--promote-read capture)\n'
+     '                                 (plist-get cut :capture-after))\n'
+     '      (techo-sync--promotion-commit (plist-get record :id)\n'),
+    (SYNC, 'promotion-capture-written-before-the-marker',
+     '      (progn (funcall mark)\n             (techo-sync--promote-write capture read text)\n',
+     '      (progn (techo-sync--promote-write capture read text)\n             (funcall mark)\n'),
+    # A buffer with unsaved edits, or stale, is never written.
+    (SYNC, 'promotion-dirty-buffer-written',
+     '    (or (techo-sync--judge-buffers file buffers text (techo-sync--busy-p techo-sync--promoting))',
+     '    (or nil'),
+    # The reservation: no save of either node is taken while the intent is open.
+    (SYNC, 'reserved-note-save-taken', '    (cond ((plist-get known :promotion)\n',
+     '    (cond ((and nil (plist-get known :promotion))\n'),
+    (SYNC, 'reserved-task-save-taken', '            (if (member (plist-get node :id) reserved)',
+     '            (if nil'),
+    # One transaction finalises; split, a kill between leaves a Task made and the intent open.
+    (SYNC, 'promotion-finalised-in-two-transactions',
+     "           (techo-sync--step task-id 'capture (list :value task))\n",
+     "           (techo-sync--step task-id 'capture (list :value task)))))\n"
+     "      (techo-sync--event\n"
+     "       (lambda ()\n"
+     "         (let ((now (techo-sync-record id)))\n"),
+    # A capture file missing at its read is made, never written over one put there since;
+    # one there that is not text is never taken for missing.
+    (SYNC, 'capture-created-over-a-file-put-there',
+     '      (techo-note-create file text)\n    (techo-note-replace-and-write',
+     '      (techo-note-replace-and-write nil file text nil)\n    (techo-note-replace-and-write'),
+    (SYNC, 'unreadable-capture-taken-for-missing',
+     '        (techo-note-read file))\n    (file-error',
+     "        (let ((read (techo-note-read file)))\n"
+     "          (if (plist-get read :refused) (list :missing t) read)))\n    (file-error"),
+    # No promotion starts while one is open out of the Note.
+    (SYNC, 'promotion-started-with-a-promotion-open',
+     "     ((plist-get record :promotion) (techo-sync--not-promoted-words 'open-here))",
+     "     ((and nil (plist-get record :promotion)) (techo-sync--not-promoted-words 'open-here))"),
+    # Durable before published (S3), and never made as something else.
+    (SYNC, 'promotion-published-before-its-files-are-synced',
+     "     ((not (techo-sync--promotion-synced id file capture)) 'held)",
+     "     ((and nil (techo-sync--promotion-synced id file capture)) 'held)"),
+    # The reservation: no feed read or write goes into a Note a promotion reserves.
+    (SYNC, 'reserved-note-written-by-the-feed', '        ((plist-get record :promotion)\n         (format "a TODO',
+     '        ((and nil (plist-get record :promotion))\n         (format "a TODO'),
+    # Abandon's way out: a text in neither file is given back, never dropped with the intent;
+    # M3c8b's review: re-pointed, and judged byte for byte, never by a heading line, and given
+    # back in a buffer too, which outlives the kill ring.
+    # M3c8b's third review: a file there and not text is never taken for missing; a kept file
+    # whose sync fails is the one, never followed by more; where no second name can be made, an
+    # exclusive create keeps the text all the same.
+    (SYNC, 'abandon-takes-an-unreadable-file-for-missing',
+     '      (when unread\n        (user-error "Techo: the promotion was not dropped: %s; it is kept',
+     '      (when nil\n        (user-error "Techo: the promotion was not dropped: %s; it is kept'),
+    (SYNC, 'kept-file-made-again-after-a-failed-sync',
+     '            (techo-note-not-synced (setq unsynced name problem (error-message-string failure)))',
+     '            (techo-note-not-synced nil)'),
+    (SYNC, 'kept-file-refused-where-no-second-name-can-be',
+     "       (write-region text nil file nil 'silent nil 'excl)))))",
+     "       (signal 'techo-note-link-refused (list file))))))"),
+    # M3c8b's second review: the text in neither file is kept in a new file, before the intent
+    # goes, or nothing goes; never given back while a file holds it; a twin is said to be one.
+    (SYNC, 'abandon-keeps-no-file',
+     '           (kept (and (not unread) (plist-get findings :given-back)\n'
+     '                      (techo-sync--keep-promoted record intent))))',
+     '           (kept nil))'),
+    (SYNC, 'abandon-drops-the-intent-when-its-text-is-not-kept',
+     '      (cond\n       (found found)\n       (unsynced',
+     '      (cond\n       (t (or found (cons "nowhere" nil)))\n       (unsynced'),
+    (SYNC, 'abandon-gives-back-a-task-standing-twice',
+     '          :given-back (and (zerop todo) (zerop copies)))))',
+     '          :given-back (and (zerop todo) (/= copies 1)))))'),
+    (SYNC, 'abandon-takes-a-twin-for-the-promoted-todo', "                      ((plist-get intent :unique) 'todo)",
+     "                      (t 'todo)"),
+    (SYNC, 'abandon-judges-the-link-by-its-exact-line',
+     '          :link (techo-sync--links-to-p note (plist-get intent :task-id))\n          :capture',
+     '          :link (> (plist-get found :link) 0)\n          :capture'),
+    (NOTE, 'abandon-judges-the-todo-by-its-heading-line',
+     '    (list :todo (if note (length (techo-note--promote-candidates note subtree)) 0)',
+     '    (list :todo (if (and note (string-search (car (split-string subtree "\\n")) note)) 1 0)'),
+    # An abandon that leaves the link leaves the Note waiting for its Task (D9).
+    (SYNC, 'abandon-sends-the-link-before-its-task',
+     '                            (plist-put :dependency (and (plist-get findings :link)',
+     '                            (plist-put :dependency (and nil (plist-get findings :link)'),
+    # A Task with no record, its heading unsaved in a Task file: said to go at its save.
+    (SYNC, 'unsaved-task-said-never-to-come', "                 (cond ((null headings) 'forgotten)",
+     "                 (cond (t 'forgotten)"),
+    # R1: the Note's wait follows its link, both ways.
+    (SYNC, 'wait-kept-after-the-link-is-gone',
+     '    (if (or (null task-id) (techo-sync--links-to-p text task-id))', '    (if t'),
+    (SYNC, 'wait-ended-while-the-link-stands',
+     '    (if (or (null task-id) (techo-sync--links-to-p text task-id))', '    (if (null task-id)'),
+    # R2: a Task a Note waits for is not forgotten; a Note with a promotion open is not either.
+    (SYNC, 'task-forgotten-while-a-note-waits',
+     '          ((and (equal what "forgotten") (techo-sync--promoted-from id))',
+     '          ((and nil (equal what "forgotten") (techo-sync--promoted-from id))'),
+    # R2 at every call site: a managed heading with no record, a new ID at an identity review;
+    # and a Note's identity forget, and its restore, with a promotion open.
+    (SYNC, 'unsynced-task-heading-unmanaged-while-a-note-waits',
+     "     (waiting (techo-sync--log 'user \"%s\" (techo-sync-refusal-words 'promoted-forget name waiting)))",
+     "     ((and nil waiting) (techo-sync--log 'user \"%s\" (techo-sync-refusal-words 'promoted-forget name waiting)))"),
+    (SYNC, 'identity-task-given-a-new-id-while-a-note-waits',
+     "     (refusal (techo-sync--log 'user \"%s\" refusal))\n     ((plist-get new :refused)",
+     "     ((and nil refusal) (techo-sync--log 'user \"%s\" refusal))\n     ((plist-get new :refused)"),
+    (SYNC, 'identity-note-forgotten-with-a-promotion-open',
+     "     (refusal (techo-sync--log 'user \"%s\" refusal))\n     ((and held",
+     "     ((and nil refusal) (techo-sync--log 'user \"%s\" refusal))\n     ((and held"),
+    (SYNC, 'restore-over-an-open-promotion',
+     '          ((plist-get record :promotion)\n           (format "a TODO is being promoted out of it; let a poll',
+     '          ((and nil (plist-get record :promotion))\n           (format "a TODO is being promoted out of it; let a poll'),
+    # A lost lock during a promotion's recovery ends the session, as for the write intents.
+    (SYNC, 'promotion-recovery-takes-a-lost-lock-as-a-failure',
+     "                      (techo-sync--promotion-step id told)\n"
+     "                    (techo-sync-not-open (signal (car problem) (cdr problem)))\n",
+     "                      (techo-sync--promotion-step id told)\n"),
+    (SYNC, 'note-forgotten-with-a-promotion-open',
+     "    (cond ((plist-get record :promotion)\n           (techo-sync-refusal-words 'promotion-open",
+     "    (cond ((and nil (plist-get record :promotion))\n           (techo-sync-refusal-words 'promotion-open"),
+    (SYNC, 'promotion-made-as-the-task-reads-now',
+     '     ((not (equal task (plist-get intent :value)))',
+     '     ((and nil (not (equal task (plist-get intent :value))))'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

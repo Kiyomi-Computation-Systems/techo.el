@@ -3624,6 +3624,115 @@ nothing is sent: the server has Leek WONTDO"
         (techo-e2e-since mark) (techo-e2e-subtree file leek) (techo-sync-record leek)))
     ids))
 
+;;;; Promotion (slice M3c8b)
+
+(defun techo-e2e-wire-count ()
+  "Return how many requests are in the proxy's own log."
+  (alist-get 'count (techo-e2e-control "wire" '((since . 0)))))
+
+(defun techo-e2e-wire-puts (since)
+  "Return the PUTs in the proxy's log from entry SINCE on: (PATH STATUS)."
+  (mapcar (lambda (entry) (list (aref entry 1) (aref entry 2)))
+          (seq-filter (lambda (entry) (equal (aref entry 0) "PUT"))
+                      (alist-get 'entries (techo-e2e-control "wire" `((since . ,since)))))))
+
+(defun techo-e2e-promote (file title)
+  "Run `techo-promote' in a buffer visiting FILE, point in the heading TITLE.
+F9's question, for a capture file not enrolled yet, is answered yes.
+The buffer is killed after."
+  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward title)
+      (prog1 (techo-promote (point))
+        (kill-buffer)))))
+
+(defun techo-e2e-promotion ()
+  "Check promotion (M3c8b): the milestone's done-when, part two.
+16. pn.org, enrolled and created, holds two TODOs, and the capture
+file, inbox.org, is missing.  `techo-promote' on the first: inbox.org
+is made, a Task file holding the Task with its ID; pn.org holds the
+link where the TODO was; the proxy's log shows the Task's create PUT
+before the Note's PUT; the other device reads both.  17. The second
+TODO, its ID its own: the proxy holds its create, and the Note's PUT
+waits, unsent; released, the create goes, then the Note's PUT.  Then
+the two Tasks and the Note are forgotten."
+  (let* ((own (techo-sync-uuid (truncate (* 1000 (float-time)))))
+         (title (concat "Call the plumber " techo-e2e-scripts))
+         (note (techo-e2e-new-note "pn.org" (concat "#+title: Plumbing\nThe house.\n* TODO " title
+                                                    "\nAbout the sink.\n* TODO Fix the tap\n"
+                                                    ":PROPERTIES:\n:ID: " own
+                                                    "\n:END:\nIt drips.\n")))
+         (file (techo-e2e-file "pn.org"))
+         (techo-capture-file (techo-e2e-file "inbox.org"))
+         (task nil) (since nil))
+    ;; 16. The done-when.
+    (setq since (techo-e2e-wire-count))
+    (techo-e2e-check "promotion: M-x techo-promote ends done"
+      (eq (techo-e2e-promote file title) 'done))
+    (techo-e2e-wait)
+    (setq task (car (techo-e2e-task-ids techo-capture-file)))
+    (let ((link (concat "[[id:" task "][" title "]]\n"))
+          (server-task (techo-e2e-node task)) (server-note (techo-e2e-node note)))
+      (techo-e2e-check "promotion: the capture file holds the Task with its ID, the Note the link"
+        (and (techo-sync--task-file-p techo-capture-file)
+             (equal (techo-e2e-task-ids techo-capture-file) (list task))
+             (string-prefix-p (concat "* TODO " title "\n:PROPERTIES:\n:ID: " task "\n")
+                              (techo-e2e-subtree techo-capture-file task))
+             (string-search (concat "The house.\n" link "* TODO Fix the tap\n")
+                            (techo-e2e-bytes file)))
+        (techo-e2e-bytes file) (techo-e2e-bytes techo-capture-file))
+      (techo-e2e-check "promotion: the proxy's log shows the Task's create PUT, then the Note's PUT"
+        (equal (techo-e2e-wire-puts since)
+               (list (list (concat "/v1/nodes/" task) 201) (list (concat "/v1/nodes/" note) 200)))
+        (techo-e2e-wire-puts since))
+      (techo-e2e-check "promotion: the other device reads the Task, and the link in the Note"
+        (and (equal (list (alist-get 'kind server-task) (alist-get 'title server-task)
+                          (alist-get 'body server-task)
+                          (alist-get 'status (alist-get 'props server-task)))
+                    (list "task" title "About the sink.\n" "TODO"))
+             (string-search link (alist-get 'body server-note))
+             (not (string-search "Call the plumber" (replace-regexp-in-string
+                                                     (regexp-quote link) ""
+                                                     (alist-get 'body server-note)))))
+        server-task server-note))
+    ;; 17. The Task's create held at the proxy: the Note's PUT waits.
+    (setq since (techo-e2e-wire-count))
+    (techo-e2e-control "hold" `((method . "PUT") (prefix . ,(concat "/v1/nodes/" own))))
+    (techo-e2e-check "promotion: the second TODO promoted, its own ID kept"
+      (eq (techo-e2e-promote file "Fix the tap") 'done))
+    (let ((deadline (+ (float-time) 2)))
+      (while (< (float-time) deadline) (accept-process-output nil 0.05)))
+    (techo-e2e-check "promotion: the Task's create held at the proxy, the Note's PUT waits unsent"
+      (and techo-sync--out (null (techo-e2e-wire-puts since))
+           (eq (techo-sync-held (techo-sync-record note)) 'waiting)
+           (equal (plist-get (techo-sync-record note) :dependency) own))
+      (techo-e2e-wire-puts since) (techo-sync-record note))
+    (techo-e2e-control "release")
+    (techo-e2e-wait)
+    (techo-e2e-check "promotion: released, the Task's create, then the Note's PUT"
+      (and (equal (techo-e2e-wire-puts since)
+                  (list (list (concat "/v1/nodes/" own) 201) (list (concat "/v1/nodes/" note) 200)))
+           (string-search (concat "[[id:" own "][Fix the tap]]")
+                          (alist-get 'body (techo-e2e-node note)))
+           (equal (alist-get 'title (techo-e2e-node own)) "Fix the tap"))
+      (techo-e2e-wire-puts since))
+    ;; Forgotten, so the later phases meet none of them: nothing is sent.
+    (let ((mark (techo-e2e-mark)))
+      (with-current-buffer (find-file-noselect techo-capture-file)
+        (dolist (heading (list title "Fix the tap"))
+          (goto-char (point-min))
+          (search-forward heading)
+          (techo-sync-forget techo-capture-file nil (point)))
+        (save-buffer)
+        (kill-buffer))
+      (techo-sync-forget file)
+      (techo-e2e-wait)
+      (techo-e2e-check "promotion: the Tasks and the Note forgotten; nothing sent"
+        (and (null (techo-e2e-since mark))
+             (cl-notany #'techo-sync-record (list note task own)))
+        (techo-e2e-since mark)))))
+
 ;;;; A move's 412 (slice M3b4b)
 
 (defun techo-e2e-refile (file parent)
@@ -4542,6 +4651,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-trashed-folder)
     (techo-e2e-local-text)
     (techo-e2e-tasks)
+    (techo-e2e-promotion)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)
@@ -4691,7 +4801,9 @@ once (M2a2), and poll: the feed starts again, on the 410 this build
 gives such a cursor (what this build does, not the guide's promise);
 the other device edits kill.org, once; a poll; the other device edits
 the Task, once, and a poll writes it into its heading (slice M3c5);
-the Task marked DONE, which sends its `done', and a poll (slice M3c6)."
+the Task marked DONE, which sends its `done', and a poll (slice M3c6).
+Between the Task file and the plant, a TODO promoted out of
+kpromo.org into kcapture.org (slice M3c8b, `techo-e2e-kills-promotion')."
   (let ((file (techo-e2e-file "kill.org")) (id nil)
         (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
@@ -4716,6 +4828,8 @@ the Task marked DONE, which sends its `done', and a poll (slice M3c6)."
                                (insert "* pears\n"))))
     (techo-e2e-kills-wait)
     (techo-e2e-kills-tasks)
+    ;; Slice M3c8b: a TODO promoted out of kpromo.org into kcapture.org.
+    (techo-e2e-kills-promotion)
     ;; Once: a kill right after the plant's commit plants it again.  Its
     ;; 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -4786,6 +4900,96 @@ line is added under it and saved, which replaces it."
                            file)
     (techo-e2e-kills-wait)))
 
+(defun techo-e2e-kills-promote-file ()
+  "Return the path of the 0k trip's Note a TODO is promoted out of (slice M3c8b)."
+  (techo-e2e-file "kpromo.org"))
+
+(defun techo-e2e-kills-capture-file ()
+  "Return the path of the 0k trip's capture file (slice M3c8b)."
+  (techo-e2e-file "kcapture.org"))
+
+(defconst techo-e2e-kills-errand (concat "Kill errand " techo-e2e-scripts)
+  "The title of the TODO the 0k trip promotes.")
+
+(defun techo-e2e-kills-promotion ()
+  "The 0k trip's promotion (slice M3c8b), each step done again unless it is done.
+kpromo.org, holding a TODO, is enrolled and saved, which creates it;
+then the TODO is promoted into kcapture.org, missing, which is
+enrolled as a Task file first, F9's question answered no.  A kill
+after the intent's commit is carried on by recovery at the store's
+open; one between the write-start marker and the capture file's write
+leaves a review, which the person drops with `techo-promote-abandon'
+before promoting again."
+  (let ((file (techo-e2e-kills-promote-file))
+        (techo-capture-file (techo-e2e-kills-capture-file)))
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (concat "#+title: Kill promotion\nBefore.\n* TODO " techo-e2e-kills-errand
+                              "\nA line of it.\n* After\n")
+                      nil file nil 'silent)))
+    (unless (techo-sync--record-of-file file)
+      (techo-e2e-kills-visit #'techo-sync-enrol file))
+    (techo-e2e-kills-wait)
+    (let* ((record (techo-sync--record-of-file file))
+           (intent (plist-get record :promotion)))
+      (when intent
+        ;; Not carried on at the store's open: a review.  With the TODO
+        ;; still in the Note and no Task written, the person drops it.
+        (if (equal (techo-sync--promotion-state
+                    intent (techo-e2e-bytes file)
+                    (and (file-exists-p techo-capture-file) (techo-e2e-bytes techo-capture-file)))
+                   '(:todo t :link nil :tasks 0))
+            (techo-promote-abandon file)
+          (techo-sync-resume file))))
+    (when (string-search (concat "* TODO " techo-e2e-kills-errand "\n") (techo-e2e-bytes file))
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+        (with-current-buffer (find-file-noselect file)
+          (goto-char (point-min))
+          (search-forward techo-e2e-kills-errand)
+          (techo-promote (point))
+          (kill-buffer))))
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-promotion-end (items)
+  "Check the end of the 0k trip's promotion (slice M3c8b), ITEMS the feed's.
+One Task in kcapture.org, its heading once; the link in kpromo.org once,
+and the TODO gone from it; on the server the Task made once, and the
+Note made once and replaced once, after the Task's create; both at
+rest, agreed."
+  (let* ((file (techo-e2e-kills-promote-file))
+         (capture (techo-e2e-kills-capture-file))
+         (note-id (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))
+         (task-ids (techo-e2e-task-ids capture))
+         (task-id (car task-ids))
+         (link (concat "[[id:" task-id "][" techo-e2e-kills-errand "]]\n"))
+         (text (techo-e2e-bytes file))
+         (ops (lambda (id) (mapcar (lambda (i) (alist-get 'op i))
+                                   (seq-filter (lambda (i) (equal (alist-get 'id i) id)) items))))
+         (seq-of (lambda (id op) (alist-get 'seq (seq-find (lambda (i) (and (equal (alist-get 'id i) id)
+                                                                            (equal (alist-get 'op i) op)))
+                                                           items))))
+         (note (techo-sync-record note-id)) (task (techo-sync-record task-id)))
+    (techo-e2e-check "kills: one Task promoted, one link, the TODO gone from the Note"
+      (and (= 1 (length task-ids))
+           (string-suffix-p (concat "\n#+title: Kill promotion\nBefore.\n" link "* After\n") text)
+           (not (string-search techo-e2e-kills-errand (string-replace link "" text)))
+           (string-prefix-p (concat "* TODO " techo-e2e-kills-errand "\n:PROPERTIES:\n:ID: " task-id)
+                            (techo-e2e-subtree capture task-id)))
+      task-ids text (techo-e2e-bytes capture))
+    (techo-e2e-check "kills: the Task made once, the Note made once and replaced once, after it"
+      (and (equal (funcall ops task-id) '("create"))
+           (equal (funcall ops note-id) '("create" "update"))
+           (< (funcall seq-of task-id "create") (funcall seq-of note-id "update"))
+           (equal (alist-get 'body (techo-e2e-node note-id)) (concat "Before.\n" link "* After\n")))
+      (funcall ops task-id) (funcall ops note-id))
+    (techo-e2e-check "kills: the promoted Task and its Note at rest, agreed"
+      (and (eq (plist-get note :state) 'idle) (eq (plist-get task :state) 'idle)
+           (null (plist-get note :promotion)) (null (plist-get note :dependency))
+           (techo-e2e-agreed-p file note-id)
+           (techo-e2e-task-agreed-p capture task-id))
+      note task)
+    (list note-id task-id)))
+
 (defun techo-e2e-kills-end ()
   "Check the end: one node, its final text on the server and in the file.
 The remote edit is in the file, the record at rest, nothing stopped,
@@ -4801,10 +5005,12 @@ the feed's end; and no write of this session met a 412."
          (latest (techo-http-json (techo-e2e-other "GET" "/v1/changes/latest")))
          (value (plist-get (techo-note-project (techo-e2e-bytes (techo-e2e-file "kill.org")))
                            :value))
-         (record (techo-sync-record id)))
+         (record (techo-sync-record id))
+         ;; Slice M3c8b: the promotion's Note and Task.
+         (promoted (techo-e2e-kills-promotion-end items)))
     (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
-                  (sort (list id task-id) #'string<))
+                  (sort (append (list id task-id) promoted) #'string<))
            (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
                                             (equal (alist-get 'id i) id)))
                            items))

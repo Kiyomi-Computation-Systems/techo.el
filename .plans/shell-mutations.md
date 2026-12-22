@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1410 mutants: 1406 killed, 4 survived.
+1444 mutants: 1440 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1383 met only the tests the previous record names for them, and one of
+1403 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 27 met the whole suite and stopped
+only those that failed. The other 41 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1181 tests.
+Baseline: `shell-ert` 1231 tests.
 
 ## Survivors
 
@@ -83,26 +83,26 @@ Baseline: `shell-ert` 1181 tests.
 | `local-file-drawers-unread` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers`, `note-test-a-file-s-drawer-settings-name-local-drawers` (its recorded tests, run alone) |
 | `heading-splice-expected-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-a-splice-over-a-changed-subtree-is-refused` (its recorded tests, run alone) |
 | `heading-title-cr-dropped` | `techo-note.el` | killed | shell-ert: `note-test-a-carriage-return-is-no-title-text` (its recorded tests, run alone) |
-| `promote-lines-left-in-the-note` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` and 34 more |
-| `promote-body-heading-escapes` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` and 22 more |
-| `promote-capture-context-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-reads-the-task-by-the-capture-file-s-keywords`, `note-test-promotion-recovery-retires-an-untouched-intent` |
-| `promote-blank-line-into-a-task` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` |
-| `promote-link-not-escaped` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-links-any-title` |
-| `promote-target-missing-written` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-with-a-file-missing` and 2 more |
-| `promote-diverged-source-written` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-never-takes-an-uncut-note-for-cut` and 1 more |
-| `promote-twin-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
-| `promote-id-twice-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-row-the-target-deleted-or-duplicated` |
-| `promote-differing-target-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-row-an-edit-to-the-source-or-the-subtree` |
-| `promote-unmarked-target-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-refuses-what-the-steps-never-leave` |
-| `promote-link-without-the-task` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-refuses-what-the-steps-never-leave` and 6 more |
-| `promote-link-counted-not-once` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
-| `promote-heading-line-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-never-takes-an-uncut-note-for-cut` |
-| `promote-link-taken-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-refuses-a-link-the-note-holds` |
-| `promote-local-lines-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-reads-local-drawers-in-both-files`, `note-test-promotion-refuses-prose-a-task-would-keep-local` |
-| `promote-link-joins-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited`, `note-test-promotion-refuses-a-link-something-above-would-take` |
-| `promote-file-settings-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-refuses-file-wide-settings`, `note-test-promotion-refuses-what-cannot-be-a-task` |
-| `promote-note-id-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
-| `promote-edited-law-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
+| `promote-lines-left-in-the-note` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` (its recorded tests, run alone) |
+| `promote-body-heading-escapes` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` (its recorded tests, run alone) |
+| `promote-capture-context-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-reads-the-task-by-the-capture-file-s-keywords`, `note-test-promotion-recovery-retires-an-untouched-intent` (its recorded tests, run alone) |
+| `promote-blank-line-into-a-task` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` (its recorded tests, run alone) |
+| `promote-link-not-escaped` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-links-any-title` (its recorded tests, run alone) |
+| `promote-target-missing-written` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-with-a-file-missing` (its recorded tests, run alone) |
+| `promote-diverged-source-written` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-never-takes-an-uncut-note-for-cut` (its recorded tests, run alone) |
+| `promote-twin-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` (its recorded tests, run alone) |
+| `promote-id-twice-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-row-the-target-deleted-or-duplicated` (its recorded tests, run alone) |
+| `promote-differing-target-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-row-an-edit-to-the-source-or-the-subtree` (its recorded tests, run alone) |
+| `promote-unmarked-target-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-refuses-what-the-steps-never-leave` (its recorded tests, run alone) |
+| `promote-link-without-the-task` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-refuses-what-the-steps-never-leave` (its recorded tests, run alone) |
+| `promote-link-counted-not-once` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` (its recorded tests, run alone) |
+| `promote-heading-line-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-never-takes-an-uncut-note-for-cut` (its recorded tests, run alone) |
+| `promote-link-taken-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-refuses-a-link-the-note-holds` (its recorded tests, run alone) |
+| `promote-local-lines-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-reads-local-drawers-in-both-files`, `note-test-promotion-refuses-prose-a-task-would-keep-local` (its recorded tests, run alone) |
+| `promote-link-joins-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited`, `note-test-promotion-refuses-a-link-something-above-would-take` (its recorded tests, run alone) |
+| `promote-file-settings-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-refuses-file-wide-settings`, `note-test-promotion-refuses-what-cannot-be-a-task` (its recorded tests, run alone) |
+| `promote-note-id-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` (its recorded tests, run alone) |
+| `promote-edited-law-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` (its recorded tests, run alone) |
 | `agreement-moved-over-an-unsent-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-and-an-edit-while-a-put-is-out-stay-unsent` (its recorded tests, run alone) |
 | `http-header-case-kept` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer`, `http-test-reads-headers-as-url-el-leaves-them`, `http-test-reads-the-restore-mark` (its recorded tests, run alone) |
 | `http-crlf-only-headers` | `techo-http.el` | killed | shell-ert: `http-test-reads-headers-as-url-el-leaves-them`, `http-test-url-carries-the-mark-both-ways`, `http-test-url-sends-text-that-is-not-ascii` (its recorded tests, run alone) |
@@ -317,7 +317,7 @@ Baseline: `shell-ert` 1181 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 68 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 69 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -1448,3 +1448,37 @@ Baseline: `shell-ert` 1181 tests.
 | `status-taken-dropped-by-a-parent-keep` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` (its recorded tests, run alone) |
 | `undo-puts-the-person-s-keyword-back` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-412-is-merged-into-its-heading`, `sync-test-an-undo-leaves-the-merge-s-status-so-a-keep-sends-no-command` (its recorded tests, run alone) |
 | `status-kept-asks-again-with-the-head-back-at-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stale-status-review-says-what-the-head-read-did`, `sync-test-a-status-review-kept-with-the-head-back-at-the-base`, `sync-test-the-words-of-a-task-command-s-412` (its recorded tests, run alone) |
+| `promotion-note-sent-before-the-task-is-made` | `techo-queue.el` | killed | shell-ert: `sync-test-a-note-whose-link-is-gone-no-longer-waits`, `sync-test-a-promoted-task-is-not-forgotten-while-its-note-waits`, `sync-test-a-refused-task-create-keeps-the-note-unsent` and 18 more |
+| `promotion-wait-lost-at-the-hand-off` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-from-a-note-whose-create-is-not-answered` |
+| `promotion-intent-committed-after-a-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-kept-file-sync-makes-one-file-at-most`, `sync-test-a-kept-file-is-made-where-no-second-name-can-be`, `sync-test-a-note-whose-link-is-gone-no-longer-waits` and 37 more |
+| `promotion-capture-written-before-the-marker` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-lets-a-sibling-task-sync`, `sync-test-promotion-reserves-both-nodes-and-resumes-a-queued-edit`, `sync-test-promotion-survives-a-kill-at-each-step` |
+| `promotion-dirty-buffer-written` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-holds-the-feed-out-of-its-note`, `sync-test-promotion-never-destroys-a-dirty-capture-buffer`, `sync-test-promotion-refusals-say-why` and 1 more |
+| `reserved-note-save-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-takes-an-edit-saved-during-it` |
+| `reserved-task-save-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-lets-a-sibling-task-sync`, `sync-test-promotion-reserves-both-nodes-and-resumes-a-queued-edit` |
+| `promotion-finalised-in-two-transactions` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-survives-a-kill-at-each-step` |
+| `capture-created-over-a-file-put-there` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-never-writes-over-a-capture-file-it-cannot-read` |
+| `unreadable-capture-taken-for-missing` | `techo-sync.el` | killed | shell-ert: `sync-test-abandon-waits-while-a-file-cannot-be-read`, `sync-test-promotion-never-writes-over-a-capture-file-it-cannot-read` |
+| `promotion-started-with-a-promotion-open` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-refusals-say-why` |
+| `promotion-published-before-its-files-are-synced` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-syncs-before-it-commits` |
+| `reserved-note-written-by-the-feed` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-holds-the-feed-out-of-its-note` |
+| `abandon-takes-an-unreadable-file-for-missing` | `techo-sync.el` | killed | shell-ert: `sync-test-abandon-waits-while-a-file-cannot-be-read` |
+| `kept-file-made-again-after-a-failed-sync` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-kept-file-sync-makes-one-file-at-most` |
+| `kept-file-refused-where-no-second-name-can-be` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-file-is-made-where-no-second-name-can-be` |
+| `abandon-keeps-no-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-kept-file-sync-makes-one-file-at-most`, `sync-test-a-kept-file-is-made-where-no-second-name-can-be`, `sync-test-abandon-gives-back-a-text-whose-twin-heading-stays` and 5 more |
+| `abandon-drops-the-intent-when-its-text-is-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-kept-file-sync-makes-one-file-at-most`, `sync-test-abandon-keeps-its-text-only-in-a-new-file` |
+| `abandon-gives-back-a-task-standing-twice` | `techo-sync.el` | killed | shell-ert: `sync-test-abandon-gives-back-nothing-a-file-holds-twice` |
+| `abandon-takes-a-twin-for-the-promoted-todo` | `techo-sync.el` | killed | shell-ert: `sync-test-abandon-tells-an-identical-twin-apart-from-nothing` |
+| `abandon-judges-the-link-by-its-exact-line` | `techo-sync.el` | killed | shell-ert: `sync-test-abandon-of-a-retitled-link-keeps-the-todo-somewhere`, `sync-test-abandon-of-a-retitled-link-leaves-the-note-waiting` |
+| `abandon-judges-the-todo-by-its-heading-line` | `techo-note.el` | killed | shell-ert: `sync-test-abandon-gives-back-a-text-whose-twin-heading-stays`, `sync-test-promotion-is-abandoned-from-each-review` |
+| `abandon-sends-the-link-before-its-task` | `techo-sync.el` | killed | shell-ert: `sync-test-abandon-of-a-retitled-link-keeps-the-todo-somewhere`, `sync-test-abandon-of-a-retitled-link-leaves-the-note-waiting`, `sync-test-abandon-waits-while-a-file-cannot-be-read` and 4 more |
+| `unsaved-task-said-never-to-come` | `techo-sync.el` | killed | shell-ert: `sync-test-an-abandoned-task-not-saved-yet-is-said-to-go-at-its-save` |
+| `wait-kept-after-the-link-is-gone` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-whose-link-is-gone-no-longer-waits`, `sync-test-each-task-state-a-note-waits-on-is-said` |
+| `wait-ended-while-the-link-stands` | `techo-sync.el` | killed | shell-ert: `sync-test-abandon-of-a-retitled-link-keeps-the-todo-somewhere`, `sync-test-abandon-of-a-retitled-link-leaves-the-note-waiting`, `sync-test-abandon-waits-while-a-file-cannot-be-read` and 5 more |
+| `task-forgotten-while-a-note-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-promoted-task-is-not-forgotten-while-its-note-waits`, `sync-test-a-task-in-review-identity-keeps-its-id-while-a-note-waits`, `sync-test-each-task-state-a-note-waits-on-is-said` |
+| `unsynced-task-heading-unmanaged-while-a-note-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-an-unsynced-task-heading-a-note-waits-for-stays-managed` |
+| `identity-task-given-a-new-id-while-a-note-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-in-review-identity-keeps-its-id-while-a-note-waits` |
+| `identity-note-forgotten-with-a-promotion-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-review-identity-is-not-forgotten-with-a-promotion-open` |
+| `restore-over-an-open-promotion` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-with-a-promotion-open-is-not-restored` |
+| `promotion-recovery-takes-a-lost-lock-as-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-recovery-stops-once-the-lock-is-lost` |
+| `note-forgotten-with-a-promotion-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-review-identity-is-not-forgotten-with-a-promotion-open`, `sync-test-a-note-with-a-promotion-open-is-not-forgotten` |
+| `promotion-made-as-the-task-reads-now` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-is-not-made-as-something-else` |

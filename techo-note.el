@@ -2735,6 +2735,34 @@ Asked again of the same texts, it says the same.  Pure."
      ((eq (car source) 'cut) (list :step 'finalise))
      (t (list :step 'write-source :text (cadr source))))))
 
+(defun techo-note-promote-found (intent note capture)
+  "Return where the promotion INTENT's text is in NOTE and CAPTURE, byte for byte.
+NOTE and CAPTURE are the two files' texts, nil for one missing.
+\(:todo N :link N :tasks N :written N): :todo, how many of NOTE's
+headings have INTENT's subtree, exactly
+\(`techo-note--promote-candidates'): a heading line alone, or a
+subtree edited since, is none; :link, NOTE's lines that are the link's
+line, spaces at their ends aside; :tasks, CAPTURE's managed headings of
+the Task's ID; :written, how many of those are INTENT's Task as
+written, blank lines at their ends aside, as
+`techo-note-promote-recover' finds one.  Pure."
+  (let* ((subtree (plist-get intent :subtree))
+         (link (techo-note--bare (plist-get intent :link)))
+         (id (plist-get intent :task-id))
+         (found (seq-filter (lambda (node) (equal (plist-get node :id) id))
+                            (techo-note-file-nodes (or capture "")))))
+    (list :todo (if note (length (techo-note--promote-candidates note subtree)) 0)
+          :link (if note (cl-count link (mapcar #'techo-note--bare (techo-note--lines note))
+                                   :test #'equal)
+                  0)
+          :tasks (length found)
+          :written (cl-count-if (lambda (node)
+                                  (equal (substring capture (plist-get node :start)
+                                                    (car (techo-note--subtree-ends
+                                                          capture (plist-get node :start))))
+                                         (plist-get intent :task)))
+                                found))))
+
 ;;;; The file's bytes
 
 (define-error 'techo-note-error "Techo Note file")

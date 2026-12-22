@@ -552,6 +552,8 @@ kind.
   be sampled.
 - **M3c8a, done 2026-12-21:** promotion's cut, intent and recovery
   decision, pure.
+- **M3c8b, done 2026-12-21:** `techo-promote`, its recovery and
+  `techo-promote-abandon`; the done-when's second half.
 
 ### M3d. Contacts, bodies that are not Org, links
 

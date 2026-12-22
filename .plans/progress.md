@@ -124,8 +124,9 @@ close-out under **Close-outs**, newest first.
   M3c4 (2026-12-20): Task files. M3c5 (2026-12-21): writes into
   a heading. M3c6 (2026-12-21): Task commands. M3c7
   (2026-12-21): a command's `412` and the review `status`.
-  M3c8a (2026-12-21): promotion, pure. **M3c8b is next:**
-  promotion in the shell.
+  M3c8a (2026-12-21): promotion, pure. M3c8b (2026-12-21):
+  promotion in the shell. **M3c8c is next:** a Task made
+  elsewhere appended to the capture file.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -257,6 +258,41 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c8b: promotion in the shell (2026-12-21)
+
+- **Delivers:** `M-x techo-promote`, its crash recovery, and
+  `M-x techo-promote-abandon`
+  ([one-note.md](one-note.md#promotion-in-the-shell-m3c8b)).
+  **The done-when's second half runs:** a TODO promoted across
+  two files against a real server, the Task's create before the
+  Note's replace, and a kill after each of the promotion's
+  commits and writes. No model, table or trace changed.
+- **Three reviews, four rounds.** The promotion, its recovery and
+  the order on the wire held in all three. The faults were at
+  the edges of an attempt gone wrong: **text lost at abandon**
+  (a twin heading line taken for the TODO, the only copy
+  dropped); a Note stuck for good once its Task was forgotten;
+  and, three times in three forms, **the link sent ahead of its
+  Task** after an abandon (no wait set; a retitled link not
+  recognised; an unreadable Note taken for missing).
+- **Decided on the way** (told to the owner): a Task a Note waits
+  on cannot be forgotten, and the way out is to put the TODO
+  back; text abandon gives back goes to a new file beside the
+  Note.
+- **The merge kill trip was sampled** in this gate for the first
+  time (every third point).
+- **The gate failed twice before it passed,** both times in the
+  whole quick mutation run. An older mutant showed promotion's
+  recovery running on a store a lost lock had closed; the fix
+  then masked two other lost-lock guards by checking the lock at
+  every poll. It checks only when a promotion is open.
+- **The gate:** `make check-slice` 1485 s; the round trip 158 s
+  (615 checks); the kill trips 1108 s.
+- **Under the gate:** build 92 minutes, its kill runs in them;
+  reviews 15, 12 and 5; fixes 40, 38, 23, 8 and 7.
+- **Evidence:** 1,455 ERT tests; thirty-eight new shell mutants,
+  each killed by name; the 0k trip at 69 points.
 
 ### M3 slice M3c8a: promotion, pure (2026-12-21)
 

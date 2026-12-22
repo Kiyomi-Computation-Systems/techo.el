@@ -2329,7 +2329,11 @@ refused step goes there too.  A Task's status step (slice M3c6, the
 owner's decision C6) runs in that same record, after the move: STATUS,
 \(OP) or nil, the Task command the latest save's keyword asks for
 \(`techo-sync--status-wanted'), so a move waiting on its new parent lets
-it pass, and a base in the server's trash holds it.
+it pass, and a base in the server's trash holds it.  A Note a TODO was
+promoted out of (slice M3c8b) names the Task its next content step
+waits for, the record's `:dependency', till that Task's create is
+applied (operations.md E, D9): its replace waits then, and its create,
+which carries the link, waits for nothing (A11).
 Pure."
   (let* ((create (not (eq (plist-get record :machine) 'upload)))
          (states (alist-get (if create 'create 'upload) techo-queue-note-states))
@@ -2361,7 +2365,7 @@ Pure."
           :sends (or (plist-get (if busy move record) :sends) 0)
           :given-up (plist-get (if busy move record) :given-up)
           :base-mark (plist-get record :base-mark) :held (plist-get record :held)
-          :dependency nil)))
+          :dependency (plist-get record :dependency))))
 
 (defun techo-queue-note-move (record &optional moving status)
   "Return the queue record of the move of RECORD, a Note's upload record; or nil.
