@@ -872,11 +872,13 @@ effects it handles (a spec checks the tables).
   refused (`unrepresentable`, `:too-large`) before the work is
   done. A 2,000-line Note with 100 runs whose first and last
   lines both change is written (84 ms); a write at the bound
-  costs 0.11 s. **Nothing the tables took is refused:** within
-  `techo-note-merge-cells` cells the match has no limit. The
-  worst such write, 999 lines every one rewritten, costs 0.46 s
-  (the tables: 0.18 s; known, not tuned). The merge still uses
-  the line table and its cell bound.
+  costs 0.11 s. **Nothing the tables took is refused** (M3c8e):
+  Myers' diff runs first, always; when the edit is past its
+  bound and the lines fit `techo-note-merge-cells` cells, the
+  line tables do the match. The worst such write, 999 lines
+  every one rewritten, costs 0.25 s; a small edit to a long Note
+  builds no table. The merge still uses the line table and its
+  cell bound.
 - **Read again, not kept as tried:** a write refused for a lost
   anchor, the bound, or `unrepresentable` with local text in the
   file (but for a title or a NUL). One `GET` a poll until the

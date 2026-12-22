@@ -869,14 +869,15 @@ same parent is kept as it is, for its description is display only
 
 Local-only text in TEXT stays where it is (slice M3c1): each run
 keeps the headings above it, byte for byte, or the write is refused,
-`local-anchor-lost' (`techo-note--rebody'); anchors past an edit of
-`techo-note-anchor-max-distance' lines and past the line tables'
-`techo-note-merge-cells' cells both refuse it as `unrepresentable',
-the detail `:too-large'.  A body that holds local-only syntax itself
-is refused, `body-local-syntax': written, it would leave the body.  A
-TEXT whose last line has no newline is read as if it had one, so no
-run of local text there joins the line put after it.  From
-`techo-body-inject', for a Note."
+`local-anchor-lost' (`techo-note--rebody').  Myers' diff matches the
+anchors within an edit of `techo-note-anchor-max-distance' lines, the
+line tables past it, within `techo-note-merge-cells' cells; past both,
+the write is refused, `unrepresentable', the detail `:too-large'.  A
+body that holds local-only syntax itself is refused,
+`body-local-syntax': written, it would leave the body.  A TEXT whose
+last line has no newline is read as if it had one, so no run of local
+text there joins the line put after it.  From `techo-body-inject', for
+a Note."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
            (techo-note--refuse 'unrepresentable :title))
@@ -944,9 +945,12 @@ one before it is forgotten (`techo-sync-forget')."
 A table has a row for each base line and a column for each line of a
 side, once the lines common to both at the start and the end are
 matched, plus one of each.  A merge that needs more is too large to
-make (`techo-note-merge-body').  Measured on Emacs 30.2, a merge
-needing two tables at the bound took 0.19 s byte-compiled, 1.4 s
-interpreted, each table a vector of a million numbers.")
+make (`techo-note-merge-body').  The anchors of local text take the
+tables too, within this bound, for an edit past
+`techo-note-anchor-max-distance' (`techo-note--rebody').  Measured on
+Emacs 30.2, a merge needing two tables at the bound took 0.19 s
+byte-compiled, 1.4 s interpreted, each table a vector of a million
+numbers.")
 
 (defun techo-note--line-codes (vectors)
   "Return VECTORS of lines with each line replaced by a number.
@@ -1117,9 +1121,10 @@ The heading's index, or nil for a line that is no heading's metadata
 (defun techo-note--lcs-late (a b)
   "Match A and B, vectors of numbers, as `techo-note--lcs' does, from their ends.
 Where duplicate lines leave a choice, this alignment takes the other
-one.  From `techo-body--lcs-late'.  The anchors matched by it till
-slice M3c8d; it is kept as the reference the tests hold
-`techo-note--diff-late' to."
+one.  From `techo-body--lcs-late'.  With `techo-note--lcs', it
+matches the anchors for an edit past `techo-note-anchor-max-distance',
+within `techo-note-merge-cells' cells (`techo-note--rebody');
+`techo-note--diff-late' takes the same alignment within that distance."
   (let ((reversed (techo-note--lcs (reverse a) (reverse b)))
         (n (length a)) (m (length b))
         (map (make-vector (length a) nil)))
@@ -1128,30 +1133,34 @@ slice M3c8d; it is kept as the reference the tests hold
         (when j (aset map i (- m j 1)))))
     map))
 
-;; The anchors' match by Myers' diff (slice M3c8d).  "An O(ND)
-;; Difference Algorithm and Its Variations", E. Myers, 1986: the
-;; furthest-reaching path on each diagonal, for D = 0, 1, 2, ...
+;; The anchors' first match, by Myers' diff; the line tables only when
+;; it gives up (slices M3c8d, M3c8e).  "An O(ND) Difference Algorithm
+;; and Its Variations", E. Myers, 1986: the furthest-reaching path on
+;; each diagonal, for D = 0, 1, 2, ...
 ;; Every level is kept, so the match can ask, of any point, how far it
 ;; is from the start, and follow the alignment `techo-note--lcs' takes
 ;; step by step, never building its table.
 
 (defconst techo-note-anchor-max-distance 1000
-  "The longest edit the anchors' match follows, in lines removed and added.
-The match (`techo-note--diff') is Myers' diff of the old body's lines
-against the new body's, once the lines common to both at the start
-and the end are matched: its work grows with this distance D, about
-D * D / 2 steps and as many numbers kept, a match each way, plus a step
-for each pair of equal lines followed along a diagonal.  An edit that
-needs more is too large to keep local text through
-\(`techo-note--rebody'), unless the line tables the match replaced
-could have matched it, within `techo-note-merge-cells' cells: no write
-they made is refused.  Measured on Emacs 30.2, byte-compiled: at this
-bound, every line of a 500-line body replaced, the two matches took
-0.11 s, the line tables at theirs 0.16 s; 10,000 lines alternating two,
-500 of them replaced, 0.28 s, for runs of equal lines are long there;
-a 10,000-line body with one line changed, 1 ms.  At the tables' bound,
-999 lines all replaced, an edit of 1,998, they took 0.46 s and
-allocated 31 MB between them, the tables 0.18 s and 15 MB.")
+  "The longest edit the anchors' first match follows, in lines.
+An edit's length is the lines it removes and the lines it adds.  That
+match is Myers' diff (`techo-note--diff', `techo-note--rebody') of the
+old body's lines against the new body's, once the lines common to both
+at the start and the end are matched: its work grows with the edit's
+length D, about D * D / 2 steps and as many numbers kept, a match each
+way, plus a step for each pair of equal lines followed along a
+diagonal, so a small edit costs little however long the body.  Past
+this length it gives up, and the line tables match instead, within
+`techo-note-merge-cells' cells, so no write they took is refused; past
+both, the write is refused.  Such a write costs the match given up,
+then the tables.  Measured on Emacs 30.2, byte-compiled, the two
+matches at this bound: 500 distinct lines all replaced, 0.11 s; 10,000
+lines alternating two, 500 of them replaced, 0.28 s, for runs of equal
+lines are long there.  The whole write (slice M3c8e): 999 lines, the
+first and the last changed, 7 ms, where the tables would take 0.16 s;
+999 distinct lines all replaced, 0.25 s, the match given up 0.07 s and
+the tables most of the rest; one line against 3,001, 0.05 s, where
+Myers' diff with no bound took 0.74 s.")
 
 (defun techo-note--reach (a b limit)
   "Return how far each edit distance reaches into A and B, vectors of numbers.
@@ -1254,27 +1263,29 @@ of that heading, and after the new planning line and property drawer
 that follow it there, so Org still reads them as the heading's; any
 other run goes right after the image of the body line it followed; a
 run before any body line, and the title, stay first.  A line's image
-is its match in NEW under both `techo-note--diff' and
-`techo-note--diff-late', the two alignments `techo-note--lcs' and
-`techo-note--lcs-late' take: with none, or two, its local text is
-refused, `local-anchor-lost', never put elsewhere.  The two matches
-are bounded as the line tables were, or by the edit's length: past
-`techo-note-merge-cells' cells and past `techo-note-anchor-max-distance'
-lines removed and added both, the write is refused, `unrepresentable',
-the detail `:too-large' (slice M3c8d): a write the tables made is never
-refused for its size.  EXPECTED lists each old run as
+is its match in NEW under both alignments, `techo-note--lcs' and
+`techo-note--lcs-late': with none, or two, its local text is
+refused, `local-anchor-lost', never put elsewhere.  Myers' diff makes
+the two matches, `techo-note--diff' and `techo-note--diff-late', the
+same alignments, up to an edit of `techo-note-anchor-max-distance'
+lines removed and added; past that, the line tables do, within
+`techo-note-merge-cells' cells (slices M3c8d, M3c8e).  Past both
+bounds the write is refused, `unrepresentable', the detail
+`:too-large'.  EXPECTED lists each old run as
 \(TEXT . CHAIN), CHAIN the images of the headings that enclosed it, or
 :lost: what `techo-note-inject' checks the written text against.  From
 `techo-body--rebody'."
   (pcase-let* ((old (vconcat (techo-note--body-lines elements)))
                (lines (vconcat new))
                (`(,a ,b) (techo-note--line-codes (list old lines))))
-    (let* ((limit (if (<= (techo-note--cells a b) techo-note-merge-cells)
-                      (+ (length a) (length b))
-                    techo-note-anchor-max-distance))
-           (early (or (techo-note--diff a b limit)
-                      (techo-note--refuse 'unrepresentable :too-large)))
-           (late (techo-note--diff-late a b limit))
+    (let* ((myers (techo-note--diff a b techo-note-anchor-max-distance))
+           (early (cond (myers)
+                        ((<= (techo-note--cells a b) techo-note-merge-cells)
+                         (techo-note--lcs a b))
+                        (t (techo-note--refuse 'unrepresentable :too-large))))
+           (late (if myers
+                     (techo-note--diff-late a b techo-note-anchor-max-distance)
+                   (techo-note--lcs-late a b)))
            (image (lambda (i)
                     (let ((j (aref early i))) (and j (eql j (aref late i)) j))))
            (owners (techo-note--meta-of old))

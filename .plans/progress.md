@@ -128,7 +128,8 @@ close-out under **Close-outs**, newest first.
   promotion in the shell. M3c8c (2026-12-21): a Task made
   elsewhere arrives in the capture file. M3c8d (2026-12-21):
   Myers' diff for the anchors. **M3c's exit passed on
-  2026-12-21** (M3c9). **Next:** M3d, planned and decided first.
+  2026-12-21** (M3c9). M3c8e (2026-12-21): the anchors' worst
+  write halved. **Next:** M3d, planned and decided first.
   Owed: `make check-canary` for M3b and M3c.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
@@ -261,6 +262,25 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c8e: the anchors' worst write (2026-12-21)
+
+- **Delivers:** the worst write M3c8d allowed, 999 lines every
+  one rewritten with local text among them, from 0.50 s to
+  0.25 s (the owner asked, 2026-12-21). Placements unchanged.
+  After the exit, with a slice's gate of its own.
+- **The first design was wrong, and the review found it:** the
+  tables whenever the lines fit their bound made the ordinary
+  case, a long Note changed at both ends, nine hundred times
+  slower (0.0002 s to 0.19 s for the match). Now Myers' diff
+  runs first and the tables only when it gives up. The review
+  found both matchers writing the same text on 4,000 Notes.
+- **Not better:** a rewrite just past the distance pays for both
+  (the 333-section fixture, 0.36 s).
+- **The gate:** `make check-slice` 1,028 s; the round trip 157 s
+  (622 checks); the kill trips, the merge trip sampled, 1,148 s.
+- **Under the gate:** builds 11 and 11 minutes; review 4.
+- **Evidence:** 1,499 ERT tests; no new mutant, no new guard.
 
 ### M3 slice M3c9: M3c's exit (2026-12-21)
 
