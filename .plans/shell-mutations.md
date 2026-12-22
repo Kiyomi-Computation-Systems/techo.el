@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1390 mutants: 1386 killed, 4 survived.
+1410 mutants: 1406 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1357 met only the tests the previous record names for them, and one of
+1383 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 33 met the whole suite and stopped
+only those that failed. The other 27 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1142 tests.
+Baseline: `shell-ert` 1181 tests.
 
 ## Survivors
 
@@ -83,6 +83,26 @@ Baseline: `shell-ert` 1142 tests.
 | `local-file-drawers-unread` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers`, `note-test-a-file-s-drawer-settings-name-local-drawers` (its recorded tests, run alone) |
 | `heading-splice-expected-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-a-splice-over-a-changed-subtree-is-refused` (its recorded tests, run alone) |
 | `heading-title-cr-dropped` | `techo-note.el` | killed | shell-ert: `note-test-a-carriage-return-is-no-title-text` (its recorded tests, run alone) |
+| `promote-lines-left-in-the-note` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` and 34 more |
+| `promote-body-heading-escapes` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` and 22 more |
+| `promote-capture-context-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-reads-the-task-by-the-capture-file-s-keywords`, `note-test-promotion-recovery-retires-an-untouched-intent` |
+| `promote-blank-line-into-a-task` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-sibling-task-edited-meanwhile`, `note-test-promotion-appends-to-any-capture-file` |
+| `promote-link-not-escaped` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-links-any-title` |
+| `promote-target-missing-written` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-with-a-file-missing` and 2 more |
+| `promote-diverged-source-written` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-never-takes-an-uncut-note-for-cut` and 1 more |
+| `promote-twin-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
+| `promote-id-twice-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-row-the-target-deleted-or-duplicated` |
+| `promote-differing-target-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-a-blank-line-after-the-task-is-no-edit`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-row-an-edit-to-the-source-or-the-subtree` |
+| `promote-unmarked-target-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-refuses-what-the-steps-never-leave` |
+| `promote-link-without-the-task` | `techo-note.el` | killed | shell-ert: `note-test-promotion-laws`, `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-refuses-what-the-steps-never-leave` and 6 more |
+| `promote-link-counted-not-once` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
+| `promote-heading-line-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-keeps-every-edit`, `note-test-promotion-recovery-never-takes-an-uncut-note-for-cut` |
+| `promote-link-taken-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-refuses-a-link-the-note-holds` |
+| `promote-local-lines-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-reads-local-drawers-in-both-files`, `note-test-promotion-refuses-prose-a-task-would-keep-local` |
+| `promote-link-joins-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited`, `note-test-promotion-refuses-a-link-something-above-would-take` |
+| `promote-file-settings-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-refuses-file-wide-settings`, `note-test-promotion-refuses-what-cannot-be-a-task` |
+| `promote-note-id-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
+| `promote-edited-law-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-promotion-recovery-after-the-note-was-edited` |
 | `agreement-moved-over-an-unsent-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-and-an-edit-while-a-put-is-out-stay-unsent` (its recorded tests, run alone) |
 | `http-header-case-kept` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer`, `http-test-reads-headers-as-url-el-leaves-them`, `http-test-reads-the-restore-mark` (its recorded tests, run alone) |
 | `http-crlf-only-headers` | `techo-http.el` | killed | shell-ert: `http-test-reads-headers-as-url-el-leaves-them`, `http-test-url-carries-the-mark-both-ways`, `http-test-url-sends-text-that-is-not-ascii` (its recorded tests, run alone) |
@@ -1371,7 +1391,7 @@ Baseline: `shell-ert` 1142 tests.
 | `task-intent-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-that-reads-the-task-the-same-is-acknowledged`, `sync-test-a-cut-write-waits-for-its-task-s-context`, `sync-test-a-save-while-a-cut-write-waits-takes-none-of-its-bytes` (its recorded tests, run alone) |
 | `task-acknowledged-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-into-a-task-keeps-every-other-byte`, `sync-test-a-feed-write-keeps-a-task-s-repeater-and-local-text`, `sync-test-a-status-both-sides-set-holds-no-write` (its recorded tests, run alone) |
 | `task-recovered-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-moved-after-a-merge-s-judgement-loses-no-log`, `sync-test-a-context-that-reads-the-task-the-same-is-acknowledged`, `sync-test-a-cut-write-waits-for-its-task-s-context` (its recorded tests, run alone) |
-| `server-keyword-over-a-held-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-settle-read-of-a-third-status-is-a-review-of-the-status` |
+| `server-keyword-over-a-held-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-settle-read-of-a-third-status-is-a-review-of-the-status` (its recorded tests, run alone) |
 | `keyword-saved-alone-agreed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keyword-saved-alone-while-a-write-is-out-is-not-agreed` (its recorded tests, run alone) |
 | `task-written-though-held-for-its-context` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-held-by-a-mark-takes-no-write` (its recorded tests, run alone) |
 | `deadline-conflict-merged-away` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-deadline-changed-on-both-sides-is-reviewed` (its recorded tests, run alone) |
@@ -1397,34 +1417,34 @@ Baseline: `shell-ert` 1142 tests.
 | `command-answer-s-missing-body-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-replayed-at-its-revision-is-adopted`, `sync-test-a-task-marked-done-sends-done-and-takes-its-200` (its recorded tests, run alone) |
 | `command-handed-back-with-an-id-unsettled` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-takes-a-line-put-back-on-disk`, `sync-test-a-cancel-whose-event-fails-after-its-write-sends-no-move`, `sync-test-a-cancelled-move-that-lands-late-is-told` (its recorded tests, run alone) |
 | `cancelled-keyword-sent-as-a-change` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-command-cancelled-writes-the-keyword-back` (its recorded tests, run alone) |
-| `server-keyword-over-an-unanswered-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-412-for-a-third-status-is-a-review-of-the-status`, `sync-test-a-content-412-under-a-third-status-is-a-review-of-the-status`, `sync-test-a-merge-is-not-undone-while-a-command-is-out-read-or-in-review` and 9 more |
+| `server-keyword-over-an-unanswered-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-412-for-a-third-status-is-a-review-of-the-status`, `sync-test-a-content-412-under-a-third-status-is-a-review-of-the-status`, `sync-test-a-merge-is-not-undone-while-a-command-is-out-read-or-in-review` (its recorded tests, run alone) |
 | `command-for-a-keyword-of-the-same-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-in-a-merged-done-task-keeps-its-undo`, `sync-test-a-command-404-is-dead`, `sync-test-a-command-goes-after-the-move-and-passes-one-that-waits` (its recorded tests, run alone) |
-| `trashed-task-s-command-stopped-not-held` | `techo-queue.el` | killed | shell-ert: `sync-test-a-command-held-for-the-trash-goes-after-an-untrash-with-an-edit`, `sync-test-a-command-on-a-task-in-the-trash-is-held-and-goes-once-out`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status` and 2 more |
+| `trashed-task-s-command-stopped-not-held` | `techo-queue.el` | killed | shell-ert: `sync-test-a-command-held-for-the-trash-goes-after-an-untrash-with-an-edit`, `sync-test-a-command-on-a-task-in-the-trash-is-held-and-goes-once-out`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status` (its recorded tests, run alone) |
 | `rebase-keyword-replaced-by-the-base-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-held-for-the-trash-goes-after-an-untrash-with-an-edit`, `sync-test-a-command-waits-for-a-write-to-be-acknowledged`, `sync-test-a-command-waits-while-a-newer-version-waits` (its recorded tests, run alone) |
 | `rebase-merge-takes-the-head-s-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-write-s-412-with-a-command-to-send-merges-and-sends-both` (its recorded tests, run alone) |
 | `rebase-step-dropped-after-a-kept-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-held-for-the-trash-goes-after-an-untrash-with-an-edit`, `sync-test-a-command-waits-for-a-write-to-be-acknowledged`, `sync-test-a-command-waits-while-a-newer-version-waits` (its recorded tests, run alone) |
-| `rebase-third-status-written` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-settle-read-of-a-third-status-is-a-review-of-the-status` |
+| `rebase-third-status-written` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-settle-read-of-a-third-status-is-a-review-of-the-status` (its recorded tests, run alone) |
 | `command-sent-while-a-newer-version-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-waiting-for-a-version-its-file-cannot-hold-says-so`, `sync-test-a-command-waits-while-a-newer-version-waits`, `sync-test-a-status-both-sides-set-writes-over-no-edit` (its recorded tests, run alone) |
-| `command-copy-not-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-replayed-past-its-revision-reads-its-copy-first`, `sync-test-a-command-replayed-past-its-revision-taken-as-made`, `sync-test-the-words-of-a-task-command-s-412` |
-| `command-412-sent-again-with-its-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-412-for-a-third-status-is-a-review-of-the-status`, `sync-test-a-command-s-412-for-an-edit-elsewhere-goes-again-on-the-head`, `sync-test-a-command-s-412-for-the-same-change-is-taken-as-made` and 15 more |
-| `command-again-though-the-head-shows-it` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-412-for-the-same-change-is-taken-as-made`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-stale-status-review-says-what-the-head-read-did` and 1 more |
-| `given-up-command-not-looked-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-given-up-command-found-landed-is-read-back-and-taken-as-made`, `sync-test-a-given-up-command-not-found-goes-again-with-a-new-id` |
-| `status-kept-asks-again-at-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-status-is-a-review-of-the-status`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-keep-over-a-third-status-sends-the-text-once-either-way` and 6 more |
-| `status-resolved-unread` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-status-is-a-review-of-the-status`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-keep-over-a-third-status-sends-the-text-once-either-way` and 10 more |
-| `status-taken-without-the-keyword` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-parent-and-a-status-review-are-each-asked-once`, `sync-test-a-stale-status-review-says-what-the-head-read-did` and 2 more |
-| `taken-status-sent-as-a-command` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once`, `sync-test-a-taken-status-a-restore-erased-goes-once-the-file-is-kept`, `sync-test-a-taken-status-is-not-sent-as-a-command-after-a-restore-erased-it` |
-| `take-theirs-keeps-a-command-to-make` | `techo-sync.el` | killed | shell-ert: `sync-test-a-taken-status-is-not-sent-as-a-command-after-a-restore-erased-it`, `sync-test-taking-the-server-s-version-drops-a-command-to-make` |
-| `keep-takes-an-unchanged-keyword-as-the-person-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keep-cut-after-its-keyword-write-sends-the-edit-once`, `sync-test-a-keep-cut-after-its-keyword-write-then-taken`, `sync-test-a-keep-taking-the-server-s-status-keeps-dates-and-local-text` and 6 more |
-| `rebase-unchanged-keyword-reviewed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-in-a-merged-done-task-keeps-its-undo`, `sync-test-a-command-replayed-past-its-revision-reads-its-copy-first`, `sync-test-a-keep-cut-after-its-keyword-write-sends-the-edit-once` and 15 more |
-| `stand-in-sent-when-found-as-it-was` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-stand-in-is-never-sent`, `sync-test-a-stand-in-dropped-sends-the-edit-then-the-command-once` |
-| `landed-command-copy-agrees-an-unsent-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-landed-command-s-copy-agrees-no-unsent-edit` |
+| `command-copy-not-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-replayed-past-its-revision-reads-its-copy-first`, `sync-test-a-command-replayed-past-its-revision-taken-as-made`, `sync-test-the-words-of-a-task-command-s-412` (its recorded tests, run alone) |
+| `command-412-sent-again-with-its-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-412-for-a-third-status-is-a-review-of-the-status`, `sync-test-a-command-s-412-for-an-edit-elsewhere-goes-again-on-the-head`, `sync-test-a-command-s-412-for-the-same-change-is-taken-as-made` (its recorded tests, run alone) |
+| `command-again-though-the-head-shows-it` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-412-for-the-same-change-is-taken-as-made`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-stale-status-review-says-what-the-head-read-did` (its recorded tests, run alone) |
+| `given-up-command-not-looked-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-given-up-command-found-landed-is-read-back-and-taken-as-made`, `sync-test-a-given-up-command-not-found-goes-again-with-a-new-id` (its recorded tests, run alone) |
+| `status-kept-asks-again-at-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-status-is-a-review-of-the-status`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-keep-over-a-third-status-sends-the-text-once-either-way` (its recorded tests, run alone) |
+| `status-resolved-unread` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-status-is-a-review-of-the-status`, `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-keep-over-a-third-status-sends-the-text-once-either-way` (its recorded tests, run alone) |
+| `status-taken-without-the-keyword` | `techo-sync.el` | killed | shell-ert: `sync-test-a-feed-write-of-a-third-status-is-a-review-of-the-status`, `sync-test-a-parent-and-a-status-review-are-each-asked-once`, `sync-test-a-stale-status-review-says-what-the-head-read-did` (its recorded tests, run alone) |
+| `taken-status-sent-as-a-command` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once`, `sync-test-a-taken-status-a-restore-erased-goes-once-the-file-is-kept`, `sync-test-a-taken-status-is-not-sent-as-a-command-after-a-restore-erased-it` (its recorded tests, run alone) |
+| `take-theirs-keeps-a-command-to-make` | `techo-sync.el` | killed | shell-ert: `sync-test-a-taken-status-is-not-sent-as-a-command-after-a-restore-erased-it`, `sync-test-taking-the-server-s-version-drops-a-command-to-make` (its recorded tests, run alone) |
+| `keep-takes-an-unchanged-keyword-as-the-person-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keep-cut-after-its-keyword-write-sends-the-edit-once`, `sync-test-a-keep-cut-after-its-keyword-write-then-taken`, `sync-test-a-keep-taking-the-server-s-status-keeps-dates-and-local-text` (its recorded tests, run alone) |
+| `rebase-unchanged-keyword-reviewed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-in-a-merged-done-task-keeps-its-undo`, `sync-test-a-command-replayed-past-its-revision-reads-its-copy-first`, `sync-test-a-keep-cut-after-its-keyword-write-sends-the-edit-once` (its recorded tests, run alone) |
+| `stand-in-sent-when-found-as-it-was` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-s-stand-in-is-never-sent`, `sync-test-a-stand-in-dropped-sends-the-edit-then-the-command-once` (its recorded tests, run alone) |
+| `landed-command-copy-agrees-an-unsent-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-landed-command-s-copy-agrees-no-unsent-edit` (its recorded tests, run alone) |
 | `command-sent-while-a-write-is-unacknowledged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-waits-for-a-write-to-be-acknowledged` (its recorded tests, run alone) |
-| `restored-keep-takes-the-server-s-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-review-kept-sends-the-person-s-own-done`, `sync-test-a-status-a-keep-took-is-not-sent-after-a-restore`, `sync-test-a-taken-status-a-restore-erased-goes-once-the-file-is-kept` and 2 more |
-| `choice-not-kept-in-the-other-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` |
-| `taken-not-kept-in-the-other-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` |
-| `parent-choice-not-carried-by-a-status-resolve` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` |
-| `status-choice-not-carried-by-a-parent-resolve` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` |
-| `parent-taken-dropped-by-a-status-keep` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` |
-| `status-taken-dropped-by-a-parent-keep` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` |
-| `undo-puts-the-person-s-keyword-back` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-412-is-merged-into-its-heading`, `sync-test-an-undo-leaves-the-merge-s-status-so-a-keep-sends-no-command` |
-| `status-kept-asks-again-with-the-head-back-at-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stale-status-review-says-what-the-head-read-did`, `sync-test-a-status-review-kept-with-the-head-back-at-the-base`, `sync-test-the-words-of-a-task-command-s-412` |
+| `restored-keep-takes-the-server-s-status` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-review-kept-sends-the-person-s-own-done`, `sync-test-a-status-a-keep-took-is-not-sent-after-a-restore`, `sync-test-a-taken-status-a-restore-erased-goes-once-the-file-is-kept` (its recorded tests, run alone) |
+| `choice-not-kept-in-the-other-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` (its recorded tests, run alone) |
+| `taken-not-kept-in-the-other-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` (its recorded tests, run alone) |
+| `parent-choice-not-carried-by-a-status-resolve` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` (its recorded tests, run alone) |
+| `status-choice-not-carried-by-a-parent-resolve` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` (its recorded tests, run alone) |
+| `parent-taken-dropped-by-a-status-keep` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` (its recorded tests, run alone) |
+| `status-taken-dropped-by-a-parent-keep` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-and-a-status-review-are-each-asked-once` (its recorded tests, run alone) |
+| `undo-puts-the-person-s-keyword-back` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-412-is-merged-into-its-heading`, `sync-test-an-undo-leaves-the-merge-s-status-so-a-keep-sends-no-command` (its recorded tests, run alone) |
+| `status-kept-asks-again-with-the-head-back-at-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stale-status-review-says-what-the-head-read-did`, `sync-test-a-status-review-kept-with-the-head-back-at-the-base`, `sync-test-the-words-of-a-task-command-s-412` (its recorded tests, run alone) |

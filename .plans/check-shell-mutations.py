@@ -142,6 +142,52 @@ MUTANTS = (
      "                                              (techo-note--title-end bare)\n"
      "                                            (match-end group)))",
      '(substring bare (match-end group))'),
+    # M3c8a: promotion, pure: the cut, and recovery's decision.
+    # M3c8a's review: re-pointed; more bindings follow it.
+    (NOTE, 'promote-lines-left-in-the-note',
+     '(after (concat (substring note 0 start) link (substring note content-end)))\n',
+     '(after (concat (substring note 0 start) link (substring note (+ start (length (car lines))))))\n'),
+    (NOTE, 'promote-body-heading-escapes',
+     '(mapcar (lambda (line) (techo-note--relative line shift)) (cdr lines))',
+     '(mapcar (lambda (line) (techo-note--relative line (1+ shift))) (cdr lines))'),
+    (NOTE, 'promote-capture-context-unchecked', "(techo-note--refuse 'unrepresentable :capture))", 'nil)'),
+    (NOTE, 'promote-blank-line-into-a-task', '(gap (if (or (equal ended "") open', '(gap (if (or (equal ended "") nil'),
+    (NOTE, 'promote-link-not-escaped', '(org-link-make-string (concat "id:" id) (plist-get value :title))',
+     '(concat "[[id:" id "][" (plist-get value :title) "]]")'),
+    (NOTE, 'promote-target-missing-written', "(cond (started (funcall review 'target-missing))",
+     "(cond (nil (funcall review 'target-missing))"),
+    (NOTE, 'promote-diverged-source-written', "(t '(review source-diverged))))))))",
+     "(t (list 'edited (funcall cut (plist-get intent :start))))))))))"),
+    (NOTE, 'promote-twin-taken', '(zerop links) (plist-get intent :unique)', '(zerop links) t'),
+    (NOTE, 'promote-id-twice-taken', "((cdr found) 'target-twice)", "(nil 'target-twice)"),
+    # M3c8a's review: re-pointed; the Task is compared without the blank lines that end it.
+    (NOTE, 'promote-differing-target-taken',
+     '((equal (substring capture (plist-get (car found) :start)\n'
+     '                                          (car (techo-note--subtree-ends capture (plist-get (car found) :start))))\n'
+     '                               (plist-get intent :task))',
+     '(t'),
+    (NOTE, 'promote-unmarked-target-taken', "((and (eq target 'written) (not started)) (funcall review",
+     "(nil (funcall review"),
+    (NOTE, 'promote-link-without-the-task', "     ((eq target 'absent)\n", '     (nil\n'),
+    # M3c8a's review: an uncut Note taken for cut, prose leaving the server, a link an
+    # element above takes, a file-wide setting carried, a Note edited elsewhere.
+    (NOTE, 'promote-link-counted-not-once', "((and (null at) (= links 1) (not (member heading lines)))",
+     "((and (null at) t (not (member heading lines)))"),
+    (NOTE, 'promote-heading-line-unchecked', "((and (null at) (= links 1) (not (member heading lines)))",
+     "((and (null at) (= links 1) t)"),
+    (NOTE, 'promote-link-taken-unchecked', "(techo-note--refuse 'link-taken (techo-note--bare link)))", 'nil)'),
+    (NOTE, 'promote-local-lines-unchecked', '(unless (equal now local)', '(unless t'),
+    (NOTE, 'promote-link-joins-unchecked', "((not (and (eq (org-element-type paragraph) 'paragraph)",
+     "((not (or t (eq (org-element-type paragraph) 'paragraph)"),
+    (NOTE, 'promote-file-settings-unchecked', '(when (techo-note--file-settings task)', '(when nil'),
+    (NOTE, 'promote-note-id-unchecked',
+     "((not (equal (plist-get (plist-get (techo-note-project note) :value) :id)",
+     "((and nil (equal (plist-get (plist-get (techo-note-project note) :value) :id)"),
+    (NOTE, 'promote-edited-law-unchecked',
+     "(not (plist-get (catch 'techo-note-refused\n"
+     "                                      (techo-note--promote-law note (car at)",
+     "(or t (plist-get (catch 'techo-note-refused\n"
+     "                                      (techo-note--promote-law note (car at)"),
     # M3c1's review: a write's answer agrees the latest save's bytes only when that save
     # projects to exactly what was sent; one holding a prose edit besides stays unagreed.
     # M3c5: re-pointed; the latest save is compared with a Task's status, its closed aside.
