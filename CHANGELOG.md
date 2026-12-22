@@ -47,6 +47,11 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- `M-x techo-promote` moves a TODO out of a Note into your
+  capture file (`techo-capture-file`) as a Task and leaves a link
+  to it. A crash part way is finished at the next start. `M-x
+  techo-promote-abandon` gives up an attempt that cannot finish
+  and says what each file holds.
 - Tasks. `C-u M-x techo-sync-enrol` in a plain Org file makes it
   a Task file; `M-x techo-sync-enrol` on a heading in it makes
   that heading a Task. A save creates it and sends its title,

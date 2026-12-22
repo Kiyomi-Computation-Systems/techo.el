@@ -358,6 +358,16 @@ first wait.  Nil means no client-wide wait: for Techo's own tests only."
   :type 'natnum
   :group 'techo)
 
+(defcustom techo-capture-file nil
+  "The Task file `techo-promote' puts a promoted TODO in: a file name, or nil.
+Nil, nothing is promoted until it is set.  A file not enrolled yet is
+enrolled as a Task file at the first promotion, which asks whether to
+add CANCELLED to its #+TODO line (decision C7); one missing is made.
+An open promotion keeps the file it was made for, whatever this says
+by the time it is finished (slice M3c8b)."
+  :type '(choice (const :tag "None" nil) file)
+  :group 'techo)
+
 (defconst techo-sync-cursor-bound 65536
   "The longest cursor, in bytes, a page may carry: the client's own bound.")
 
@@ -692,6 +702,8 @@ record holds a write intent: its recovery decides it
   (let ((file (plist-get record :file)))
     (and file (plist-get record :hash)
          (not (plist-get record :intent))
+         ;; A promotion's writes: its recovery decides them (slice M3c8b).
+         (not (plist-get record :promotion))
          (member file (techo-store-field techo-sync--store :enrolled))
          (file-exists-p file)
          (not (equal (plist-get (techo-sync--node-read record) :hash) (plist-get record :hash))))))
@@ -3535,7 +3547,8 @@ A write that would carry no restore mark stops the Note instead
            ;; stores the props (`techo-sync-props-most').
            (techo-sync--log 'refused "%s: the server refused the save: its props are more than %d \
 bytes as the server stores them (413 props_too_large).  The file is kept as it is, and nothing is \
-sent again till a save that differs" (techo-sync--name record) techo-sync-props-most))
+sent again till a save that differs" (techo-sync--name record) techo-sync-props-most)
+           (techo-sync--promoted-waits id))
           ((and (eq state 'refused) (plist-get context :answer))
            (let* ((answer (plist-get context :answer))
                   (json (techo-sync--json answer))
@@ -3555,7 +3568,9 @@ M-x techo-sync-retry, or a save, sends it again" (techo-sync--name record)
                 'refused "%s: the server refused the save: %s %s %s.  Change \
 the Note and save again"
                 (techo-sync--name record) (plist-get answer :status)
-                (or (alist-get 'code json) "") (or (alist-get 'detail json) "")))))
+                (or (alist-get 'code json) "") (or (alist-get 'detail json) "")))
+             ;; A Note promoted out of waits for it (D9, slice M3c8b).
+             (techo-sync--promoted-waits id)))
           ((eq state 'established) (techo-sync--hand-off id))
           ((and (eq (plist-get record :machine) 'create) (memq state '(merging review))
                 (plist-get record :base))
@@ -3575,7 +3590,7 @@ the Note and save again"
 
 (defconst techo-sync--hand-off-keys
   '(:behind :gone :shape :context :conflict :missing :id-changed :held-context :stopped
-    :review :settle :owed :in-flight :retry-at)
+    :review :settle :owed :in-flight :retry-at :promotion :dependency)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
 `techo-sync--hand-off-decided'): what the feed left waiting past the
@@ -3584,8 +3599,10 @@ context it was read by (slice M3c4), and every mark that holds a node
 back (`techo-sync--may-step-p', `techo-sync--own-hold'): an ID in two
 files, a Task gone from its file, its ID edited there, or held for its
 file's context, a stop, a review, a settle, a request out or owed, a
-backoff.  A spec reads those functions' forms and fails when one reads
-a key no hand-off keeps (slice M3c4's second review).")
+backoff, a promotion out of the Note open (`:promotion'), and the Task
+its next edit waits for (`:dependency', slice M3c8b).  A spec reads
+those functions' forms and fails when one reads a key no hand-off
+keeps (slice M3c4's second review).")
 
 (defun techo-sync--hand-off (id)
   "Start node ID's upload record from its established create record.
@@ -3617,6 +3634,8 @@ base, as the replace it now is (`techo-sync--held-again')."
       ;; every mark that holds it back.
       (cl-loop for key in techo-sync--hand-off-keys
                when (plist-get created key) append (list key (plist-get created key))))))
+    ;; Its create applied: a Note whose edit waited for it no longer does.
+    (techo-sync--dependency-met id)
     (techo-sync--log 'step "%s: created at revision %s; the upload machine \
 takes it" (techo-sync--name created)
                      (plist-get (plist-get created :base) :revision))))
@@ -3648,6 +3667,7 @@ moves: the file agreed with no version yet.  Nothing is sent."
              :sends 0 :generation 0)
        (cl-loop for key in techo-sync--hand-off-keys
                 when (plist-get created key) append (list key (plist-get created key))))))
+    (techo-sync--dependency-met id)
     (techo-sync--log 'step "%s: a create of it landed, read back at revision 1; the upload \
 machine takes its %s" (techo-sync--name created)
                      (if (eq (plist-get created :state) 'merging) "merge" "review"))))
@@ -5449,12 +5469,16 @@ no limit (`techo-sync-precheck-hold', slice M3a1): nothing of such a
 Note goes, its merge's write neither, till a save within the limit.
 Nor a Task whose heading is gone from its Task file (`:missing'), nor
 one that reads otherwise for its file's context alone
-\(`:held-context'), till a save ends the hold (slice M3c4's review)."
+\(`:held-context'), till a save ends the hold (slice M3c4's review).
+Nor a Note a promotion out of it reserves (`:promotion', slice
+M3c8b) till the promotion is finished or abandoned."
   (and record
        (not (techo-sync-precheck-hold record))
        (not (plist-get record :stopped)) (not (plist-get record :conflict))
        ;; A Task gone from its file, or held for its file's context (slice M3c4).
        (not (plist-get record :missing)) (not (plist-get record :held-context))
+       ;; A promotion out of the Note open (slice M3c8b).
+       (not (plist-get record :promotion))
        (not (plist-get record :review)) (not (plist-get record :settle))
        (not (plist-get record :in-flight)) (not (plist-get record :owed))
        (not (and (plist-get record :retry-at)
@@ -5522,11 +5546,14 @@ nodes another node waits on or names.  Reads the store."
   "Return the queue's context for VIEW: the records of the nodes it waits on.
 `:records', the view of the parent each of VIEW's creates names, when
 it is held here (`techo-sync--node-view', operations.md E, slice
-M3b3), and each of its moves (slice M3b4a).  Reads the store."
-  (list :records (delq nil (mapcar (lambda (step)
-                                     (and (memq (plist-get step :op) '(create move))
-                                          (techo-sync--node-view (plist-get step :arg))))
-                                   (techo-queue-steps view)))))
+M3b3), and each of its moves (slice M3b4a); and the Task its next
+edit waits for, a promotion's (`:dependency', slice M3c8b).  Reads the
+store."
+  (list :records (delq nil (cons (techo-sync--node-view (plist-get view :dependency))
+                                 (mapcar (lambda (step)
+                                           (and (memq (plist-get step :op) '(create move))
+                                                (techo-sync--node-view (plist-get step :arg))))
+                                         (techo-queue-steps view))))))
 
 (defun techo-sync--queue-why (record)
   "Return why the queue will not let RECORD's next step go, or nil when it may.
@@ -6668,6 +6695,80 @@ Reads the disk."
              t)
       (equal (plist-get (plist-get (techo-note-project text) :value) :id) id))))
 
+(defun techo-sync--promote-cut (note start capture task-id)
+  "Cut the TODO at START of NOTE, a Note's text, for CAPTURE, a Task file's.
+As `techo-note-promote-cut' cuts it (slice M3c8a): START a character
+offset in NOTE; CAPTURE nil for a file not made yet; TASK-ID the
+Task's ID when the TODO holds no version 7 ID of its own.  Pure."
+  (techo-note-promote-cut note start (or capture "") task-id))
+
+(defun techo-sync--promote-intent (cut capture)
+  "Return the intent of the promotion CUT into CAPTURE, its Task file's truename.
+As `techo-note-promote-intent' makes it.  Pure."
+  (techo-note-promote-intent cut capture))
+
+(defun techo-sync--promote-decide (intent note capture)
+  "Return what the promotion INTENT does next, NOTE and CAPTURE its files' texts.
+Each nil for a file that is missing.  As `techo-note-promote-recover'
+decides it (slice M3c8a): `write-target', `write-source',
+`finalise', `retire' or `review'.  Pure."
+  (techo-note-promote-recover intent note capture))
+
+(defun techo-sync--promote-found (intent note capture)
+  "Return where the promotion INTENT's text stands in NOTE and CAPTURE, exactly.
+Each nil for a file that is missing.  As `techo-note-promote-found'
+finds it: the subtree at a heading, byte for byte, the link's line, the
+Task's headings by its ID, and whether one is the Task as written.
+Pure."
+  (techo-note-promote-found intent note capture))
+
+(defun techo-sync--links-to-p (text id)
+  "Return non-nil when there is an `id:' link to node ID in TEXT, a Note's.
+The link a promotion leaves, `[[id:ID][TITLE]]', or any other to ID
+\(R1, slice M3c8b's review).  Pure."
+  (and text id (string-match-p (concat "\\[\\[id:" (regexp-quote id) "\\]") text) t))
+
+(defun techo-sync--promote-read (file)
+  "Read FILE, one of a promotion's two: (:text TEXT :attributes A :hash HASH).
+\(:missing t) when nothing is at its name; (:refused RULE :detail WHY)
+when it cannot be read as text: `file-encoding', as `techo-note-read'
+refuses one, or `unreadable', the file system's refusal its detail.
+A file that is there but cannot be read is never taken for one that
+is missing.  Reads the disk."
+  (condition-case problem
+      (if (not (techo-sync--there-p file))
+          (list :missing t)
+        (techo-note-read file))
+    (file-error (list :refused 'unreadable :detail (error-message-string problem)))))
+
+(defun techo-sync--keep-create (file text)
+  "Make FILE, a new file, hold TEXT, never over a file: an abandon's kept text.
+As `techo-note-create' makes one.  Where the file system gives no file
+a second name (`techo-note-link-refused': exFAT, some network shares),
+by an exclusive create instead, `write-region' with MUSTBENEW `excl',
+which also never writes over a file, as UTF-8 with Unix line ends; the
+caller syncs it (slice M3c8b's third review).  Signals as those do.
+Writes the disk."
+  (condition-case nil
+      (techo-note-create file text)
+    (techo-note-link-refused
+     (let ((coding-system-for-write 'utf-8-unix) (write-region-inhibit-fsync nil)
+           (write-region-annotate-functions nil) (write-region-post-annotation-function nil)
+           (create-lockfiles nil))
+       (write-region text nil file nil 'silent nil 'excl)))))
+
+(defun techo-sync--promote-write (file read text)
+  "Make FILE hold TEXT, READ being FILE as last read; return the receipt.
+FILE missing when READ was made (`:missing'): made, never over a file
+another program put there since (`techo-note-create').  Else written
+by the guarded write, its one buffer, judged already, taking TEXT
+first, and given up when the file is no longer the version READ read
+\(`techo-note-replace-and-write').  Writes the disk."
+  (if (plist-get read :missing)
+      (techo-note-create file text)
+    (techo-note-replace-and-write (car (techo-note-buffers file)) file text
+                                  (plist-get read :attributes))))
+
 ;;;; Saves, enrolment, resume
 
 (defun techo-sync--enrolled-p (truename)
@@ -6814,7 +6915,7 @@ again" (buffer-name)))
   (format "%s has no keyword for a Task marked won't-do on another device.  Add %s to its \
 #+TODO line? " (file-name-nondirectory file) keyword))
 
-(defun techo-sync--enrol-tasks (&optional quiet)
+(defun techo-sync--enrol-tasks (&optional quiet answer)
   "Enrol the current buffer's file, widened, as a Task file, with no drawer.
 Decision C3: its shape, a Task file, is kept in the store
 \(`:task-files'), as its enrolment (`:enrolled').  A file with a drawer
@@ -6825,7 +6926,9 @@ to add one to its #+TODO line (F9, decision C7): yes writes it into the
 buffer, as the person's own edit; no enrols it anyway.  A buffer with
 no unsaved edits is taken as a save at once, so a heading whose drawer
 is whole already goes now (A2); any other at the file's save.  QUIET
-non-nil says nothing of the file, for a heading enrolled next."
+non-nil says nothing of the file, for a heading enrolled next, and
+takes no save.  ANSWER, `yes' or `no', is F9's answer asked already,
+by a promotion into the file (`techo-promote', slice M3c8b)."
   (let* ((file (buffer-file-name))
          (truename (file-truename file))
          (text (buffer-substring-no-properties (point-min) (point-max)))
@@ -6843,7 +6946,7 @@ is not enrolled, so nothing is ever sent from it" (file-name-nondirectory file)
 was not enrolled" (file-name-nondirectory file))))
     ;; F9's question, once the file can be enrolled (decision C7).
     (let ((new (and keyword (not (techo-sync--wontdo-shown-p text))
-                    (y-or-n-p (techo-sync--wontdo-words file keyword))
+                    (if answer (eq answer 'yes) (y-or-n-p (techo-sync--wontdo-words file keyword)))
                     (techo-sync--wontdo-text text keyword))))
       (when (plist-get new :refused)
         (user-error "Techo: %s's #+TODO line cannot take %s: %s; it was not enrolled"
@@ -7203,7 +7306,11 @@ file node's, enrolled so (`techo-sync--saved-1'): its one record."
          (same-id (and value (techo-sync-record (plist-get value :id))))
          (edited (techo-sync--kind-edited (or known same-id) value))
          (reparented (and (not edited) (techo-sync--parent-moved (or known same-id) value))))
-    (cond ((null value)
+    (cond ((plist-get known :promotion)
+           ;; Reserved by a promotion out of it (slice M3c8b): its
+           ;; finalisation takes the file as it is then.
+           (techo-sync--promotion-reserved known))
+          ((null value)
            (techo-sync--log 'stop "%s was not sent: %s %s"
                             (file-name-nondirectory file)
                             (or (plist-get read :refused)
@@ -7236,7 +7343,8 @@ synced until one is removed or given a new ID"
              (techo-sync--log 'user "%s moved to %s"
                               (techo-sync--name same-id)
                               (file-name-nondirectory file))
-             (techo-sync--save-events moved value (plist-get read :hash))))
+             (techo-sync--save-events (techo-sync--linked moved (plist-get read :text))
+                                      value (plist-get read :hash))))
           ((null known)
            (let ((id (plist-get value :id)))
              (techo-store-put-record
@@ -7255,7 +7363,9 @@ synced until one is removed or given a new ID"
                                   (techo-sync--name known)
                                   (file-name-nondirectory
                                    (plist-get known :conflict)))
-               (techo-sync--save-events known value (plist-get read :hash)))))
+               ;; R1: its wait for a Task goes with the link to it.
+               (techo-sync--save-events (techo-sync--linked known (plist-get read :text))
+                                        value (plist-get read :hash)))))
     (techo-sync--pump)))
 
 ;;;; The save of a Task file (slice M3c4)
@@ -7294,9 +7404,14 @@ heading to another Task file, or is missing
              (now (truncate (* 1000 (float-time))))
              (nodes (plist-get (plist-get read :facts) :nodes))
              (ids (delq nil (mapcar (lambda (node) (plist-get node :id)) nodes)))
-             (gone nil))
+             (gone nil)
+             ;; The Tasks open promotions are making: none is taken (slice M3c8b).
+             (reserved nil))
         (dolist (id (techo-store-ids techo-sync--store))
-          (puthash id (techo-sync-record id) records))
+          (let ((record (techo-sync-record id)))
+            (puthash id record records)
+            (when (plist-get record :promotion)
+              (push (plist-get (plist-get record :promotion) :task-id) reserved))))
         (maphash (lambda (id record)
                    (when (and (equal (plist-get record :file) truename)
                               (techo-sync--heading-p record)
@@ -7306,8 +7421,12 @@ heading to another Task file, or is missing
         (dolist (node nodes)
           (unless (and (plist-get node :id) (gethash (plist-get node :id) seen))
             (when (plist-get node :id) (puthash (plist-get node :id) t seen))
-            (techo-sync--saved-task truename read node
-                                    (gethash (plist-get node :id) records) now gone)))
+            (if (member (plist-get node :id) reserved)
+                ;; A promotion's Task: its finalisation makes its record.
+                (techo-sync--log 'step "%s: the Task %s is being promoted into it; its save is \
+taken once the promotion is finished" name (plist-get node :id))
+              (techo-sync--saved-task truename read node
+                                      (gethash (plist-get node :id) records) now gone))))
         ;; Each as it is now: an ID edited in place marked it.
         (dolist (record gone)
           (let ((now-record (techo-sync-record (plist-get record :id))))
@@ -8013,45 +8132,78 @@ create may have landed unseen is kept, and said, unless ANYWAY."
     (techo-sync--event
      (lambda ()
        (dolist (record chosen)
-         (if (and (not anyway) (techo-sync-may-have-landed-p record))
-             (techo-sync--log 'user "%s is still synced: its create was sent, and Techo has not \
-seen whether it landed.  C-u M-x techo-sync-forget forgets it anyway" (techo-sync--name record))
+         (cond
+          ;; R2 (slice M3c8b's review): a Note's edit waits for it.
+          ((techo-sync--forget-refusal record)
+           (techo-sync--log 'user "%s" (techo-sync--forget-refusal record)))
+          ((and (not anyway) (techo-sync-may-have-landed-p record))
+           (techo-sync--log 'user "%s is still synced: its create was sent, and Techo has not \
+seen whether it landed.  C-u M-x techo-sync-forget forgets it anyway" (techo-sync--name record)))
+          (t
            (techo-store-drop-record techo-sync--store (plist-get record :id))
            (techo-sync--log 'user "%s is no longer synced, its heading gone from %s: nothing was \
 sent, and nothing is deleted on the server" (techo-sync--name record)
-(file-name-nondirectory file))))))))
+(file-name-nondirectory file)))))))))
 
 (defun techo-sync--unmanage-heading (file heading text)
   "Take HEADING, never synced, out of FILE's Tasks; TEXT is the buffer's.
 Its TECHO_KIND line goes, its ID kept, as the person's own edit
 \(`techo-sync--forget-heading-text', decision C3); no record is
-touched, and the file stays a Task file."
+touched, and the file stays a Task file.  Refused while a Note's edit
+waits for the Task of its ID (R2, slice M3c8b's second review)."
   (let* ((probe (list :id (plist-get heading :id) :shape 'heading :file (file-truename file)))
          (title (plist-get (plist-get (techo-sync--node-project probe text) :value) :title))
          (name (techo-sync--name (plist-put (copy-sequence probe) :save (list :title title))))
+         (waiting (techo-sync--promoted-from (plist-get heading :id)))
          (new (techo-sync--forget-heading-text probe text)))
-    (barf-if-buffer-read-only)
-    (if (plist-get new :refused)
+    (cond
+     ;; R2 (slice M3c8b's second review): a Note's edit waits for this
+     ;; heading's Task, not made yet.
+     (waiting (techo-sync--log 'user "%s" (techo-sync-refusal-words 'promoted-forget name waiting)))
+     ((plist-get new :refused)
         (techo-sync--log 'user "%s was never synced: take its TECHO_KIND line out of its \
-heading, or its next save sends it" name)
+heading, or its next save sends it" name))
+     (t
+      (barf-if-buffer-read-only)
       (techo-sync--change-buffer text (plist-get new :text))
       (techo-sync--log 'user "%s is no longer a Task: its TECHO_KIND line is out and its ID \
-kept; nothing of it was ever sent" name))))
+kept; nothing of it was ever sent" name)))))
 
 (defun techo-sync--forget-1 (file &optional anyway)
   "Forget FILE's record and its enrolment, in the event open.
 A Note whose text is in its local trash is found by either name
 \(`techo-sync--node-at', slice M2d1).  With neither a record nor
 an enrolment, the person is told it was not synced.  A create that may
-have landed unseen is forgotten only ANYWAY (slice M3a4)."
+have landed unseen is forgotten only ANYWAY (slice M3a4).  Neither a
+Note a promotion out of it is open on, nor a Task a Note's edit waits
+for, ANYWAY or not (`techo-sync--forget-refusal', slice M3c8b's
+review)."
   (let* ((record (techo-sync--node-at file))
-         (enrolled (member (file-truename file) (techo-sync-field :enrolled))))
-    (if (and record (not anyway) (techo-sync-may-have-landed-p record))
+         (enrolled (member (file-truename file) (techo-sync-field :enrolled)))
+         (refusal (and record (techo-sync--forget-refusal record))))
+    (cond
+     (refusal (techo-sync--log 'user "%s" refusal))
+     ((and record (not anyway) (techo-sync-may-have-landed-p record))
         (techo-sync--log 'user "%s is still synced: its create was sent, and Techo has not seen \
 whether it landed, so its node may be on the server with nothing to sync it.  M-x \
 techo-sync-resume lets the create settle; C-u M-x techo-sync-forget forgets it anyway"
-                         (techo-sync--name record))
-      (techo-sync--forget-2 file record enrolled))))
+                         (techo-sync--name record)))
+     (t (techo-sync--forget-2 file record enrolled)))))
+
+(defun techo-sync--forget-refusal (record &optional what)
+  "Return why RECORD may not be forgotten or cancelled now, in words; or nil.
+WHAT is \"forgotten\", the default, or \"cancelled\".  Slice M3c8b's
+review: a Note a promotion out of it is open on (`:promotion'), whose
+intent would go unsaid; and, for a forget, a Task a Note's edit waits
+for (R2, `techo-sync--promoted-from'), which would leave that Note's
+link with no Task, its edit held for good.  A cancel of such a Task
+is refused by its own rule (A8).  Reads the store."
+  (let ((what (or what "forgotten")) (id (plist-get record :id)))
+    (cond ((plist-get record :promotion)
+           (techo-sync-refusal-words 'promotion-open (techo-sync--name record) (list what)))
+          ((and (equal what "forgotten") (techo-sync--promoted-from id))
+           (techo-sync-refusal-words 'promoted-forget (techo-sync--name record)
+                                     (techo-sync--promoted-from id))))))
 
 (defun techo-sync--unmanage (record)
   "Take RECORD's Task, to be forgotten, out of the Techo headings of its buffer.
@@ -8108,7 +8260,12 @@ of it waits.  Reads the store."
 `reading' and `watched' refuse a cancel of the Note NAME
 \(`techo-sync-cancel-refusal'); `depended-on' refuses a cancel of NAME
 while OTHERS, the names of Notes whose create waits on its, do
-\(operations.md E, slice M3b3).  `parent-trashed' refuses a create or
+\(operations.md E, slice M3b3); `promoted-from' a cancel of the Task
+NAME while OTHERS, the Notes it was promoted out of, wait for its
+create (A8, slice M3c8b), and `promoted-forget' a forget of it (R2,
+slice M3c8b's review); `promotion-open' refuses a forget or a cancel,
+OTHERS' first which, of the Note NAME while a promotion out of it is
+open.  `parent-trashed' refuses a create or
 a move into the folder NAME, in the server's trash as this client
 knows it (the owner's decision O2, 2026-12-19;
 `techo-queue-precheck'), at the save or in the server's 409: which
@@ -8123,6 +8280,23 @@ it cannot be untrashed.  Nil for another REASON.  Pure."
   (pcase reason
     ('depended-on (format "%s cannot be cancelled: the create of %s waits on its own; cancel \
 that first, or file it elsewhere" name (string-join others ", ")))
+    ;; A8 (slice M3c8b): the Note a promotion made it from waits for it.  R1's
+    ;; way out first (slice M3c8b's review).
+    ('promoted-from (format "%s cannot be cancelled: it was promoted out of %s, whose edit holds \
+the link to it and waits for its create.  Put the TODO back in %s in place of the link and save: \
+that edit then goes without the Task, and the Task can be cancelled.  Or change the Task and save \
+it, or M-x techo-sync-retry at its heading, to send its create; that edit goes after it" name
+                            (string-join others ", ") (string-join others ", ")))
+    ;; R2 (slice M3c8b's review): a forget of the Task, likewise.
+    ('promoted-forget (format "%s cannot be forgotten: it was promoted out of %s, whose edit holds \
+the link to it and waits for its create.  Put the TODO back in %s in place of the link and save: \
+that edit then goes without the Task, and the Task can be forgotten.  Or change the Task and save \
+it, or M-x techo-sync-retry at its heading, to send its create; that edit goes after it" name
+                              (string-join others ", ") (string-join others ", ")))
+    ;; Slice M3c8b's review: a Note a promotion out of it is open on.
+    ('promotion-open (format "%s cannot be %s now: a TODO is being promoted out of it.  Let a \
+poll or M-x techo-sync-resume finish it, or M-x techo-promote-abandon drop it, first" name
+                             (or (car others) "forgotten")))
     ('reading (format "%s cannot be cancelled: it is being read after a 412; cancel once it rests"
                       name))
     ('watched (format "%s cannot be cancelled: it is already cancelled, and watched until Techo \
@@ -8198,9 +8372,19 @@ In a Task file it takes the Task at POSITION, point when interactive
           (cond ((null record)
                  (techo-sync--log 'user "%s is not synced: there is nothing to cancel"
                                   (file-name-nondirectory file)))
+                ;; A promotion out of it open (slice M3c8b's review).
+                ((plist-get record :promotion)
+                 (techo-sync--log 'user "%s" (techo-sync--forget-refusal record "cancelled")))
                 (refusal
                  (techo-sync--log 'user "%s" (techo-sync-refusal-words
                                               refusal (techo-sync--name record))))
+                ;; A Note promoted out of waits on it: cancelled, its edit
+                ;; would be orphaned (A8, operations.md E; slice M3c8b).
+                ((techo-sync--promoted-from (plist-get record :id))
+                 (techo-sync--log 'user "%s" (techo-sync-refusal-words
+                                              'promoted-from (techo-sync--name record)
+                                              (techo-sync--promoted-from
+                                               (plist-get record :id)))))
                 ;; A child's create waits on it: cancelled, the child would
                 ;; be orphaned (operations.md E, F; slice M3b3).
                 ((techo-sync--dependants (plist-get record :id))
@@ -8529,11 +8713,20 @@ what it sends.  During the client-wide wait the server is tried now,
 with one request (`techo-sync--ask-now').  When no store opens,
 return why (`techo-sync--command').
 In a Task file it takes the Task at POSITION, point when interactive
-\(`techo-sync--node-at', slice M3c4)."
+\(`techo-sync--node-at', slice M3c4).  A Note a promotion out of it
+reserves carries the promotion on instead, from its two files as they
+are, outside any event (`techo-sync--promotion-go', slice M3c8b)."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file")) (point)))
   (techo-sync--command-now
-   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file)))) position))
+   (lambda ()
+     (techo-sync--open)
+     (let ((record (techo-sync--node-at file)))
+       (if (plist-get record :promotion)
+           (progn (techo-sync--promotion-go (plist-get record :id) t)
+                  (techo-sync--pump))
+         (techo-sync--event (lambda () (techo-sync--resume-1 file))))))
+   position))
 
 (defun techo-sync--resume-1 (file)
   "Carry on FILE's stopped or waiting Note, in the event open.
@@ -8961,6 +9154,1147 @@ the file%s%s; nothing is sent" (techo-sync--name record) revision
                                  (format ", its keyword among it, so its %s is dropped"
                                          (car commanding))
                                ""))))))))
+
+;;;; Promotion (slice M3c8b)
+
+;; `techo-promote' moves a TODO subtree out of an enrolled Note into the
+;; capture file, a Task file (`techo-capture-file'), and leaves an `id:'
+;; link where it was (task-promotion.md, decision C8).  The text and the
+;; decisions are pure (slice M3c8a: `techo-sync--promote-cut',
+;; `-intent', `-decide' in the node seam); here are the store, the two
+;; writes and the recovery.  The protocol, in order:
+;;
+;;   1. the intent, on the source Note's record (`:promotion'), is
+;;      committed before any write;
+;;   2. the write-start marker (`:started' on it) is committed before
+;;      the capture file's first write;
+;;   3. the capture file is written, made when missing, never over a
+;;      file, then the Note: each by the guarded write, judged on the one
+;;      read it is made from;
+;;   4. one transaction finalises: the Task's record and its create;
+;;      the Note's save, taken from its file, its next edit waiting for
+;;      the Task's create (`:dependency', operations.md E, D9), which
+;;      the subtree's removal from the server so waits for; the intent
+;;      retired.  The capture file holds the text meanwhile, and no
+;;      forget drops the Task while the Note waits for it (R2).
+;;
+;; The Note's wait follows its link (R1): a save of it without the link
+;; ends it.  An abandon leaves it waiting when the link stays.
+;;
+;; Every step is decided again from the two files as they are
+;; (`techo-sync--promotion-step'), in the command and at each recovery:
+;; the store's open, each poll and a resume.  While the intent is open
+;; the two nodes are reserved: the Note takes no save, no write of the
+;; server's and no step (`techo-sync--may-step-p', `techo-sync--own-hold'),
+;; and the Task, with no record yet, no save (`techo-sync--saved-tasks').
+;; The other nodes of both files sync as usual.
+
+;;;###autoload
+(defun techo-promote (&optional position)
+  "Promote the TODO at POSITION, point, out of this Note into `techo-capture-file'.
+The TODO's whole subtree becomes a Task at the end of the capture file,
+at the top level, and `[[id:ID][TITLE]]' stands where it was in the
+Note.  The Task is made on the server, then the Note's edit goes:
+never the link before its Task.  Both files are written by Techo, and
+a buffer visiting either takes the change.  A capture file not enrolled
+is enrolled as a Task file first, and asked about CANCELLED (decision
+C7); one missing is made.  What of the TODO no longer syncs once it is
+a Task, its native tags, priority, `CLOSED:' line, repeater, a range's
+end or its own properties, is said: nothing of it is lost here.
+
+Refused, with nothing written or stored: no capture file set; a buffer
+of either file with unsaved edits, under another name, one of two,
+read-only, not text or not UTF-8; the two names one file; a promotion
+or a write of Techo's open on either; the Note not at rest, or changed
+since Techo last took it; and the heading not one that can be promoted
+as it stands (`techo-note-promote-cut').  A promotion a kill or a
+failure cut short is carried on at the next poll, or held with words
+and the ways out: `techo-sync-resume' tries it again, and
+`techo-promote-abandon' drops it.  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list (point)))
+  (techo-sync--command-now (lambda () (techo-sync--promote position)) position))
+
+;;;###autoload
+(defun techo-promote-abandon (file)
+  "Drop the promotion open out of FILE's Note, or into FILE, writing neither file.
+FILE is the Note's file or the capture file the promotion writes into,
+the current buffer's interactively.  The promotion's intent goes, and
+the person is told where its text is now, judged byte for byte: the
+TODO as it was promoted still in the Note, the link there, the Task in
+the capture file as a heading not synced yet, as written or edited, or
+both, so the promotion can be finished, or undone, by hand.  A Task
+heading left is sent at the capture file's next save, as any managed
+heading with no record is.  With a link to the Task left in the Note,
+the Note's edit waits for a Task of its ID to be made, as after a
+promotion, until the link is taken out (R1).  A text in neither file,
+byte for byte, is kept first in a new file beside the Note,
+NOTE.promoted-ID.org, never over a file, and put on the kill ring.
+The Note's file is then taken as a save.  Refused, nothing dropped,
+while either file is there and cannot be read as text, or the kept
+file cannot be made and synced.  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))))
+  (techo-sync--command (lambda () (techo-sync--promote-abandon file))))
+
+(defvar techo-sync--promoting nil
+  "Non-nil while a promotion is carried on for the person's own command.
+`techo-promote', `techo-sync-resume' or a poll the person asked for:
+Emacs is then in the middle of a command only in a recursive edit, a
+minibuffer or a search (`techo-sync--busy-p').  Nil for the poll
+timer's, which a key sequence half typed holds, as a feed write.")
+
+(defun techo-sync--not-promoted (words)
+  "Refuse the promotion asked for, for WORDS: a user error, nothing written."
+  (user-error "Techo: the TODO was not promoted: %s" words))
+
+(defun techo-sync--capture-truename ()
+  "Return the truename of `techo-capture-file', or refuse: it is not set."
+  (if (and (stringp techo-capture-file) (not (equal techo-capture-file "")))
+      (file-truename (expand-file-name techo-capture-file))
+    (techo-sync--not-promoted (techo-sync--not-promoted-words 'no-capture))))
+
+(defun techo-sync--promotions ()
+  "Return each promotion open in the store: (ID . INTENT), ID its Note's.
+In the store's order."
+  (cl-loop for id in (techo-store-ids techo-sync--store)
+           for intent = (plist-get (techo-sync-record id) :promotion)
+           when intent collect (cons id intent)))
+
+(defun techo-sync--one-file-p (a b)
+  "Return non-nil when A and B name one file: one truename, or one inode.
+One inode on one device: a symbolic link and a second hard link alike,
+as B4 found."
+  (let ((x (file-truename a)) (y (file-truename b)))
+    (or (equal x y)
+        (let ((ax (file-attributes x)) (ay (file-attributes y)))
+          (and ax ay (equal (file-attribute-file-identifier ax)
+                            (file-attribute-file-identifier ay)))))))
+
+(defun techo-sync--not-promoted-words (reason &optional a b)
+  "Return why a promotion is refused for REASON, in words; A and B what it names.
+The command's own reasons: `no-capture', `in-task-file', `not-enrolled',
+`not-synced', `same-file', `capture-a-note' and `capture-a-trash' (A
+the capture file's name), `capture-dir' (A its directory),
+`unreadable' (A a file's name, B why), `open-here', `open-there' (A
+the capture file's name), `write-open' (A a name, B the write's
+words), `id-synced' and `id-promoted' (A the ID), and `changed'.  And
+each of `techo-note-promote-cut''s refusals, A its detail.  Pure."
+  (pcase reason
+    ('no-capture "no capture file is set: set techo-capture-file to the Task file promoted \
+TODOs go to")
+    ('in-task-file "this is a Task file: a TODO is promoted out of a Note")
+    ('not-enrolled "this file is not enrolled: a TODO is promoted out of a Note Techo syncs")
+    ('not-synced "this Note is not synced yet: save it, then promote")
+    ('same-file (format "the capture file, %s, is this Note's own file under another name: set \
+techo-capture-file to another file" a))
+    ('capture-a-note (format "the capture file, %s, is enrolled as a Note: a TODO goes to a Task \
+file; set techo-capture-file to one" a))
+    ('capture-a-trash (format "the capture file, %s, holds a trashed Note's text: set \
+techo-capture-file to another file" a))
+    ('capture-dir (format "the capture file's directory, %s, does not exist: make it, or set \
+techo-capture-file to another file" a))
+    ('unreadable (format "%s cannot be read as text (%s): nothing was written" a b))
+    ('open-here "a promotion out of this Note is open already: M-x techo-sync-resume carries it \
+on, M-x techo-promote-abandon drops it")
+    ('open-there (format "a promotion into %s is open already: finish it first, or drop it with \
+M-x techo-promote-abandon in %s" a a))
+    ('write-open (format "%s: %s" a b))
+    ('id-synced (format "the TODO's ID, %s, is a synced node's already: give the TODO another \
+ID, or take its ID line out" a))
+    ('id-promoted (format "the TODO's ID, %s, is a Task another promotion is making: finish \
+that first" a))
+    ('changed "this Note changed while the promotion was made ready: try again")
+    ('not-a-task-file "the capture file has a Techo drawer of its own, as a Note's: a Task \
+file has none")
+    ;; `techo-note-promote-cut''s refusals (slice M3c8a).
+    ('not-a-subtree "point is in no heading: put it in the TODO's heading, or under it")
+    ('already-managed "this heading is synced already, as a node of its own")
+    ('nested-managed "this heading holds a synced node, or is inside one")
+    ('no-keyword "this heading has no TODO keyword: only a heading still to do is promoted")
+    ('not-todo (format "this heading is %s, not still to do: only a heading still to do is \
+promoted" a))
+    ('not-a-note (format "this file is not a Note this build syncs (%s)" a))
+    ('outside-slice "this heading has a TECHO_PARENT: a promoted Task is made at the top \
+level; take the line out, promote it, then file the Task")
+    ('id-taken (format "its ID, %s, is in the Note or the capture file already: give the TODO \
+another ID" a))
+    ('link-taken (format "a line of the Note is the link the TODO would leave already (%s): \
+change that line first" a))
+    ('id-not-v7 "its ID is no version 7 UUID, which this build syncs: take the ID line out, and \
+a new one is given")
+    ('unrepresentable
+     (pcase a
+       (:link "its title would not read back as the link's: change the title")
+       (:link-joins "the link would join what is above it (a list, a footnote, a name or \
+caption): put a blank line above the heading")
+       (:file-setting "it holds a line Org reads for its whole file (#+...): take it out first")
+       (:local-in-task "a line of it would stop syncing in the Task (a log or a drawer): \
+change it first")
+       (:local-in-note "a line of it that stays on this device in the Note would be sent from \
+the Task: change it first")
+       (:capture "it would read otherwise in the capture file, by that file's TODO keywords or \
+drawer settings: make them read it the same")
+       (:sibling "the Task at the end of the capture file would read otherwise with it after: \
+end that Task with a blank line")
+       (:not-one-node "it would not be one Task of its own at the end of the capture file")
+       (_ "the Note without it would read otherwise")))
+    (_ (format "%s %s" reason (or a "")))))
+
+(defun techo-sync--made-local-words (made)
+  "Return what of a promoted TODO no longer syncs, MADE, in words; or nil.
+MADE is the cut's `:made-local' (`techo-note-promote-cut'): in a Note
+those parts were body; in a Task they are this device's own (F1)."
+  (when made
+    (let ((parts (mapcar (lambda (part)
+                           (pcase part
+                             ('tags "its native tags")
+                             ('priority "its priority")
+                             ('closed "its CLOSED: line")
+                             ('repeater "its repeater or warning")
+                             ('range "the end of its time range")
+                             ('properties "its own properties")
+                             (_ (symbol-name part))))
+                         made)))
+      (format "as a Task, %s stay%s on this device and no longer sync; nothing of it is lost here"
+              (if (cdr parts)
+                  (concat (string-join (butlast parts) ", ") " and " (car (last parts)))
+                (car parts))
+              (if (cdr parts) "" "s")))))
+
+(defun techo-sync--promote-source (file)
+  "Return the record of FILE's Note, which a TODO is promoted out of; or refuse.
+FILE is the current buffer's: enrolled as a Note, not a Task file, and
+synced, its record made by a save."
+  (let ((record (techo-sync--record-of-file file)))
+    (cond ((techo-sync--task-file-p file)
+           (techo-sync--not-promoted (techo-sync--not-promoted-words 'in-task-file)))
+          ((not (techo-sync--enrolled-p (file-truename file)))
+           (techo-sync--not-promoted (techo-sync--not-promoted-words 'not-enrolled)))
+          ((null record) (techo-sync--not-promoted (techo-sync--not-promoted-words 'not-synced)))
+          (t record))))
+
+(defun techo-sync--promote-buffers-problem (file text)
+  "Return why the buffers visiting FILE keep a promotion's write out of it, or nil.
+TEXT is what FILE holds, \"\" when it is missing.  As for a write of
+the server's version (`techo-sync--judge-buffers'): unsaved edits, a
+buffer under another name, two buffers, one not text, one read-only,
+one holding other text than TEXT; and one read in a coding system that
+does not decode UTF-8 (item 24).  And Emacs in the middle of a
+command, as `techo-sync--busy-p' judges it, for the person's own
+command when `techo-sync--promoting' says so."
+  (let* ((buffers (techo-note-buffers file))
+         (other (seq-find (lambda (facts) (plist-get facts :other-coding))
+                          (mapcar #'techo-sync--buffer-facts buffers))))
+    (or (techo-sync--judge-buffers file buffers text (techo-sync--busy-p techo-sync--promoting))
+        (and other (format "%s is open in buffer %s, read as %s, which is not UTF-8: close it, \
+then poll again" (file-name-nondirectory file) (plist-get other :name)
+(plist-get other :other-coding)))
+        ;; A file made by `techo-note-create' leaves such a buffer stale:
+        ;; its save would put its text over the Task.
+        (and buffers (not (techo-sync--there-p file))
+             (format "%s is open in a buffer, but not on disk yet: close the buffer, then poll \
+again" (file-name-nondirectory file))))))
+
+(defun techo-sync--promote-write-problem (file text)
+  "Return why a promotion's write may not go into FILE now, TEXT its text; or nil.
+TEXT is \"\" for a file missing.  Every check a worker's write makes
+of a file: its buffers (`techo-sync--promote-buffers-problem', which
+asks `techo-sync--judge-buffers' as the feed's write does, and adds
+the coding and a buffer of a file not made yet), then what blocks the
+write and an auto-save file newer than it (`techo-sync--write-blocked',
+J10); for a file missing, its directory not writable.  Asked of both
+files before anything is stored, and again before each write, before
+the write-start marker: a write that cannot go never leaves the marker
+set with no Task written, which recovery could only review."
+  (or (techo-sync--promote-buffers-problem file text)
+      (techo-sync--write-blocked
+       file (if (techo-sync--there-p file)
+                (techo-note-blocked file)
+              (and (not (file-writable-p (file-name-directory file))) 'directory-unwritable)))))
+
+(defun techo-sync--promote-note-problem (record text)
+  "Return why RECORD's Note may not be promoted out of now, in words; or nil.
+TEXT is its file's text.  Allowed: a create not answered yet, queued
+or out (A11), whose save then folds into it or follows it; or an
+upload at rest, `idle', with no request out or owed and no move under
+way, its latest save sent or not: an edit queued is taken with the
+promotion's, as one (task-promotion.md, the hooks probe's resume).
+And its file's bytes are those its record last took: else a save was
+cut short, or the file changed outside Emacs.  Refused: a Note held
+\(`techo-sync--own-hold'), in review, waiting, to settle, in the
+server's trash or gone, or in any other state; and one whose edit
+still waits for a Task promoted out of it before (`:dependency'), for
+the wait names one Task."
+  (let ((name (techo-sync--name record))
+        (machine (plist-get record :machine)) (state (plist-get record :state))
+        (hold (techo-sync--own-hold record)))
+    (cond
+     (hold (format "%s cannot take it now: %s" name hold))
+     ((plist-get record :review) (format "%s is in review: resolve it first, with M-x \
+techo-sync-resolve" name))
+     ((plist-get record :waiting) (format "%s waits: M-x techo-sync-resume first" name))
+     ((plist-get record :settle) (format "%s is to be read again since the feed started again: \
+poll first" name))
+     ((or (plist-get record :trash) (plist-get record :gone) (plist-get record :purged)
+          (equal (plist-get (plist-get record :base) :state) "trashed"))
+      (format "%s is in the server's trash, or gone from the server" name))
+     ((and (eq machine 'create) (not (memq state '(queued creating))))
+      (format "%s's create is %s, not queued or sent: M-x techo-sync-resume, or a poll, first"
+              name state))
+     ((and (not (eq machine 'create))
+           (or (not (eq state 'idle)) (plist-get record :in-flight) (plist-get record :owed)
+               (techo-sync--move-busy-p record)))
+      (format "%s has a request out or not settled (%s): poll, then promote again" name state))
+     ;; One wait at a time (`:dependency' names one Task): a second
+     ;; promotion's could let the edit go before the first Task is made.
+     ((plist-get record :dependency)
+      (format "%s's edit still waits for the create of the Task promoted out of it before: \
+promote again once that is answered" name))
+     ((not (equal (techo-sync--node-hash record text) (plist-get record :hash)))
+      (format "%s changed since Techo last took it: save it, then promote again" name)))))
+
+(defun techo-sync--promote-problem (file capture record note target)
+  "Return why no TODO is promoted out of FILE's Note into CAPTURE now; or nil.
+RECORD is the Note's; NOTE and TARGET the two files as
+`techo-sync--promote-read' read them; CAPTURE a truename.  See
+`techo-promote'."
+  (let ((capture-name (file-name-nondirectory capture)))
+    (cond
+     ((techo-sync--one-file-p file capture)
+      (techo-sync--not-promoted-words 'same-file capture-name))
+     ((and (techo-sync--enrolled-p capture) (not (techo-sync--task-file-p capture)))
+      (techo-sync--not-promoted-words 'capture-a-note capture-name))
+     ((techo-sync--trash-claimer capture)
+      (techo-sync--not-promoted-words 'capture-a-trash capture-name))
+     ((and (plist-get target :missing) (not (file-directory-p (file-name-directory capture))))
+      (techo-sync--not-promoted-words 'capture-dir (file-name-directory capture)))
+     ((or (plist-get note :refused) (plist-get note :missing))
+      (techo-sync--not-promoted-words 'unreadable (file-name-nondirectory file)
+                                      (or (plist-get note :detail) (plist-get note :refused)
+                                          "it is gone")))
+     ((plist-get target :refused)
+      (techo-sync--not-promoted-words 'unreadable capture-name (plist-get target :detail)))
+     ((plist-get record :promotion) (techo-sync--not-promoted-words 'open-here))
+     ((seq-find (lambda (open) (equal (plist-get (cdr open) :capture) capture))
+                (techo-sync--promotions))
+      (techo-sync--not-promoted-words 'open-there capture-name))
+     ((plist-get record :intent)
+      (techo-sync--not-promoted-words 'write-open (techo-sync--name record)
+                                      (techo-sync--intent-words record)))
+     ((seq-find (lambda (other) (plist-get other :intent)) (techo-sync--records-of-file capture))
+      (let ((other (seq-find (lambda (other) (plist-get other :intent))
+                             (techo-sync--records-of-file capture))))
+        (techo-sync--not-promoted-words 'write-open (techo-sync--name other)
+                                        (techo-sync--intent-words other))))
+     ((techo-sync--promote-write-problem file (plist-get note :text)))
+     ((techo-sync--promote-write-problem capture (or (plist-get target :text) "")))
+     ((techo-sync--promote-note-problem record (plist-get note :text))))))
+
+(defun techo-sync--promote-ask (capture text)
+  "Return how CAPTURE, TEXT its text or nil, is enrolled first, or nil.
+Nil when it need not be, a Task file already.  Else `yes' or `no',
+F9's answer, asked now when none of its done keywords shows won't-do
+\(decision C7); or `none' when it is not asked."
+  (unless (techo-sync--task-file-p capture)
+    (let ((keyword (car (default-value 'techo-wontdo-keywords))))
+      (cond ((or (null keyword) (techo-sync--wontdo-shown-p (or text ""))) 'none)
+            ((y-or-n-p (techo-sync--wontdo-words capture keyword)) 'yes)
+            (t 'no)))))
+
+(defun techo-sync--promote-judged (file capture record start &optional enrol)
+  "Judge and cut the promotion of the TODO at START of FILE's Note into CAPTURE.
+RECORD is the Note's.  Refused with words (`techo-sync--not-promoted')
+for any cause `techo-sync--promote-problem' names, or a refusal of the
+cut; else return (:cut CUT :answer ANSWER).  CUT is made on the two
+files as read here, once: with ENROL and CAPTURE not a Task file yet,
+on its text as enrolment will leave it, F9's question asked first
+\(ANSWER, `techo-sync--promote-ask').  The Task's ID is a new one, or
+the TODO's own, and no record or open promotion may hold it."
+  (let* ((note (techo-sync--promote-read file))
+         (target (techo-sync--promote-read capture))
+         (problem (techo-sync--promote-problem file capture record note target)))
+    (when problem (techo-sync--not-promoted problem))
+    (let* ((answer (and enrol (techo-sync--promote-ask capture (plist-get target :text))))
+           (wontdo (and (eq answer 'yes)
+                        (techo-sync--wontdo-text (or (plist-get target :text) "")
+                                                 (car (default-value 'techo-wontdo-keywords)))))
+           (cut (techo-sync--promote-cut (plist-get note :text) start
+                                         (if wontdo (plist-get wontdo :text) (plist-get target :text))
+                                         (techo-sync--new-uuid)))
+           (id (plist-get cut :task-id)))
+      (when (plist-get wontdo :refused)
+        (techo-sync--not-promoted (format "the capture file's #+TODO line cannot take %s: %s"
+                                          (car (default-value 'techo-wontdo-keywords))
+                                          (plist-get wontdo :refused))))
+      (when (plist-get cut :refused)
+        (techo-sync--not-promoted (techo-sync--not-promoted-words (plist-get cut :refused)
+                                                                  (plist-get cut :detail))))
+      (when (techo-sync-record id)
+        (techo-sync--not-promoted (techo-sync--not-promoted-words 'id-synced id)))
+      (when (seq-find (lambda (open) (equal (plist-get (cdr open) :task-id) id))
+                      (techo-sync--promotions))
+        (techo-sync--not-promoted (techo-sync--not-promoted-words 'id-promoted id)))
+      (list :cut cut :answer answer))))
+
+(defun techo-sync--promote-enrol (capture answer)
+  "Enrol CAPTURE as a Task file, F9's question answered ANSWER already.
+By M3c4's code (`techo-sync--enrol-tasks'), in a buffer visiting it,
+widened: its own, or one made for it and killed after.  F9's line,
+for ANSWER `yes', is the person's edit their command made: the buffer
+is saved.  Then a file there is taken as a save, as at its enrolment
+\(A2): a heading of it managed already goes now."
+  (let* ((live (car (techo-note-buffers capture)))
+         (buffer (or live (find-file-noselect capture)))
+         (saved nil))
+    (unwind-protect
+        (with-current-buffer buffer
+          (save-restriction
+            (widen)
+            (techo-sync--enrol-tasks t (if (eq answer 'yes) 'yes 'no)))
+          (when (buffer-modified-p)
+            ;; Its save hook takes the save.
+            (let ((make-backup-files nil)) (save-buffer))
+            (setq saved t)))
+      (unless live
+        ;; Made here, holding nothing of the person's that is not saved.
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer)))
+    (techo-sync--log 'user "%s is enrolled as a Task file, for the TODOs promoted into it"
+                     (file-name-nondirectory capture))
+    (when (and (not saved) (file-exists-p capture)) (techo-sync-saved capture))))
+
+(defun techo-sync--promote (position)
+  "Promote the TODO at POSITION of the current buffer's Note; see `techo-promote'.
+Return how it ended, as `techo-sync--promotion-go' says."
+  (techo-sync--open)
+  (let* ((techo-sync--promoting t)
+         (file (or (buffer-file-name) (user-error "Techo: this buffer visits no file")))
+         (capture (techo-sync--capture-truename))
+         (record (techo-sync--promote-source file))
+         (start (save-restriction (widen) (techo-sync--heading-line-at position))))
+    (unless start (techo-sync--not-promoted (techo-sync--not-promoted-words 'not-a-subtree)))
+    (let* ((judged (techo-sync--promote-judged file capture record (1- start) t))
+           (cut (plist-get judged :cut)))
+      (when (plist-get judged :answer)
+        ;; Enrolled first (decision C7), then judged and cut again on the
+        ;; files as enrolment left them.
+        (techo-sync--promote-enrol capture (plist-get judged :answer))
+        (setq record (techo-sync-record (plist-get record :id))
+              cut (plist-get (techo-sync--promote-judged file capture record (1- start)) :cut)))
+      (techo-sync--promotion-commit (plist-get record :id)
+                                    (techo-sync--promote-intent cut capture)
+                                    (plist-get record :hash))
+      (let ((ended (techo-sync--promotion-go (plist-get record :id) t))
+            (local (techo-sync--made-local-words (plist-get cut :made-local))))
+        (when (eq ended 'done)
+          (techo-sync--log 'user "%s: \"%s\" is a Task in %s now, and a link to it stands where \
+it was%s" (techo-sync--name record) (plist-get cut :title) (file-name-nondirectory capture)
+(if local (concat "; " local) "")))
+        (techo-sync--pump)
+        ended))))
+
+(defun techo-sync--promotion-commit (id intent hash)
+  "Commit INTENT on node ID's record, its Note's bytes hashing to HASH: step 1.
+Before any write.  One event, in which the record is judged again: a
+promotion or a write intent open on it, or its bytes another save's
+since, refuse it, and nothing is stored."
+  (techo-sync--event
+   (lambda ()
+     (let ((record (techo-sync-record id)))
+       (when (or (null record) (plist-get record :promotion) (plist-get record :intent)
+                 (not (equal (plist-get record :hash) hash)))
+         (techo-sync--not-promoted (techo-sync--not-promoted-words 'changed)))
+       (techo-store-put-record techo-sync--store id (plist-put record :promotion intent))))))
+
+(defun techo-sync--promotion-go (id &optional told)
+  "Carry node ID's open promotion on, step by step, as far as it can go now.
+Each step is decided from the two files as they are then
+\(`techo-sync--promotion-step').  Return how it ended: `done',
+`retired', `review', `held', or nil when none is open.  An error in a
+step holds it, told, for the next poll.  TOLD non-nil: the person
+asked, by the command or a resume, and a hold or a review is said
+again."
+  (let ((ended nil) (steps 0)
+        (techo-sync--promoting (or told techo-sync--promoting
+                                   (memq this-command '(techo-sync-poll techo-sync-push)))))
+    (while (and (null ended) (< steps 6))
+      (setq steps (1+ steps)
+            ended (condition-case problem
+                      (techo-sync--promotion-step id told)
+                    (techo-sync-not-open (signal (car problem) (cdr problem)))
+                    (error (techo-sync--promotion-held
+                            id (format "an error carrying it on: %s; the next poll tries again"
+                                       (error-message-string problem))
+                            told)))))
+    (if (eq ended 'gone) nil (or ended 'held))))
+
+(defun techo-sync--promotion-step (id told)
+  "Take the next step of node ID's open promotion; nil to take another after it.
+Both files are read once, and the step is decided on those reads
+\(`techo-sync--promote-decide'), and made from them: the capture file
+written (`techo-sync--capture-append'), the Note written, the
+finalisation, the intent retired, or a review.  A file that cannot be
+read holds it.  Return `gone' when none is open, else as
+`techo-sync--promotion-go' says.  TOLD as that takes it."
+  (let* ((record (techo-sync-record id))
+         (intent (plist-get record :promotion)))
+    (if (null intent)
+        'gone
+      (techo-sync--check-lock)
+      (let* ((file (plist-get record :file))
+             (capture (plist-get intent :capture))
+             (note (techo-sync--promote-read file))
+             (target (techo-sync--promote-read capture))
+             (unread (cond ((plist-get note :refused) (cons file note))
+                           ((plist-get target :refused) (cons capture target)))))
+        (if unread
+            (techo-sync--promotion-held
+             id (techo-sync--not-promoted-words 'unreadable (file-name-nondirectory (car unread))
+                                                (or (plist-get (cdr unread) :detail)
+                                                    (plist-get (cdr unread) :refused)))
+             told)
+          (let ((next (techo-sync--promote-decide intent (plist-get note :text)
+                                                  (plist-get target :text))))
+            (pcase (plist-get next :step)
+              ('write-target
+               (let ((held (techo-sync--capture-append
+                            capture target (plist-get next :text)
+                            (lambda () (techo-sync--promotion-marked id intent)))))
+                 (and held (techo-sync--promotion-held id held told))))
+              ('write-source
+               (let ((held (techo-sync--promote-write-problem file (plist-get note :text))))
+                 (if held
+                     (techo-sync--promotion-held id held told)
+                   (techo-sync--promote-write file note (plist-get next :text))
+                   nil)))
+              ('finalise (techo-sync--promotion-finalise id intent note target told))
+              ('retire (techo-sync--promotion-retire id intent (plist-get next :reason)
+                                                     (plist-get next :detail)))
+              (_ (techo-sync--promotion-held
+                  id (techo-sync--promotion-review-words record intent (plist-get next :reason)
+                                                         (plist-get next :detail))
+                  told 'review)))))))))
+
+(defun techo-sync--capture-append (capture read text mark)
+  "Make the Task file CAPTURE hold TEXT, a Task subtree put at its end.
+Under an intent.  READ is CAPTURE as `techo-sync--promote-read' read
+it, once, and TEXT was made from it: its text with the subtree at its
+end (`techo-sync--promote-decide''s `write-target'; a Task made on
+another device is a later build's).  The buffers visiting CAPTURE are
+judged on READ's text first, and what blocks the worker's write
+\(`techo-sync--promote-write-problem'): when either keeps the write
+out, return its words, and nothing is written or marked.  Else MARK,
+a function, commits the write-start marker, then the file is written
+\(`techo-sync--promote-write'): made
+when READ found it missing, never over a file another program put
+there since; else by the guarded write, given up when the file is no
+longer the version READ read.  Return nil once written.  Writes the
+disk."
+  (or (techo-sync--promote-write-problem capture (or (plist-get read :text) ""))
+      (progn (funcall mark)
+             (techo-sync--promote-write capture read text)
+             nil)))
+
+(defun techo-sync--promotion-marked (id intent)
+  "Commit the write-start marker on node ID's promotion INTENT: step 2.
+Before the capture file's first write: once it is committed, a Task
+missing from the capture file may be the person's deletion, and
+recovery reviews it, never writes it again (task-promotion.md).  The
+words of a hold go with it.  One event; INTENT must be the record's."
+  (techo-sync--event
+   (lambda ()
+     (let ((record (techo-sync-record id)))
+       (unless (equal (plist-get record :promotion) intent)
+         (error "The promotion out of %s changed meanwhile" (techo-sync--name record)))
+       (techo-store-put-record
+        techo-sync--store id
+        (plist-put record :promotion (thread-first (copy-sequence intent)
+                                                   (plist-put :started t)
+                                                   (plist-put :held nil))))))))
+
+(defun techo-sync--promotion-synced (id file capture)
+  "Sync FILE and CAPTURE, a promotion's two files, and their directories.
+Before the finalisation publishes anything (S3), as an acknowledgment
+does: a kill may have cut a write after its rename, before its
+directory's sync.  Return non-nil once synced; a sync that fails holds
+node ID's promotion, told."
+  (condition-case problem
+      (let ((files (mapcar #'file-truename (list file capture))))
+        (funcall techo-note-sync-function
+                 (seq-uniq (append files (mapcar #'file-name-directory files))))
+        t)
+    (error (techo-sync--promotion-held
+            id (format "its files' sync failed (%s): the next poll tries again"
+                       (error-message-string problem))
+            nil)
+           nil)))
+
+(defun techo-sync--promotion-finalise (id intent note target told)
+  "Publish node ID's promotion INTENT, both its files written: step 4.
+NOTE and TARGET are the Note's and the capture file's reads, the ones
+the step was decided on.  Held, nothing published, while a buffer of
+either file has unsaved edits or other text, which its save would put
+back over what was written (`techo-sync--recovery-buffers-problem');
+and reviewed when the Task no longer reads as the intent's value, by
+the capture file's context now (`unrepresentable' `:capture'): it is
+never made as something else.  Then both files are synced
+\(`techo-sync--promotion-synced'), and one transaction makes the
+Task's record and its create; takes the Note's save from NOTE, its
+next edit waiting
+for the Task's create (`:dependency'), an edit of it queued before
+taken with it; and retires the intent.  Any failure in it rolls all
+of it back.  Return `done', or as a hold returns.  TOLD as
+`techo-sync--promotion-go' takes it."
+  (let* ((record (techo-sync-record id))
+         (file (plist-get record :file))
+         (capture (plist-get intent :capture))
+         (task-id (plist-get intent :task-id))
+         (probe (list :id task-id :file capture :shape 'heading))
+         (text (plist-get target :text))
+         (task (plist-get (techo-sync--node-project probe text) :value))
+         (projected (techo-sync--node-project record (plist-get note :text)))
+         (value (plist-get projected :value))
+         (held (or (techo-sync--recovery-buffers-problem file (plist-get note :text))
+                   (techo-sync--recovery-buffers-problem capture text))))
+    (cond
+     (held (techo-sync--promotion-held id held told))
+     ((not (equal task (plist-get intent :value)))
+      (techo-sync--promotion-held
+       id (techo-sync--promotion-review-words record intent 'unrepresentable :capture)
+       told 'review))
+     ((not (equal (plist-get value :id) id))
+      (techo-sync--promotion-held
+       id (format "%s does not read as its Note now (%s %s): change it back" (techo-sync--name record)
+                  (plist-get projected :refused) (or (plist-get projected :detail) ""))
+       told))
+     ((not (techo-sync--promotion-synced id file capture)) 'held)
+     (t
+      (techo-sync--event
+       (lambda ()
+         (let ((now (techo-sync-record id)))
+           (unless (equal (plist-get now :promotion) intent)
+             (error "The promotion out of %s changed meanwhile" (techo-sync--name now)))
+           (when (techo-sync-record task-id)
+             (error "The Task's ID, %s, is a synced node's already" task-id))
+           ;; The Task's record and its create (A2's, as a save's).
+           (techo-store-put-record
+            techo-sync--store task-id
+            (techo-sync--prechecked
+             (list :id task-id :file capture :shape 'heading
+                   :context (plist-get (techo-sync--with-context (copy-sequence probe) text)
+                                       :context)
+                   :machine 'create :state (plist-get techo-machine-create :initial)
+                   :hash (techo-sync--node-hash probe text) :sends 0)
+             task))
+           (techo-sync--step task-id 'capture (list :value task))
+           ;; The Note's save, from its file: its next edit waits for the
+           ;; Task's create (operations.md E, D9).  The intent goes with it.
+           (techo-sync--save-events (thread-first (copy-sequence now)
+                                                  (plist-put :promotion nil)
+                                                  (plist-put :dependency task-id))
+                                    value (techo-sync--node-hash now (plist-get note :text))))))
+      'done))))
+
+(defun techo-sync--promotion-held (id words told &optional ended)
+  "Keep node ID's promotion open, held for WORDS; return ENDED, `held' by default.
+The words go on the intent (`:held'), so whatever meets the Note says
+them (`techo-sync--promotion-words'), in a commit made when they
+change.  The person is told once, or again when TOLD: they asked."
+  (let* ((record (techo-sync-record id))
+         (intent (plist-get record :promotion))
+         (line (format "%s: the promotion of \"%s\" waits: %s" (techo-sync--name record)
+                       (plist-get (plist-get intent :value) :title) words)))
+    (unless (or (null intent) (equal words (plist-get intent :held)))
+      (techo-sync--event
+       (lambda ()
+         (let ((now (techo-sync-record id)))
+           (when (plist-get now :promotion)
+             (techo-store-put-record
+              techo-sync--store id
+              (plist-put now :promotion (plist-put (copy-sequence (plist-get now :promotion))
+                                                   :held words))))))))
+    (if told
+        (techo-sync--log 'user "%s" line)
+      (techo-sync--say-once (cons 'promotion id) 'user line))
+    (or ended 'held)))
+
+(defun techo-sync--promotion-review-words (record intent reason detail)
+  "Return the words of a review of RECORD's promotion INTENT, for REASON, DETAIL.
+As `techo-sync--promote-decide' gives them: what was found, and the
+ways out.  Nothing was written."
+  (let* ((name (file-name-nondirectory (plist-get record :file)))
+         (capture (file-name-nondirectory (plist-get intent :capture)))
+         (found
+          (pcase reason
+            ('target-twice (format "%s holds the Task twice (ID %s): delete one of them" capture
+                                   (plist-get intent :task-id)))
+            ('target-differs (format "%s holds the Task, but not as Techo wrote it: it was \
+edited before it was synced" capture))
+            ('target-unmarked (format "%s holds the Task already, though Techo had not begun to \
+write it" capture))
+            ('target-missing (format "%s does not hold the Task, and Techo had begun to write \
+it: it may have been deleted" capture))
+            ('source-missing (format "%s is gone" name))
+            ('source-diverged (format "%s is neither as it was before the promotion nor as \
+Techo wrote it" name))
+            ('cut-before-target (format "%s holds the link, but %s has no Task of it" name
+                                        capture))
+            (_ (format "the Task would no longer read in %s as it read in %s (%s)" capture name
+                       (techo-sync--not-promoted-words reason detail))))))
+    (format "%s; nothing was written.  Put it right and poll, or M-x techo-sync-resume in %s; \
+or M-x techo-promote-abandon there drops the promotion, to finish it by hand" found name)))
+
+(defun techo-sync--promotion-retire (id intent rule detail)
+  "Drop node ID's promotion INTENT, never begun: RULE and DETAIL say why.
+Nothing was written and its marker is not set; the TODO, as the Note
+holds it, no longer goes into the capture file as it read there
+\(L4).  One event; the person is told."
+  (techo-sync--event
+   (lambda ()
+     (let ((record (techo-sync-record id)))
+       (when (equal (plist-get record :promotion) intent)
+         (techo-store-put-record techo-sync--store id (plist-put record :promotion nil))))))
+  (techo-sync--log 'user "%s: \"%s\" was not promoted, and nothing of it was written: %s"
+                   (techo-sync--name (techo-sync-record id))
+                   (plist-get (plist-get intent :value) :title)
+                   (techo-sync--not-promoted-words rule detail))
+  'retired)
+
+(defun techo-sync--promotion-words (record)
+  "Return the words for what RECORD's open promotion is doing to its Note.
+The words of its hold or review (`:held'), else that it is under way."
+  (let ((intent (plist-get record :promotion)))
+    (or (plist-get intent :held)
+        (format "\"%s\" is going into %s, and the next poll carries it on"
+                (plist-get (plist-get intent :value) :title)
+                (file-name-nondirectory (plist-get intent :capture))))))
+
+(defun techo-sync--promotion-reserved (record)
+  "Leave a save of RECORD's Note, which a promotion reserves, to that promotion.
+Its finalisation takes the Note's file as it is then; an abandon
+leaves it to the next save.  The person is told once."
+  (techo-sync--say-once (cons 'promotion (plist-get record :id)) 'user
+                        (format "%s was not sent: a TODO is being promoted out of it, and its \
+save is taken once that is finished.  %s" (techo-sync--name record)
+(techo-sync--promotion-words record))))
+
+(defun techo-sync--promotions-recover ()
+  "Carry each promotion open in the store on, from its two files as they are.
+For `techo-sync--recover-intents': at the store's open and each poll,
+outside any transaction.  Each says its own hold or review.  With no
+promotion open nothing is done, nor the lock checked: every other path
+meets a lost lock by its own guard, as before slice M3c8b.  With one, a
+lost lock is as for the write intents before it: the scope's lock is
+checked first, and a lock lost then or during a step ends the session
+and signals (`techo-sync--check-lock', `techo-sync--promotion-go').
+With the store closed already, by a lock lost before, nothing is read
+or done."
+  (let ((open (and techo-sync--store (techo-sync--promotions))))
+    (when open
+      (techo-sync--check-lock)
+      (dolist (promotion open)
+        (techo-sync--promotion-go (car promotion))))))
+
+(defun techo-sync--promotion-state (intent note capture)
+  "Return where INTENT's text is in NOTE and CAPTURE, its files' texts or nil.
+\(:todo T :link L :tasks N): T non-nil when NOTE holds the subtree as
+it was cut, at a heading, byte for byte (`techo-sync--promote-found'),
+never its heading's line alone; L when NOTE links to the Task, as R1
+judges a link (`techo-sync--links-to-p'); N how many of CAPTURE's
+managed headings have the Task's ID (slice M3c8b's reviews).  Pure."
+  (let ((found (techo-sync--promote-found intent note capture)))
+    (list :todo (> (plist-get found :todo) 0)
+          :link (techo-sync--links-to-p note (plist-get intent :task-id))
+          :tasks (plist-get found :tasks))))
+
+(defun techo-sync--abandon-findings (intent note capture)
+  "Return what an abandon of INTENT meets in NOTE and CAPTURE, texts or nil.
+\(:note WHAT :link L :capture WHAT :copies N :given-back FLAG), each
+judged byte for byte (`techo-sync--promote-found').  The Note's:
+`missing'; `todo', the TODO as it was cut; `twin', a TODO byte for byte
+as it was cut, but the Note held two such when it was cut (the
+intent's `:unique' nil), so which is which cannot be told; `edited',
+neither.  L non-nil when the Note links to the Task, as R1 judges it
+\(`techo-sync--links-to-p').  The capture file's: `missing'; `none', no
+heading of the Task's ID; `written', one, the Task as written;
+`edited', one, not as written; `several', more.  N how many of its
+headings are the Task as written.  FLAG non-nil when the text stands
+in neither file, byte for byte: the intent holds its only copy, which
+the abandon keeps in a file (`techo-sync--keep-promoted').  Pure."
+  (let* ((found (techo-sync--promote-found intent note capture))
+         (todo (plist-get found :todo)) (tasks (plist-get found :tasks))
+         (copies (plist-get found :written)))
+    (list :note (cond ((null note) 'missing)
+                      ((zerop todo) 'edited)
+                      ((plist-get intent :unique) 'todo)
+                      (t 'twin))
+          :link (techo-sync--links-to-p note (plist-get intent :task-id))
+          :capture (cond ((null capture) 'missing) ((zerop tasks) 'none) ((> tasks 1) 'several)
+                         ((= copies 1) 'written) (t 'edited))
+          :copies copies
+          :given-back (and (zerop todo) (zerop copies)))))
+
+(defun techo-sync--promoted-names (record intent)
+  "Return the names a promotion INTENT's text may be kept under, in order.
+Beside RECORD's Note: NOTE-BASENAME.promoted-SHORTID.org, SHORTID the
+Task ID's last eight characters, then NOTE-BASENAME.promoted-SHORTID-2.org
+to -9.  Pure."
+  (let* ((file (plist-get record :file))
+         (base (concat (file-name-directory file) (file-name-base file) ".promoted-"
+                       (substring (plist-get intent :task-id) -8))))
+    (cons (concat base ".org")
+          (mapcar (lambda (n) (format "%s-%d.org" base n)) (number-sequence 2 9)))))
+
+(defun techo-sync--promoted-text (record intent)
+  "Return the text a promotion INTENT's subtree is kept as, a comment above it.
+RECORD is its Note's.  Plain Org with no Techo drawer: nothing syncs
+it.  The comment says what it is and when."
+  (concat (format "# Techo kept this TODO, promoted out of %s into %s as \"%s\", when that \
+promotion was dropped on %s: it was in neither file.\n"
+                  (file-name-nondirectory (plist-get record :file))
+                  (file-name-nondirectory (plist-get intent :capture))
+                  (plist-get (plist-get intent :value) :title)
+                  (format-time-string "%F %T"))
+          (plist-get intent :subtree)))
+
+(defun techo-sync--keep-promoted (record intent)
+  "Keep RECORD's promotion INTENT's subtree in a new file beside its Note.
+Its only copy, the text in neither file (slice M3c8b's second review).
+Return (FILE . KEPT): FILE where it is now, KEPT non-nil when an earlier
+abandon, cut short, made it already (one of `techo-sync--promoted-names'
+holding a kept text ending in the subtree): no second file is made.
+Else the first of those names nothing is at is made, never over a file
+\(`techo-sync--keep-create'), then it and its directory synced.  A
+user error, nothing dropped, when no name can take it, the write fails,
+or the file is made but its sync fails: then that file is the one, and
+a later abandon uses it (slice M3c8b's third review).  Writes the disk."
+  (let ((subtree (plist-get intent :subtree)) (text (techo-sync--promoted-text record intent))
+        (names (techo-sync--promoted-names record intent))
+        (found nil) (problem nil) (unsynced nil))
+    (while (and names (not (or found problem unsynced)))
+      (let ((name (pop names)))
+        (if (techo-sync--there-p name)
+            (let ((there (plist-get (techo-sync--promote-read name) :text)))
+              (when (and there (string-prefix-p "# Techo kept this TODO" there)
+                         (string-suffix-p subtree there))
+                (setq found (cons name t))))
+          (condition-case failure
+              (progn (techo-sync--keep-create name text)
+                     (setq found (cons name nil)))
+            (file-already-exists nil)
+            ;; Made, its directory not synced: that file, no other.
+            (techo-note-not-synced (setq unsynced name problem (error-message-string failure)))
+            (error (setq problem (error-message-string failure)))))))
+    (when found
+      (condition-case failure
+          (funcall techo-note-sync-function
+                   (list (car found) (file-name-directory (car found))))
+        (error (setq unsynced (car found) found nil
+                     problem (error-message-string failure)))))
+    (let ((dir (file-name-directory (plist-get record :file))))
+      (cond
+       (found found)
+       (unsynced
+        (user-error "Techo: the promotion was not dropped: the TODO's text, as it was promoted, \
+in neither file, is in %s, but it could not be synced (%s): drop it again once it can be, and \
+that file is used" unsynced problem))
+       ((not (file-directory-p dir))
+        (user-error "Techo: the promotion was not dropped: the TODO's text, as it was promoted, \
+is in neither file, and the directory to keep it in, %s, is missing: make it, then drop it \
+again" dir))
+       (t
+        (user-error "Techo: the promotion was not dropped: the TODO's text, as it was promoted, \
+is in neither file, and could not be kept in a file beside %s (%s): make that directory \
+writable, then drop it again" (file-name-nondirectory (plist-get record :file))
+                    (or problem "every name tried is taken")))))))
+
+(defun techo-sync--abandon-words (record intent findings &optional kept)
+  "Return what the person is told when RECORD's promotion INTENT is dropped.
+FINDINGS are the abandon's (`techo-sync--abandon-findings'), said as
+they are: never that the TODO can be promoted again unless it stands
+in the Note byte for byte, nor to delete \"the TODO\" when its twin
+stands beside it.  KEPT, (FILE . AGAIN), is where a text in neither
+file was kept (`techo-sync--keep-promoted')."
+  (let* ((name (file-name-nondirectory (plist-get record :file)))
+         (capture (file-name-nondirectory (plist-get intent :capture)))
+         (note (plist-get findings :note)) (link (plist-get findings :link))
+         (task (plist-get findings :capture)))
+    (concat
+     (mapconcat
+      #'identity
+      (delq nil
+            (list
+             (format "%s: the promotion of \"%s\" is dropped; neither file was written" name
+                     (plist-get (plist-get intent :value) :title))
+             (pcase note
+               ('missing (format "%s is missing" name))
+               ('todo (format "%s holds the TODO as it was promoted%s" name
+                              (if link ", and a link to the Task" "")))
+               ('twin (format "%s holds a TODO byte for byte as the promoted one%s, but it held \
+two such when the promotion began: Techo cannot tell whether that is the promoted TODO or its \
+twin" name (if link ", and a link to the Task" "")))
+               (_ (if link
+                      (format "%s holds a link to the Task, not the TODO as it was promoted" name)
+                    (format "%s holds neither the TODO as it was promoted nor a link to the Task: \
+it was edited since" name))))
+             (pcase task
+               ('missing (format "%s is missing" capture))
+               ('none (format "%s holds no Task of it" capture))
+               ('written (format "%s holds the Task as it was written, not synced yet: its next \
+save sends it" capture))
+               ('edited (format "%s holds a Task of its ID, edited since it was written, not \
+synced yet: its next save sends it" capture))
+               (_ (format "%s holds more than one Task of its ID, %d of them as it was written, \
+none synced: keep one" capture (plist-get findings :copies))))
+             (cond (kept
+                    (format "The text as it was promoted, in neither file, is kept in %s%s, and \
+on the kill ring: compare before you use it" (car kept) (if (cdr kept) " already" "")))
+                   ((and (eq note 'todo) (not (memq task '(none missing))))
+                    (format "Keep one: delete the Task from %s to undo the promotion, or the TODO \
+from %s to finish it" capture name))
+                   ((and (eq note 'twin) (not (memq task '(none missing))))
+                    (format "Delete the Task from %s to undo the promotion; to finish it, look in \
+%s first: of its two TODOs alike, Techo cannot tell which was promoted" capture name))
+                   ((memq note '(todo twin)) "Promote it again when you like"))
+             (and link
+                  (format "%s's edit, which holds the link, waits for a Task of its ID to be made; \
+or put the TODO back in %s in place of the link and save, and it goes without it" name name))))
+      ".  ")
+     ".")))
+
+(defun techo-sync--promote-abandon (file)
+  "Drop the promotion open out of FILE's Note, or into FILE.
+See `techo-promote-abandon'.  Both files are read once, and what they
+hold judged byte for byte (`techo-sync--abandon-findings').  A file
+that is there and cannot be read as text refuses it, nothing dropped:
+only a file not there is missing (slice M3c8b's third review).  A text in
+neither file is kept in a file of its own first, and on the kill ring
+\(`techo-sync--keep-promoted'): when it cannot be, nothing is dropped.
+Then one event drops the intent, and leaves the Note waiting for a
+Task of the intent's ID when it links to it, as R1 judges a link
+\(`:dependency', `techo-sync--links-to-p'), else waiting for none; and
+then the Note's file is taken as a save, so an edit saved while the
+promotion reserved it goes now.  Return where its text is
+\(`techo-sync--promotion-state')."
+  (techo-sync--open)
+  (let* ((truename (file-truename file))
+         (open (seq-find (lambda (open)
+                           (or (equal (plist-get (techo-sync-record (car open)) :file) truename)
+                               (equal (plist-get (cdr open) :capture) truename)))
+                         (techo-sync--promotions))))
+    (unless open
+      (user-error "Techo: no promotion is open out of %s or into it"
+                  (file-name-nondirectory file)))
+    (let* ((id (car open)) (intent (cdr open)) (record (techo-sync-record id))
+           (note-read (techo-sync--promote-read (plist-get record :file)))
+           (capture-read (techo-sync--promote-read (plist-get intent :capture)))
+           ;; Missing is only a file that is not there (slice M3c8b's third review).
+           (unread (cond ((plist-get note-read :refused) (cons (plist-get record :file) note-read))
+                         ((plist-get capture-read :refused)
+                          (cons (plist-get intent :capture) capture-read))))
+           (note (plist-get note-read :text))
+           (capture (plist-get capture-read :text))
+           (findings (techo-sync--abandon-findings intent note capture))
+           (state (techo-sync--promotion-state intent note capture))
+           ;; Its only copy on disk first: the intent goes only after.
+           (kept (and (not unread) (plist-get findings :given-back)
+                      (techo-sync--keep-promoted record intent))))
+      (when unread
+        (user-error "Techo: the promotion was not dropped: %s; it is kept until that file can \
+be read, then drop it again"
+                    (techo-sync--not-promoted-words
+                     'unreadable (file-name-nondirectory (car unread))
+                     (or (plist-get (cdr unread) :detail) (plist-get (cdr unread) :refused)))))
+      (techo-sync--event
+       (lambda ()
+         (let ((now (techo-sync-record id)))
+           (when (equal (plist-get now :promotion) intent)
+             (techo-store-put-record
+              techo-sync--store id
+              (thread-first (copy-sequence now)
+                            (plist-put :promotion nil)
+                            ;; A link left: it waits for its Task, as after a
+                            ;; finalisation (D9), R1's link (slice M3c8b's reviews).
+                            (plist-put :dependency (and (plist-get findings :link)
+                                                        (plist-get intent :task-id)))))))))
+      (when kept (kill-new (plist-get intent :subtree)))
+      (techo-sync--log 'user "%s" (techo-sync--abandon-words record intent findings kept))
+      ;; Its file as a save: what was saved while it was reserved goes now.
+      (when note (techo-sync-saved (plist-get record :file)))
+      state)))
+
+(defun techo-sync--promoted-from (id)
+  "Return the names of the Notes whose next edit waits for node ID's create.
+Sorted.  Each a TODO was promoted out of into ID (`:dependency'), till
+ID's create is applied (`techo-sync--dependency-met').  Reads the
+store."
+  (sort (cl-loop for other in (techo-store-ids techo-sync--store)
+                 for record = (techo-sync-record other)
+                 when (equal (plist-get record :dependency) id)
+                 collect (techo-sync--name record))
+        #'string<))
+
+(defun techo-sync--promoted-waits (id)
+  "Tell the person which Notes' edits wait for node ID's create, refused or held.
+Words on both (D9): the Task's refusal is said by its caller."
+  (dolist (name (techo-sync--promoted-from id))
+    (techo-sync--log 'refused "%s's edit, which holds the link to the Task, waits for its create: \
+nothing of it is sent till the Task is made, or till the TODO is put back in %s in place of the \
+link and saved" name name)))
+
+(defun techo-sync--linked (record text)
+  "Return RECORD, its Note's file saved as TEXT, its wait for a Task kept or ended.
+R1 (slice M3c8b's review): a Note's edit waits for a Task's create
+\(`:dependency') only while the Note holds a link to it
+\(`techo-sync--links-to-p'): the person put the TODO back in place of
+the link, and the edit goes as any edit, told.  The one way out that
+always works, whatever became of the Task.  Pure but for the log."
+  (let ((task-id (plist-get record :dependency)))
+    (if (or (null task-id) (techo-sync--links-to-p text task-id))
+        record
+      (techo-sync--log 'user "%s no longer holds the link to the Task promoted out of it (%s): its \
+edit goes without waiting for that Task" (techo-sync--name record) task-id)
+      (plist-put (copy-sequence record) :dependency nil))))
+
+(defun techo-sync--dependency-met (id)
+  "Clear each record's wait for node ID's create, now applied (`:dependency').
+In the event of ID's hand-off from its create: the Notes promoted out
+of into ID wait no more, and a later loss of ID orphans none of them.
+Reads and writes the store."
+  (dolist (other (techo-store-ids techo-sync--store))
+    (let ((record (techo-sync-record other)))
+      (when (equal (plist-get record :dependency) id)
+        (techo-store-put-record techo-sync--store other (plist-put record :dependency nil))))))
+
+(defun techo-sync--dependency-why (record)
+  "Return why RECORD's edit waits for the Task promoted out of it, or nil.
+Its replace waits while the queue says it waits on its `:dependency'
+\(`techo-queue-eligible', D9).  What stands in the way of the Task's
+create, first found of: with no record of it here, `unsaved', a
+managed heading of its ID stands once in an enrolled Task file, and
+that file's next save makes it; `twice', such headings stand more than
+once (J9); `forgotten', none does (`techo-sync--task-headings'); `lost', gone
+from the server, the edit orphaned; `id-changed', its heading's ID
+edited; `missing', its heading gone from its Task file; `held-context',
+it reads otherwise for its file's context; `conflict', its ID in two
+places; `stopped'; `identity', its ID another node's on the server;
+`held' for a limit (`techo-sync-precheck-hold'); `refused' by the
+server; `stalled', its budget spent; `waiting', no row for it; `review',
+in another review; else `pending', its create not answered yet.  None
+is silent: each has its words (`techo-sync--dependency-words').  Reads
+the store."
+  (let* ((task-id (plist-get record :dependency))
+         (view (and task-id (techo-sync--queue-view record)))
+         (why (and view (eq (plist-get view :state) 'idle)
+                   (cdr (techo-queue-eligible view (techo-sync--queue-context view))))))
+    (when (and why (equal why task-id))
+      (let ((task (techo-sync-record task-id)))
+        (cond ((null task)
+               (let ((headings (techo-sync--task-headings task-id)))
+                 (cond ((null headings) 'forgotten)
+                       ((and (null (cdr headings)) (= (cdar headings) 1)) 'unsaved)
+                       (t 'twice))))
+              ((or (plist-get task :purged) (plist-get task :gone)
+                   (eq (techo-sync--queue-why record) 'orphaned))
+               'lost)
+              ;; An ID edited marks its Task missing too: the edit is the cause.
+              ((plist-get task :id-changed) 'id-changed)
+              ((plist-get task :missing) 'missing)
+              ((plist-get task :held-context) 'held-context)
+              ((plist-get task :conflict) 'conflict)
+              ((plist-get task :stopped) 'stopped)
+              ((techo-sync--identity-p task) 'identity)
+              ((techo-sync-precheck-hold task) 'held)
+              ((eq (plist-get task :state) 'refused) 'refused)
+              ((eq (plist-get task :state) 'stalled) 'stalled)
+              ((plist-get task :waiting) 'waiting)
+              ((plist-get task :review) 'review)
+              (t 'pending))))))
+
+(defun techo-sync--task-headings (id)
+  "Return where a managed heading of node ID stands: ((FILE . COUNT) ...).
+In each enrolled Task file (`:task-files') that holds one, read now,
+COUNT how many.  Reads the disk."
+  (cl-loop for file in (techo-sync-field :task-files)
+           for text = (plist-get (techo-sync--promote-read file) :text)
+           for count = (and text (seq-count (lambda (node) (equal (plist-get node :id) id))
+                                            (techo-sync--file-nodes text)))
+           when (and count (> count 0)) collect (cons file count)))
+
+(defun techo-sync--link-way-out (record)
+  "Return R1's way out for RECORD's Note, which waits for a Task, in words.
+The one that always works (slice M3c8b's review)."
+  (format "or put the TODO back in %s in place of the link and save: its edit then goes \
+without the Task" (file-name-nondirectory (plist-get record :file))))
+
+(defun techo-sync--dependency-words (record)
+  "Return why RECORD's edit waits for the Task promoted out of it, in words.
+What is wrong with the Task, as `techo-sync--dependency-why' finds it,
+the way on for it, then R1's way out (`techo-sync--link-way-out'); or
+nil when the edit waits for none.  Reads the store."
+  (let* ((why (techo-sync--dependency-why record))
+         (task-id (plist-get record :dependency))
+         (task (and why (techo-sync-record task-id)))
+         (headings (and (memq why '(unsaved twice)) (techo-sync--task-headings task-id)))
+         (name (if task (techo-sync--name task) task-id))
+         (file (cond (task (file-name-nondirectory (plist-get task :file)))
+                     (headings (file-name-nondirectory (caar headings))))))
+    (and why
+         (format "its edit holds the link to %s, the Task promoted out of it, and waits for its \
+create, which %s; nothing of the edit was sent.  %s" name
+                 (pcase why
+                   ('unsaved (format "is not made yet: its heading stands in %s, not saved since"
+                                     file))
+                   ('twice (format "is held: %s"
+                                   (if (cdr headings)
+                                       (format "%s hold the same ID; neither is synced until one \
+is removed or given a new ID"
+                                               (string-join (mapcar (lambda (h)
+                                                                      (file-name-nondirectory
+                                                                       (car h)))
+                                                                    headings)
+                                                            " and "))
+                                     (techo-sync--twice-words file task-id))))
+                   ('forgotten "will not come: the Task is no longer synced here")
+                   ('lost "will not come: the Task is gone from the server")
+                   ('missing (format "is held: its heading is gone from %s" file))
+                   ('id-changed (format "is held: its heading's ID was edited to %s"
+                                        (plist-get task :id-changed)))
+                   ('held-context (format "is held: it reads otherwise by %s's TODO keywords or \
+drawer settings" file))
+                   ('conflict "is held: its ID is in two files")
+                   ('stopped (format "is stopped: %s" (plist-get task :stopped)))
+                   ('identity "will not come: its ID is another node's on the server")
+                   ('held (format "is held: %s" (techo-sync--limit-words
+                                                 (techo-sync-precheck-hold task))))
+                   ('refused "the server refused")
+                   ('stalled "stalled, its budget spent")
+                   ('waiting "waits, no rule taking it")
+                   ('review "is in review")
+                   (_ "is not answered yet"))
+                 (if (eq why 'identity)
+                     ;; Under R2 the Task cannot take a new ID while the Note
+                     ;; waits for it: R1's way out comes first.
+                     (format "Put the TODO back in %s in place of the link and save: its edit then \
+goes without the Task; then M-x techo-sync-forget at the Task's heading gives it a new ID, and \
+its file's next save sends it as a new Task" (file-name-nondirectory (plist-get record :file)))
+                   (format
+                    "%s, %s"
+                 (pcase why
+                   ('unsaved (format "It goes at %s's next save" file))
+                   ('twice "Remove one, or give it a new ID, and save")
+                   ((or 'forgotten 'lost) "Make the Task again from its text")
+                   ('missing (format "Put its heading back in %s and save" file))
+                   ('id-changed "Put its ID back and save")
+                   ('held-context "Change that line back, or save an edit of the Task")
+                   ('conflict "Keep one of the two and save")
+                   ((or 'stopped 'stalled 'waiting) "M-x techo-sync-resume at its heading")
+                   ('review "M-x techo-sync-resolve at its heading")
+                   ('held "Bring the Task within the limit and save it")
+                   ('refused "Change the Task and save it, or M-x techo-sync-retry at its heading")
+                   (_ "It goes once that create is answered"))
+                 (techo-sync--link-way-out record)))))))
 
 ;;;; Login and the key
 
@@ -10024,9 +11358,13 @@ keyword's agrees, and one of a third status opens the review `status'
   "Return why RECORD's own record bars any read of its Note, or nil.
 It is stopped, or its ID is in two files; a Task, its heading gone
 from its file, its ID edited there, or reading otherwise for its
-file's context (slice M3c4)."
+file's context (slice M3c4); a Note a promotion out of it reserves
+\(`:promotion', slice M3c8b): nothing of the server's is written into
+it till the promotion is finished or abandoned."
   (cond ((plist-get record :stopped) "the Note is stopped")
         ((plist-get record :conflict) "the Note's ID is in two files")
+        ((plist-get record :promotion)
+         (format "a TODO is being promoted out of it: %s" (techo-sync--promotion-words record)))
         ((plist-get record :id-changed)
          (format "the Task's heading's ID was edited to %s: the ID changed; it was not sent"
                  (plist-get record :id-changed)))
@@ -10508,13 +11846,18 @@ ID line takes a new version 7 ID, nothing else in it changed
 one event: the heading stays a Task, and its next save creates it
 under that ID (slice M3c4's review).  The node on the
 server is left as it is.  Refused, nothing changed, when the heading
-cannot take it or the buffer is read-only."
+cannot take it or the buffer is read-only; or when a Note's edit waits
+for this Task (R2, `techo-sync--forget-refusal')."
   (let* ((id (techo-sync--new-uuid))
          (name (techo-sync--name record))
+         (refusal (techo-sync--forget-refusal record))
          (new (techo-sync--node-new-id record text id)))
-    (if (plist-get new :refused)
-        (techo-sync--log 'user "%s is still synced: its heading was not given a new ID: %s; \
-nothing was changed" name (plist-get new :refused))
+    (cond
+     (refusal (techo-sync--log 'user "%s" refusal))
+     ((plist-get new :refused)
+      (techo-sync--log 'user "%s is still synced: its heading was not given a new ID: %s; \
+nothing was changed" name (plist-get new :refused)))
+     (t
       (barf-if-buffer-read-only)
       (techo-sync--event
        (lambda ()
@@ -10525,7 +11868,7 @@ nothing was changed" name (plist-get new :refused))
          (techo-sync--change-buffer text (plist-get new :text))
          (techo-store-drop-record techo-sync--store (plist-get record :id))
          (techo-sync--log 'user "%s has a new ID, %s, in its heading, and the old one is no \
-longer synced: save the file to send it as a new Task" name id))))))
+longer synced: save the file to send it as a new Task" name id)))))))
 
 (defun techo-sync--id-changed-to (file id)
   "Return the record of FILE's Task whose ID was edited in place to ID, or nil.
@@ -10537,12 +11880,17 @@ its text (`:id-changed', `techo-sync--id-edited').  Reads the store."
 (defun techo-sync--forget-edited (record id)
   "Forget RECORD's Task, whose ID was edited in place to ID: one event.
 The heading of ID stays managed, and its next save creates it as a new
-Task (slice M3c4's review).  The node on the server is left as it is."
+Task (slice M3c4's review).  The node on the server is left as it is.
+Refused while a Note's edit waits for RECORD's Task (R2,
+`techo-sync--forget-refusal')."
   (techo-sync--event
    (lambda ()
-     (techo-store-drop-record techo-sync--store (plist-get record :id))
-     (techo-sync--log 'user "%s, whose ID this heading had, is no longer synced: save the file \
-to send the heading, %s, as a new Task" (techo-sync--name record) id))))
+     (let ((refusal (techo-sync--forget-refusal record)))
+       (if refusal
+           (techo-sync--log 'user "%s" refusal)
+         (techo-store-drop-record techo-sync--store (plist-get record :id))
+         (techo-sync--log 'user "%s, whose ID this heading had, is no longer synced: save the \
+file to send the heading, %s, as a new Task" (techo-sync--name record) id))))))
 
 (defun techo-sync--identity-p (record)
   "Return non-nil when RECORD is a create in the review `identity'."
@@ -10563,17 +11911,14 @@ reading the file system."
   (let* ((file (plist-get record :file))
          (name (techo-sync--name record))
          (value (and (plist-get read :text)
-                     (plist-get (techo-sync--node-project record (plist-get read :text)) :value)))
-         (blocked (and value (techo-note-blocked file))))
+                     (plist-get (techo-sync--node-project record (plist-get read :text)) :value))))
     (cond ((null value) (format "%s cannot be read as a Note" name))
           ((not (equal (plist-get read :hash) (plist-get record :hash)))
            (format "%s changed on disk since it was last saved here: save it in Emacs, \
 then %s" name (or again "forget it again")))
           ((techo-sync--judge-buffers file (techo-note-buffers file) (plist-get read :text)
                                       (techo-sync--busy-p t)))
-          (blocked (techo-sync--blocked-words file blocked))
-          ((techo-note-newer-auto-save file)
-           (techo-sync--auto-save-words file (techo-note-newer-auto-save file))))))
+          ((techo-sync--write-blocked file (techo-note-blocked file))))))
 
 (defun techo-sync--forget-identity (file record)
   "Forget FILE's RECORD, in the review `identity', giving its file a new ID first.
@@ -10587,19 +11932,24 @@ be made with (`techo-sync--new-id-problem'), or a write that fails
 before its rename, leaves the file and the record as they were, and
 the person is told why.  A file that holds another ID already, from
 such a write a crash cut before the record went, is forgotten as it
-is."
+is.  Refused, nothing written, while a promotion out of the Note is
+open (`techo-sync--forget-refusal', slice M3c8b's review)."
   (let* ((name (techo-sync--name record))
+         (refusal (techo-sync--forget-refusal record))
          (read (and (file-readable-p file)
                     (condition-case nil (techo-sync--node-read record file) (error nil))))
          (held (plist-get (plist-get (techo-sync--node-project record (or (plist-get read :text) ""))
                                      :value)
                           :id))
          (enrolled (member (file-truename file) (techo-sync-field :enrolled))))
-    (if (and held (not (equal held (plist-get record :id))))
+    (cond
+     (refusal (techo-sync--log 'user "%s" refusal))
+     ((and held (not (equal held (plist-get record :id))))
         (techo-sync--event
          (lambda () (techo-sync--forget-2 file record enrolled
                                          (format "%s is no longer synced: it holds a new ID \
-already; enrol it to send it as a new Note" name))))
+already; enrol it to send it as a new Note" name)))))
+     (t
       (let* ((id (techo-sync-uuid (truncate (* 1000 (float-time)))))
              (problem (techo-sync--new-id-problem record read))
              ;; A file node's: a Task's review `identity' takes its new ID at
@@ -10622,7 +11972,7 @@ nothing was changed" name why)
           (techo-sync--event
            (lambda () (techo-sync--forget-2 file record enrolled
                                            (format "%s has a new ID, %s, and is no longer \
-synced; enrol it to send it as a new Note" name id)))))))))
+synced; enrol it to send it as a new Note" name id))))))))))
 
 (defun techo-sync--reviewed (record before decision mark)
   "Return RECORD, its step from state BEFORE taken, with the review it is in.
@@ -11160,6 +12510,9 @@ on its parent's, or orphaned (`techo-sync--wait-words', slice M3b3)."
     (techo-sync--and-held-words
      record
      (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
+           ;; A promotion out of it open (slice M3c8b).
+           ((plist-get record :promotion)
+            (format "a TODO is being promoted out of it: %s" (techo-sync--promotion-words record)))
           ;; Its file deleted here: what holds it or brings it back (M2d2).
           ((and record (techo-sync--deleted-here-p record))
            (format "%s%s" (if (plist-get record :behind)
@@ -11186,6 +12539,8 @@ on its parent's, or orphaned (`techo-sync--wait-words', slice M3b3)."
            (format "revision %s waits: %s"
                    (plist-get (plist-get record :behind) :revision)
                    (plist-get (plist-get record :behind) :why)))
+          ;; Its edit waiting for the Task promoted out of it (D9, slice M3c8b).
+          ((and record (techo-sync--dependency-words record)))
           ;; A create waiting on its parent's, or orphaned (slice M3b3).
           ((and record (not (techo-sync-precheck-hold record)))
            (techo-sync--wait-words record))))))
@@ -11238,7 +12593,8 @@ move's differ from the last, so each is told."
                              (let ((record (techo-sync-record (cdr key))))
                                (pcase (car key)
                                  ((or 'intent 'synced) (not (plist-get record :intent)))
-                                 ('unmarked (not (plist-get record :settle))))))))
+                                 ('unmarked (not (plist-get record :settle)))
+                                 ('promotion (not (plist-get record :promotion))))))))
                     techo-sync--said)))
 
 (defun techo-sync--again-words ()
@@ -12209,14 +13565,28 @@ kept on the record as `:blocked', and dropped once the check passes:
 a commit of its own, outside any event, made only when it changes,
 the scope's lock checked first (`techo-sync--check-lock').  Then an
 auto-save file newer than the file defers the write (J10), and
-nothing is kept for that."
+nothing is kept for that: both judged by `techo-sync--write-blocked',
+which every worker's write asks."
   (let* ((file (plist-get record :file))
-         (reason (techo-note-blocked file))
-         (auto-save (techo-note-newer-auto-save file)))
+         (reason (techo-note-blocked file)))
     (unless (eq reason (plist-get record :blocked))
       (techo-sync--check-lock)
       (techo-store-put-record techo-sync--store id
                               (plist-put (copy-sequence record) :blocked reason)))
+    (techo-sync--write-blocked file reason)))
+
+(defun techo-sync--write-blocked (file reason)
+  "Return why the worker may not write FILE now, REASON its block; or nil.
+REASON is what `techo-note-blocked' gives for FILE: a second hard
+link, another owner, a file or its directory not writable, in words
+\(`techo-sync--blocked-words'); then an auto-save file newer than
+FILE, a crash's unsaved work, which a write would leave to be put back
+over it (J10).  The one judgement of what blocks a worker's write,
+beside its buffers' (`techo-sync--judge-buffers'): the feed's write
+\(`techo-sync--write-problem'), a new ID's (`techo-sync--new-id-problem')
+and a promotion's two (`techo-sync--promote-write-problem') ask it.
+Reads the file system."
+  (let ((auto-save (techo-note-newer-auto-save file)))
     (cond (reason (techo-sync--blocked-words file reason))
           (auto-save (techo-sync--auto-save-words file auto-save)))))
 
@@ -13220,7 +14590,15 @@ of every poll, before the page is asked; never inside a transaction.
 A move to or from a local trash not acknowledged (`:move', slice M2d1)
 is decided by its own recovery (`techo-sync--recover-move').  One
 Note's failure is logged, and the others go on.  A lost lock ends the
-session (`techo-sync--check-lock')."
+session (`techo-sync--check-lock').  Then each promotion open is
+carried on, or held, from its two files as they are
+\(`techo-sync--promotions-recover', slice M3c8b)."
+  (techo-sync--recover-writes)
+  (techo-sync--promotions-recover))
+
+(defun techo-sync--recover-writes ()
+  "Decide each worker's write intent in the store, Note by Note.
+See `techo-sync--recover-intents'."
   (dolist (id (techo-store-ids techo-sync--store))
     (let ((record (techo-sync-record id)))
       (when (plist-get record :intent)
@@ -14515,9 +15893,14 @@ a create once taken, a request once answered, an edit not sent once
 it is.  What does not, a merge that waits for the file or a save the
 server refused among them, gives the way out that works with no file
 \(`techo-sync--deleted-way-out'), and so does a save held for a limit,
-which never goes by itself.  Pure."
+which never goes by itself.  A promotion out of it open is one too
+\(slice M3c8b's review): its recovery decides the file, and an abandon
+drops it.  Pure."
   (let ((out (techo-sync--deleted-way-out record)))
     (cond ((techo-sync--heading-p record) (techo-sync--heading-restore-words record))
+          ((plist-get record :promotion)
+           (format "a TODO is being promoted out of it; let a poll or M-x techo-sync-resume \
+finish it, or M-x techo-promote-abandon drop it, first"))
           ((plist-get record :stopped)
            (format "it is stopped (%s); %s" (plist-get record :stopped) out))
           ((plist-get record :conflict)

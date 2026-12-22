@@ -1220,7 +1220,7 @@ A keyword change the person saves is sent as `done`, `wontdo` or
 
 ## Promotion, pure (M3c8a)
 
-Pure code in `techo-note.el`; the shell does not call it yet.
+Pure code in `techo-note.el`; the shell calls it since M3c8b.
 
 - **The cut** (`techo-note-promote-cut`): a TODO subtree leaves a
   Note, `[[id:ID][TITLE]]` stands where its heading line began,
@@ -1266,6 +1266,71 @@ Pure code in `techo-note.el`; the shell does not call it yet.
   after the cut, for a subtree at the end of a Note with no final
   newline once a heading follows it, and for a Task refiled to
   another level.
+
+## Promotion in the shell (M3c8b)
+
+`M-x techo-promote` at a TODO in an enrolled Note; the capture
+file is `techo-capture-file`, enrolled as a Task file first when
+it is not one.
+
+- **Refused before anything is stored:** a buffer of either file
+  with unsaved edits, moved, one of two, read-only or not UTF-8;
+  the two names one file; an intent open on the Note or a
+  promotion on either file; a file blocked or with a newer
+  auto-save (`techo-sync--write-blocked`, the check every worker
+  write shares); a Note not at rest, but for a create not yet
+  answered (A11); a record already holding the Task's ID; and
+  every refusal of the cut.
+- **The protocol** ([task-promotion.md](task-promotion.md)): the
+  intent on the Note's record (`:promotion`) in one event before
+  any write; the marker before the capture file's first write;
+  the capture file, then the Note, each by the guarded write
+  (the capture file made when missing, never written over); one
+  transaction then makes the Task's record and its create, takes
+  the Note's save with `:dependency` on the Task, and retires the
+  intent.
+- **The Note's replace waits for the Task's `201`** (D9). It is
+  what takes the TODO off the server, so it never goes while no
+  Task is there.
+  - **The wait follows the link:** kept while the Note's latest
+    save holds an `id:` link to the Task; a save without one
+    clears it. Putting the TODO back in place of the link and
+    saving is the way out that always works, and every hold's
+    words name it.
+  - **A Task a Note waits on is not dropped:** forget (at its
+    heading, after its heading went, after an edited ID, in its
+    `identity` review, at a heading with no record) and cancel
+    are refused until its create is answered or the wait is
+    cleared.
+  - Each state of the Task has its words on the waiting Note:
+    not saved yet, twice in its file, gone from its file,
+    refused, in review, stopped, its ID edited, read otherwise.
+- **The reservation.** While the intent is open no save of the
+  Note or of the new Task is taken, no feed write goes into
+  either, no step of either is sent; forget, cancel and restore
+  of the Note are refused. Other nodes of both files sync.
+- **Recovery** runs at the store's open and at each poll, by the
+  pure decision on the two files as they are. A file that cannot
+  be read as text is held, never taken for missing.
+- **`M-x techo-promote-abandon`** drops the attempt and writes
+  into neither file. It judges by the exact subtree and by any
+  link to the Task, and says what each file holds. A link left
+  in the Note keeps the Note waiting. Text standing in neither
+  file is first kept in a new file beside the Note,
+  `NOTE.promoted-XXXXXXXX.org`, never over a file, and on the
+  kill ring; the intent is dropped only after that file is on
+  disk, and abandon is refused when it cannot be. Refused too
+  while either file cannot be read.
+- **Told at promotion:** what of the TODO no longer syncs as a
+  Task (`:made-local`).
+- **Known:** one promotion per Note until its Task's create is
+  answered; two devices promoting one TODO make two Tasks; a
+  write that fails after the marker is a review; the Task before
+  the new one reads "changed" until the capture file's next save
+  when a newline was added to it; a dirty or stale capture buffer
+  holds recovery, where the probe reviews.
+- **For M3c8c:** `techo-sync--capture-append` (the capture file,
+  its read, the text, the marker commit) is the guarded append.
 
 ## Pre-checks
 

@@ -16,6 +16,11 @@ Promotion moves the selected TODO subtree from a Note into the configured captur
 3. Replace the original subtree with its link and save the Note. On recovery, compare the source Note with the prepared versions and locate the target by its direct Org ID. A single matching subtree completes the destination step even if other headings have changed. Preserve both files for review if the Task differs, the ID is duplicated, or it is absent after the write-start marker. Once that marker commits, a missing Task could be an intentional deletion. This includes the narrow crash window before the first file write.
 4. In one SQLite transaction, enqueue the Task create and Note update and retire the intent. This publishes local sync work. Server delivery, including subsequent graph edge publication, is a separate step.
 
+**Production** runs this protocol since M3c8b (2026-12-21):
+[one-note.md](one-note.md#promotion-in-the-shell-m3c8b). Its
+twins of the local boundary's promotion specs are the
+`techo-sync-test-promotion-` specs.
+
 **Production (M3c8a, 2026-12-21)** finishes one row below that the
 probe sends to review: an edit to the source Note elsewhere than
 the promoted subtree. The rule and its limits are in
