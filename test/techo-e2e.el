@@ -3733,6 +3733,115 @@ the two Tasks and the Note are forgotten."
              (cl-notany #'techo-sync-record (list note task own)))
         (techo-e2e-since mark)))))
 
+;;;; A Task made on another device (slice M3c8c)
+
+(defun techo-e2e-other-task (title body props)
+  "As the other device, make a Task of TITLE, BODY and PROPS; return its ID."
+  (let* ((id (techo-sync-uuid (truncate (* 1000 (float-time)))))
+         (answer (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                  `((kind . "task") (title . ,title) (body . ,body)
+                                    (content_type . "text/org") (props . ,props))
+                                  (list (cons "If-None-Match" "*")))))
+    (techo-e2e-check "the other device makes a Task"
+      (eql (plist-get answer :status) 201)
+      answer)
+    id))
+
+(defun techo-e2e-arrivals ()
+  "Check Tasks made on another device (M3c8c), appended to the capture file.
+18. arrivals.org, enrolled as a Task file, is `techo-capture-file'.
+The other device makes Jam with a body, a deadline and DONE: a poll
+appends it at the end of arrivals.org, once, its keyword DONE and its
+planning line, agreed; only reads are sent.  19. Jam edited here and
+saved: one PUT; the other device reads the edit.  20. The other device
+makes Kale while arrivals.org has unsaved edits in a buffer: a poll
+writes nothing, the buffer as it was; once it is saved, the next poll
+appends Kale, once, through the buffer.  Then both are forgotten."
+  (let* ((techo-capture-file (techo-e2e-write "arrivals.org" "#+title: Arrivals\n"))
+         (title (concat "Jam " techo-e2e-scripts))
+         (mark nil) (jam nil) (kale nil))
+    (with-current-buffer (find-file-noselect techo-capture-file)
+      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "tasks"))
+                ((symbol-function 'y-or-n-p) (lambda (_) nil)))
+        (let ((current-prefix-arg '(4)))
+          (call-interactively #'techo-sync-enrol)))
+      (kill-buffer))
+    (techo-e2e-wait)
+    ;; 18. Made on the other device: appended once.
+    (setq jam (techo-e2e-other-task title "Plum.\n" '((status . "DONE") (deadline . "2026-12-04"))))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-poll)
+    (techo-e2e-check "arrivals: the other device's Task is appended once, DONE, its deadline, \
+agreed; only reads sent"
+      (and (equal (techo-e2e-task-ids techo-capture-file) (list jam))
+           (equal (techo-e2e-bytes techo-capture-file)
+                  (concat "#+title: Arrivals\n\n* DONE " title
+                          "\nDEADLINE: <2026-12-04 Fri>\n:PROPERTIES:\n:ID: " jam
+                          "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n"
+                          ":END:\nPlum.\n"))
+           (techo-e2e-task-agreed-p techo-capture-file jam)
+           (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark)))
+      (techo-e2e-bytes techo-capture-file) (techo-e2e-since mark) (techo-sync-record jam))
+    ;; 19. Edited here: the other device reads it.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks techo-capture-file (lambda () (search-forward "Plum.")
+                                             (replace-match "Plums." t t)))
+    (let ((node (techo-e2e-node jam)))
+      (techo-e2e-check "arrivals: edited here, one PUT; the other device reads the edit"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (list (alist-get 'body node) (alist-get 'status (alist-get 'props node)))
+                    '("Plums.\n" "DONE"))
+             (techo-e2e-task-agreed-p techo-capture-file jam))
+        (techo-e2e-since mark) node))
+    ;; 20. Made while the capture file has unsaved edits: held, then appended.
+    (let ((buffer (find-file-noselect techo-capture-file)) (before nil))
+      (with-current-buffer buffer
+        (goto-char (point-min))
+        (forward-line 1)
+        (insert "A line of mine.\n"))
+      (setq before (techo-e2e-bytes techo-capture-file))
+      (setq kale (techo-e2e-other-task "Kale" "A bunch.\n" '((status . "TODO"))))
+      (techo-e2e-poll)
+      (techo-e2e-check "arrivals: made while the capture file has unsaved edits: nothing written"
+        (and (equal (techo-e2e-bytes techo-capture-file) before)
+             (with-current-buffer buffer
+               (and (buffer-modified-p)
+                    (string-prefix-p "#+title: Arrivals\nA line of mine.\n" (buffer-string))))
+             (not (member kale (techo-e2e-task-ids techo-capture-file))))
+        (techo-e2e-bytes techo-capture-file) (techo-sync-record kale))
+      (setq mark (techo-e2e-mark))
+      (with-current-buffer buffer (save-buffer))
+      (techo-e2e-wait)
+      (techo-e2e-poll)
+      (let ((bytes (techo-e2e-bytes techo-capture-file)))
+        (techo-e2e-check "arrivals: saved, the next poll appends it once, through the buffer; \
+nothing sent"
+          (and (equal (techo-e2e-task-ids techo-capture-file) (list jam kale))
+               (string-prefix-p "#+title: Arrivals\nA line of mine.\n" bytes)
+               (string-suffix-p (concat "* TODO Kale\n:PROPERTIES:\n:ID: " kale
+                                        "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n"
+                                        ":TECHO_CONTENT_TYPE: text/org\n:END:\nA bunch.\n")
+                                bytes)
+               (with-current-buffer buffer
+                 (and (not (buffer-modified-p)) (equal (buffer-string) bytes)))
+               (techo-e2e-task-agreed-p techo-capture-file kale)
+               (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark)))
+          bytes (techo-e2e-since mark) (techo-sync-record kale)))
+      (kill-buffer buffer))
+    ;; Forgotten, so the later phases meet neither: nothing is sent.
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect techo-capture-file)
+      (dolist (heading (list title "Kale"))
+        (goto-char (point-min))
+        (search-forward heading)
+        (techo-sync-forget techo-capture-file nil (point)))
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "arrivals: both forgotten; nothing sent"
+      (and (null (techo-e2e-since mark)) (cl-notany #'techo-sync-record (list jam kale)))
+      (techo-e2e-since mark))))
+
 ;;;; A move's 412 (slice M3b4b)
 
 (defun techo-e2e-refile (file parent)
@@ -4652,6 +4761,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-local-text)
     (techo-e2e-tasks)
     (techo-e2e-promotion)
+    (techo-e2e-arrivals)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)
@@ -4803,7 +4913,9 @@ the other device edits kill.org, once; a poll; the other device edits
 the Task, once, and a poll writes it into its heading (slice M3c5);
 the Task marked DONE, which sends its `done', and a poll (slice M3c6).
 Between the Task file and the plant, a TODO promoted out of
-kpromo.org into kcapture.org (slice M3c8b, `techo-e2e-kills-promotion')."
+kpromo.org into kcapture.org (slice M3c8b, `techo-e2e-kills-promotion'),
+then a Task the other device makes, appended to karrive.org (slice
+M3c8c, `techo-e2e-kills-arrival')."
   (let ((file (techo-e2e-file "kill.org")) (id nil)
         (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
@@ -4830,6 +4942,8 @@ kpromo.org into kcapture.org (slice M3c8b, `techo-e2e-kills-promotion')."
     (techo-e2e-kills-tasks)
     ;; Slice M3c8b: a TODO promoted out of kpromo.org into kcapture.org.
     (techo-e2e-kills-promotion)
+    ;; Slice M3c8c: a Task made on the other device, appended to karrive.org.
+    (techo-e2e-kills-arrival)
     ;; Once: a kill right after the plant's commit plants it again.  Its
     ;; 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -4990,6 +5104,104 @@ rest, agreed."
       note task)
     (list note-id task-id)))
 
+(defun techo-e2e-kills-arrive-file ()
+  "Return the path of the 0k trip's capture file for Tasks made elsewhere (M3c8c)."
+  (techo-e2e-file "karrive.org"))
+
+(defun techo-e2e-kills-arrival-id ()
+  "Return the ID of the other device's Task in the 0k trip (slice M3c8c).
+Made once for the trip, and kept in a file of its directory: the
+server is the sweep's, so each kill point's trip makes its own."
+  (let ((file (expand-file-name "arrival-id" (techo-e2e-getenv "DIR"))))
+    (unless (file-exists-p file)
+      (write-region (techo-sync-uuid (truncate (* 1000 (float-time)))) nil file nil 'silent))
+    (with-temp-buffer (insert-file-contents file) (buffer-string))))
+
+(defconst techo-e2e-kills-arrival-title (concat "Kill arrival " techo-e2e-scripts)
+  "The title of the Task the other device makes in the 0k trip (slice M3c8c).")
+
+(defun techo-e2e-kills-arrival ()
+  "The 0k trip's arrival (slice M3c8c), each step done again unless it is done.
+karrive.org, `techo-capture-file', is enrolled as a Task file, F9's
+question answered no; the other device makes a Task, once; a poll
+appends it.  A kill between the write-start marker and the append
+leaves it missing, never appended again (C5): the person forgets it,
+outside its Tasks, and the other device changes it, whose item then
+appends it."
+  (let ((techo-capture-file (techo-e2e-kills-arrive-file))
+        (id (techo-e2e-kills-arrival-id)))
+    (unless (file-exists-p techo-capture-file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region "#+title: Kill arrivals\n" nil techo-capture-file nil 'silent)))
+    (unless (techo-sync--task-file-p techo-capture-file)
+      (techo-e2e-kills-visit
+       (lambda ()
+         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "tasks"))
+                   ((symbol-function 'y-or-n-p) (lambda (_) nil)))
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'techo-sync-enrol))))
+       techo-capture-file)
+      (techo-e2e-kills-wait))
+    (unless (equal (alist-get 'id (techo-e2e-node id)) id)
+      (let ((answer (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                     `((kind . "task") (title . ,techo-e2e-kills-arrival-title)
+                                       (body . "A line.\n") (content_type . "text/org")
+                                       (props . ((status . "TODO"))))
+                                     (list (cons "If-None-Match" "*")))))
+        (techo-e2e-check "kills: the other device makes a Task"
+          (eql (plist-get answer :status) 201)
+          answer)))
+    ;; Killed after the marker, before the append: held missing.  The
+    ;; person forgets it, and the other device's change of it appends it.
+    ;; A file says the forget began, so a kill at its commit still leads
+    ;; to the change.
+    (let ((record (techo-sync-record id))
+          (forgot (expand-file-name "arrival-forgotten" (techo-e2e-getenv "DIR"))))
+      (when (and (plist-get record :missing)
+                 (not (member id (techo-e2e-task-ids techo-capture-file))))
+        (write-region "forgotten\n" nil forgot nil 'silent)
+        (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "all of them")))
+          (with-current-buffer (find-file-noselect techo-capture-file)
+            (goto-char (point-min))
+            (techo-sync-forget techo-capture-file nil (point))
+            (kill-buffer))))
+      (when (and (file-exists-p forgot) (eql (alist-get 'revision (techo-e2e-node id)) 1))
+        (techo-e2e-edit-task id techo-e2e-kills-arrival-title "Another line.\n"
+                             '((status . "TODO")))))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-arrival-end ()
+  "Check the end of the 0k trip's arrival (slice M3c8c); return the Task's ID.
+karrive.org holds the Task the other device made, its heading once, at
+rest on the server's revision, agreed; every change of it on the
+server is the other device's: none is this device's."
+  (let* ((file (techo-e2e-kills-arrive-file)) (id (techo-e2e-kills-arrival-id))
+         (record (techo-sync-record id)) (node (techo-e2e-node id))
+         (items (seq-filter (lambda (i) (equal (alist-get 'id i) id))
+                            (append (alist-get 'items (techo-http-json
+                                                       (techo-e2e-other
+                                                        "GET" "/v1/changes?limit=100")))
+                                    nil))))
+    (techo-e2e-check "kills: the Task made on the other device is appended once, at rest, agreed"
+      (and (equal (techo-e2e-task-ids file) (list id))
+           (string-prefix-p (concat "* TODO " techo-e2e-kills-arrival-title "\n:PROPERTIES:\n:ID: "
+                                    id "\n")
+                            (techo-e2e-subtree file id))
+           (eq (plist-get record :state) 'idle)
+           (null (plist-get record :intent)) (null (plist-get record :missing))
+           (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+           (equal (plist-get (plist-get (techo-sync--node-project record (techo-e2e-bytes file))
+                                        :value)
+                             :body)
+                  (alist-get 'body node))
+           (techo-e2e-task-agreed-p file id))
+      (techo-e2e-bytes file) record node)
+    (techo-e2e-check "kills: no change of it on the server is this device's"
+      (and items (cl-every (lambda (i) (eq (alist-get 'request i) :null)) items))
+      items)
+    id))
+
 (defun techo-e2e-kills-end ()
   "Check the end: one node, its final text on the server and in the file.
 The remote edit is in the file, the record at rest, nothing stopped,
@@ -5007,10 +5219,12 @@ the feed's end; and no write of this session met a 412."
                            :value))
          (record (techo-sync-record id))
          ;; Slice M3c8b: the promotion's Note and Task.
-         (promoted (techo-e2e-kills-promotion-end items)))
+         (promoted (techo-e2e-kills-promotion-end items))
+         ;; Slice M3c8c: the Task the other device made.
+         (arrived (techo-e2e-kills-arrival-end)))
     (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
-                  (sort (append (list id task-id) promoted) #'string<))
+                  (sort (append (list id task-id arrived) promoted) #'string<))
            (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
                                             (equal (alist-get 'id i) id)))
                            items))

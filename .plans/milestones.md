@@ -554,6 +554,8 @@ kind.
   decision, pure.
 - **M3c8b, done 2026-12-21:** `techo-promote`, its recovery and
   `techo-promote-abandon`; the done-when's second half.
+- **M3c8c, done 2026-12-21:** a Task made on another device is
+  appended to the capture file.
 
 ### M3d. Contacts, bodies that are not Org, links
 

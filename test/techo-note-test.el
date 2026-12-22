@@ -4534,6 +4534,95 @@ person's, and end, when they finalise, with one Task and one link."
     (dolist (end '(finalise review))
       (should (> (cl-count end ends) 20)))))
 
+;;;; A Task made on another device (slice M3c8c)
+
+(defconst techo-note-test-arrival-id "019ae000-0000-7000-8000-00000000000a"
+  "The ID of the Task made elsewhere in these specs.")
+
+(defun techo-note-test-arrival-value (&optional props body)
+  "Return the Task made elsewhere as a value: Milk, PROPS, BODY."
+  (list :id techo-note-test-arrival-id :kind "task" :title "Milk"
+        :body (or body "Two litres.\n") :content-type "text/org" :tags []
+        :props (or props '((status . "TODO")))))
+
+(defconst techo-note-test-arrival-task
+  (concat "* TODO Milk\n:PROPERTIES:\n:ID: 019ae000-0000-7000-8000-00000000000a\n"
+          ":TECHO_KIND: task\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\nTwo litres.\n")
+  "The Task made elsewhere as it is appended.")
+
+(ert-deftest techo-note-test-an-arrival-is-appended-as-a-new-heading ()
+  "A Task made elsewhere goes at the capture file's end, at level 1.
+It is a new heading.  A blank line parts it from text that is no
+Task's; none from a Task that ends the file, nor from an empty file; a
+last line with no newline gets one.  It reads back as itself there."
+  (dolist (case `(("" "")
+                  ("* Notes\nplain\n" "* Notes\nplain\n\n")
+                  ("* Notes\nplain" "* Notes\nplain\n\n")
+                  ("* Notes\n\n" "* Notes\n\n")
+                  (,(concat "* TODO Bread\n:PROPERTIES:\n:ID: 019ae000-0000-7000-8000-00000000000b\n"
+                            ":TECHO_KIND: task\n:END:\n")
+                   ,(concat "* TODO Bread\n:PROPERTIES:\n:ID: 019ae000-0000-7000-8000-00000000000b\n"
+                            ":TECHO_KIND: task\n:END:\n"))))
+    (let ((made (techo-note-arrival-target (car case) (techo-note-test-arrival-value))))
+      (should (equal (list (plist-get made :text) (plist-get made :start) (plist-get made :task))
+                     (list (concat (cadr case) techo-note-test-arrival-task) (length (cadr case))
+                           techo-note-test-arrival-task)))
+      (should (equal (plist-get made :value)
+                     (plist-get (techo-note-heading-project techo-note-test-arrival-task 0
+                                                            (length techo-note-test-arrival-task)
+                                                            (techo-note-file-context ""))
+                                :value))))))
+
+(ert-deftest techo-note-test-an-arrival-is-refused-where-it-cannot-go ()
+  "A Task made elsewhere is refused, nothing appended, where it cannot go.
+Its ID on any property line of the file; a file with a drawer of its
+own; a WONTDO with no keyword for it; a body with a #+TODO: line or a
+clock."
+  (let ((id techo-note-test-arrival-id))
+    (dolist (case `((,(concat "* Milk\n:PROPERTIES:\n:ID: " id "\n:END:\n") nil id-taken)
+                    (,(concat "* Milk\n:PROPERTIES:\n:ID: " (upcase id) "\n:END:\n") nil id-taken)
+                    (":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000001\n:TECHO_KIND: note\n\
+:END:\n#+title: A note\n" nil not-a-task-file)
+                    ("" ((status . "WONTDO")) no-wontdo-keyword)
+                    ("" nil unrepresentable "#+TODO: NEXT | DONE\n")
+                    ("" nil body-local-syntax "CLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n")))
+      (pcase-let ((`(,capture ,props ,rule ,body) case))
+        (should (equal (list capture (plist-get (techo-note-arrival-target
+                                                 capture (techo-note-test-arrival-value props body))
+                                                :refused))
+                       (list capture rule)))))))
+
+(ert-deftest techo-note-test-an-arrival-s-recovery-never-appends-twice ()
+  "An arrival's recovery never appends a Task twice.
+There as written, acknowledged, blank lines after it aside; absent with
+no marker, appended; absent once the marker is set, dropped, never
+appended again; there but edited, or twice, dropped; no file and no
+marker, held; absent and no longer able to go in, retired."
+  (let* ((intent (list :task techo-note-test-arrival-task
+                       :value (plist-get (techo-note-arrival-target
+                                          "" (techo-note-test-arrival-value))
+                                         :value)
+                       :started nil))
+         (started (plist-put (copy-sequence intent) :started t))
+         (written (concat "* Notes\n\n" techo-note-test-arrival-task)))
+    (dolist (case `((,intent ,written (:step acknowledge))
+                    (,started ,(concat written "\n\n* Later\n") (:step acknowledge))
+                    (,intent "* Notes\n" (:step append :text ,(concat "* Notes\n\n"
+                                                                      techo-note-test-arrival-task)))
+                    (,started "* Notes\n" (:step drop :reason target-missing))
+                    (,started ,(string-replace "Two" "Three" written)
+                              (:step drop :reason target-differs))
+                    (,started ,(concat written techo-note-test-arrival-task)
+                              (:step drop :reason target-twice))
+                    (,intent nil (:step hold))
+                    (,intent ,(concat "* Milk\n:PROPERTIES:\n:ID: " techo-note-test-arrival-id
+                                      "\n:END:\n")
+                             (:step retire :reason id-taken
+                                    :detail ,techo-note-test-arrival-id))))
+      (pcase-let ((`(,intent ,capture ,step) case))
+        (should (equal (list capture (techo-note-arrival-recover intent capture))
+                       (list capture step)))))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

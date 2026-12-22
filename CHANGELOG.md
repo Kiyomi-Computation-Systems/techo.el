@@ -47,6 +47,9 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- A Task made on another device is added at the end of your
+  capture file. A Task you told this device to forget stays
+  forgotten.
 - `M-x techo-promote` moves a TODO out of a Note into your
   capture file (`techo-capture-file`) as a Task and leaves a link
   to it. A crash part way is finished at the next start. `M-x

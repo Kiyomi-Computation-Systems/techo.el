@@ -125,8 +125,10 @@ close-out under **Close-outs**, newest first.
   a heading. M3c6 (2026-12-21): Task commands. M3c7
   (2026-12-21): a command's `412` and the review `status`.
   M3c8a (2026-12-21): promotion, pure. M3c8b (2026-12-21):
-  promotion in the shell. **M3c8c is next:** a Task made
-  elsewhere appended to the capture file.
+  promotion in the shell. M3c8c (2026-12-21): a Task made
+  elsewhere arrives in the capture file. **M3c8d is next:**
+  Myers' diff for the anchors, and keep after a kept parent
+  review.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -258,6 +260,32 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c8c: a Task from another device (2026-12-21)
+
+- **Delivers:** a Task made on another device is appended to the
+  capture file, once, crash-safe, and nothing is sent for it
+  ([one-note.md](one-note.md#a-task-made-on-another-device-m3c8c)).
+  Tasks the feed passes before a Task file is enrolled are
+  remembered (100) and arrive at enrolment. No model, table or
+  trace changed.
+- **Three reviews, three rounds. The first found a forgotten Task coming back as a second copy when the enrolled file holding its ID could not be read as text, and a failed write that stranded a Task. The second found the same second copy by another road: a resumed append never asked whether the ID stood here. It also found no spec holding the lost-lock clause. The third found nothing.**
+- **Decided on the way** (told to the owner): any unknown Task
+  arrives, not only a new one; a forgotten Task does not come
+  back, and its words say to take the ID line out (enrolling it
+  again makes a new Task: tested); a kill between the marker and
+  the append leaves the Task held, not appended.
+- **The builder ran the whole quick mutation step** before
+  handing back; the gate passed first time.
+- **Seen, not reproduced:** a fixed node ID in a kill trip
+  collides across its points, which share one server.
+- **The gate:** `make check-slice` 1,098 s; the round trip 157 s
+  (622 checks); the kill trips, the merge trip sampled,
+  1,144 s.
+- **Under the gate:** build 83 minutes, its mutation and kill
+  runs in them; reviews 12, 11 and 5; fixes 13 and 19.
+- **Evidence:** 1,487 ERT tests; twelve new shell mutants, each
+  killed by name; the 0k trip at 79 points.
 
 ### M3 slice M3c8b: promotion in the shell (2026-12-21)
 

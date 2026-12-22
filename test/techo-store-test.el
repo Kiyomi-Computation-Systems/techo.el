@@ -534,7 +534,8 @@ From its heading to the next section's, as the file holds them now."
     techo-note-heading-forget-text techo-note-heading-closed techo-note-heading-closed-line-p
     techo-note-wontdo-text techo-note-new-id techo-note-create techo-note-local-text-p
     techo-note-heading-local-text-p techo-note-promote-cut techo-note-promote-intent
-    techo-note-promote-recover techo-note-promote-found
+    techo-note-promote-recover techo-note-promote-found techo-note-heading-new
+    techo-note-arrival-target techo-note-arrival-recover
     techo-sync--text-hash secure-hash)
   "What reads, hashes or writes a node's text: only the node seam may name them.
 `secure-hash' too, so no agreement is a hash made by hand; the local
