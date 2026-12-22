@@ -230,7 +230,7 @@ text is unchanged; otherwise the refusal's rule or what came back."
                  (list :value (list :id (techo-bc-id "1") :org-id (techo-bc-id "1") :kind "note"
                                     :title "Study notes" :body techo-bc-note-body
                                     :content-type "text/org" :parent (techo-bc-id "2")
-                                    :tags ["c++" "日本"] :related (vector (techo-bc-id "3"))
+                                    :tags ["c++" "日本"] :mentions [] :related (vector (techo-bc-id "3"))
                                     :blocks [] :props '((at . "2026-12-01T15:00")))
                        :residue (list :keyword nil :priority nil :native-tags nil :closed nil
                                       :file-head "# -*- mode: org -*-\n"
@@ -247,7 +247,7 @@ text is unchanged; otherwise the refusal's rule or what came back."
                  (list :value (list :id (techo-bc-id "4") :org-id (techo-bc-id "4") :kind "task"
                                     :title "Buy milk" :body "Body prose.\n* Shop list\n- [ ] milk\n"
                                     :content-type "text/org" :parent nil :tags []
-                                    :related [] :blocks (vector (techo-bc-id "5"))
+                                    :mentions [] :related [] :blocks (vector (techo-bc-id "5"))
                                     :props '((status . "DONE") (deadline . "2026-12-04")
                                              (scheduled . "2026-12-01T09:00")))
                        :residue (list :keyword "DONE" :priority "[#A]" :native-tags ":errand:"
@@ -266,7 +266,7 @@ text is unchanged; otherwise the refusal's rule or what came back."
   (should (equal (techo-bc-value techo-bc-contact)
                  (list :id (techo-bc-id "6") :org-id (techo-bc-id "6") :kind "contact"
                        :title "Maya Chen" :body "Met at the fair.\n" :content-type "text/org"
-                       :parent nil :tags ["friends"] :related [] :blocks []
+                       :parent nil :tags ["friends"] :mentions [] :related [] :blocks []
                        :props '((name (components . [((kind . "given") (value . "Maya"))
                                                      ((kind . "surname") (value . "Chen"))]))
                                 (emails (e1 (address . "maya@example.com") (pref . 1)))
@@ -276,11 +276,11 @@ text is unchanged; otherwise the refusal's rule or what came back."
   (should (equal (mapcar #'techo-bc-value (list techo-bc-project techo-bc-journal))
                  (list (list :id (techo-bc-id "9") :org-id (techo-bc-id "9") :kind "project"
                              :title "Winter edition" :body "A brief description.\n"
-                             :content-type "text/org" :parent nil :tags [] :related [] :blocks []
+                             :content-type "text/org" :parent nil :tags [] :mentions [] :related [] :blocks []
                              :props nil)
                        (list :id (techo-bc-id "b") :org-id (techo-bc-id "b") :kind "journal"
                              :title "Diary" :body "" :content-type "text/org"
-                             :parent (techo-bc-id "9") :tags [] :related [] :blocks [] :props nil)))))
+                             :parent (techo-bc-id "9") :tags [] :mentions [] :related [] :blocks [] :props nil)))))
 
 ;;; The two laws
 
@@ -324,17 +324,17 @@ text is unchanged; otherwise the refusal's rule or what came back."
 (ert-deftest techo-body-new-node-of-every-kind ()
   "A node Techo makes has an Org ID equal to its node ID, and round-trips."
   (dolist (value (list (list :id (techo-bc-id "e1") :kind "note" :title "N" :body "Text.\n"
-                             :content-type "text/org" :parent nil :tags [] :related [] :blocks []
+                             :content-type "text/org" :parent nil :tags [] :mentions [] :related [] :blocks []
                              :props '((at . "2026-12-01")))
                        (list :id (techo-bc-id "e2") :kind "task" :title "T" :body ""
                              :content-type "text/org" :parent (techo-bc-id "9") :tags ["a"]
-                             :related [] :blocks []
+                             :mentions [] :related [] :blocks []
                              :props '((status . "DONE") (deadline . "2026-12-01T20:00:00Z")))
                        (list :id (techo-bc-id "e3") :kind "contact" :title "Ada" :body "Hi.\n"
-                             :content-type "text/org" :parent nil :tags [] :related [] :blocks []
+                             :content-type "text/org" :parent nil :tags [] :mentions [] :related [] :blocks []
                              :props nil)
                        (list :id (techo-bc-id "e4") :kind "journal" :title "J" :body ""
-                             :content-type "text/org" :parent nil :tags [] :related [] :blocks []
+                             :content-type "text/org" :parent nil :tags [] :mentions [] :related [] :blocks []
                              :props nil)))
     (let ((text (techo-bc-inject nil value)))
       (should (string-match-p (concat "^:ID: " (plist-get value :id) "$") text))
@@ -849,11 +849,11 @@ text is unchanged; otherwise the refusal's rule or what came back."
     (let ((org (techo-bc-change value :content-type "text/org" :body "* apples\n")))
       (should (equal (techo-bc-round-trip techo-bc-markdown org) :same))
       (should (string-search ":TECHO_CONTENT_TYPE: text/org\n" (techo-bc-inject techo-bc-markdown org))))
-    (should (equal (techo-body-mentions (techo-bc-change value :body (concat "[[id:" (techo-bc-id "1") "]]\n")))
+    (should (equal (techo-body-links (techo-bc-change value :body (concat "[[id:" (techo-bc-id "1") "]]\n")))
                    nil))
     (should (equal (techo-bc-inject nil (list :id (techo-bc-id "7") :kind "note" :title "Shopping"
                                               :body "* apples\n- pears\n#+end_src" :content-type "text/markdown"
-                                              :parent nil :tags [] :related [] :blocks [] :props nil))
+                                              :parent nil :tags [] :mentions [] :related [] :blocks [] :props nil))
                    techo-bc-markdown))))
 
 (ert-deftest techo-body-markdown-task-keeps-its-commands ()
@@ -1027,7 +1027,67 @@ text is unchanged; otherwise the refusal's rule or what came back."
     (should (string-search (concat ":TECHO_BLOCKS: [\"" (techo-bc-id "5") "\"]\n")
                            (techo-bc-inject techo-bc-note (techo-bc-change value :blocks (vector (techo-bc-id "5"))))))))
 
-(ert-deftest techo-body-mentions-come-from-the-body-only ()
+(ert-deftest techo-body-mentions-property-is-checked ()
+  "TECHO_MENTIONS is read and refused as TECHO_RELATED and TECHO_BLOCKS are."
+  (should (equal (mapcar (lambda (line)
+                           (let ((result (techo-body-project (techo-bc-note-with "" (concat ":TECHO_TAGS: []\n" line)))))
+                             (or (plist-get result :refused) (plist-get (plist-get result :value) :mentions))))
+                         (list "" ":TECHO_MENTIONS:\n" (concat ":TECHO_MENTIONS: [\"" (techo-bc-id "1") "\"]\n")
+                               ":TECHO_MENTIONS: [\"1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\"]\n"
+                               ":TECHO_MENTIONS: nope\n"
+                               (concat ":TECHO_MENTIONS: \"" (techo-bc-id "1") "\"\n")
+                               ":TECHO_MENTIONS: []\n:techo_mentions: []\n"))
+                 (list [] [] (vector (techo-bc-id "1")) 'links-invalid 'links-invalid 'links-invalid
+                       'property-invalid)))
+  ;; The contract owns it: no local text, and written only when the set is not empty.
+  (let* ((text (techo-bc-note-with "" (concat ":TECHO_TAGS: []\n:TECHO_MENTIONS: [\"" (techo-bc-id "1") "\"]\n")))
+         (value (techo-bc-value text)))
+    (should (equal (plist-get (plist-get (techo-body-project text) :residue) :properties) nil))
+    (should-not (string-search "TECHO_MENTIONS" (techo-bc-inject text (techo-bc-change value :mentions []))))))
+
+(ert-deftest techo-body-link-property-ids-are-lower-case ()
+  "A link property's member in upper case is refused: the client sends lower case."
+  (should (equal (mapcar (lambda (key)
+                           (techo-bc-rule (techo-body-project
+                                           (techo-bc-task-at 1 "" (concat ":TECHO_" key ": [\"" (upcase (techo-bc-id "2"))
+                                                                          "\"]\n")))))
+                         '("MENTIONS" "RELATED" "BLOCKS"))
+                 '(links-invalid links-invalid links-invalid))))
+
+(ert-deftest techo-body-link-to-the-node-itself-is-refused ()
+  "A node cannot link to itself (the guide: a 400), so its own ID in a link property is refused."
+  (should (equal (mapcar (lambda (key)
+                           (techo-bc-rule (techo-body-project
+                                           (techo-bc-task-at 1 "" (concat ":TECHO_" key ": [\"" (techo-bc-id "2") "\",\""
+                                                                          (techo-bc-id "c") "\"]\n")))))
+                         '("MENTIONS" "RELATED" "BLOCKS"))
+                 '(links-invalid links-invalid links-invalid)))
+  ;; An enrolled node's own ID is its TECHO_ID; another node's ID is no self-link.
+  (should (equal (mapcar (lambda (id)
+                           (techo-bc-rule (techo-body-project
+                                           (string-replace ":TECHO_TAGS: []\n"
+                                                           (concat ":TECHO_TAGS: []\n:TECHO_BLOCKS: [\"" id "\"]\n")
+                                                           techo-bc-enrolled))))
+                         (list (techo-bc-id "8") (techo-bc-id "c")))
+                 '(links-invalid none))))
+
+(ert-deftest techo-body-inject-keeps-link-properties-it-is-not-given ()
+  "A value without a link property, or with :keep, leaves its line byte for byte."
+  (let* ((text (techo-bc-task-at 1 "Body.\n"
+                                 (concat ":TECHO_MENTIONS: [ \"" (techo-bc-id "1") "\" ]\n"
+                                         ":TECHO_RELATED: [\"" (techo-bc-id "2") "\"]\n"
+                                         ":techo_blocks:   [\"" (techo-bc-id "3") "\"]\n")))
+         (value (techo-bc-value text))
+         (bare (cl-loop for (key field) on value by #'cddr
+                        unless (memq key '(:mentions :related :blocks)) append (list key field)))
+         (kept (techo-bc-change value :mentions :keep :related :keep :blocks :keep))
+         (want (string-replace "Body." "Edited." text)))
+    (should (equal (list (techo-bc-inject text (techo-bc-change bare :body "Edited.\n"))
+                         (techo-bc-inject text (techo-bc-change kept :body "Edited.\n")))
+                   (list want want)))))
+
+(ert-deftest techo-body-links-come-from-the-body-only ()
+  "A body's `id:' links, for backlinks, are the ones Org's parser finds."
   (let ((value (techo-bc-value
                 (techo-bc-note-with (concat "See [[id:" (techo-bc-id "1") "][one]] and [[id:" (techo-bc-id "2")
                                             "]].\nAgain [[id:" (techo-bc-id "1") "]].\n# [[id:" (techo-bc-id "3")
@@ -1036,7 +1096,7 @@ text is unchanged; otherwise the refusal's rule or what came back."
                                             ":LOGBOOK:\n- Note taken on [2026-12-01 Tue] \\\\\n  [[id:"
                                             (techo-bc-id "6") "]]\n:END:\n")
                                     (concat ":TECHO_TAGS: []\n:TECHO_PARENT: [[id:" (techo-bc-id "7") "]]\n")))))
-    (should (equal (techo-body-mentions value)
+    (should (equal (techo-body-links value)
                    (list (techo-bc-id "1") (techo-bc-id "2") (techo-bc-id "5"))))))
 
 ;;; The queue steps a save asks for
@@ -1060,9 +1120,9 @@ text is unchanged; otherwise the refusal's rule or what came back."
                          '((replace))
                          (list (list 'link 'blocks (techo-bc-id "6")) (list 'unlink 'blocks (techo-bc-id "5")))
                          (list (list 'move (techo-bc-id "9")))
-                         (list '(replace) (list 'mentions (list (techo-bc-id "1")) nil)))))
+                         '((replace)))))
     (should (equal (techo-body-steps (funcall edit "Body prose." (concat "Body [[id:" (techo-bc-id "1") "]].")) task)
-                   (list '(replace) (list 'mentions nil (list (techo-bc-id "1"))))))
+                   '((replace))))
     ;; Local-only and Org-only edits ask for nothing.
     (should (equal (mapcar (lambda (pair) (techo-body-steps task (funcall edit (car pair) (cdr pair))))
                            '(("[#A]" . "[#B]") (":errand:" . ":errand:home:") ("CLOSED: [2026-11-30 Mon 10:00]" . "")
@@ -1070,10 +1130,59 @@ text is unchanged; otherwise the refusal's rule or what came back."
                              ("outside the drawer" . "edited note")))
                    (make-list 7 nil)))
     (should (equal (techo-body-steps nil (techo-bc-value techo-bc-note))
-                   (list '(create) (list 'link 'related (techo-bc-id "3"))
-                         (list 'mentions (list (techo-bc-id "3")) nil))))
+                   (list '(create) (list 'link 'related (techo-bc-id "3")))))
     (should (equal (techo-body-steps (techo-bc-value (techo-bc-task-at 1 "")) (techo-bc-value (techo-bc-task-at 1 "")))
                    nil))))
+
+(ert-deftest techo-body-mentions-property-makes-link-steps ()
+  "A TECHO_MENTIONS member added or removed is one link or unlink, and no replace."
+  (let* ((one (techo-bc-id "1")) (two (techo-bc-id "2"))
+         (text (techo-bc-task-at 1 "Body.\n" (concat ":TECHO_MENTIONS: [\"" one "\"]\n")))
+         (base (techo-bc-value text))
+         (edit (lambda (from to) (techo-bc-value (string-replace from to text)))))
+    (should (equal (plist-get base :mentions) (vector one)))
+    (should (equal (list (techo-body-steps base (funcall edit (concat "[\"" one "\"]")
+                                                         (concat "[\"" one "\",\"" two "\"]")))
+                         (techo-body-steps base (funcall edit (concat "[\"" one "\"]") "[]"))
+                         (techo-body-steps base (funcall edit (concat ":TECHO_MENTIONS: [\"" one "\"]\n") ""))
+                         (techo-body-steps base (funcall edit (concat "[\"" one "\"]") (concat "[\"" two "\"]")))
+                         (techo-body-steps base (funcall edit (concat "[\"" one "\"]") (concat "[ \"" one "\" ]")))
+                         (techo-body-steps nil base))
+                   (list (list (list 'link 'mentions two))
+                         (list (list 'unlink 'mentions one))
+                         (list (list 'unlink 'mentions one))
+                         (list (list 'link 'mentions two) (list 'unlink 'mentions one))
+                         nil
+                         (list '(create) (list 'link 'mentions one)))))))
+
+(ert-deftest techo-body-link-property-duplicates-give-one-step ()
+  "A member listed twice is one link or unlink, in each of the three properties."
+  (let ((x (techo-bc-id "1")) (none (techo-bc-value (techo-bc-task-at 1 ""))))
+    (dolist (key '("MENTIONS" "RELATED" "BLOCKS"))
+      (let* ((kind (intern (downcase key)))
+             (one (techo-bc-value (techo-bc-task-at 1 "" (concat ":TECHO_" key ": [\"" x "\"]\n"))))
+             (twice (techo-bc-value (techo-bc-task-at 1 "" (concat ":TECHO_" key ": [\"" x "\",\"" x "\"]\n")))))
+        (should (equal (list key (techo-body-steps none twice) (techo-body-steps twice none)
+                             (techo-body-steps nil twice) (techo-body-steps one twice) (techo-body-steps twice one))
+                       (list key (list (list 'link kind x)) (list (list 'unlink kind x))
+                             (list '(create) (list 'link kind x)) nil nil)))))))
+
+(ert-deftest techo-body-id-links-in-a-body-make-no-step ()
+  "A body's `id:' links make no link: a backlink only, read from the body."
+  (let* ((link (concat "See [[id:" (techo-bc-id "1") "][one]].\n"))
+         (plain (techo-bc-value (techo-bc-task-at 1 "Body.\n")))
+         (linked (techo-bc-value (techo-bc-task-at 1 (concat "Body.\n" link))))
+         (listed (techo-bc-value (techo-bc-task-at 1 (concat "Body.\n" link)
+                                                   (concat ":TECHO_MENTIONS: [\"" (techo-bc-id "1") "\"]\n")))))
+    (should (equal (techo-body-links linked) (list (techo-bc-id "1"))))
+    (should (equal (list (techo-body-steps plain linked)
+                         (techo-body-steps linked plain)
+                         (techo-body-steps nil linked)
+                         (techo-body-steps linked listed)
+                         (techo-body-steps listed linked))
+                   (list '((replace)) '((replace)) '((create))
+                         (list (list 'link 'mentions (techo-bc-id "1")))
+                         (list (list 'unlink 'mentions (techo-bc-id "1"))))))))
 
 ;;; Prose merge (decision 4)
 
@@ -1383,7 +1492,7 @@ text is unchanged; otherwise the refusal's rule or what came back."
 (ert-deftest techo-body-new-task-shows-its-status ()
   "f09: a new TODO Task has the first not-done keyword; existing text keeps having none."
   (let ((value (list :id (techo-bc-id "e9") :kind "task" :title "Buy milk" :body "" :content-type "text/org"
-                     :parent nil :tags [] :related [] :blocks [] :props '((status . "TODO")))))
+                     :parent nil :tags [] :mentions [] :related [] :blocks [] :props '((status . "TODO")))))
     (should (equal (mapcar (lambda (status)
                              (car (techo-body--lines (techo-bc-inject nil (techo-bc-change value :props
                                                                                            `((status . ,status)))))))
@@ -1446,11 +1555,11 @@ text is unchanged; otherwise the refusal's rule or what came back."
     (should (equal (techo-body-steps (techo-bc-change (techo-bc-value text) :title "Shopping") (techo-bc-value text))
                    nil))))
 
-(ert-deftest techo-body-mentions-in-a-leading-drawer ()
+(ert-deftest techo-body-links-in-a-leading-drawer ()
   "f17: links are read as Org reads them in the node, a drawer at the top included."
   (let ((link (concat "[[id:" (techo-bc-id "5") "][spec]]")))
-    (should (equal (techo-body-mentions (techo-bc-value (techo-bc-task-at 1 (concat ":PROPERTIES:\n:REF: " link
-                                                                                     "\n:END:\nProse.\n"))))
+    (should (equal (techo-body-links (techo-bc-value (techo-bc-task-at 1 (concat ":PROPERTIES:\n:REF: " link
+                                                                                  "\n:END:\nProse.\n"))))
                    (list (techo-bc-id "5"))))))
 
 ;;; Planning keys in any case (review round 2: f16)

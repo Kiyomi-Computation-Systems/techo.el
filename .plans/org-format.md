@@ -14,7 +14,7 @@ Discovery is limited to this tree and the named capture files. Capture or enroll
 
 ## Notes and links
 
-Each Note is an individual Org file. Its headings organize the text. A Note can belong to one Project or Journal and reference other nodes, including Notes and Contacts. A reference can cross project boundaries. The body's `id:` links are its `mentions` edges ([the contract](body-contract.md#links-and-the-parent)).
+Each Note is an individual Org file. Its headings organize the text. A Note can belong to one Project or Journal and reference other nodes, including Notes and Contacts. A reference can cross project boundaries. The body's `id:` links make no link on the server: they are backlinks, worked out from the bodies held. A `mentions` link is made on purpose, in `TECHO_MENTIONS` ([the contract](body-contract.md#links-and-the-parent)).
 
 ## Completing a reference
 
@@ -38,7 +38,7 @@ Assign the parent from inside the note using title completion. One possible spel
 :TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000002][Winter edition]]
 ```
 
-With this spelling, the property supplies the parent ID. Body links supply references. Moving the file between local directories preserves its parent. A move comes from a change of this property; `org-refile` changes only where a node is stored. The edges' protocol is the [operation queue's](operations.md#links-g).
+With this spelling, the property supplies the parent ID. Body links are backlinks only; edges come from `TECHO_MENTIONS`, `TECHO_RELATED` and `TECHO_BLOCKS`. Moving the file between local directories preserves its parent. A move comes from a change of this property; `org-refile` changes only where a node is stored. The edges' protocol is the [operation queue's](operations.md#links-g).
 
 ## Tags
 

@@ -129,8 +129,11 @@ close-out under **Close-outs**, newest first.
   elsewhere arrives in the capture file. M3c8d (2026-12-21):
   Myers' diff for the anchors. **M3c's exit passed on
   2026-12-21** (M3c9). M3c8e (2026-12-21): the anchors' worst
-  write halved. **Next:** M3d, planned and decided first.
-  Owed: `make check-canary` for M3b and M3c.
+  write halved. The canary ran on 2026-12-21. M3d is planned and
+  decided (2026-12-22,
+  [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
+  M3d0 (2026-12-22): the contract re-cut. **Next:** the server
+  pin moved to the guide's answers on content types, then M3d1.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -262,6 +265,35 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d0: the contract re-cut (2026-12-22)
+
+- **Delivers:** the body contract and its prototype no longer make
+  a link from a body's `id:` links
+  ([body-contract.md](body-contract.md#links-and-the-parent)).
+  `mentions` comes from `TECHO_MENTIONS`. No production file,
+  model, table or trace changed.
+- **The review found the prototype's inject deleting a person's
+  link property** when the value it was given carried no links.
+  Production has no such code yet; M3d3 ports it, so it is fixed
+  here with a spec and a mutant. Also fixed: a duplicate member
+  gave two steps; a link to the node itself was accepted.
+- **Decided on the way** (told to the owner): link steps are the
+  difference from the last save whose steps were taken, not from
+  the server's value. M3d3 pins it with a spec.
+- **The operations model still makes `mentions` from the body.**
+  Marked as superseded in [operations.md](operations.md#links-g),
+  not changed.
+- **The guide moved past the pin** the same day (the server's
+  `99b1b40`): a content type is compared before any `;` and
+  without regard to case. The plan assumed an exact match. The
+  pin moves before M3d1.
+- **The gate:** `make check-slice` 861 s, and `make
+  check-prototypes` by hand. No round trip or kill trip: no
+  production file changed.
+- **Under the gate:** build 13 minutes; review 9; fixes 7.
+- **Evidence:** the prototype's 83 specs; its 162 mutants, all
+  killed.
 
 ### The canary after M3b and M3c (2026-12-21)
 

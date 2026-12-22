@@ -372,8 +372,10 @@ and body-contract.md's three-way prose merge do the merging, 0i the write.
   you may rely on", 4) and queues the edge step again.
 - **A content type change** is a content field: 0c's merge decides it like
   the title; a body that is no longer Org shows read-only (decision 7).
-- **An edge another client made**, which no body of ours held, stays in
-  the cache as a backlink and is never written into prose (decision 8).
+- **An edge another client made** is kept in the edge cache and shown
+  by the links view, never written into prose or a property; only an
+  edge into our node is a backlink (decision 8, re-cut by the owner on
+  2026-12-22: [body-contract.md](body-contract.md#links-and-the-parent)).
 
 ## The durable record
 

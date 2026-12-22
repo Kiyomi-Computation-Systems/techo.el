@@ -202,10 +202,12 @@ work, preserving the previous complete cache on partial failure. Test edges
 changing between pages; no graph snapshot is assumed.
 
 Graph refresh changes the derived index. Decision 8 settled who owns the
-edges ([body-contract.md](body-contract.md#links-and-the-parent)): `mentions`
-follow the body's `id:` links, `related` and `blocks` live in properties,
-and an edge another client made stays in the cache as a backlink, never
-written into prose. Publishing edges is M3d's
+edges ([body-contract.md](body-contract.md#links-and-the-parent)), re-cut
+by the owner on 2026-12-16 and 2026-12-22: `mentions`, `related` and
+`blocks` live in properties, a body's `id:` links make no link, and an
+edge another client made stays in the cache, shown by the links view and
+never written into prose or a property; only an edge into our node is a
+backlink. Publishing edges is M3d's
 ([milestones.md](milestones.md)).
 
 An unknown kind or unsupported content type retains full remote data and a

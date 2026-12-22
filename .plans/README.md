@@ -151,7 +151,7 @@ Read their bounds before extending a claim.
 | [tag-model-mutations.md](tag-model-mutations.md) | 317 mutants: 316 killed, 1 survived (it is equivalent) |
 | [tags.md](tags.md), [tag-bulk-mutations.md](tag-bulk-mutations.md) | 33 named bulk specifications and five explorations run to a fixpoint; 41 mutants: 41 killed, 0 survived |
 | [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 137 named operations specifications and twenty-four explorations run to a fixpoint; 137 mutants: 137 killed, 0 survived |
-| [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 76 body-contract ERT specifications, a seeded fuzz with Org as oracle; 159 mutants: 159 killed, 0 survived |
+| [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 83 body-contract ERT specifications, a seeded fuzz with Org as oracle; 162 mutants: 162 killed, 0 survived |
 | [identity.md](identity.md), [identity-mutations.md](identity-mutations.md) | 55 identity ERT specifications, a 28-case two-process probe; 119 mutants: 118 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 71 org-tag ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 107 mutants: 107 killed, 0 survived |

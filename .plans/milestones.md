@@ -46,7 +46,7 @@ server pin in [server_pin.py](server_pin.py). And:
 | Move (a `TECHO_PARENT` change) | M3b; the `techo-move` command in M4c |
 | `done`, `wontdo`, `reopen` (a keyword change) | M3c |
 | Promote a TODO | M3c |
-| Link and unlink (body `id:` links, `TECHO_RELATED`, `TECHO_BLOCKS`) | M3d |
+| Link and unlink (`TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`) | M3d |
 | Archive and unarchive (`org-archive-subtree`) | M3e |
 | `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash | M3e |
 | Re-key or keep local after a purge | M3e |
@@ -576,9 +576,39 @@ kind.
   `mentions`, `related` or `blocks` from what a body says"). A
   `mentions` link is made only on purpose: a `TECHO_MENTIONS`
   property beside `TECHO_RELATED` and `TECHO_BLOCKS`, unless M3d's
-  own design finds a better explicit act. M3d starts by re-cutting
-  [body-contract.md](body-contract.md#links-and-the-parent), which
-  still makes `mentions` from the body in four places.
+  own design finds a better explicit act. The body contract is
+  re-cut ([body-contract.md](body-contract.md#links-and-the-parent),
+  M3d0).
+- **Decided by the owner, 2026-12-22:**
+  - `mentions` is made from `TECHO_MENTIONS`, a list beside the
+    other two.
+  - The three properties are the person's lists: a link made or
+    removed elsewhere is never written into them.
+  - Edges and backlinks are shown by `techo-links`; no file is
+    written.
+  - A body that is not Org is read-only; an edit made anyway holds
+    the whole Note, and a command puts the block back. No
+    conversion to Org.
+  - A link whose other end is unknown here is sent; the server
+    judges.
+  - The store's edges are filled by one replay of the feed from
+    its start.
+  - A Contact is a heading in a Contact file; a drawer holds all
+    its JSContact props as JSON, merged as one value. Contacts
+    made elsewhere are appended, as Tasks are.
+  - The done-when's Markdown Note is a Note held here that another
+    client makes Markdown.
+  - The edge core is a hand port of the operations model's edge
+    record; the model is left as it is.
+  - **The exit** runs the gate, the merge kill trip sampled, and
+    curl's round trip. Curl's kill trips, the merge trip whole and
+    the breakages are the canary's, run at each milestone's exit.
+- **Slices:** M3d0 the contract re-cut; M3d1, M3d2 a body that is
+  not Org, pure then shell; M3d3 edges, pure; M3d4 link steps;
+  M3d5 edges from the feed and the replay; M3d6 `techo-links`;
+  M3d7, M3d8 Contacts, pure then shell; M3d8b Contacts made
+  elsewhere; M3d9 the exit.
+- **M3d0, done 2026-12-22:** the contract and its prototype re-cut.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 
