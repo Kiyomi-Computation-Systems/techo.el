@@ -92,8 +92,11 @@ MUTANTS = (
      "            (when (eq (car element) 'local) (push element (aref gaps to)))))"),
     (NOTE, 'local-run-before-its-anchor', '                           (t (1+ anchor)))))',
      '                           (t anchor))))'),
+    # M3c8d: the two alignments are Myers' diff's; this one stands for the agreement of both.
     (NOTE, 'local-anchors-early-match-only', '(let ((j (aref early i))) (and j (eql j (aref late i)) j))',
      '(aref early i)'),
+    # M3c8d: the match stops as soon as the edit passes its bound, and the write is refused.
+    (NOTE, 'anchor-match-past-its-bound', '(while (and (not found) (<= d limit))', '(while (not found)'),
     (NOTE, 'local-heading-chain-unchecked',
      '(equal (plist-get back :runs) (plist-get changed :expected))', 't'),
     # M3c2: a Task, a heading in a Task file, written into its own subtree alone.
@@ -3286,6 +3289,14 @@ MUTANTS = (
     (SYNC, 'parent-kept-unchecked',
      "      (let ((held (techo-sync--parent-held (techo-sync--parent-rebased record node) value)))",
      "      (let ((held nil))"),
+    # M3c8d: keep in a review after a review `parent' kept passes the parent check for the
+    # choice made alone: made unconditional, a move made on the server is sent over.
+    (SYNC, 'keep-after-a-parent-choice-skips-the-parent-check',
+     '               (techo-sync--parent-kept-p record value node))', '               t)'),
+    # M3c8d's review: the choice stands in a review of content alone, never in one a restore
+    # or an undo opened, whose words say keeping needs the server's parent named first.
+    (SYNC, 'keep-after-a-parent-choice-in-a-restored-review',
+     "(unless (memq (plist-get (techo-sync-review-of record) :kind) '(restored undone))", '(unless nil'),
     # M3c7: re-pointed; a review `status' is resolved the same way.
     (SYNC, 'parent-taken-over-a-changed-file',
      "               (techo-sync--new-id-problem record read \"resolve it again\")))\n      (let ((held",

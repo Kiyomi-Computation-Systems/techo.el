@@ -13160,7 +13160,8 @@ land.  Resolve once it is answered; M-x techo-sync-resume sends a stalled one ag
           ;; Its parent another than the version it would rest on: kept,
           ;; the file would name another parent than its node's, with no
           ;; move to send (M3b3), whoever moved it (M3b3b).  A review
-          ;; `parent' keeps it with a move (slice M3b4b).
+          ;; `parent' keeps it with a move (slice M3b4b), and so does a
+          ;; review its read opened, for the parent chosen there (M3c8d).
           ((and (not theirs) (not (memq (plist-get review :kind) '(parent status)))
                 (techo-sync--keep-parent-problem record (plist-get projected :value) node))
            (format "%s cannot be resolved keeping the file: %s" name
@@ -13187,11 +13188,14 @@ was decided on, which keeping the file rests the Note on
 \(`techo-sync-resolved'): the file must name NODE's parent, for nothing
 sends a parent change and a keep writes no file (slice M3b3b).  A
 parent the person changed is said as a save of it is
-\(`techo-sync--parent-moved'); a move made on the server names its new
-parent and both ways out.  Pure but for the parents' names, read from
-the store."
+\(`techo-sync--parent-moved'); so is the parent they chose in a review
+`parent' kept before this one, against NODE's (slice M3c8d,
+`techo-sync--parent-kept-p'): keeping the file then sends it as a
+move.  Any other move made on the server names its new parent and both
+ways out.  Pure but for the parents' names, read from the store."
   (and value node (not (equal (plist-get value :parent) (plist-get node :parent)))
-       (if (equal (plist-get node :parent) (plist-get (plist-get record :base) :parent))
+       (if (or (equal (plist-get node :parent) (plist-get (plist-get record :base) :parent))
+               (techo-sync--parent-kept-p record value node))
            (techo-sync--parent-moved record value)
          (format "the server's version it would rest on was moved %s, and its TECHO_PARENT \
 names %s: nothing was sent.  Name that parent in it and save, then resolve; or C-u M-x \
@@ -13200,6 +13204,27 @@ techo-sync-resolve takes the server's version"
                  (if (plist-get value :parent)
                      (techo-sync--parent-name (plist-get value :parent))
                    "no parent")))))
+
+(defun techo-sync--parent-kept-p (record value node)
+  "Return non-nil when VALUE's parent, not NODE's, is the choice made in RECORD.
+RECORD is in a review that a read made after a review `parent' was kept
+opened, NODE that read's head.  The request of that read carries the
+person's choice (`techo-sync--parent-resolved'): the parents that stand
+for the base's (`:parents', the server's then and the base's own) and
+the save it was made of (`:value').  NODE is under one of those, and
+VALUE, the file's projection, names the parent that save named: the
+difference is the move the person chose, still to make.  A parent
+named since, or a NODE moved since, is no choice made.  Only in a
+review of content, which a read opened on a field both sides changed:
+in a review `restored' or `undone', which a restore or an undo opened,
+the request may still be on the record, but its choice was made on a
+server that is no more, and keeping the file needs NODE's parent
+named first, as the review's words say (M3c8d's review).  Slice M3c8d;
+the known fault of M3b4b.  Pure."
+  (let ((attempt (plist-get record :attempt)))
+    (unless (memq (plist-get (techo-sync-review-of record) :kind) '(restored undone))
+      (and (member (plist-get node :parent) (plist-get attempt :parents))
+           (equal (plist-get value :parent) (plist-get (plist-get attempt :value) :parent))))))
 
 (defun techo-sync--refusal-words (refusal)
   "Return REFUSAL, a (:refused RULE :detail DETAIL), as \"RULE DETAIL\"."
@@ -16988,8 +17013,8 @@ reads the Task again, and the words name the fix.  Pure."
   "Return non-nil when REFUSAL, `techo-note-inject''s, an edit here can end.
 The file's local text stands in the way (slice M3c1): a run whose
 heading or line the text written renames or removes
-\(`local-anchor-lost'); runs the file is too long to keep in place
-\(`unrepresentable' `:too-large'); or, LOCAL non-nil, the file holding
+\(`local-anchor-lost'); runs an edit too long to follow cannot keep in
+place (`unrepresentable' `:too-large'); or, LOCAL non-nil, the file holding
 local text, a text that would read back otherwise beside it
 \(`unrepresentable'), as a line joining a logged note (M3c1's review).
 A title with a line break or a U+0000 is refused for the value alone,
@@ -17018,8 +17043,8 @@ or a clocktable in the file, which may be in its way" subject))))
 (defun techo-sync--in-the-way-fix (refusal then &optional undo)
   "Return what the person can do about local text in the way, by REFUSAL.
 Move it under a heading both versions have, or out of the file, and
-save; THEN says what follows.  Runs the file is too long to keep in
-place go out of it.  A logged note moved off its heading's log
+save; THEN says what follows.  Runs an edit too long to follow cannot
+keep in place go out of it.  A logged note moved off its heading's log
 position is body text, and sent, which the words say; UNDO non-nil,
 the merge can then no longer be undone either.  Pure."
   (if (eq (plist-get refusal :detail) :too-large)

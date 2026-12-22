@@ -694,28 +694,146 @@ prototype refuses this write: the clock and the next line join."
     (should (eq (techo-note-test-written text "Prose.\nMore.\n" t) 'unrepresentable))))
 
 (ert-deftest techo-note-test-local-text-past-the-bound-is-unrepresentable ()
-  "Anchors past `techo-note-merge-cells' cells refuse the write: `unrepresentable'.
-Their two line matches each need a table of the old body's lines
-against the new's, once the lines common at either end are taken out.
-Up to the bound the body is written; past it, refused, the detail
-`:too-large'.  A Note with no local text needs no anchors, and takes a
-body whatever its size."
+  "Anchors past both bounds refuse the write: the tables' and the edit's.
+Their match is Myers' diff of the old body's lines against the new's,
+once the lines common at either end are taken out.  Within
+`techo-note-merge-cells' cells, as the line tables counted them, it
+has no other bound; past them, the bound is on the lines it removes
+and adds, `techo-note-anchor-max-distance' (slice M3c8d).  Within
+either the body is written; past both, refused, `unrepresentable', the
+detail `:too-large', and no text given.  A Note with no local text
+needs no anchors, and takes a body whatever its size."
   (let* ((old (mapconcat (lambda (n) (format "b%d\n" n)) (number-sequence 1 9) ""))
          (new (mapconcat (lambda (n) (format "r%d\n" n)) (number-sequence 1 9) ""))
          (logged (techo-note-test-note (concat "* H\n" techo-note-test-logbook old)))
          (plain (techo-note-test-note (concat "* H\n" old)))
-         ;; Nine old lines against nine new, after the heading: (9 + 1) * (9 + 1).
+         (want (techo-note-test-note (concat "* H\n" techo-note-test-logbook new)))
+         ;; Nine old lines removed and nine new added, after the heading:
+         ;; a table of (9 + 1) * (9 + 1) cells.
          (body (concat "* H\n" new)))
-    (let ((techo-note-merge-cells 100))
-      (should (equal (techo-note-test-written logged body)
-                     (techo-note-test-note (concat "* H\n" techo-note-test-logbook new)))))
-    (let ((techo-note-merge-cells 99))
+    (let ((techo-note-merge-cells 99) (techo-note-anchor-max-distance 18))
+      (should (equal (techo-note-test-written logged body) want)))
+    (let ((techo-note-merge-cells 100) (techo-note-anchor-max-distance 17))
+      (should (equal (techo-note-test-written logged body) want)))
+    (let ((techo-note-merge-cells 99) (techo-note-anchor-max-distance 17))
       (should (equal (techo-note-inject logged (plist-put (copy-sequence
                                                           (plist-get (techo-note-project logged)
                                                                      :value))
                                                          :body body))
                      '(:refused unrepresentable :detail :too-large)))
-      (should (equal (techo-note-test-written plain body) (techo-note-test-note body))))))
+      (should (equal (techo-note-test-written plain body) (techo-note-test-note body))))
+    (should (= techo-note-anchor-max-distance 1000))))
+
+(defun techo-note-test-long-note (first last)
+  "Return a Note of 2,002 lines after its title, local text in 100 places of it.
+FIRST, then 100 sections of 20 lines, each a heading, a LOGBOOK under
+it and prose, with blank lines and an item repeated in every section;
+then LAST."
+  (techo-note-test-note
+   (concat first
+           (mapconcat (lambda (i)
+                        (concat (format "* Section %d\n" i) techo-note-test-logbook
+                                (mapconcat (lambda (j)
+                                             (pcase (% j 4)
+                                               (0 "\n")
+                                               (1 "- [ ] the item every section holds\n")
+                                               (_ (format "Line %d.%d.\n" i j))))
+                                           (number-sequence 1 16) "")))
+                      (number-sequence 1 100) "")
+           last)))
+
+(ert-deftest techo-note-test-a-long-note-edited-at-both-ends-keeps-its-local-text ()
+  "A 2,000-line Note with 100 runs, its first and last lines changed: written.
+Each run stays under its heading, the rest of the file as it was.
+Within the bound: two lines removed and two added (slice M3c8d).  The
+line tables refused it, their cells past a million."
+  (let ((old (techo-note-test-long-note "Opening.\n" "Closing.\n"))
+        (new (techo-note-test-long-note "Opening, edited.\n" "Closing, edited.\n")))
+    (should (= (length (techo-note-test-local old)) 100))
+    (should (equal (techo-note-test-written old (techo-note-test-body new)) new))))
+
+(ert-deftest techo-note-test-a-rewrite-the-line-tables-took-is-written ()
+  "A rewrite the line tables could match is written, however long its edit.
+M3c8d's review: 333 sections, each a heading, a LOGBOOK and two prose
+lines; the server's version rewrites every prose line.  That is 1,332
+lines removed and added, past `techo-note-anchor-max-distance', but the
+tables needed fewer cells than `techo-note-merge-cells' and wrote it:
+so the match runs with no bound on the edit, and each LOGBOOK stays
+under its heading."
+  (let* ((note (lambda (prose logged)
+                 (mapconcat (lambda (i)
+                              (format "* H%d\n%s%s%d.1\n%s%d.2\n" i
+                                      (if logged techo-note-test-logbook "") prose i prose i))
+                            (number-sequence 1 333) "")))
+         (old (techo-note-test-note (funcall note "p" t)))
+         (codes (techo-note--line-codes
+                 (mapcar (lambda (body) (vconcat (techo-note--lines body)))
+                         (list (techo-note-test-body old) (funcall note "q" nil))))))
+    ;; Every prose line removed and added: 666 each way.
+    (should (<= (techo-note--cells (car codes) (cadr codes)) techo-note-merge-cells))
+    (should (> (* 2 666) techo-note-anchor-max-distance))
+    (should (equal (techo-note-test-written old (funcall note "q" nil))
+                   (techo-note-test-note (funcall note "q" t))))))
+
+(defconst techo-note-test-anchor-lines
+  ["" "" "" "* Standup" "* Standup" "** Notes" "** Notes" "- item" "Prose." "Done."
+   "#+begin_src" "#+end_src"]
+  "The few distinct lines the anchors' fuzz builds bodies from, blanks the most.")
+
+(defun techo-note-test-anchor-body (size)
+  "Return a vector of SIZE lines drawn from `techo-note-test-anchor-lines'."
+  (let ((lines techo-note-test-anchor-lines))
+    (vconcat (mapcar (lambda (_) (aref lines (random (length lines))))
+                     (make-list size nil)))))
+
+(defun techo-note-test-anchor-edit (lines)
+  "Return the vector LINES with up to four random edits made to it.
+Each removes a line, adds one, replaces one, repeats a run or swaps
+two lines."
+  (let ((out (append lines nil)))
+    (dotimes (_ (random 5))
+      (let ((at (random (1+ (length out))))
+            (line (aref techo-note-test-anchor-lines (random (length techo-note-test-anchor-lines)))))
+        (setq out
+              (pcase (random 5)
+                (0 (append (seq-take out at) (seq-drop out (1+ at))))
+                (1 (append (seq-take out at) (list line) (seq-drop out at)))
+                (2 (append (seq-take out at) (list line) (seq-drop out (1+ at))))
+                (3 (append (seq-take out at) (seq-subseq out at (min (length out) (+ at 3)))
+                           (seq-drop out at)))
+                (_ (if (< (1+ at) (length out))
+                       (append (seq-take out at) (list (nth (1+ at) out) (nth at out))
+                               (seq-drop out (+ at 2)))
+                     out))))))
+    (vconcat out)))
+
+(ert-deftest techo-note-test-anchor-match-is-the-line-tables-pair ()
+  "Myers' diff matches the anchors as the two line tables did, index for index.
+A seeded fuzz (slice M3c8d): 1,500 bodies of up to 24 lines from a few
+distinct ones, blank lines the most and headings repeated, each
+against an edit of itself or another such body.  `techo-note--diff'
+gives what `techo-note--lcs' gives and `techo-note--diff-late' what
+`techo-note--lcs-late' does, so a line's image, its match under both,
+is the one it was, never another, and no line loses one.  Given a
+bound below the edit's length, in lines removed and added, as the
+tables count it, each gives nil; at it or above, the match."
+  (random "techo-note-anchor-fuzz")
+  (let ((bad nil))
+    (dotimes (_ 1500)
+      (pcase-let* ((a (techo-note-test-anchor-body (random 25)))
+                   (b (if (zerop (random 3)) (techo-note-test-anchor-body (random 25))
+                        (techo-note-test-anchor-edit a)))
+                   (`(,ca ,cb) (techo-note--line-codes (list a b)))
+                   (early (techo-note--lcs ca cb))
+                   (late (techo-note--lcs-late ca cb))
+                   (distance (- (+ (length ca) (length cb)) (* 2 (cl-count-if #'identity early))))
+                   (limit (random (+ distance 3))))
+        (unless (and (equal (techo-note--diff ca cb distance) early)
+                     (equal (techo-note--diff-late ca cb distance) late)
+                     (eq (null (techo-note--diff ca cb limit)) (> distance limit))
+                     (eq (null (techo-note--diff-late ca cb limit)) (> distance limit)))
+          (push (list a b limit) bad))))
+    (should (equal bad nil))))
 
 ;;;; Local-only text in Org's own hands, C2 (slice M3c1)
 

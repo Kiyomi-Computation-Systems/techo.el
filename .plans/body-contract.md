@@ -806,7 +806,9 @@ warning.
   `CLOSED:` line at create, which the prototype does not compute (M3c). The
   merge and the anchors here are a prototype; production should use
   Myers' diff with a size bound, since this LCS is quadratic, and parse
-  each text with Org once, not per check.
+  each text with Org once, not per check. Production's anchors do
+  since M3c8d (2026-12-21); its merge keeps the line table and a
+  cell bound, and could share the matcher with the same results.
 - **Decided by the owner, 2026-12-20** (M3c's C2). Built for file
   nodes in M3c1: a `clocktable` dynamic block is local text; the
   drawer `org-log-into-drawer` or `org-clock-into-drawer` names,

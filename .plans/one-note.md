@@ -863,13 +863,20 @@ effects it handles (a spec checks the tables).
   from the server holding local syntax is `body-local-syntax`.
   Nothing is written either way and the Note waits behind with
   words.
-- **The bound.** The line match shares the merge's bound
-  (`techo-note-merge-cells`); past it the write is refused
-  (`unrepresentable`, `:too-large`). A 2,000-line Note with 100
-  runs is written when the changes fall within about 1,000 lines
-  of each other (190 ms), refused when the first and last lines
-  both change. Myers' diff replaces the match before M3c's exit
-  (the owner, 2026-12-20).
+- **The bound** (M3c8d). The lines are matched by Myers' diff
+  (`techo-note--diff`, `techo-note--diff-late`): the same two
+  alignments the line tables gave, index for index, held by a
+  fuzz against them. The bound is on the edit, not the Note:
+  1,000 lines removed and added
+  (`techo-note-anchor-max-distance`); past it the write is
+  refused (`unrepresentable`, `:too-large`) before the work is
+  done. A 2,000-line Note with 100 runs whose first and last
+  lines both change is written (84 ms); a write at the bound
+  costs 0.11 s. **Nothing the tables took is refused:** within
+  `techo-note-merge-cells` cells the match has no limit. The
+  worst such write, 999 lines every one rewritten, costs 0.46 s
+  (the tables: 0.18 s; known, not tuned). The merge still uses
+  the line table and its cell bound.
 - **Read again, not kept as tried:** a write refused for a lost
   anchor, the bound, or `unrepresentable` with local text in the
   file (but for a title or a NUL). One `GET` a poll until the
@@ -1212,11 +1219,17 @@ A keyword change the person saves is sent as `done`, `wontdo` or
   command go once each.
 - **No status is left held.** Every triple of base, keyword and
   version over the three statuses ends at rest or in a review.
-- **Known, from M3b4b:** after a review `parent` is kept, a prose
-  review that follows refuses keep until the parent line is put
-  back (`techo-sync--keep-parent-problem` ignores the choice made).
-  A Task with its parent and its status both taken holds one
-  `:taken`.
+- **After a review `parent` is kept, keep in a prose review that
+  follows is allowed** (M3c8d; M3b4b refused it): the prose goes,
+  then the move. Only while the version is under one of the two
+  parents the choice was made between and the file still names
+  the parent chosen (`techo-sync--parent-kept-p`), and never in a
+  review `restored` or `undone`, where F1 stands. A parent named
+  since refuses; a third parent on the server is the review
+  `parent` again.
+- **Known:** a Task with its parent and its status both taken
+  holds one `:taken`. A restore learnt then is still a review
+  `restored`; its words name only the field taken last.
 
 ## Promotion, pure (M3c8a)
 
