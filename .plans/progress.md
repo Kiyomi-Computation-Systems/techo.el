@@ -127,7 +127,9 @@ close-out under **Close-outs**, newest first.
   M3c8a (2026-12-21): promotion, pure. M3c8b (2026-12-21):
   promotion in the shell. M3c8c (2026-12-21): a Task made
   elsewhere arrives in the capture file. M3c8d (2026-12-21):
-  Myers' diff for the anchors. **M3c9 is next:** the exit.
+  Myers' diff for the anchors. **M3c's exit passed on
+  2026-12-21** (M3c9). **Next:** M3d, planned and decided first.
+  Owed: `make check-canary` for M3b and M3c.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -259,6 +261,35 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c9: M3c's exit (2026-12-21)
+
+- **M3c is done:** Tasks as headings, their commands, promotion,
+  and Tasks made elsewhere, in twelve slices over two days.
+  Items 21, 24 and 31 are built
+  ([milestones.md](milestones.md#m3c-tasks-and-promotion)). No code
+  changed in this slice.
+- **The eight merge-sweep breakages are the canary's** (the
+  owner, 2026-12-20): the exit runs `make check-e2e-breakages
+  MERGE_TRIP=0`; the canary, on the host, runs them whole.
+- **The exit, each part passing:** `make check-slice` 874 s; the
+  round trip 156 s on url.el and 169 s on curl (622 checks); the
+  kill trips, whole, 1,953 s on url.el (79, 56 and 112 points)
+  and 989 s on curl; the breakages 1,854 s (21 of 21 caught).
+  5,995 s in all, 100 minutes; no part over thirty-three.
+- **Still past the hour in all.** The parts that grew are the
+  kill trips: 247 points on url.el against 150-odd at M3b's exit.
+  For M3d's plan: sample the 0k trip at the exit too, or cut the
+  curl kill trips to a sample.
+- **`make check-slice` is fifteen minutes,** from eleven at M3b's
+  exit: left alone.
+- **Decided by the owner on the way** (2026-12-21): a forgotten
+  Task's words stay (take the ID line out, or delete the
+  heading); a command that syncs a forgotten Task again is a
+  candidate for M3e's plan.
+- **Not run:** `make check-canary`, owed for M3b and M3c; the
+  owner asked for it once M3c8e is merged and the machine is
+  idle.
 
 ### M3 slice M3c8d: Myers' diff for the anchors (2026-12-21)
 

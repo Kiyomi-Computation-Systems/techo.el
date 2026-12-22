@@ -19,9 +19,9 @@ No Techo server: the end-to-end run and its deliberate breakages are
 1459 mutants: 1455 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1449 met only the tests the previous record names for them, and one of
+1452 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 10 met the whole suite and stopped
+only those that failed. The other 7 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
@@ -67,7 +67,7 @@ Baseline: `shell-ert` 1273 tests.
 | `local-run-duplicated` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` (its recorded tests, run alone) |
 | `local-run-before-its-anchor` | `techo-note.el` | killed | shell-ert: `note-test-a-remote-body-keeps-local-text-in-place`, `note-test-local-anchor-lost`, `note-test-local-text-last-with-no-final-newline` (its recorded tests, run alone) |
 | `local-anchors-early-match-only` | `techo-note.el` | killed | shell-ert: `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
-| `anchor-match-past-its-bound` | `techo-note.el` | killed | shell-ert: `note-test-anchor-match-is-the-line-tables-pair`, `note-test-local-text-past-the-bound-is-unrepresentable`, `sync-test-anchors-past-the-bound-hold-the-note` |
+| `anchor-match-past-its-bound` | `techo-note.el` | killed | shell-ert: `note-test-anchor-match-is-the-line-tables-pair`, `note-test-local-text-past-the-bound-is-unrepresentable`, `sync-test-anchors-past-the-bound-hold-the-note` (its recorded tests, run alone) |
 | `local-heading-chain-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-fuzz-agrees-with-org`, `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
 | `heading-splice-touches-a-sibling` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers`, `note-test-a-body-that-would-change-the-file-s-keywords`, `note-test-a-splice-over-a-changed-subtree-is-refused` (its recorded tests, run alone) |
 | `heading-splice-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-bounds-that-are-no-subtree-are-refused` (its recorded tests, run alone) |
@@ -1359,8 +1359,8 @@ Baseline: `shell-ert` 1273 tests.
 | `parent-written-but-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-taken-writes-the-server-s-parent-and-drops-the-move`, `sync-test-a-parent-taken-that-is-not-held-here-is-named-by-its-id`, `sync-test-a-taken-parent-follows-the-server-when-it-moves-again` (its recorded tests, run alone) |
 | `move-sent-while-the-parent-review-is-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-parent-is-a-review-of-the-parent`, `sync-test-a-hand-off-that-still-cannot-be-decided-sends-nothing`, `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base` (its recorded tests, run alone) |
 | `parent-kept-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-is-not-kept-under-a-parent-it-cannot-go-in` (its recorded tests, run alone) |
-| `keep-after-a-parent-choice-skips-the-parent-check` | `techo-sync.el` | killed | shell-ert: `sync-test-a-prose-review-after-a-parent-kept-refuses-another-parent`, `sync-test-a-prose-review-on-a-move-made-there-refuses-keep`, `sync-test-a-restore-in-a-parent-review-leaves-a-way-out-that-works` and 3 more |
-| `keep-after-a-parent-choice-in-a-restored-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-choice-stands-in-a-content-review-alone`, `sync-test-a-restored-review-after-a-parent-review-kept-refuses-keep` |
+| `keep-after-a-parent-choice-skips-the-parent-check` | `techo-sync.el` | killed | shell-ert: `sync-test-a-prose-review-after-a-parent-kept-refuses-another-parent`, `sync-test-a-prose-review-on-a-move-made-there-refuses-keep`, `sync-test-a-restore-in-a-parent-review-leaves-a-way-out-that-works` (its recorded tests, run alone) |
+| `keep-after-a-parent-choice-in-a-restored-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-choice-stands-in-a-content-review-alone`, `sync-test-a-restored-review-after-a-parent-review-kept-refuses-keep` (its recorded tests, run alone) |
 | `parent-taken-over-a-changed-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-is-not-taken-over-a-file-changed-on-disk` (its recorded tests, run alone) |
 | `retry-of-a-move-judges-the-record` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-whose-event-fails-after-its-write-sends-no-move` (its recorded tests, run alone) |
 | `parent-kept-asks-again-at-the-true-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base` (its recorded tests, run alone) |
