@@ -94,6 +94,7 @@ MUTANTS = (
     ('empty-tags-invalid', '((equal value "") [])', "((equal value \"\") (techo-body--refuse 'tags-invalid value))"),
     ('bad-tags-mean-none', "(techo-body--refuse 'tags-invalid value))))))", '[])))))'),
     ('link-ids-any-string', "(cl-every #'techo-body-v7-p ids)", "(cl-every #'stringp ids)"),
+    ('self-link-allowed', '(not (seq-contains-p ids self))', 't'),
     ('parent-is-the-whole-link', '(match-string 1 value))\n                    (t value)))', 'value)\n                    (t value)))'),
     ('parent-any-token', '((techo-body-v7-p raw) raw)', '(raw raw)'),
     ('parent-index-ignored', '((techo-body-v7-p mapped) mapped)', '(nil mapped)'),
@@ -166,6 +167,11 @@ MUTANTS = (
     ('planning-trail-dropped', '(plist-get planning :trail) (plist-get planning :eol)))', '(plist-get planning :eol)))'),
     ('tags-line-always-rewritten', '(unless (or (eq tags :keep) (equal tags (plist-get now :tags)))', '(unless (eq tags :keep)'),
     ('parent-line-always-rewritten', '(unless (equal (plist-get value :parent) (plist-get now :parent))', '(unless nil'),
+    # M3d0: a link property is the person's list; a value that does not carry it never writes it.
+    ('link-property-written-from-a-value-without-it',
+     '(unless (or (not (plist-member value key)) (eq (plist-get value key) :keep)\n'
+     '                  (equal (plist-get value key) (plist-get now key)))',
+     '(unless (equal (plist-get value key) (plist-get now key))'),
     ('empty-link-set-written', '(and (> (length (plist-get value key)) 0) (techo-body--json (plist-get value key)))',
      '(techo-body--json (plist-get value key))'),
     ('content-type-not-restored', '(unless (or (eq type :keep) (equal type (plist-get now :content-type)))', '(unless t'),
@@ -217,11 +223,21 @@ MUTANTS = (
     ('unlink-not-sent', "(push (list 'unlink kind id) steps)", 'nil'),
     ('read-only-body-sent', "(push '(refused read-only-body) steps))", "(push '(replace) steps))"),
     ('kept-tags-sent', '(not (or (eq (plist-get local :tags) :keep)', '(not (or nil'),
-    ('removed-mentions-ignored', "(removed (cl-set-difference links now :test #'equal))", '(removed nil)'),
-    ('any-link-is-a-mention', '(when (equal (org-element-property :type link) "id")', '(when t'),
-    ('foreign-body-has-mentions', '(when (member (plist-get value :content-type) \'("text/org" :keep))\n    (with-temp-buffer',
+    ('removed-mentions-ignored',
+     '(dolist (id (techo-body--set-difference (plist-get base key) (plist-get local key)))',
+     "(dolist (id (and (not (eq kind 'mentions))\n"
+     '                             (techo-body--set-difference (plist-get base key) (plist-get local key))))'),
+    # M3d0: a body's `id:` links make no link (the guide, "A link written in a body").
+    ('body-links-make-mentions', "      (dolist (kind '(mentions related blocks))",
+     "      (let ((was (and base org (techo-body-links base))) (now (and org (techo-body-links local))))\n"
+     "        (dolist (id (cl-set-difference now was :test #'equal)) (push (list 'link 'mentions id) steps))\n"
+     "        (dolist (id (cl-set-difference was now :test #'equal)) (push (list 'unlink 'mentions id) steps)))\n"
+     "      (dolist (kind '(mentions related blocks))"),
+    # A body's links, for backlinks.
+    ('any-link-is-a-backlink', '(when (equal (org-element-property :type link) "id")', '(when t'),
+    ('foreign-body-has-backlinks', '(when (member (plist-get value :content-type) \'("text/org" :keep))\n    (with-temp-buffer',
      '(progn\n    (with-temp-buffer'),
-    ('mentions-out-of-context', '(insert "* Node\\n:PROPERTIES:\\n:END:\\n" (plist-get value :body))',
+    ('backlinks-out-of-context', '(insert "* Node\\n:PROPERTIES:\\n:END:\\n" (plist-get value :body))',
      '(insert (plist-get value :body))'),
     # BLIND B5, B6.
     ('B5-steps-title-not-normalised',

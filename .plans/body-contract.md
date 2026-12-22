@@ -37,7 +37,7 @@ Their laws, checked on every fixture:
 | D3, archive (Reproduced) | `org-archive-subtree` queues an archive; the archive file is scanned, so the node is never "missing" ([delete and archive](#delete-and-archive)). |
 | D4, trash does not cascade (Checked) | Org half: a node under a trashed folder keeps its text, stays writable, and is shown as in the trash with its folder. Fetching trashed folders is 0h's (I8): the scan lists all three states ([bootstrap.md](bootstrap.md#two-ways-in)). |
 | D5, existing IDs are v4 (Checked) | Decision 1: an enrolled node keeps its `ID` and gains `TECHO_ID` ([identity](#identity)). |
-| D6, Org half (Reported) | `mentions` from the body's `id:` links; `related` and `blocks` in properties ([links](#links-and-the-parent)). |
+| D6, Org half (Reported) | `mentions`, `related` and `blocks` in properties, made on purpose; a body's `id:` links make none, and are backlinks only ([links](#links-and-the-parent)). |
 | D7, non-Org content (Reported) | Decision 7: a read-only source block ([content types](#a-body-that-is-not-org)). |
 | D10, prose conflicts (Reported) | Decision 4: a three-way line merge on projected bodies, so clock churn never conflicts ([prose merge](#prose-merge)). |
 | T2, tags cleared by Org commands (Reproduced) | A missing `TECHO_TAGS` is restored; an empty value clears ([tags](#tags)). |
@@ -165,8 +165,7 @@ of 0f and 0i; it is never in the file.
 | Task and Note props members the client does not know | store only | sent back as received ("Props, by kind": "send back what you do not know"); never a reason for a write |
 | `tags` | `TECHO_TAGS`, a JSON array | [tags](#tags) |
 | `revision`, `created`, `updated` | store only | |
-| `mentions` edges | the body's `id:` links for ours; the store for others' | [links](#links-and-the-parent) |
-| `related`, `blocks` edges from the node | `TECHO_RELATED`, `TECHO_BLOCKS`: JSON arrays of node IDs | edges into the node are in the store |
+| `mentions`, `related`, `blocks` edges from the node | `TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`: JSON arrays of node IDs, the person's lists | edges made elsewhere, and edges into the node, are in the store; a body's `id:` links are none ([links](#links-and-the-parent)) |
 
 ## Normal values
 
@@ -294,9 +293,10 @@ registering the v7 ID does nothing ([trap](traps.md)). The client
 resolves a `TECHO_ID` through its own index, hooked into `org-id`'s
 lookup, so `[[id:V7]]` from another client opens the heading.
 
-The index maps both IDs to the node. A link published as an edge names
-the node ID (decision 8): an `id:` link to an enrolled node's Org `ID` is
-mapped through the index. An `id:` link to an ID no node has is no edge.
+The index maps both IDs to the node. An edge names the node ID: a member
+of a link property is one, or `links-invalid`. A body's `id:` links make
+no edge ([links](#links-and-the-parent)); one to an ID no node has is
+shown as broken, never refused ("A link written in a body").
 The pure functions take the index as an alist in their configuration
 (`:index`), so `TECHO_PARENT` can name a parent by its Org `ID`.
 
@@ -498,8 +498,8 @@ content_type"), so a title, tag or props change sends the agreed body and
 content type exactly as the server last gave them, from the store, never
 read back from the block. Task commands, moves and lifecycle commands send
 no body. If another client changes the body meanwhile, our body did not
-change, so the merge takes theirs. `mentions` are never read from such a
-body: it is not Org.
+change, so the merge takes theirs. No backlink is read from such a body:
+only Org's `id:` link is agreed.
 
 **What Emacs sends for its own nodes.** `content_type` is `text/org`, and
 `TECHO_CONTENT_TYPE: text/org` is written on every node, so that a
@@ -513,22 +513,36 @@ source block is refused (`foreign-body-malformed`).
 
 ## Links and the parent
 
-Decision 8, the Org half of D6.
+Decision 8, the Org half of D6, re-cut by the owner on 2026-12-16 and
+2026-12-22 ([M3d](milestones.md#m3d-contacts-bodies-that-are-not-org-links)):
+a link is made only on purpose ("A link written in a body": "Do not make
+or remove `mentions`, `related` or `blocks` from what a body says").
 
-- **`mentions`** come from the body's `id:` links, as Org's parser finds
-  them with the body in a node (`techo-body-mentions` reads it under a
-  heading and its drawer): not in a source block or a comment, not in
-  local text, not in a property of the node; in a drawer the body starts
-  with, yes. A save whose body adds or removes a link records the intent;
-  it is born when that content write becomes the base (operations.md G).
-  An edge another client made, which no body of ours held, is left
-  alone.
-- **`related` and `blocks`** from this node are `TECHO_RELATED` and
-  `TECHO_BLOCKS`, JSON arrays of node IDs, merged by set membership as
-  tags are. Missing or empty is no edge; the property is written only
-  when the set is not empty (F6). A member that is not a v7 ID is
-  refused (`links-invalid`). Edges into the node are shown from the
-  store, never written into it.
+- **`mentions`, `related` and `blocks`** from this node are
+  `TECHO_MENTIONS`, `TECHO_RELATED` and `TECHO_BLOCKS`, JSON arrays of
+  node IDs. A save asks for a link for each member added since the last
+  save, and an unlink for each one removed, once each however often it
+  is listed; at enrolment every member is new. The base for these steps
+  is the last save whose steps were taken, not the agreed value: a save
+  refused locally does not become it (pinned by a spec in M3d3 where the
+  agreed value and the last save differ). A change to one is no content:
+  it sends no replace. Missing or empty is no edge; the property is
+  written only when the set is not empty (F6). A member that is not a v7
+  ID, or that is the node's own ID (a node cannot link to itself), is
+  refused (`links-invalid`).
+- **The property is the person's list.** A link made or removed
+  elsewhere is never written into it, and it is never merged. Such
+  edges, and edges into the node, are shown from the store, never
+  written into the file. The prototype's inject writes a link property
+  only from a value that carries it; the shell never passes one from the
+  feed (it passes none, or the file's own), so the properties are never
+  written from elsewhere. The shell enforces that from M3d3 and M3d4,
+  not the prototype.
+- **A body's `id:` links make no link.** They are backlinks, worked out
+  from the bodies held. `techo-body-links` reads them as Org's parser
+  finds them with the body in a node, under a heading and its drawer:
+  not in a source block or a comment, not in local text, not in a
+  property of the node; in a drawer the body starts with, yes.
 - **The parent** is `TECHO_PARENT`, a link or a bare ID, naming a node
   ID in lower case or an Org ID the index maps to one; anything else is
   `parent-invalid`, and no move is asked for. A move comes from a change
@@ -620,7 +634,9 @@ Decision 4, closing D10. `techo-body-merge` merges two edits of a body:
 ## Where each queue step comes from
 
 `techo-body-steps` compares the agreed value with the saved one and
-returns the steps the save asks for, in this order:
+returns the steps the save asks for, in this order. For the three link
+properties the base is the last save whose steps were taken, not the
+agreed value ([links](#links-and-the-parent)).
 
 | In Org | Step (operations.md) |
 |---|---|
@@ -628,8 +644,8 @@ returns the steps the save asks for, in this order:
 | a change of title, body, tags, `at`, a planning timestamp, or the Contact block | the content slot: a replace |
 | a change of `TECHO_PARENT` | move |
 | a keyword that maps to another status | `done`, `wontdo` or `reopen` |
-| a change of `TECHO_RELATED` or `TECHO_BLOCKS` | a link or unlink per edge |
-| an `id:` link added or removed in the body | a `mentions` intent, born with the content write's base |
+| a member added to or removed from `TECHO_MENTIONS`, `TECHO_RELATED` or `TECHO_BLOCKS` | a link or unlink per member, and no replace |
+| an `id:` link added or removed in the body | the body's replace only: no link |
 | `org-archive-subtree`, or a heading moved out of the archive file | archive, unarchive (from the scan) |
 | a killed heading or deleted file | none: missing, then the user's one-key trash |
 | `techo-trash`, `techo-untrash`, `techo-purge` | trash, untrash, purge |
@@ -669,6 +685,7 @@ Each refusal names its rule; `:detail` names the line or field.
 | `drawer-invalid` | project | the node's own property drawer has no `:END:` before the next heading, or a line Org does not take in a property drawer |
 | `property-invalid` | project | a contract key given twice in any case, or continued with `+` |
 | `tags-invalid`, `links-invalid`, `parent-invalid` | project | a value the property cannot hold; a parent that is no node ID and that the index does not map |
+| `links-invalid` | project | a link property that names the node itself ("A node cannot link to itself: `400`") |
 | `content-type-invalid`, `foreign-body-malformed` | project | as [above](#a-body-that-is-not-org) |
 | `contact-invalid` | project | the block is not one JSON object |
 | `planning-unreadable`, `planning-not-task`, `when-invalid` | project | as in [dates](#dates) |
@@ -695,11 +712,11 @@ characters, a body over 1,048,576 bytes of UTF-8.
 ## Executable verification
 
 ```sh
-scripts/guix-env sh -c 'make test'                    # includes the ERT file below
+scripts/guix-env sh -c 'make check-prototypes'        # includes the ERT file below
 scripts/guix-env python3 -B .plans/check-body-contract-mutations.py
 ```
 
-[check-body-contract.el](check-body-contract.el) holds 76 ERT
+[check-body-contract.el](check-body-contract.el) holds 83 ERT
 specifications on [body-contract.el](body-contract.el):
 
 - **Per kind**, the exact value and residue of a Note, a Task, a Contact,
@@ -734,8 +751,12 @@ specifications on [body-contract.el](body-contract.el):
   lines read and written, keys in any case, moments at offsets east and
   west with minutes, Whens, `at`, the Markdown Note and a plain-text Task,
   a missing or edited content type, props in any order and members the
-  client does not know, the Contact block and its checks, links in a
-  leading drawer, the steps from Org edits, the merge (separate, adjacent,
+  client does not know, the Contact block and its checks, the three link
+  properties (upper case and the node's own ID refused, kept by an
+  inject not given them) and their link and unlink steps, once per
+  member, a body's `id:` links (in a
+  leading drawer too) read for backlinks and making no step, the steps
+  from Org edits, the merge (separate, adjacent,
   same, one side, an insertion before a stable line, and on projected
   bodies with clock churn), the byte rules and the pre-checks.
 - **Agreement with Org**: on every fixture and twenty-four variants, what
@@ -754,7 +775,7 @@ specifications on [body-contract.el](body-contract.el):
 named specification is failed by no mutant, and fails on a kill by an
 error rather than an assertion; it passes. The [mutation
 record](body-contract-mutations.md) lists each mutant's first failing
-specifications: 159 mutants: 159 killed, 0 survived. They are logic
+specifications: 162 mutants: 162 killed, 0 survived. They are logic
 mutants written from the contract by the author of the specifications,
 each run against the whole suite; ten of them are the blind set's,
 below. Running them this round found six gaps, each closed with a case
@@ -799,7 +820,8 @@ warning.
   `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block (M4a), the
   read-only source block (M3d), the marks in the buffer (M4c).
 - **0h** ([incoming.md](incoming.md#applying-a-node), [bootstrap.md](bootstrap.md#two-ways-in)): fetching trashed folders above a node (I8); an incoming
-  `mentions` edge another client made; the feed's content type change.
+  edge another client made, kept in the store and never written into a
+  property; the feed's content type change.
 - **The production code:** `C-c C-q`'s remap and the tag editor (M4a),
   `techo-move`, `techo-tags-view` and `techo-status` (M4c), the merge's
   undo record and its UI (M2b), and a finished Task's `closed` from its
@@ -838,7 +860,7 @@ Each is built as recommended.
 | F3 | Moments in a planning line | Local time at write, the moment kept whole in `TECHO_DEADLINE`; a user edit makes it a local time | Show it in UTC: exact, but the agenda shows the wrong hour |
 | F4 | What `org-refile` means | Location only; a move is a `TECHO_PARENT` change | Refiling into a Project's file sets the parent: location becomes membership, though a Project's file body is its description |
 | F5 | A managed heading inside another node's text | Refused for the outer node | Kept as text like local-only text, so both sync; costs a rule for incoming text placed after it |
-| F6 | Missing `TECHO_RELATED`, `TECHO_BLOCKS` | No edges; written only when not empty | Tags' rule: always written, a missing line restored |
+| F6 | Missing `TECHO_MENTIONS` (since M3d0), `TECHO_RELATED`, `TECHO_BLOCKS` | No edges; written only when not empty | Tags' rule: always written, a missing line restored |
 | F7 | `C-c C-q` in a managed node | Remapped to the Techo tag editor; native tags stay local | Native as always, with a warning when a managed node's native tags change |
 | F8 | An incoming trash of a node with no local edits | Move its text, with its local-only text, out of the managed file into a local trash file beside it, so the agenda stops showing it; an untrash moves it back | Leave it in place, marked trashed: simpler, but the agenda shows a trashed Task's deadline |
 | F9 | A status with no keyword to show it | Add `CANCELLED` to the capture file's `#+TODO:` at enrolment, with consent | Refuse every incoming `WONTDO` until the user configures one |

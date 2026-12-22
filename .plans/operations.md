@@ -41,8 +41,12 @@ the pin, only the guide and the server's tests.
 - **T3.** A bulk rename waits for the node steps queued before it. It owes
   one more call for any write of ours with the old name that lands where a
   call could have missed it.
-- **D6, outgoing half.** `mentions` edges follow our own writes; `related`
-  and `blocks` follow their properties. Where each lives in Org is 0e's.
+- **D6, outgoing half.** Edges follow their properties: `TECHO_MENTIONS`,
+  `TECHO_RELATED` and `TECHO_BLOCKS`, in the contract since M3d0;
+  production from M3d3 and M3d4 (today it refuses `TECHO_RELATED` and
+  `TECHO_BLOCKS`, and `TECHO_MENTIONS` is local text). The model still
+  has `mentions` follow our own writes ([G](#links-g)). Where each lives
+  in Org is 0e's.
 - **T4, dispatch half.** Where a bulk command sits in the queue and what it
   waits for. Its machine is 0g's.
 
@@ -269,13 +273,18 @@ It holds what is desired (present, absent, or no opinion), what was
 acknowledged, at most one frozen request, and the ID of every PUT and DELETE
 sent for the edge, kept for 0h ([incoming.md](incoming.md#applying-a-node)).
 
-- **`mentions` intents** are born when a content write of ours becomes the
-  base, in the same transaction. From a create: every `id:` link in its
-  body. From a replace: the difference from the previous base. A head taken
-  from another client gives none. An edge Emacs never saw in a body has no
-  opinion and is left alone.
-- **`related` and `blocks`** live in Org properties and merge by set
-  membership, as tags do. Their intents are born at the save.
+- **`mentions` intents**, in the model, are born when a content write of
+  ours becomes the base, in the same transaction. From a create: every
+  `id:` link in its body. From a replace: the difference from the
+  previous base. A head taken from another client gives none. An edge
+  Emacs never saw in a body has no opinion and is left alone. This source
+  is superseded: see the note below.
+- **`related` and `blocks`** live in Org properties, the person's lists,
+  which a link made elsewhere never changes. Their intents are born at
+  the save, from the difference from the sets of the last save whose
+  steps were taken (a save refused locally is not it), never from the
+  server's edges; pinned by a spec in M3d3 where the agreed value and
+  the last save differ.
 - A link step has no `If-Match` and is not in the revision chain. It waits
   for condition E. A PUT answered 201 or 200 means present; a DELETE answered
   204 or 404 means absent. A 409 `wrong_state` holds the step until either
@@ -292,6 +301,15 @@ cannot prevent it. The edge record's IDs let the feed (0h, [incoming.md](incomin
 copy from another client's edge. The model reaches this end; its check
 accepts it only when the edge's last change carries one of the record's
 earlier IDs.
+
+**The model and production** (the owner, 2026-12-16; M3d0). A body's
+`id:` links make no link (the guide, "A link written in a body"). The
+model's source for `mentions`, the body's `id:` links (its content token,
+check (h)'s last clause, the links exploration), is superseded by
+`TECHO_MENTIONS`, whose intents are born at the save as `related`'s are
+([body-contract.md](body-contract.md#links-and-the-parent)). The model is
+left as it is. Its edge record, when a link may go, the freeze and the
+answers are otherwise what production ports.
 
 ## Bulk tag commands (H)
 
@@ -736,8 +754,9 @@ ahead of the server, never moves back, and equals what the server kept at
 its revision; Dead and Purged only for a node the server deleted. Each
 Decide is held to the oracle: its true base is the write of ours that took
 `If-Match` to the next revision, else the base; each field's steps are
-kept, dropped or reviewed as D says; and the prose with its `id:` links by
-three values: a change on one side is taken, a change on both reviews, and a
+kept, dropped or reviewed as D says; and the prose with its `id:` links
+(the model's `mentions` source, superseded: [G](#links-g)) by three
+values: a change on one side is taken, a change on both reviews, and a
 review is never needless.
 
 **Checked at every drained end.** (b, j) Every node rests in a named end:
@@ -754,7 +773,8 @@ a given-up carrier whose answer was lost, which is the feed's (0h, [incoming.md]
 server's edge is the one desired where the client has an opinion, but where
 an earlier request's late copy or a peer changed it after our answer (0h, [incoming.md](incoming.md#applying-a-node));
 no request of ours touched an edge with no opinion; and a write of ours that
-is the base has, for each `id:` link in it, an edge record that wants it.
+is the base has, for each `id:` link in it, an edge record that wants it
+(the model's `mentions` source, superseded: [G](#links-g)).
 (j) Where a person
 resolves every review, no review is left and the children waiting on them
 are released. With no peer act, nothing reviews, is refused or dies, and a
@@ -894,8 +914,8 @@ their own after the restore.
   command, `org-archive-subtree` an archive, a killed heading a trash after
   review (decision 2), a `TECHO_PARENT` change a move (a refile is
   location only: F4, decided 2026-12-02, [body-contract.md](body-contract.md#links-and-the-parent)),
-  an `id:` link a `mentions` intent,
-  and properties carry `related` and `blocks`. How held, waiting, refused
+  and properties carry `mentions`, `related` and `blocks` (an `id:` link
+  in a body makes no link since M3d0: [G](#links-g)). How held, waiting, refused
   and review show in the buffer.
 - **0g:** the bulk machine's internals on the feed's `tags` rows; rewriting
   local saves for a rename, which decides what a step frozen after the loop

@@ -10,8 +10,9 @@
 ;; the node's current Org text and keeps local-only text in place.
 ;; `techo-body-merge' is the three-way line merge of two edits of a
 ;; projected body.  `techo-body-steps' says which queue steps a save
-;; asks for.  `techo-body-decode' and `techo-body-encode' are the byte
-;; rules for a managed file.
+;; asks for.  `techo-body-links' reads a body's `id:' links, which are
+;; backlinks only.  `techo-body-decode' and `techo-body-encode' are the
+;; byte rules for a managed file.
 ;;
 ;; Everything here is pure: no file, buffer-visiting or network I/O.
 ;; Org's own parser runs in a temporary buffer, so that what is local
@@ -77,8 +78,9 @@
   "A version 7 UUID with the RFC 9562 variant, in lower case.")
 
 (defconst techo-body--managed-keys
-  '("ID" "TECHO_ID" "TECHO_KIND" "TECHO_TAGS" "TECHO_PARENT" "TECHO_RELATED"
-    "TECHO_BLOCKS" "TECHO_AT" "TECHO_CONTENT_TYPE" "TECHO_DEADLINE" "TECHO_SCHEDULED")
+  '("ID" "TECHO_ID" "TECHO_KIND" "TECHO_TAGS" "TECHO_PARENT" "TECHO_MENTIONS"
+    "TECHO_RELATED" "TECHO_BLOCKS" "TECHO_AT" "TECHO_CONTENT_TYPE" "TECHO_DEADLINE"
+    "TECHO_SCHEDULED")
   "Property keys the contract owns.  Any other key is local text.")
 
 (defconst techo-body--owned-props
@@ -601,12 +603,13 @@ node's heading level, 0 for a file; SHAPE and CONTACT are as for
 
 ;;; Reading values out of a parsed node
 
-(defun techo-body--json-ids (value)
-  "Read the link property VALUE, a JSON array of node IDs, as a vector."
+(defun techo-body--json-ids (value self)
+  "Read the link property VALUE, a JSON array of node IDs, as a vector.
+A node cannot link to itself: SELF, the node's own ID, is refused."
   (if (or (null value) (equal value ""))
       []
     (let ((ids (condition-case nil (json-parse-string value) (json-error nil))))
-      (if (and (vectorp ids) (cl-every #'techo-body-v7-p ids))
+      (if (and (vectorp ids) (cl-every #'techo-body-v7-p ids) (not (seq-contains-p ids self)))
           ids
         (techo-body--refuse 'links-invalid value)))))
 
@@ -703,8 +706,9 @@ The ID is a node ID, or an Org ID that CONFIG's index maps to one."
           :content-type type
           :parent (techo-body--parent (techo-body--drawer-get drawer "TECHO_PARENT") config)
           :tags (techo-body--tags (techo-body--drawer-get drawer "TECHO_TAGS"))
-          :related (techo-body--json-ids (techo-body--drawer-get drawer "TECHO_RELATED"))
-          :blocks (techo-body--json-ids (techo-body--drawer-get drawer "TECHO_BLOCKS"))
+          :mentions (techo-body--json-ids (techo-body--drawer-get drawer "TECHO_MENTIONS") id)
+          :related (techo-body--json-ids (techo-body--drawer-get drawer "TECHO_RELATED") id)
+          :blocks (techo-body--json-ids (techo-body--drawer-get drawer "TECHO_BLOCKS") id)
           :props (pcase kind
                    ("note" (let ((at (techo-body--drawer-get drawer "TECHO_AT")))
                              (cond ((or (null at) (equal at "")) nil)
@@ -796,9 +800,9 @@ enclose it, outermost first."
   "Read the node TEXT, a managed file or heading subtree, into a value.
 Return (:value VALUE :residue RESIDUE), or (:refused RULE :detail
 DETAIL).  VALUE is a plist of :id :org-id :kind :title :body
-:content-type :parent :tags :related :blocks :props.  RESIDUE is the
-local-only text, which no value carries.  CONFIG is like
-`techo-body-default-config'."
+:content-type :parent :tags :mentions :related :blocks :props.
+RESIDUE is the local-only text, which no value carries.  CONFIG is
+like `techo-body-default-config'."
   (catch 'techo-body-refused
     (let ((doc (techo-body--parse text config)))
       (list :value (techo-body--value doc config) :residue (techo-body--residue doc)))))
@@ -1039,10 +1043,13 @@ or :same when the body did not change."
       (setq drawer (techo-body--drawer-set drawer "TECHO_PARENT"
                                            (and (plist-get value :parent)
                                                 (format "[[id:%s]]" (plist-get value :parent))))))
-    (dolist (key '(:related :blocks))
-      (unless (equal (plist-get value key) (plist-get now key))
+    ;; A link property is the person's list: a value that does not carry
+    ;; it, or carries :keep, leaves its line as it is.
+    (dolist (key '(:mentions :related :blocks))
+      (unless (or (not (plist-member value key)) (eq (plist-get value key) :keep)
+                  (equal (plist-get value key) (plist-get now key)))
         (setq drawer (techo-body--drawer-set
-                      drawer (if (eq key :related) "TECHO_RELATED" "TECHO_BLOCKS")
+                      drawer (concat "TECHO_" (upcase (substring (symbol-name key) 1)))
                       (and (> (length (plist-get value key)) 0) (techo-body--json (plist-get value key)))))))
     (when (equal kind "note")
       (unless (equal props (plist-get now :props))
@@ -1153,8 +1160,9 @@ being the character offsets of its subtree in TEXT."
 
 ;;; Links in a body
 
-(defun techo-body-mentions (value)
+(defun techo-body-links (value)
   "Return the targets of the `id:' links in VALUE's body, in order.
+They are backlinks only: a link in a body makes no link on the server.
 Only an Org body has links.  Org's own parser finds them with the body
 under a heading and its drawer, as it is in a node: a link in a source
 block or a comment is none, and one in a drawer the body starts with is
@@ -1173,8 +1181,8 @@ one."
 ;;; The steps a save asks for
 
 (defun techo-body--set-difference (a b)
-  "Return the members of vector A not in vector B, in A's order."
-  (cl-loop for x across a unless (seq-contains-p b x) collect x))
+  "Return the members of vector A not in vector B, in A's order, each once."
+  (delete-dups (cl-loop for x across a unless (seq-contains-p b x) collect x)))
 
 (defun techo-body--agreed-type (base)
   "Return the content type BASE agreed: Org for no base, or one not known."
@@ -1210,22 +1218,23 @@ contract owns, but a Task's status, which a command changes."
 
 (defun techo-body-steps (base local)
   "Return the queue entries that a save from BASE to LOCAL asks for.
-BASE is the agreed node value, nil for a node never sent; LOCAL is the
-projection of the saved text.  Entries are, in order: (create),
-\(replace), (move PARENT), a Task command (done), (wontdo) or (reopen),
-\(link TYPE ID) and (unlink TYPE ID) for related and blocks, and
-\(mentions ADDED REMOVED), the `id:' link targets whose intents are born
-when the content write becomes the base.  A local refusal blocks the
-node and asks for nothing else: (refused identity-changed) for an
-edited ID or kind, (refused content-type-changed), or (refused
-read-only-body) for an edited body that is not Org."
+BASE is the agreed node value, nil for a node never sent, but for its
+:mentions, :related and :blocks: those are the sets of the last save
+whose steps were taken, never the server's (a save refused locally
+does not become the base).  LOCAL is the projection of the saved text.
+Entries are, in order: (create), (replace), (move PARENT), a Task
+command (done), (wontdo) or (reopen), then (link TYPE ID) and (unlink
+TYPE ID) for each member added to or removed from the mentions,
+related and blocks properties, once each.  A body's `id:' links make
+no step.  A local refusal blocks the node and asks
+for nothing else: (refused identity-changed) for an edited ID or kind,
+\(refused content-type-changed), or (refused read-only-body) for an
+edited body that is not Org."
   (let* ((agreed (techo-body--agreed-type base))
          (type (if (eq (plist-get local :content-type) :keep) agreed (plist-get local :content-type)))
          (org (equal type "text/org"))
          (status (lambda (v) (and (equal (plist-get v :kind) "task")
                                   (alist-get 'status (plist-get v :props)))))
-         (links (and base org (techo-body-mentions base)))
-         (now (and org (techo-body-mentions local)))
          steps)
     (cond ((and base (not (and (equal (plist-get local :id) (plist-get base :id))
                                (equal (plist-get local :org-id) (plist-get base :org-id))
@@ -1243,17 +1252,13 @@ read-only-body) for an edited body that is not Org."
         (push (list 'move (plist-get local :parent)) steps))
       (when (and base (funcall status local) (not (equal (funcall status local) (funcall status base))))
         (push (list (pcase (funcall status local) ("DONE" 'done) ("WONTDO" 'wontdo) (_ 'reopen))) steps))
-      (dolist (kind '(related blocks))
+      (dolist (kind '(mentions related blocks))
         (let ((key (intern (format ":%s" kind))))
           (dolist (id (techo-body--set-difference (plist-get local key) (if base (plist-get base key) [])))
             (push (list 'link kind id) steps))
           (when base
             (dolist (id (techo-body--set-difference (plist-get base key) (plist-get local key)))
-              (push (list 'unlink kind id) steps)))))
-      (let ((added (cl-set-difference now links :test #'equal))
-            (removed (cl-set-difference links now :test #'equal)))
-        (when (or added removed)
-          (push (list 'mentions (sort added #'string<) (sort removed #'string<)) steps))))
+              (push (list 'unlink kind id) steps))))))
     (nreverse steps)))
 
 ;;; The three-way merge
