@@ -42,7 +42,7 @@ them.
 Slice M1r1 took the export at techo 6c2d7a1 (slice 11, the restore
 mark): its 21 files above are byte for byte the ones held, upgrade.json aside, and six
 more show the mark. At 748a236, the pin from 2026-12-06, at 4b829a3, the pin from
-2026-12-13, at fc17c17, the pin from 2026-12-14, at aab486a, the pin from 2026-12-15, at c2e63f0, the pin from 2026-12-16, at da5e736, the pin from 2026-12-17, at 3a37dba, the pin from 2026-12-18, and at d05caf1, the pin since 2026-12-19, the export's script and every library it loads are those of
+2026-12-13, at fc17c17, the pin from 2026-12-14, at aab486a, the pin from 2026-12-15, at c2e63f0, the pin from 2026-12-16, at da5e736, the pin from 2026-12-17, at 3a37dba, the pin from 2026-12-18, at d05caf1, the pin from 2026-12-19, and at 99b1b40, the pin since 2026-12-22, the export's script and every library it loads are those of
 6c2d7a1 (git diff), so the 26 files held stand. Slice M1r2 replays those whole. Our servers keep the database's mark
 (0 at the start, the file's m0) and take a copy's (m0, m1, or none); a
 restore puts the server back to the trace's start under a mark it never had

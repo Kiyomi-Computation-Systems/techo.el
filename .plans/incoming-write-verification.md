@@ -107,7 +107,7 @@ trees from the sibling checkout and never builds, fetches or edits that checkout
 The server listens on a dynamically selected loopback port and is stopped and
 reaped before temporary data is removed.
 
-The checked snapshot is the server pin, `d05caf141c500e417d72a79dd0edc18f1fe15ec4`,
+The checked snapshot is the server pin, `99b1b4093de3a1e9412784a4ae89d3d736ecac71`,
 rerun on 2026-12-14 with the same result. Before it the pin was `4b829a3`,
 run on 2026-12-13, `748a236`, run on 2026-12-06, `6c2d7a1`,
 run on 2026-12-04 in slice M1r1, `453cf48`, run on 2026-12-02 in slice 0g,

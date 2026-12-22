@@ -1,7 +1,7 @@
 """Offline Note creation model. Run with Python 3.10+ from any directory.
 
 Slice 0c, round 5: every create carries a request ID (Techo-Request-Id), the
-server's slice 10, at the pin d05caf1 (there since 453cf48, slice 0g). A
+server's slice 10, at the pin 99b1b40 (there since 453cf48, slice 0g). A
 lost answer is followed by the same create with the same ID: the server
 replays it if it landed. A create refused while a copy may be in flight is
 given up, and its fate is asked of GET /v1/requests/{id}. A client that
@@ -641,7 +641,7 @@ def peer_actions(w):
 
 def purge(w):
     """DELETE /v1/nodes/{id} purges only a trashed node, at its revision + 1
-    (docs/api.md:311): a peer purging an active node trashes it first, two
+    (docs/api.md:312): a peer purging an active node trashes it first, two
     revisions, neither keeping a copy."""
     s = w.server
     head, older, bare = s.node, s.older, s.bare
