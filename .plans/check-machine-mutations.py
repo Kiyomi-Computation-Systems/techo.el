@@ -497,6 +497,10 @@ SUITE = Suite(
             "equivalent since round 5's closure: a literal the prune drops only because a group keeps its row "
             'exclusive is true of every key the row then takes, so the closure puts it back, or drops it when '
             'a member of its group is in the guard; the tables come out the same.'),
+        'generator-event-facts-unnamed': (
+            "equivalent on the tables since M3b (the canary, 2026-12-21): every fact an event's keys hold is "
+            'named by one of its rows, so the split never runs. It stays for an event that brings such a '
+            'fact.'),
     },
 )
 
