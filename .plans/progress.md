@@ -132,8 +132,9 @@ close-out under **Close-outs**, newest first.
   write halved. The canary ran on 2026-12-21. M3d is planned and
   decided (2026-12-22,
   [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
-  M3d0 (2026-12-22): the contract re-cut. **Next:** the server
-  pin moved to the guide's answers on content types, then M3d1.
+  M3d0 (2026-12-22): the contract re-cut. The server pin is
+  `99b1b40` since 2026-12-22. **Next:** M3d1, a body that is not
+  Org, pure, built to the guide's reading rule.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -265,6 +266,25 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### The server pin moves to `99b1b40` (2026-12-22)
+
+- **One guide PR on the server's `main` (#57), no server code:**
+  the four gaps M3d's plan reported. An archived node links like
+  any other; a replace may change `content_type`; clients write
+  the bare type (`text/org`, `text/markdown`) and, reading,
+  compare it before any `;` without regard to case.
+- **The client is unchanged, and differs from the guide in one
+  place:** it compares a content type exactly, so `Text/Org;
+  charset=utf-8` from another client is not taken as Org. M3d1
+  builds the guide's rule; the body contract's question 5 is
+  re-cut there.
+- 28 citations renumbered; one read by hand (`api.md:171`, its
+  text extended, still what is cited).
+- **Checked at the pin:** both server probes; the round trip, 157
+  s (622 checks); the two shorter kill trips, 792 s; `make
+  check-slice`, 859 s. Not run: the merge kill trip and the
+  breakages (no server code changed).
 
 ### M3 slice M3d0: the contract re-cut (2026-12-22)
 

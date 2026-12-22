@@ -17,11 +17,11 @@ commands and Task commands are the [operation queue](operations.md)'s (slice
 [rebase](operations.md#the-rebase-d).
 
 **Two kinds of server fact.** Facts cited by file and line hold at the
-pin, Techo `main` `d05caf1`: paths are in the Techo repository
+pin, Techo `main` `99b1b40`: paths are in the Techo repository
 (`docs/api.md`, `src/techo/*.sls`; `circuit` is the `vendor/circuit`
 submodule at `45697ce`). They were first read at `eec26de`; slices 0g
 (to `453cf48`) and M1r1 (to `6c2d7a1`), and the moves of 2026-12-06 (to
-`748a236`), 2026-12-13 (to `4b829a3`), 2026-12-14 (to `fc17c17`), 2026-12-15 (to `aab486a`), 2026-12-16 (to `c2e63f0`), 2026-12-17 (to `da5e736`), 2026-12-18 (to `3a37dba`) and 2026-12-19 (to `d05caf1`), moved the pin and re-checked each line there. The request ID, the server's **slice 10**, is at the pin: its
+`748a236`), 2026-12-13 (to `4b829a3`), 2026-12-14 (to `fc17c17`), 2026-12-15 (to `aab486a`), 2026-12-16 (to `c2e63f0`), 2026-12-17 (to `da5e736`), 2026-12-18 (to `3a37dba`), 2026-12-19 (to `d05caf1`) and 2026-12-22 (to `99b1b40`), moved the pin and re-checked each line there. The request ID, the server's **slice 10**, is at the pin: its
 contract is the guide, `docs/api.md`, "Request IDs", and what its plan
 says beyond the guide is what this build does. Those facts are cited from the plan,
 `techo/.plans/2026-11-30-slice-10-request-id.md` (2026-11-30), by section.
@@ -234,7 +234,7 @@ title are what we sent, but the tags are the server's folding, which the
 client cannot always predict (`Server Future`). Reading the copy gives the
 exact stored tags, so the merge needs no "unprovable" case, and the tag
 acknowledgment for the raw tags we sent is set from it. A content write
-always keeps a copy (`api.md:277-280`), so a 404 there means purged
+always keeps a copy (`api.md:278-281`), so a 404 there means purged
 (`node-routes.sls:1087-1092`), as a 404 on any read does: a read tombstone,
 which the feed's purge row confirms ([incoming.md](incoming.md#purges-and-a-reads-404)). When the replay's node is at `r`, nothing is
 read: the node shown is what our request made, and its body is ours (the
@@ -270,7 +270,7 @@ sends the same request again rather than reading, and it reads only after a
 
 ## Answers
 
-The key comes first (`api.md:1541-1542`). The body is judged before the job;
+The key comes first (`api.md:1547-1548`). The body is judged before the job;
 in the job come 404, 412, the state, the kind, then the props
 (`node-routes.sls:85-131`). A refusal in the job rolls it back
 (`node-routes.sls:142-145`). Slice 10 puts the request ID's lookup before
@@ -310,18 +310,18 @@ one").
 |---|---|---|---|---|
 | 200 | | Applied, at `e+1` | Trust; base is the answer | `node-routes.sls:787-793` |
 | 200, replayed | | Our write landed at `r` (slice 10) | Adopt, or read `r` and the head | the plan, "A replay's answer" |
-| 400 | `invalid_request`, `invalid_json` | Not applied: judged before the job, or in it after 404, 412, `wrong_state` and `kind_fixed` for props only another kind takes | Refused | `node-routes.sls:106-128`, `node-routes.sls:763-766`, `api.md:1513-1529` |
-| 413 | `payload_too_large`, `props_too_large` | Not applied: before the job, or `props_too_large` in it after the same four | Refused | `node-routes.sls:106-128`, `node-routes.sls:763-766`, `api.md:1508-1509` |
-| 404 | `not_found` | The node is purged, or never this account's; nothing of whether our write landed (L2) | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:188-190`, `api.md:336-337` |
-| 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:640`, `node-routes.sls:126-128`, `api.md:327-331`, `api.md:687-690` |
+| 400 | `invalid_request`, `invalid_json` | Not applied: judged before the job, or in it after 404, 412, `wrong_state` and `kind_fixed` for props only another kind takes | Refused | `node-routes.sls:106-128`, `node-routes.sls:763-766`, `api.md:1519-1535` |
+| 413 | `payload_too_large`, `props_too_large` | Not applied: before the job, or `props_too_large` in it after the same four | Refused | `node-routes.sls:106-128`, `node-routes.sls:763-766`, `api.md:1514-1515` |
+| 404 | `not_found` | The node is purged, or never this account's; nothing of whether our write landed (L2) | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:188-190`, `api.md:337-338` |
+| 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:640`, `node-routes.sls:126-128`, `api.md:328-332`, `api.md:693-696` |
 | 409 | `request_id_reused` | The ID is on another change (slice 10) | Stop, recording the error: the client's fault, never met | the plan, "What the server does with it" |
 | 412 | `precondition_failed` | With the echo: did not land and never will | Read the head | `nodes.sls:432`, `api.md:194-198`; the plan, rule 4 |
 | 412 | `restored` | The mark sent is not the database's: nothing written, no ID kept; not final (slice 11) | Hold the request: read the head, then the lookup ([restore-mark.md](restore-mark.md)) | the guide, "The restore mark" |
 | Any but a 401, without the echo | | Nothing: not Techo's word | A fault: send the same request again ([above](#an-answer-that-is-not-techos)) | the guide, "The echo" |
-| 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:87`, `node-routes.sls:121-122`, `api.md:1541-1542` |
+| 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:87`, `node-routes.sls:121-122`, `api.md:1547-1548` |
 | 503 | `unavailable` | Not applied: the database refused before the job ran, or the worker's queue was full or it stopped before the job ran | Send the same request again | `transaction.sls:137-145`, `doorway.sls:594-629`, `app.sls:78-80`; circuit `src/circuit/worker/machine.sls:271-288`, `414-431`, `src/circuit/worker/shell.sls:655-677` |
 | 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:80`, `auth.sls:218-219`, `auth.sls:338`, `node-routes.sls:74-75`, `transaction.sls:159` |
-| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:81`, `doorway.sls:29-30`, `api.md:1553` |
+| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:81`, `doorway.sls:29-30`, `api.md:1559` |
 
 The ID commits with the write, so after a 500, a 504 or no answer the resend
 is replayed if the first copy landed (the plan, rule 1). A read that answers
@@ -431,7 +431,7 @@ the lookup's answers carry `Cache-Control: no-store`, which the guide
 promises ("`GET /v1/requests/{id}`").
 
 **A dead ID.** A 404 to a replace, with the echo, means it was purged
-(`api.md:336-337`): every later request to the ID is a 404. A replay whose
+(`api.md:337-338`): every later request to the ID is a 404. A replay whose
 node is `null` says the same. A 404 to a read makes a read tombstone, and
 the feed's purge row makes the node Dead ([incoming.md](incoming.md#purges-and-a-reads-404)); the model takes that read's
 404 straight to Dead, standing for both. The node goes to Dead: nothing more is
@@ -455,7 +455,7 @@ adopted or merged only when its state and parent equal the base's. Otherwise
 the machine first learns the true base, so the handoff carries it with the
 head, the request and the latest save. Both machines decide in one order:
 state and parent first (hand off), then the merge. A trashed node is never a
-base, and no PUT goes to one (`nodes.sls:640`, `api.md:327-328`).
+base, and no PUT goes to one (`nodes.sls:640`, `api.md:328-329`).
 
 ## Attempt budget
 
@@ -477,18 +477,18 @@ Refuse these before freezing, with the error shown on the save. No code yet.
 | Request ID | A lower-case UUID, one per frozen request | the plan, "The header" |
 | Title | At most 1,000 characters (code points) | `nodes.sls:77-79`, `nodes.sls:330`, `api.md:169` |
 | Body | At most 1,048,576 bytes of UTF-8 | `nodes.sls:69-71`, `nodes.sls:335-342`, `api.md:170` |
-| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1508`, `api.md:1547-1549` |
+| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1514`, `api.md:1553-1555` |
 | U+0000 | Not in the title or the body | `nodes.sls:240-245`, `nodes.sls:331`, `nodes.sls:336`, `api.md:177` |
 | Content type | 1 to 255 of U+0020-U+007E, with a `/` | `nodes.sls:214`, `nodes.sls:247-257`, `api.md:171` |
-| Props | At most 4,096 bytes of the client's own canonical text, for kinds whose form it knows | `props.sls:23-28`, `props.sls:47-50`, `api.md:581` |
-| Tag count | At most 50, counted as sent | `tags.sls:54-57`, `api.md:825` |
-| Tag length | At most 256 characters as sent; 64 once stored | `tags.sls:58-66`, `api.md:818` |
+| Props | At most 4,096 bytes of the client's own canonical text, for kinds whose form it knows | `props.sls:23-28`, `props.sls:47-50`, `api.md:587` |
+| Tag count | At most 50, counted as sent | `tags.sls:54-57`, `api.md:831` |
+| Tag length | At most 256 characters as sent; 64 once stored | `tags.sls:58-66`, `api.md:824` |
 | Tag characters | None of the server's written-out lists (controls, line breaks, noncharacters, invisible, private use), and not empty or only spaces; slice 0g, [tags.md](tags.md#proven-refused-unproven) | `chars.sls:26-38`, `chars.sls:53-63`, `chars.sls:65-98`, `chars.sls:100-107`; the guide, "Tags" |
 
 The cap is on the server's stored text (`props.sls:23-28`), which the client
 cannot compute for a Contact; there the server's 413 is the check. The stored
 tag length needs the server's folding. The fixed lists of refused
-characters, U+FE0F among them (`chars.sls:88`, `api.md:834-836`), do not:
+characters, U+FE0F among them (`chars.sls:88`, `api.md:840-842`), do not:
 folding keeps every listed character, so slice 0g checks them on the raw
 word. Since a later Techo may take what this one refuses (the guide, "What
 can go wrong with a node"), that check never decides alone: "send anyway"
@@ -587,7 +587,7 @@ an emoji with U+FE0F (400), and the property dropped. Peer actions: the same
 edit, another edit, tag writes (`office`, and the client's own `work-space`
 and cleared), title writes (`Theirs`, and the client's own `Mine`), a revert,
 a restore of revision 7, trash, move, purge, a bulk tag rename. A peer
-purges only a trashed node, at its revision plus one (`docs/api.md:311`;
+purges only a trashed node, at its revision plus one (`docs/api.md:312`;
 every change of state takes a revision, `docs/api.md:174`): a purge of an
 active node is a trash then a purge, two revisions. Answers to every request:
 401, 503, a 500 not applied, a 504 (applied for a PUT); to a PUT also 200, a
@@ -730,7 +730,7 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
 
 ## Open
 
-- **The request ID is at our pin,** `d05caf1` (since slice 0g's `453cf48`;
+- **The request ID is at our pin,** `99b1b40` (since slice 0g's `453cf48`;
   moved again in M1r1 and on 2026-12-06). The guide describes no Techo
   older than its first release, and this client runs against none: an
   answer without the echo is a fault ([above](#an-answer-that-is-not-techos)).
