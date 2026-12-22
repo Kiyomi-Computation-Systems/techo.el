@@ -695,11 +695,10 @@ prototype refuses this write: the clock and the next line join."
 
 (ert-deftest techo-note-test-local-text-past-the-bound-is-unrepresentable ()
   "Anchors past both bounds refuse the write: the tables' and the edit's.
-Their match is Myers' diff of the old body's lines against the new's,
-once the lines common at either end are taken out.  Within
-`techo-note-merge-cells' cells, as the line tables counted them, it
-has no other bound; past them, the bound is on the lines it removes
-and adds, `techo-note-anchor-max-distance' (slice M3c8d).  Within
+Myers' diff matches them first, of the lines left once those common at
+either end are taken out, within `techo-note-anchor-max-distance'
+lines removed and added; past that, the line tables do, within
+`techo-note-merge-cells' cells (slices M3c8d, M3c8e).  Within
 either the body is written; past both, refused, `unrepresentable', the
 detail `:too-large', and no text given.  A Note with no local text
 needs no anchors, and takes a body whatever its size."
@@ -757,9 +756,9 @@ line tables refused it, their cells past a million."
 M3c8d's review: 333 sections, each a heading, a LOGBOOK and two prose
 lines; the server's version rewrites every prose line.  That is 1,332
 lines removed and added, past `techo-note-anchor-max-distance', but the
-tables needed fewer cells than `techo-note-merge-cells' and wrote it:
-so the match runs with no bound on the edit, and each LOGBOOK stays
-under its heading."
+tables need fewer cells than `techo-note-merge-cells' and write it:
+Myers' diff gives up on it, the tables match it (slice M3c8e), and
+each LOGBOOK stays under its heading."
   (let* ((note (lambda (prose logged)
                  (mapconcat (lambda (i)
                               (format "* H%d\n%s%s%d.1\n%s%d.2\n" i
@@ -774,6 +773,75 @@ under its heading."
     (should (> (* 2 666) techo-note-anchor-max-distance))
     (should (equal (techo-note-test-written old (funcall note "q" nil))
                    (techo-note-test-note (funcall note "q" t))))))
+
+(defun techo-note-test-matched (text body cells distance)
+  "Return (RESULT . TABLES): TEXT, a Note's, with BODY written in.
+RESULT is what `techo-note-inject' returns with `techo-note-merge-cells'
+bound to CELLS and `techo-note-anchor-max-distance' to DISTANCE, nil
+leaving either as it is.  TABLES lists the line tables called while it
+ran, `techo-note--lcs' and `techo-note--lcs-late', each once."
+  (let* ((tables nil)
+         (lcs (symbol-function 'techo-note--lcs))
+         (lcs-late (symbol-function 'techo-note--lcs-late))
+         (value (plist-put (copy-sequence (plist-get (techo-note-project text) :value))
+                           :body body)))
+    (cl-letf (((symbol-function 'techo-note--lcs)
+               (lambda (a b) (cl-pushnew 'techo-note--lcs tables) (funcall lcs a b)))
+              ((symbol-function 'techo-note--lcs-late)
+               (lambda (a b) (cl-pushnew 'techo-note--lcs-late tables) (funcall lcs-late a b))))
+      (let ((techo-note-merge-cells (or cells techo-note-merge-cells))
+            (techo-note-anchor-max-distance (or distance techo-note-anchor-max-distance)))
+        (cons (techo-note-inject text value) tables)))))
+
+(ert-deftest techo-note-test-anchors-are-myers-then-the-line-tables ()
+  "Myers' diff matches the anchors first, the line tables once it gives up.
+Within `techo-note-anchor-max-distance' lines removed and added, Myers'
+diff matches them and no table is built, within the tables' cells or
+past them.  Past that distance and within `techo-note-merge-cells'
+cells, the tables match them, so no write they took is refused; past
+both, the write is refused, `unrepresentable', the detail `:too-large',
+and no table built (slice M3c8e).  Nine lines removed and nine added
+after the heading: an edit of 18, a table of (9 + 1) * (9 + 1) cells."
+  (let* ((old (mapconcat (lambda (n) (format "b%d\n" n)) (number-sequence 1 9) ""))
+         (new (mapconcat (lambda (n) (format "r%d\n" n)) (number-sequence 1 9) ""))
+         (logged (techo-note-test-note (concat "* H\n" techo-note-test-logbook old)))
+         (want (list :text (techo-note-test-note (concat "* H\n" techo-note-test-logbook new))))
+         (body (concat "* H\n" new)))
+    ;; Within the distance: within the cells, and past them.
+    (should (equal (techo-note-test-matched logged body 100 18) (list want)))
+    (should (equal (techo-note-test-matched logged body 99 18) (list want)))
+    ;; Past the distance, within the cells.
+    (pcase-let ((`(,written . ,tables) (techo-note-test-matched logged body 100 17)))
+      (should (equal written want))
+      (should (seq-set-equal-p tables '(techo-note--lcs techo-note--lcs-late))))
+    ;; Past both.
+    (should (equal (techo-note-test-matched logged body 99 17)
+                   '((:refused unrepresentable :detail :too-large))))))
+
+(ert-deftest techo-note-test-a-small-edit-to-a-long-note-builds-no-table ()
+  "A small edit spread over a long Note is matched by Myers' diff alone.
+M3c8e's review: 999 body lines, the first and the last changed, a
+LOGBOOK under a heading between them.  The line tables would fill
+\(999 + 1) * (999 + 1) cells, within `techo-note-merge-cells', for an
+edit of four lines.  Written, the LOGBOOK under its heading, and no
+table built."
+  (let* ((note (lambda (first last logged)
+                 (concat first
+                         (mapconcat (lambda (i) (format "Line %d.\n" i)) (number-sequence 1 498) "")
+                         "* H\n" (if logged techo-note-test-logbook "")
+                         (mapconcat (lambda (i) (format "Line %d.\n" i)) (number-sequence 499 996) "")
+                         last)))
+         (old (techo-note-test-note (funcall note "Opening.\n" "Closing.\n" t)))
+         (body (funcall note "Opening, edited.\n" "Closing, edited.\n" nil))
+         (codes (techo-note--line-codes
+                 (mapcar (lambda (text) (vconcat (techo-note--lines text)))
+                         (list (techo-note-test-body old) body)))))
+    (should (= (length (car codes)) 999))
+    (should (= (techo-note--cells (car codes) (cadr codes)) (* 1000 1000)))
+    (should (<= (* 1000 1000) techo-note-merge-cells))
+    (should (equal (techo-note-test-matched old body nil nil)
+                   (list (list :text (techo-note-test-note
+                                      (funcall note "Opening, edited.\n" "Closing, edited.\n" t))))))))
 
 (defconst techo-note-test-anchor-lines
   ["" "" "" "* Standup" "* Standup" "** Notes" "** Notes" "- item" "Prose." "Done."
@@ -808,7 +876,7 @@ two lines."
     (vconcat out)))
 
 (ert-deftest techo-note-test-anchor-match-is-the-line-tables-pair ()
-  "Myers' diff matches the anchors as the two line tables did, index for index.
+  "Myers' diff matches the anchors as the two line tables do, index for index.
 A seeded fuzz (slice M3c8d): 1,500 bodies of up to 24 lines from a few
 distinct ones, blank lines the most and headings repeated, each
 against an edit of itself or another such body.  `techo-note--diff'
