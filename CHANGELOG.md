@@ -47,6 +47,9 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- A long Note with text of your own in it (clock lines, log
+  drawers) now takes a change from another device however far
+  apart the changed lines are.
 - A Task made on another device is added at the end of your
   capture file. A Task you told this device to forget stays
   forgotten.

@@ -126,9 +126,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-21): a command's `412` and the review `status`.
   M3c8a (2026-12-21): promotion, pure. M3c8b (2026-12-21):
   promotion in the shell. M3c8c (2026-12-21): a Task made
-  elsewhere arrives in the capture file. **M3c8d is next:**
-  Myers' diff for the anchors, and keep after a kept parent
-  review.
+  elsewhere arrives in the capture file. M3c8d (2026-12-21):
+  Myers' diff for the anchors. **M3c9 is next:** the exit.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -260,6 +259,29 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c8d: Myers' diff for the anchors (2026-12-21)
+
+- **Delivers:** a long Note with local text is written whatever
+  lines changed, up to 1,000 lines removed and added
+  ([one-note.md](one-note.md#local-only-text-m3c1), "The bound");
+  and keep works in a prose review after a parent review was
+  kept (M3b4b's known fault). No model, table or trace changed.
+- **The new match is the old one, not a like one:** the two
+  alignments equal the line tables' index for index over 86,000
+  fuzzed cases, so no refusal was added or dropped inside the
+  bound. The tables stay in the file as the tests' reference.
+- **One review, two rounds. It found the new matcher equal to the old on 26,495 more cases, and two things: keep let through in a review restored, where F1 says it is refused; and rewrites the cell bound took refused by the distance bound. Both mended; no second review, since one fix only refuses more and the other widens a limit where the tables already wrote.**
+- **Not done:** the merge keeps its line table; sharing the
+  matcher would give the same merges and needs the bound's words
+  and three mutants re-pointed.
+- **The gate:** `make check-slice` 907 s; the round trip 157 s
+  (622 checks); the kill trips, the merge trip sampled,
+  1,145 s.
+- **Under the gate:** build 42 minutes, its mutation run in them;
+  review 11; fixes 14.
+- **Evidence:** 1,497 ERT tests; three new shell mutants, each
+  killed by name.
 
 ### M3 slice M3c8c: a Task from another device (2026-12-21)
 

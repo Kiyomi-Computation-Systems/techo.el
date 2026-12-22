@@ -869,8 +869,9 @@ same parent is kept as it is, for its description is display only
 
 Local-only text in TEXT stays where it is (slice M3c1): each run
 keeps the headings above it, byte for byte, or the write is refused,
-`local-anchor-lost' (`techo-note--rebody'); anchors that need more
-than `techo-note-merge-cells' cells refuse it as `unrepresentable',
+`local-anchor-lost' (`techo-note--rebody'); anchors past an edit of
+`techo-note-anchor-max-distance' lines and past the line tables'
+`techo-note-merge-cells' cells both refuse it as `unrepresentable',
 the detail `:too-large'.  A body that holds local-only syntax itself
 is refused, `body-local-syntax': written, it would leave the body.  A
 TEXT whose last line has no newline is read as if it had one, so no
@@ -1116,7 +1117,9 @@ The heading's index, or nil for a line that is no heading's metadata
 (defun techo-note--lcs-late (a b)
   "Match A and B, vectors of numbers, as `techo-note--lcs' does, from their ends.
 Where duplicate lines leave a choice, this alignment takes the other
-one.  From `techo-body--lcs-late'."
+one.  From `techo-body--lcs-late'.  The anchors matched by it till
+slice M3c8d; it is kept as the reference the tests hold
+`techo-note--diff-late' to."
   (let ((reversed (techo-note--lcs (reverse a) (reverse b)))
         (n (length a)) (m (length b))
         (map (make-vector (length a) nil)))
@@ -1124,6 +1127,118 @@ one.  From `techo-body--lcs-late'."
       (let ((j (aref reversed (- n i 1))))
         (when j (aset map i (- m j 1)))))
     map))
+
+;; The anchors' match by Myers' diff (slice M3c8d).  "An O(ND)
+;; Difference Algorithm and Its Variations", E. Myers, 1986: the
+;; furthest-reaching path on each diagonal, for D = 0, 1, 2, ...
+;; Every level is kept, so the match can ask, of any point, how far it
+;; is from the start, and follow the alignment `techo-note--lcs' takes
+;; step by step, never building its table.
+
+(defconst techo-note-anchor-max-distance 1000
+  "The longest edit the anchors' match follows, in lines removed and added.
+The match (`techo-note--diff') is Myers' diff of the old body's lines
+against the new body's, once the lines common to both at the start
+and the end are matched: its work grows with this distance D, about
+D * D / 2 steps and as many numbers kept, a match each way, plus a step
+for each pair of equal lines followed along a diagonal.  An edit that
+needs more is too large to keep local text through
+\(`techo-note--rebody'), unless the line tables the match replaced
+could have matched it, within `techo-note-merge-cells' cells: no write
+they made is refused.  Measured on Emacs 30.2, byte-compiled: at this
+bound, every line of a 500-line body replaced, the two matches took
+0.11 s, the line tables at theirs 0.16 s; 10,000 lines alternating two,
+500 of them replaced, 0.28 s, for runs of equal lines are long there;
+a 10,000-line body with one line changed, 1 ms.  At the tables' bound,
+999 lines all replaced, an edit of 1,998, they took 0.46 s and
+allocated 31 MB between them, the tables 0.18 s and 15 MB.")
+
+(defun techo-note--reach (a b limit)
+  "Return how far each edit distance reaches into A and B, vectors of numbers.
+A point (X, Y) of the edit graph is A's first X elements against B's
+first Y, on the diagonal K = X - Y; its distance is the fewest elements
+to remove from the one and add to make the other.  Return (D . LEVELS),
+D the distance of (length A, length B), LEVELS a vector whose element E,
+for E up to D, is a vector holding at (K + E) / 2, for each diagonal K
+from -E to E by 2, the largest X on K within E, or -1 when no point
+on K is: the furthest-reaching paths of Myers' algorithm, each kept
+within the two vectors.  A point on K is within E just when its X is
+at most that, for E of K's parity (`techo-note--within').  Return nil,
+having stopped there, as soon as D is found past LIMIT.  Pure."
+  (let* ((n (length a)) (m (length b)) (goal (- n m))
+         (levels nil) (d 0) (found nil))
+    (while (and (not found) (<= d limit))
+      (let ((level (make-vector (1+ d) -1)) (prev (car levels)))
+        (dotimes (slot (1+ d))
+          (let ((k (- (* 2 slot) d)) (x -1))
+            (when (and (>= k (- m)) (<= k n))
+              (if (= d 0)
+                  (setq x 0)
+                ;; From K + 1, a line of B added: (X, Y) to (X, Y + 1).
+                (when (and (< k d) (> m 0) (>= (aref prev slot) 0))
+                  (setq x (min (aref prev slot) (+ m k))))
+                ;; From K - 1, a line of A removed: (X, Y) to (X + 1, Y).
+                (when (and (> k (- d)) (> n 0) (>= (aref prev (1- slot)) 0))
+                  (setq x (max x (min (1+ (aref prev (1- slot))) n)))))
+              (when (>= x 0)
+                (let ((y (- x k)))
+                  (while (and (< x n) (< y m) (eq (aref a x) (aref b y)))
+                    (setq x (1+ x) y (1+ y))))
+                (when (and (= k goal) (= x n)) (setq found t))))
+            (aset level slot x)))
+        (push level levels)
+        (unless found (setq d (1+ d)))))
+    (and found (cons d (vconcat (nreverse levels))))))
+
+(defun techo-note--within (levels x y e)
+  "Return non-nil when the point (X, Y) is within E of the start, by LEVELS.
+LEVELS is `techo-note--reach''s, with an element for E.  A point's
+distance has its diagonal's parity, so E of the other parity is
+taken as E - 1.  Pure."
+  (let* ((k (- x y)) (d (if (cl-oddp (- e k)) (1- e) e)))
+    (and (>= d (abs k)) (<= x (aref (aref levels d) (/ (+ k d) 2))))))
+
+(defun techo-note--diff (a b limit)
+  "Match A and B, vectors of numbers, as `techo-note--lcs' does, by Myers' diff.
+Return the same vector: for each index of A, the index in B matched to
+it, or nil.  Common ends are matched first; then, from the start, a
+pair of equal elements is matched, else A's element is skipped when
+the rest can still be matched as fully, else B's: the alignment
+`techo-note--lcs' takes, each step asked of the distances to the end,
+Myers' levels of the two vectors reversed (`techo-note--reach').
+Return nil when the edit between them is longer than LIMIT, in lines
+removed and added, having looked no further.  Pure."
+  (pcase-let* ((total (length a)) (map (make-vector total nil))
+               (`(,pre . ,suf) (techo-note--ends a b))
+               (n (- total pre suf)) (m (- (length b) pre suf))
+               (reach (techo-note--reach (reverse (seq-subseq a pre (+ pre n)))
+                                         (reverse (seq-subseq b pre (+ pre m)))
+                                         limit)))
+    (when reach
+      (dotimes (i pre) (aset map i i))
+      (dotimes (k suf) (aset map (- total k 1) (- (length b) k 1)))
+      (let ((levels (cdr reach)) (e (car reach)) (x 0) (y 0))
+        ;; E is the distance from (X, Y) to the end.
+        (while (and (< x n) (< y m))
+          (cond ((eq (aref a (+ pre x)) (aref b (+ pre y)))
+                 (aset map (+ pre x) (+ pre y))
+                 (setq x (1+ x) y (1+ y)))
+                ((techo-note--within levels (- n x 1) (- m y) (1- e))
+                 (setq x (1+ x) e (1- e)))
+                (t (setq y (1+ y) e (1- e))))))
+      map)))
+
+(defun techo-note--diff-late (a b limit)
+  "Match A and B as `techo-note--diff' does, from their ends.
+The alignment `techo-note--lcs-late' takes, or nil past LIMIT.  Pure."
+  (let ((reversed (techo-note--diff (reverse a) (reverse b) limit))
+        (n (length a)) (m (length b)))
+    (when reversed
+      (let ((map (make-vector n nil)))
+        (dotimes (i n)
+          (let ((j (aref reversed (- n i 1))))
+            (when j (aset map i (- m j 1)))))
+        map))))
 
 (defun techo-note--expected (run chains image)
   "Return the RUN (TEXT . GAP) as (TEXT . CHAIN) by the old CHAINS' IMAGE.
@@ -1139,20 +1254,27 @@ of that heading, and after the new planning line and property drawer
 that follow it there, so Org still reads them as the heading's; any
 other run goes right after the image of the body line it followed; a
 run before any body line, and the title, stay first.  A line's image
-is its match in NEW under both `techo-note--lcs' and
-`techo-note--lcs-late': with none, or two, its local text is refused,
-`local-anchor-lost', never put elsewhere.  The two matches are bounded
-as a merge's are: past `techo-note-merge-cells' cells the write is
-refused, `unrepresentable', the detail `:too-large'.  EXPECTED lists
-each old run as (TEXT . CHAIN), CHAIN the images of the headings that
-enclosed it, or :lost: what `techo-note-inject' checks the written
-text against.  From `techo-body--rebody'."
+is its match in NEW under both `techo-note--diff' and
+`techo-note--diff-late', the two alignments `techo-note--lcs' and
+`techo-note--lcs-late' take: with none, or two, its local text is
+refused, `local-anchor-lost', never put elsewhere.  The two matches
+are bounded as the line tables were, or by the edit's length: past
+`techo-note-merge-cells' cells and past `techo-note-anchor-max-distance'
+lines removed and added both, the write is refused, `unrepresentable',
+the detail `:too-large' (slice M3c8d): a write the tables made is never
+refused for its size.  EXPECTED lists each old run as
+\(TEXT . CHAIN), CHAIN the images of the headings that enclosed it, or
+:lost: what `techo-note-inject' checks the written text against.  From
+`techo-body--rebody'."
   (pcase-let* ((old (vconcat (techo-note--body-lines elements)))
                (lines (vconcat new))
                (`(,a ,b) (techo-note--line-codes (list old lines))))
-    (when (> (techo-note--cells a b) techo-note-merge-cells)
-      (techo-note--refuse 'unrepresentable :too-large))
-    (let* ((early (techo-note--lcs a b)) (late (techo-note--lcs-late a b))
+    (let* ((limit (if (<= (techo-note--cells a b) techo-note-merge-cells)
+                      (+ (length a) (length b))
+                    techo-note-anchor-max-distance))
+           (early (or (techo-note--diff a b limit)
+                      (techo-note--refuse 'unrepresentable :too-large)))
+           (late (techo-note--diff-late a b limit))
            (image (lambda (i)
                     (let ((j (aref early i))) (and j (eql j (aref late i)) j))))
            (owners (techo-note--meta-of old))

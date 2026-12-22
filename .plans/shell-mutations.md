@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1456 mutants: 1452 killed, 4 survived.
+1459 mutants: 1455 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1437 met only the tests the previous record names for them, and one of
+1449 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 19 met the whole suite and stopped
+only those that failed. The other 10 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1263 tests.
+Baseline: `shell-ert` 1273 tests.
 
 ## Survivors
 
@@ -67,6 +67,7 @@ Baseline: `shell-ert` 1263 tests.
 | `local-run-duplicated` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` (its recorded tests, run alone) |
 | `local-run-before-its-anchor` | `techo-note.el` | killed | shell-ert: `note-test-a-remote-body-keeps-local-text-in-place`, `note-test-local-anchor-lost`, `note-test-local-text-last-with-no-final-newline` (its recorded tests, run alone) |
 | `local-anchors-early-match-only` | `techo-note.el` | killed | shell-ert: `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
+| `anchor-match-past-its-bound` | `techo-note.el` | killed | shell-ert: `note-test-anchor-match-is-the-line-tables-pair`, `note-test-local-text-past-the-bound-is-unrepresentable`, `sync-test-anchors-past-the-bound-hold-the-note` |
 | `local-heading-chain-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-fuzz-agrees-with-org`, `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
 | `heading-splice-touches-a-sibling` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers`, `note-test-a-body-that-would-change-the-file-s-keywords`, `note-test-a-splice-over-a-changed-subtree-is-refused` (its recorded tests, run alone) |
 | `heading-splice-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-bounds-that-are-no-subtree-are-refused` (its recorded tests, run alone) |
@@ -1358,6 +1359,8 @@ Baseline: `shell-ert` 1263 tests.
 | `parent-written-but-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-taken-writes-the-server-s-parent-and-drops-the-move`, `sync-test-a-parent-taken-that-is-not-held-here-is-named-by-its-id`, `sync-test-a-taken-parent-follows-the-server-when-it-moves-again` (its recorded tests, run alone) |
 | `move-sent-while-the-parent-review-is-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-parent-is-a-review-of-the-parent`, `sync-test-a-hand-off-that-still-cannot-be-decided-sends-nothing`, `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base` (its recorded tests, run alone) |
 | `parent-kept-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-is-not-kept-under-a-parent-it-cannot-go-in` (its recorded tests, run alone) |
+| `keep-after-a-parent-choice-skips-the-parent-check` | `techo-sync.el` | killed | shell-ert: `sync-test-a-prose-review-after-a-parent-kept-refuses-another-parent`, `sync-test-a-prose-review-on-a-move-made-there-refuses-keep`, `sync-test-a-restore-in-a-parent-review-leaves-a-way-out-that-works` and 3 more |
+| `keep-after-a-parent-choice-in-a-restored-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-choice-stands-in-a-content-review-alone`, `sync-test-a-restored-review-after-a-parent-review-kept-refuses-keep` |
 | `parent-taken-over-a-changed-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-is-not-taken-over-a-file-changed-on-disk` (its recorded tests, run alone) |
 | `retry-of-a-move-judges-the-record` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-whose-event-fails-after-its-write-sends-no-move` (its recorded tests, run alone) |
 | `parent-kept-asks-again-at-the-true-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base` (its recorded tests, run alone) |
@@ -1482,15 +1485,15 @@ Baseline: `shell-ert` 1263 tests.
 | `promotion-recovery-takes-a-lost-lock-as-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-recovery-stops-once-the-lock-is-lost` (its recorded tests, run alone) |
 | `note-forgotten-with-a-promotion-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-review-identity-is-not-forgotten-with-a-promotion-open`, `sync-test-a-note-with-a-promotion-open-is-not-forgotten` (its recorded tests, run alone) |
 | `promotion-made-as-the-task-reads-now` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-is-not-made-as-something-else` (its recorded tests, run alone) |
-| `arrival-appended-though-it-stands-here` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-standing-here-already-is-never-appended`, `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here`, `sync-test-an-arrival-that-can-no-longer-go-in-is-retired` and 1 more |
-| `arrival-appended-again-after-the-marker` | `techo-note.el` | killed | shell-ert: `note-test-an-arrival-s-recovery-never-appends-twice`, `sync-test-an-arrival-deleted-or-edited-before-its-acknowledgment`, `sync-test-an-arrival-s-failed-write-on-a-changed-file-keeps-its-marker` and 1 more |
-| `arrival-acknowledged-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-made-elsewhere-is-appended-to-the-capture-file`, `sync-test-a-task-made-elsewhere-keeps-a-moment-deadline`, `sync-test-a-task-made-elsewhere-names-its-parent` and 11 more |
-| `arrival-sent-back-as-the-person-s-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-made-elsewhere-is-appended-to-the-capture-file`, `sync-test-a-task-made-elsewhere-keeps-a-moment-deadline`, `sync-test-a-task-made-elsewhere-names-its-parent` and 15 more |
-| `arrival-appended-into-a-dirty-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-defers-to-a-newer-auto-save`, `sync-test-an-arrival-held-then-trashed-elsewhere-never-arrives`, `sync-test-an-arrival-waits-for-a-capture-buffer-with-unsaved-edits` and 3 more |
-| `arrival-of-a-trashed-task` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-trashed-or-purged-before-it-arrived-never-does`, `sync-test-an-arrival-held-then-trashed-elsewhere-never-arrives` |
-| `arrival-held-then-trashed-appended` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-held-then-trashed-elsewhere-never-arrives` |
-| `arrival-appended-past-an-unreadable-enrolled-file` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here`, `sync-test-an-arrival-s-recovery-waits-for-an-enrolled-file-not-read-as-text`, `sync-test-an-enrolled-file-gone-holds-no-arrival-one-unsearchable-does` and 1 more |
-| `arrival-marker-taken-back-though-the-file-changed` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-failed-write-on-a-changed-file-keeps-its-marker` |
-| `arrival-recovered-though-it-stands-here` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here` |
-| `arrival-append-swallows-a-lost-lock` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-lost-lock-stops-the-session` |
-| `arrival-into-a-file-not-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-tasks-made-elsewhere-wait-for-a-capture-task-file` |
+| `arrival-appended-though-it-stands-here` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-standing-here-already-is-never-appended`, `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here`, `sync-test-an-arrival-that-can-no-longer-go-in-is-retired` (its recorded tests, run alone) |
+| `arrival-appended-again-after-the-marker` | `techo-note.el` | killed | shell-ert: `note-test-an-arrival-s-recovery-never-appends-twice`, `sync-test-an-arrival-deleted-or-edited-before-its-acknowledgment`, `sync-test-an-arrival-s-failed-write-on-a-changed-file-keeps-its-marker` (its recorded tests, run alone) |
+| `arrival-acknowledged-by-the-file-s-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-made-elsewhere-is-appended-to-the-capture-file`, `sync-test-a-task-made-elsewhere-keeps-a-moment-deadline`, `sync-test-a-task-made-elsewhere-names-its-parent` (its recorded tests, run alone) |
+| `arrival-sent-back-as-the-person-s-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-made-elsewhere-is-appended-to-the-capture-file`, `sync-test-a-task-made-elsewhere-keeps-a-moment-deadline`, `sync-test-a-task-made-elsewhere-names-its-parent` (its recorded tests, run alone) |
+| `arrival-appended-into-a-dirty-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-defers-to-a-newer-auto-save`, `sync-test-an-arrival-held-then-trashed-elsewhere-never-arrives`, `sync-test-an-arrival-waits-for-a-capture-buffer-with-unsaved-edits` (its recorded tests, run alone) |
+| `arrival-of-a-trashed-task` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-trashed-or-purged-before-it-arrived-never-does`, `sync-test-an-arrival-held-then-trashed-elsewhere-never-arrives` (its recorded tests, run alone) |
+| `arrival-held-then-trashed-appended` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-held-then-trashed-elsewhere-never-arrives` (its recorded tests, run alone) |
+| `arrival-appended-past-an-unreadable-enrolled-file` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here`, `sync-test-an-arrival-s-recovery-waits-for-an-enrolled-file-not-read-as-text`, `sync-test-an-enrolled-file-gone-holds-no-arrival-one-unsearchable-does` (its recorded tests, run alone) |
+| `arrival-marker-taken-back-though-the-file-changed` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-failed-write-on-a-changed-file-keeps-its-marker` (its recorded tests, run alone) |
+| `arrival-recovered-though-it-stands-here` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here` (its recorded tests, run alone) |
+| `arrival-append-swallows-a-lost-lock` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-lost-lock-stops-the-session` (its recorded tests, run alone) |
+| `arrival-into-a-file-not-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-tasks-made-elsewhere-wait-for-a-capture-task-file` (its recorded tests, run alone) |

@@ -556,6 +556,8 @@ kind.
   `techo-promote-abandon`; the done-when's second half.
 - **M3c8c, done 2026-12-21:** a Task made on another device is
   appended to the capture file.
+- **M3c8d, done 2026-12-21:** Myers' diff matches the anchors;
+  keep after a kept parent review.
 
 ### M3d. Contacts, bodies that are not Org, links
 
