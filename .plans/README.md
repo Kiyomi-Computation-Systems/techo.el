@@ -200,7 +200,8 @@ gate took seventeen minutes on 18 cores that day.
 - **A milestone's exit** is the last slice's gate with all three
   kill trips (`KILL_TRIPS=all`), and adds curl for the round trip
   and the two shorter kill trips (`TRANSPORT=curl`,
-  `KILL_TRIPS=both`) and `make check-e2e-breakages`. The merge
+  `KILL_TRIPS=both`) and `make check-e2e-breakages MERGE_TRIP=0`.
+  The merge
   trip runs on url.el alone: it tests recovery from the store.
   The merge kill trip may be sampled at a slice's gate
   (`KILL_SAMPLE=3 KILL_SAMPLED=merge`: every third point from an
@@ -211,11 +212,13 @@ gate took seventeen minutes on 18 cores that day.
   not kept. M3b's exit took 88 minutes in six parts, none over
   forty-two (2026-12-20): past the hour in all. The breakages
   were forty-two of them, the eight that need the merge trip's
-  sweep most of that; they are to be cut or sampled before
-  M3c's exit.
+  sweep most of that. Those eight are the canary's since M3c's
+  exit (the owner, 2026-12-20).
 - **No gate: the canary.** `make check-canary` runs the M0
   prototypes' specs, the probes, the explorations and the prototypes'
   and models' mutation suites, once a milestone on an idle machine.
+  On the host it adds `make check-e2e-breakages`, whole: the eight
+  breakages only the merge trip's kill sweep catches.
   A layer that twice finds a defect the gates missed goes back into
   the gate. A model is still run by hand while a slice that changes
   the protocol is designed.

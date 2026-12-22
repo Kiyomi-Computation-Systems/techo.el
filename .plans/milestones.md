@@ -558,6 +558,11 @@ kind.
   appended to the capture file.
 - **M3c8d, done 2026-12-21:** Myers' diff matches the anchors;
   keep after a kept parent review.
+- **M3c9, done 2026-12-21:** M3c's exit. Items 21, 24 and 31 are
+  built: `closed` at a finished Task's create (M3c4); promotion's
+  buffer checks (M3c8b); the Org questions decided and built
+  (M3c1, M3c2). The eight merge-sweep breakages are the canary's.
+  **M3c's exit passed on 2026-12-21.**
 
 ### M3d. Contacts, bodies that are not Org, links
 
@@ -579,6 +584,10 @@ kind.
 
 ### M3e. Lifecycle, archive, purge and re-key
 
+- **A candidate for its plan** (the owner, 2026-12-21): a command
+  that syncs a forgotten Task again, fetching it and attaching it
+  to the heading already here. Today the way is to take the ID
+  line out and wait for its next change elsewhere (M3c8c).
 - **Delivers:** archive, unarchive, trash, untrash, purge, and a folder's
   purge with its move-children loop; `techo-trash`, `techo-untrash`,
   `techo-purge` and the missing list's one-key trash. The archive scan:

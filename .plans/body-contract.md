@@ -803,7 +803,8 @@ warning.
 - **The production code:** `C-c C-q`'s remap and the tag editor (M4a),
   `techo-move`, `techo-tags-view` and `techo-status` (M4c), the merge's
   undo record and its UI (M2b), and a finished Task's `closed` from its
-  `CLOSED:` line at create, which the prototype does not compute (M3c). The
+  `CLOSED:` line at create, which the prototype does not compute (built
+  in M3c4). The
   merge and the anchors here are a prototype; production should use
   Myers' diff with a size bound, since this LCS is quadratic, and parse
   each text with Org once, not per check. Production's anchors do

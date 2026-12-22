@@ -257,7 +257,7 @@ check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, an
 # does, e.g. `make check-slice SUITES="shell"`.  On the host a slice adds
 # `make check-e2e TRANSPORT=url` and `make check-e2e-kills KILL_TRIPS=both
 # TRANSPORT=url`; a milestone's exit runs both without the variables, and
-# `make check-e2e-breakages`.
+# `make check-e2e-breakages MERGE_TRIP=0`; the canary runs the breakages whole.
 SUITES ?= shell store queue
 check-slice: check-help test checkdoc ## The gate: the specs, the lint, the quick mutation run of SUITES (default: shell store queue), which rewrites their records as quick records, and the records check
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
