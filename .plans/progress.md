@@ -263,6 +263,21 @@ A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
 
+### The canary after M3b and M3c (2026-12-21)
+
+- **`make check-canary` failed** (60 minutes) in two frozen
+  mutation suites, both since M3b, neither in production code.
+  The prototypes, probes and explorations passed.
+  - The operations model's spec of a move into a trashed folder
+    (M3b1) had no mutant: `precheck-parent-trash-ignored` added.
+  - `generator-event-facts-unnamed` survived: its split never
+    runs on today's tables. Listed as equivalent, with the reason.
+- **After the two fixes:** the two suites pass (20 and 8
+  minutes), their records rewritten; `make check-records
+  MODELS=1` passes. The other eight suites were not run again.
+- **`make check-e2e-breakages`, whole, on the host:** 29 mutants,
+  29 killed, 57 minutes.
+
 ### M3 slice M3c8e: the anchors' worst write (2026-12-21)
 
 - **Delivers:** the worst write M3c8d allowed, 999 lines every
@@ -307,9 +322,7 @@ current when a later slice merged.
   Task's words stay (take the ID line out, or delete the
   heading); a command that syncs a forgotten Task again is a
   candidate for M3e's plan.
-- **Not run:** `make check-canary`, owed for M3b and M3c; the
-  owner asked for it once M3c8e is merged and the machine is
-  idle.
+- **Not run:** `make check-canary`; run after M3c8e (below).
 
 ### M3 slice M3c8d: Myers' diff for the anchors (2026-12-21)
 

@@ -94,6 +94,10 @@ QUEUE = (           # C
     m("precheck-kind-ignored",
       'if r.kind not in HOLDS[q.kind]:',
       'if False:'),
+    # The canary, 2026-12-21: M3b1's spec of a move into a trashed folder had no mutant.
+    m("precheck-parent-trash-ignored",
+      '            if parent_trashed(c, arg):\n                return "parent trashed"',
+      '            if False:\n                return "parent trashed"'),
     m("precheck-after-purge",
       '    if holds_purge(r):\n        return "a purge is queued"',
       '    if False:\n        return "a purge is queued"'),
