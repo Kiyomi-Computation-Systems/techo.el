@@ -29295,6 +29295,962 @@ intent is still in the store."
               (should (plist-get (techo-store-record store techo-sync-test-id) :promotion))
             (techo-store-close store)))))))
 
+;;;; A Task made on another device (slice M3c8c)
+
+(defconst techo-sync-test-inbox "#+title: Inbox\n* Notes\nplain text\n"
+  "The capture file's text before a Task made elsewhere arrives.")
+
+(defmacro techo-sync-test-arriving (&rest body)
+  "Run BODY in a session, t.org, `techo-capture-file', an enrolled Task file.
+It holds `techo-sync-test-inbox'.  Every buffer visiting a file of the
+session is killed after."
+  (declare (indent 0) (debug t))
+  `(techo-sync-test-session
+     (let ((techo-capture-file (expand-file-name "t.org"))
+           (dir default-directory))
+       (unwind-protect
+           (progn
+             (add-hook 'after-save-hook #'techo-sync--after-save)
+             (techo-sync-test-task-file)
+             (techo-sync-test-write-file "t.org" techo-sync-test-inbox)
+             ,@body)
+         (dolist (buffer (buffer-list))
+           (when (and (buffer-file-name buffer)
+                      (string-prefix-p (file-truename dir) (file-truename (buffer-file-name buffer))))
+             (with-current-buffer buffer (set-buffer-modified-p nil))
+             (kill-buffer buffer)))))))
+
+(defun techo-sync-test-arrived (&optional id title &rest keys)
+  "Return t.org once the Task ID, TITLE, of KEYS, arrived at its end.
+ID is Milk's, TITLE Milk, by default; KEYS as `techo-sync-test-task'
+takes them, its body \"Two litres.\" by default."
+  (concat techo-sync-test-inbox "\n"
+          (apply #'techo-sync-test-task (or id techo-sync-test-task-a) (or title "Milk")
+                 (append keys (list :body "Two litres.\n")))))
+
+(defun techo-sync-test-milk-arrives (&optional props body)
+  "Poll a page showing Milk, made elsewhere at revision 1, and answer its read.
+PROPS and BODY are Milk's, TODO and \"Two litres.\" by default."
+  (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk" props))
+  (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of techo-sync-test-task-a))))
+  (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk"
+                                                    (or body "Two litres.\n") props)))
+
+(defun techo-sync-test-arrival-agreed (&optional id)
+  "Check Task ID, Milk's by default, rests agreed on t.org.
+Nothing of it is pending, and nothing is on the wire."
+  (let ((record (techo-sync-record (or id techo-sync-test-task-a))))
+    (pcase-let ((`(,_revision ,hash ,agreed ,subtree ,pending)
+                 (techo-sync-test-task-agreed (or id techo-sync-test-task-a) "t.org")))
+      (should (equal (list hash agreed pending (plist-get record :intent) (plist-get record :machine)
+                           (plist-get record :state) (plist-get record :shape)
+                           (plist-get record :file) techo-sync-test-wire)
+                     (list subtree subtree nil nil 'upload 'idle 'heading (file-truename "t.org")
+                           nil))))))
+
+(ert-deftest techo-sync-test-a-task-made-elsewhere-is-appended-to-the-capture-file ()
+  "C5(i) = B: a Task made elsewhere, held nowhere here, arrives in t.org.
+Its item shows no body, so it is read; it is appended at the end, at
+level 1, as `techo-note-heading-new' writes it, once.  Its record rests
+on the server's revision, the bytes written agreed: nothing is sent,
+and the file's next save sends nothing either."
+  (techo-sync-test-arriving
+    (techo-sync-test-milk-arrives)
+    (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+    (techo-sync-test-arrival-agreed)
+    (should (equal (list (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :base)
+                                    :revision)
+                         (techo-sync-field :seq) (techo-sync-field :arrivals))
+                   '(1 1 nil)))
+    (techo-sync-saved "t.org")
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-arrival-agreed)))
+
+;; Its feed item and its read, in other forms.
+
+(defconst techo-sync-test-task-c "019ae000-0000-7000-8000-00000000000c" "A third Task's ID.")
+
+(defun techo-sync-test-arrival-item (seq id revision &rest fields)
+  "Return feed item SEQ of Task ID at REVISION, Milk TODO.
+FIELDS change its node."
+  (techo-sync-test-item seq id revision nil
+                        (append fields '((kind . "task") (title . "Milk")
+                                         (props . ((status . "TODO")))))))
+
+(defun techo-sync-test-arrival-read (id revision &rest fields)
+  "Return the answer to a read of Task ID at REVISION, Milk TODO.
+FIELDS change it."
+  (techo-sync-test-answer 200 (techo-sync-test-node
+                               id revision (append fields
+                                                   '((kind . "task") (title . "Milk")
+                                                     (body . "Two litres.\n")
+                                                     (props . ((status . "TODO"))))))))
+
+(defun techo-sync-test-arrival-entry (&optional id)
+  "Return the store's waiting entry of Task ID, Milk's by default."
+  (techo-sync--arrival-entry (or id techo-sync-test-task-a)))
+
+(ert-deftest techo-sync-test-an-older-task-arrives-at-its-next-change ()
+  "A Task made elsewhere before this device saw it arrives at its next item.
+Its first item here is an edit, at revision 3: it is read and appended
+as a create's is, and rests on revision 3, nothing sent."
+  (techo-sync-test-arriving
+    (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 3 "Milk"))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 3 "Milk"
+                                                      "Two litres.\n"))
+    (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+    (techo-sync-test-arrival-agreed)
+    (should (eql (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :base) :revision)
+                 3))))
+
+(ert-deftest techo-sync-test-tasks-made-elsewhere-arrive-one-at-a-time-in-feed-order ()
+  "Two Tasks made elsewhere in one page: each read and appended, in order.
+Bread's item first, so Bread is appended first, then Milk right after
+it; each rests agreed, the cursor past both."
+  (techo-sync-test-arriving
+    (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-b 1 "Bread")
+                            (techo-sync-test-task-item 2 techo-sync-test-task-a 1 "Milk"))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                 techo-sync-test-task-b))))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-b 1 "Bread" "A loaf.\n"))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                 techo-sync-test-task-a))))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk"
+                                                      "Two litres.\n"))
+    (should (equal (techo-sync-test-bytes "t.org")
+                   (concat techo-sync-test-inbox "\n"
+                           (techo-sync-test-task techo-sync-test-task-b "Bread" :body "A loaf.\n")
+                           (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                 :body "Two litres.\n"))))
+    (techo-sync-test-arrival-agreed techo-sync-test-task-a)
+    (techo-sync-test-arrival-agreed techo-sync-test-task-b)
+    (should (eql (techo-sync-field :seq) 2))))
+
+(ert-deftest techo-sync-test-a-task-made-elsewhere-names-its-parent ()
+  "Its TECHO_PARENT names its Project by title when the Project is held here.
+Else by its ID alone, as every write names a parent not held here."
+  (dolist (held '(t nil))
+    (techo-sync-test-arriving
+      (when held (techo-sync-test-project-created))
+      (techo-sync-test-polled (techo-sync-test-arrival-item 1 techo-sync-test-task-a 1
+                                                            (cons 'parent techo-sync-test-parent)))
+      (techo-sync-test-reply (techo-sync-test-arrival-read techo-sync-test-task-a 1
+                                                           (cons 'parent techo-sync-test-parent)))
+      (let ((arrived (techo-sync-test-arrived nil nil :parent techo-sync-test-parent)))
+        (should (equal (list held (techo-sync-test-bytes "t.org"))
+                       (list held (if held arrived
+                                    (string-replace "][Winter edition]]" "]]" arrived))))))
+      (techo-sync-test-arrival-agreed)
+      (should (equal (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :save) :parent)
+                     techo-sync-test-parent)))))
+
+(ert-deftest techo-sync-test-a-task-made-elsewhere-keeps-a-moment-deadline ()
+  "A moment deadline: in the planning line in this zone, and in the drawer.
+The file's next save sends nothing: the moment reads back as itself."
+  (let ((zone (getenv "TZ")))
+    (unwind-protect
+        (progn
+          (set-time-zone-rule "UTC0")
+          (techo-sync-test-arriving
+            (let ((props '((status . "TODO") (deadline . "2026-12-04T20:00:00Z"))))
+              (techo-sync-test-milk-arrives props)
+              (should (equal (techo-sync-test-bytes "t.org")
+                             (concat techo-sync-test-inbox "\n* TODO Milk\n"
+                                     "DEADLINE: <2026-12-04 Fri 20:00>\n:PROPERTIES:\n:ID: "
+                                     techo-sync-test-task-a "\n:TECHO_KIND: task\n"
+                                     ":TECHO_DEADLINE: 2026-12-04T20:00:00Z +0000\n"
+                                     ":TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                     "Two litres.\n")))
+              (techo-sync-test-arrival-agreed)
+              (techo-sync-saved "t.org")
+              (techo-sync-push)
+              (should-not techo-sync-test-wire))))
+      (set-time-zone-rule zone))))
+
+(ert-deftest techo-sync-test-a-task-made-elsewhere-shows-its-status ()
+  "A Task made elsewhere shows its status by the capture file's keywords.
+DONE as DONE; WONTDO as the capture file's won't-do keyword.  With no
+keyword for WONTDO (decision C7) nothing is written, the reason waits,
+and each poll reads it again, not kept as tried; once the person adds
+CANCELLED to the #+TODO: line, the next poll appends it."
+  (let ((todo "#+TODO: TODO | DONE CANCELLED\n"))
+    (dolist (case '(done wontdo no-keyword))
+      (techo-sync-test-arriving
+        (when (eq case 'wontdo)
+          (techo-sync-test-write-file "t.org" (concat todo techo-sync-test-inbox)))
+        (techo-sync-test-milk-arrives (if (eq case 'done)
+                                          `((status . "DONE") (closed . ,techo-sync-test-closed))
+                                        `((status . "WONTDO") (closed . ,techo-sync-test-closed))))
+        (pcase case
+          ('done (should (equal (techo-sync-test-bytes "t.org")
+                                (techo-sync-test-arrived nil nil :keyword "DONE"))))
+          ('wontdo (should (equal (techo-sync-test-bytes "t.org")
+                                  (concat todo (techo-sync-test-arrived nil nil
+                                                                        :keyword "CANCELLED")))))
+          ('no-keyword
+           (should (equal (list (techo-sync-test-bytes "t.org")
+                                (techo-sync-record techo-sync-test-task-a)
+                                (plist-get (techo-sync-test-arrival-entry) :tried))
+                          (list techo-sync-test-inbox nil nil)))
+           (should (string-search "CANCELLED" (plist-get (techo-sync-test-arrival-entry) :why)))
+           ;; Read again at the next poll, before the page.
+           (techo-sync-poll)
+           (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                        techo-sync-test-task-a))))
+           (techo-sync-test-reply (techo-sync-test-task-read
+                                   techo-sync-test-task-a 1 "Milk" "Two litres.\n"
+                                   `((status . "WONTDO") (closed . ,techo-sync-test-closed))))
+           (should (equal (techo-sync-test-bytes "t.org") techo-sync-test-inbox))
+           (techo-sync-test-reply (techo-sync-test-empty-page 1))
+           ;; The keyword added: appended at the next poll.
+           (techo-sync-test-write-file "t.org" (concat todo techo-sync-test-inbox))
+           (techo-sync-poll)
+           (techo-sync-test-reply (techo-sync-test-task-read
+                                   techo-sync-test-task-a 1 "Milk" "Two litres.\n"
+                                   `((status . "WONTDO") (closed . ,techo-sync-test-closed))))
+           (should (equal (techo-sync-test-bytes "t.org")
+                          (concat todo (techo-sync-test-arrived nil nil :keyword "CANCELLED"))))
+           (techo-sync-test-reply (techo-sync-test-empty-page 1))))
+        (techo-sync-test-arrival-agreed)
+        (should (equal (list case (techo-sync-field :arrivals)) (list case nil)))))))
+
+(ert-deftest techo-sync-test-a-task-made-elsewhere-with-a-body-its-file-cannot-hold-waits ()
+  "A body holding a clock, or a #+TODO: line: nothing written, kept tried.
+It is said.  The next poll does not read it again; an item showing a
+newer revision does, and a body the file can hold is appended."
+  (dolist (body '("CLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n"
+                  "#+TODO: NEXT | DONE\n"))
+    (techo-sync-test-arriving
+      (setq techo-sync-log nil)
+      (techo-sync-test-milk-arrives nil body)
+      (should (equal (list (techo-sync-test-bytes "t.org") (techo-sync-record techo-sync-test-task-a)
+                           (plist-get (techo-sync-test-arrival-entry) :tried)
+                           (techo-sync-field :seq) techo-sync-test-wire)
+                     (list techo-sync-test-inbox nil 1 1 nil)))
+      (should (= 1 (techo-sync-test-told "on the device that wrote it")))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+      (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-task-item
+                                                     2 techo-sync-test-task-a 2 "Milk")))
+      (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                        "Two litres.\n"))
+      (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+      (techo-sync-test-arrival-agreed))))
+
+(ert-deftest techo-sync-test-a-task-trashed-or-purged-before-it-arrived-never-does ()
+  "A Task trashed or purged before it arrived never does.
+Trashed in its item: not read.  Trashed in its read: not appended.
+Purged while it waits: off the waiting Tasks.  Nothing is written or
+stored."
+  (techo-sync-test-arriving
+    (techo-sync-test-polled (techo-sync-test-arrival-item 1 techo-sync-test-task-a 2
+                                                          '(state . "trashed")))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :seq)) '(nil 1)))
+    (techo-sync-test-polled (techo-sync-test-arrival-item 2 techo-sync-test-task-b 1))
+    (techo-sync-test-reply (techo-sync-test-arrival-read techo-sync-test-task-b 2
+                                                         '(state . "trashed")))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :seq)) '(nil 2)))
+    (let ((techo-capture-file nil))
+      (techo-sync-test-polled (techo-sync-test-arrival-item 3 techo-sync-test-task-c 1))
+      (should (equal (mapcar (lambda (e) (plist-get e :id)) (techo-sync-field :arrivals))
+                     (list techo-sync-test-task-c)))
+      (techo-sync-test-polled (techo-sync-test-item 4 techo-sync-test-task-c 2 "purge" :null))
+      (should (equal (list techo-sync-test-wire (techo-sync-field :arrivals)) '(nil nil))))
+    (should (equal (list (techo-sync-test-bytes "t.org")
+                         (mapcar #'techo-sync-record (list techo-sync-test-task-a
+                                                           techo-sync-test-task-b
+                                                           techo-sync-test-task-c)))
+                   (list techo-sync-test-inbox '(nil nil nil))))))
+
+(ert-deftest techo-sync-test-tasks-made-elsewhere-wait-for-a-capture-task-file ()
+  "No capture file, one not enrolled, or a Note's: Tasks made elsewhere wait.
+They are told once a session.  Nothing is read or written and the
+cursor moves on.  Set to an enrolled Task file, the next poll reads
+each in turn, in the order they came, before the page, and appends it."
+  (dolist (case '(unset plain note))
+    (techo-sync-test-arriving
+      (techo-sync-test-write-file "c.org" "#+title: Capture\n")
+      (when (eq case 'note)
+        (techo-sync-test-created)
+        (techo-store-set-field techo-sync--store :enrolled
+                               (cons (file-truename "n.org") (techo-sync-field :enrolled))))
+      (let ((note (techo-sync-test-bytes-or-nil "n.org")))
+        (let ((techo-capture-file (pcase case
+                                    ('plain (expand-file-name "c.org"))
+                                    ('note (expand-file-name "n.org")))))
+          (setq techo-sync-log nil)
+          (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-b 1 "Bread")
+                                  (techo-sync-test-task-item 2 techo-sync-test-task-a 1 "Milk"))
+          (techo-sync--poll)
+          (techo-sync-test-reply (techo-sync-test-empty-page 2))
+          (should (equal (list case techo-sync-test-wire (techo-sync-field :seq)
+                               (mapcar (lambda (e) (plist-get e :id)) (techo-sync-field :arrivals))
+                               (techo-sync-test-bytes "t.org") (techo-sync-test-bytes "c.org")
+                               (techo-sync-test-bytes-or-nil "n.org"))
+                         (list case nil 2 (list techo-sync-test-task-b techo-sync-test-task-a)
+                               techo-sync-test-inbox "#+title: Capture\n" note)))
+          (should (= 1 (techo-sync-test-told "Tasks* made on other devices waits*"))))
+        ;; t.org: the next poll brings them, Bread first.
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                     techo-sync-test-task-b))))
+        (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-b 1 "Bread"
+                                                          "A loaf.\n"))
+        (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk"
+                                                          "Two litres.\n"))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+        (techo-sync-test-reply (techo-sync-test-empty-page 2))
+        (should (equal (techo-sync-test-bytes "t.org")
+                       (concat techo-sync-test-inbox "\n"
+                               (techo-sync-test-task techo-sync-test-task-b "Bread"
+                                                     :body "A loaf.\n")
+                               (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                     :body "Two litres.\n"))))
+        (should (equal (list (techo-sync-field :arrivals) techo-sync-test-wire) '(nil nil)))))))
+
+(ert-deftest techo-sync-test-a-task-standing-here-already-is-never-appended ()
+  "Never twice, nor back after a forget: an ID in an enrolled file stays out.
+A managed heading of its ID in t.org not saved yet; a heading with its
+ID that Techo does not sync, a forget's, in o.org, another enrolled
+Task file, and in t.org itself.  Nothing is read or written, and it is
+said once for its ID."
+  (let ((forgotten (concat "* TODO Milk\n:PROPERTIES:\n:ID: " techo-sync-test-task-a
+                           "\n:TECHO_TAGS: []\n:END:\nTwo litres.\n")))
+    (dolist (case '(managed elsewhere capture))
+      (techo-sync-test-arriving
+        (pcase case
+          ('managed (techo-sync-test-write-file
+                     "t.org" (concat techo-sync-test-inbox
+                                     (techo-sync-test-task techo-sync-test-task-a "Milk"))))
+          ('elsewhere (techo-sync-test-task-file "o.org")
+                      (techo-sync-test-write-file "o.org" forgotten))
+          ('capture (techo-sync-test-write-file "t.org"
+                                                (concat techo-sync-test-inbox forgotten))))
+        (let ((before (techo-sync-test-bytes "t.org")))
+          (setq techo-sync-log nil)
+          (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 "Milk"))
+          (techo-sync--poll)
+          (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-task-item
+                                                         2 techo-sync-test-task-a 3 "Milk")))
+          (should (equal (list case techo-sync-test-wire (techo-sync-field :seq)
+                               (techo-sync-record techo-sync-test-task-a)
+                               (techo-sync-field :arrivals) (techo-sync-test-bytes "t.org"))
+                         (list case nil 2 nil nil before)))
+          (should (= 1 (techo-sync-test-told "is not appended to the capture file"))))))))
+
+(ert-deftest techo-sync-test-an-arrived-task-takes-later-items-into-its-heading ()
+  "Once appended, a later item of the Task is written into its heading (M3c5)."
+  (techo-sync-test-arriving
+    (techo-sync-test-milk-arrives)
+    (techo-sync-test-polled (techo-sync-test-task-item 2 techo-sync-test-task-a 2 "Milk"))
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                      "Three litres.\n"))
+    (should (equal (techo-sync-test-bytes "t.org")
+                   (concat techo-sync-test-inbox "\n"
+                           (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                 :body "Three litres.\n"))))
+    (techo-sync-test-arrival-agreed)))
+
+(ert-deftest techo-sync-test-an-arrived-task-edited-here-is-replaced-on-its-revision ()
+  "The person edits the Task appended: a replace on the revision it arrived at.
+On the strict fake server, which answers a write on any other revision
+with a 412: one PUT, at revision 2, applied."
+  (techo-sync-test-arriving
+    (techo-sync-test-serve)
+    (techo-sync-test-bump)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-served-item 1)))
+    (techo-sync-test-strict 1)
+    (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+    (techo-sync-test-save (string-replace "Two litres." "Three litres."
+                                          (techo-sync-test-bytes "t.org"))
+                          "t.org")
+    (techo-sync-test-strict)
+    (should (equal (list (techo-sync-test-if-matches "")
+                         (plist-get techo-sync-test-milk :revision)
+                         (plist-get techo-sync-test-milk :body))
+                   '((nil "\"2\"") 3 "Three litres.\n")))
+    (techo-sync-test-arrival-agreed)))
+
+;; Crashes, and the person between the append and its acknowledgment.
+
+(defun techo-sync-test-arrival-killed (function n how)
+  "Poll Milk made elsewhere and answer its read, killed at FUNCTION's Nth call.
+HOW as `techo-sync-test-killed-at' takes it.  Check the kill came, then
+forget what memory held, as a restart does: the store stays."
+  (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk"))
+  (should (techo-sync-test-killed-at
+           function n how
+           (lambda () (techo-sync-test-reply (techo-sync-test-task-read
+                                              techo-sync-test-task-a 1 "Milk" "Two litres.\n")))))
+  (techo-sync-test-arrival-restarted))
+
+(defun techo-sync-test-arrival-restarted ()
+  "Forget what memory held of the session, as a restart does: the store stays."
+  (setq techo-sync--feed nil techo-sync--out nil techo-sync--said nil
+        techo-sync-test-wire nil))
+
+(defun techo-sync-test-arrival-carried-on ()
+  "Carry on as the next session does: recovery, then the page again, read again."
+  (techo-sync--recover-intents)
+  (techo-sync-poll)
+  (while techo-sync-test-wire
+    (techo-sync-test-reply
+     (if (string-search "/v1/changes" (plist-get (techo-sync-test-request) :url))
+         (techo-sync-test-items (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk"))
+       (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk" "Two litres.\n")))))
+
+(defun techo-sync-test-no-puts ()
+  "Check no PUT or POST was ever sent."
+  (should-not (seq-filter (lambda (r) (member (plist-get r :method) '("PUT" "POST")))
+                          techo-sync-test-sent)))
+
+(ert-deftest techo-sync-test-an-arrival-survives-a-kill-at-each-step ()
+  "A kill at each step of an arrival; the next session carries it on.
+After the record and intent's commit, after the append, before the
+acknowledgment, and killed again during recovery: the heading once,
+agreed, nothing sent.  After the write-start marker, before the
+append: the Task missing may be the person's deletion, so it is never
+appended again (decided, C5): it is held missing, nothing sent."
+  (dolist (point '(commit marker append ack again))
+    (techo-sync-test-arriving
+      (pcase point
+        ('commit (techo-sync-test-arrival-killed 'techo-sync--arrival-commit 1 'after))
+        ('marker (techo-sync-test-arrival-killed 'techo-sync--arrival-marked 1 'after))
+        ('append (techo-sync-test-arrival-killed 'techo-sync--promote-write 1 'after))
+        ('ack (techo-sync-test-arrival-killed 'techo-sync--acknowledge 1 'before))
+        ('again (techo-sync-test-arrival-killed 'techo-sync--arrival-commit 1 'after)
+                (should (techo-sync-test-killed-at 'techo-sync--promote-write 1 'after
+                                                   #'techo-sync--recover-intents))
+                (techo-sync-test-arrival-restarted)))
+      (should (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :intent) :arrival))
+      (techo-sync-test-arrival-carried-on)
+      (techo-sync-test-arrival-carried-on)
+      (techo-sync-test-no-puts)
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (if (eq point 'marker)
+            (should (equal (list point (techo-sync-test-bytes "t.org") (plist-get record :intent)
+                                 (plist-get record :missing) (techo-sync--may-step-p record))
+                           (list point techo-sync-test-inbox nil t nil)))
+          (should (equal (list point (techo-sync-test-bytes "t.org"))
+                         (list point (techo-sync-test-arrived))))
+          (techo-sync-test-arrival-agreed))))))
+
+(ert-deftest techo-sync-test-an-arrival-deleted-or-edited-before-its-acknowledgment ()
+  "The person deletes or edits the Task appended, its acknowledgment cut short.
+Deleted: never appended again; held missing, nothing sent.  Edited:
+the intent dropped, the record agreed on what was appended, so the
+file's next save sends the edit, on the revision it arrived at."
+  (dolist (what '(deleted edited))
+    (techo-sync-test-arriving
+      (techo-sync-test-arrival-killed 'techo-sync--promote-write 1 'after)
+      (techo-sync-test-write-file "t.org" (if (eq what 'deleted) techo-sync-test-inbox
+                                            (string-replace "Two litres." "Three litres."
+                                                            (techo-sync-test-arrived))))
+      (setq techo-sync-log nil)
+      (techo-sync--recover-intents)
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list what (plist-get record :intent) (plist-get record :missing)
+                             (techo-sync-pending-p record))
+                       (list what nil (eq what 'deleted) nil))))
+      (should (= 1 (techo-sync-test-told (if (eq what 'deleted) "it may have been deleted"
+                                           "but not as Techo appended it"))))
+      (techo-sync-test-arrival-carried-on)
+      (techo-sync-test-no-puts)
+      (when (eq what 'edited)
+        (techo-sync-saved "t.org")
+        (let ((put (techo-sync-test-request)))
+          (should (equal (list (plist-get put :method) (techo-sync-test-header put "If-Match")
+                               (alist-get 'body (techo-sync-test-body put)))
+                         '("PUT" "\"1\"" "Three litres.\n"))))))))
+
+;; Held: nothing written till the next poll.
+
+(ert-deftest techo-sync-test-an-arrival-waits-for-a-capture-buffer-with-unsaved-edits ()
+  "A3: t.org's buffer has unsaved edits: nothing written, the buffer untouched.
+The arrival waits, its intent held in words.  The person saves; the
+next poll appends it, through the buffer, which holds the file's text,
+unmodified."
+  (techo-sync-test-arriving
+    (with-current-buffer (find-file-noselect "t.org")
+      (goto-char (point-max))
+      (insert "Later.\n"))
+    (setq techo-sync-log nil)
+    (techo-sync-test-milk-arrives)
+    (should (equal (list (techo-sync-test-bytes "t.org")
+                         (with-current-buffer (get-file-buffer "t.org")
+                           (list (buffer-string) (buffer-modified-p)))
+                         (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :intent)
+                                    :started))
+                   (list techo-sync-test-inbox (list (concat techo-sync-test-inbox "Later.\n") t)
+                         nil)))
+    (should (= 1 (techo-sync-test-told "has unsaved edits")))
+    ;; Arriving, not missing.
+    (should-not (assoc techo-sync-test-task-a (techo-sync--missing-now)))
+    (with-current-buffer (get-file-buffer "t.org") (save-buffer))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (let ((arrived (concat techo-sync-test-inbox "Later.\n\n"
+                           (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                 :body "Two litres.\n"))))
+      (should (equal (list (techo-sync-test-bytes "t.org")
+                           (with-current-buffer (get-file-buffer "t.org")
+                             (list (buffer-string) (buffer-modified-p))))
+                     (list arrived (list arrived nil)))))
+    (techo-sync-test-arrival-agreed)))
+
+(ert-deftest techo-sync-test-an-arrival-defers-to-a-newer-auto-save ()
+  "J10: an auto-save file newer than t.org: nothing written, the arrival waits.
+Once the auto-save file is gone, the next poll appends it."
+  (techo-sync-test-arriving
+    (write-region "* TODO Unsaved capture\n" nil "#t.org#" nil 'silent)
+    (set-file-times "#t.org#" (time-add (file-attribute-modification-time
+                                        (file-attributes "t.org"))
+                                       10))
+    (techo-sync-test-milk-arrives)
+    (should (equal (list (techo-sync-test-bytes "t.org")
+                         (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :intent)
+                                    :held))
+                   (list techo-sync-test-inbox
+                         (techo-sync--write-blocked (file-truename "t.org") nil))))
+    (delete-file "#t.org#")
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+    (techo-sync-test-arrival-agreed)))
+
+(ert-deftest techo-sync-test-an-arrival-waits-for-a-promotion-into-the-capture-file ()
+  "A promotion into t.org open: the Task waits, unread, nothing stored but that.
+Once the promotion is gone, the next poll reads it and appends it."
+  (techo-sync-test-arriving
+    (techo-sync-test-created)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :promotion
+                                       (list :capture (file-truename "t.org")
+                                             :task-id techo-sync-test-promoted
+                                             :value '(:title "Call the plumber"))))
+    (cl-letf (((symbol-function 'techo-sync--promotions-recover) #'ignore))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk"))
+      (should (equal (list techo-sync-test-wire (techo-sync-record techo-sync-test-task-a)
+                           (techo-sync-test-bytes "t.org"))
+                     (list nil nil techo-sync-test-inbox)))
+      (should (string-search "a promotion into t.org"
+                             (plist-get (techo-sync-test-arrival-entry) :why))))
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :promotion nil))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk"
+                                                      "Two litres.\n"))
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+    (techo-sync-test-arrival-agreed)))
+
+;; The words, one family each.
+
+(ert-deftest techo-sync-test-an-arrival-s-words-say-each-cause-and-the-way-on ()
+  "The words of a Task made elsewhere say the cause and the way on.
+Each family's: waiting, standing here, refused, appended, dropped,
+and the capture file's enrolment (decision C5).  The other specs of
+slice M3c8c assert reasons; this one holds the words."
+  (techo-sync-test-arriving
+    (techo-sync-test-write-file "o.org" "")
+    (let ((a techo-sync-test-task-a)
+          (wontdo (techo-sync--node (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk"
+                                                               '((status . "WONTDO")))))
+          (o (file-truename "o.org")))
+      (techo-sync--arrival-wait a 1 "why" t nil "Milk")
+      (should (equal
+               (list (techo-sync--arrivals-waiting-words (techo-sync--arrivals-none-words nil))
+                     (techo-sync--arrivals-none-words (file-truename "c.org"))
+                     (techo-sync--arrival-here-words a (cons o t) "Milk")
+                     (techo-sync--arrival-here-words a (cons o nil))
+                     (techo-sync--arrival-here-words a '(promotion) "Milk")
+                     (techo-sync--arrival-hold (file-truename "t.org") '(:missing t))
+                     (techo-sync--arrival-refused-words "t.org" '(:refused no-wontdo-keyword)
+                                                        wontdo)
+                     (techo-sync--arrival-refused-words "t.org" '(:refused body-local-syntax)
+                                                        wontdo)
+                     (techo-sync--arrivals-enrol-words (file-truename "t.org"))
+                     (techo-sync--arrivals-enrol-words o))
+               (list (concat "1 Task made on other devices waits to be appended to the capture \
+file, and nothing of it is lost: techo-capture-file is not set: set techo-capture-file to a Task \
+file, or C-u M-x techo-sync-enrol in the file it names and choose tasks.  They are appended at \
+the next poll after that; a Task past the 100 Techo keeps waiting arrives when it next changes on \
+another device")
+                     "c.org, techo-capture-file, is not enrolled as a Task file: set \
+techo-capture-file to a Task file, or C-u M-x techo-sync-enrol in the file it names and choose tasks"
+                     "the Task Milk, made on another device, is not appended to the capture file: \
+o.org holds a Task heading of its ID already, not synced yet, which that file's save takes"
+                     (concat "the Task Milk, made on another device, is not appended to the \
+capture file: o.org holds a heading or a line with its ID, " a ", that Techo does not sync, as a \
+Task forgotten here keeps it.  To have it here again, take that ID line out of o.org, or delete \
+the heading, and save: its next change on another device then appends it to the capture file")
+                     "the Task Milk, made on another device, is not appended to the capture file: a \
+promotion here is making it"
+                     "t.org, the capture file, is gone from disk: Tasks made on other devices are \
+appended once it is back"
+                     "it cannot be written into t.org: it is WONTDO on the server, and its file has \
+no keyword to show that: add CANCELLED, one of techo-wontdo-keywords, as a new done keyword after \
+the bar in its #+TODO: line; save the file with it, which reads its Tasks again, and the next poll \
+appends it"
+                     "its body holds a clock, a logbook, a logged note or a clocktable, which Techo \
+cannot write into an Org file as body; take it out on the device that wrote it, and its next \
+version is appended"
+                     "it is techo-capture-file: Tasks made on other devices are appended to it from \
+now on, and the 1 waiting at the next poll; older ones arrive when they next change on another \
+device"
+                     "Tasks made on other devices go to techo-capture-file, not here")))
+      (techo-sync--arrival-forget a)
+      (techo-sync-test-milk-arrives)
+      (let ((record (techo-sync-record a)))
+        (should (equal (list (techo-sync--arrived-words record)
+                             (techo-sync--arrival-dropped-words record 'target-missing)
+                             (techo-sync--arrival-dropped-words record 'target-differs)
+                             (techo-sync--intent-words
+                              (plist-put (copy-sequence record) :intent '(:arrival t :held "why"))))
+                       (list "t.org: Milk: made on another device, appended to the capture file"
+                             "t.org: Milk, a Task made on another device, is not in t.org, and \
+Techo had begun to append it: it may have been deleted, so it is not appended again.  It stays on \
+the server.  M-x techo-sync-forget in t.org, with point in none of its Tasks, stops syncing it; \
+its next change on another device then appends it"
+                             "t.org: Milk, a Task made on another device, is in t.org, but not as \
+Techo appended it: it was edited before Techo took it.  The file's next save takes it as it is, \
+and sends what of it differs from the server"
+                             "t.org: Milk, a Task made on another device, is not appended yet: \
+why")))))))
+
+(ert-deftest techo-sync-test-the-capture-file-s-enrolment-says-what-arrives ()
+  "Decision C5: the capture file enrolled says Tasks made elsewhere arrive.
+From now on; older ones when they change."
+  (techo-sync-test-session
+    (let ((techo-capture-file (expand-file-name "c.org")))
+      (techo-sync-test-write-file "c.org" "#+title: Capture\n")
+      (with-current-buffer (find-file-noselect "c.org")
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+          (techo-sync--enrol-tasks))
+        (kill-buffer))
+      (should (= 1 (techo-sync-test-told "Tasks made on other devices are appended to it from \
+now on"))))))
+
+(ert-deftest techo-sync-test-an-arrival-that-can-no-longer-go-in-is-retired ()
+  "An arrival never begun that can no longer go in is retired: nothing written.
+Its record and intent were committed, then a kill; meanwhile its ID
+came into t.org, a forgotten heading yanked back.  Recovery appends
+nothing, the record goes, and at the next poll the ID standing in
+t.org is said once: it is never appended."
+  (techo-sync-test-arriving
+    (techo-sync-test-arrival-killed 'techo-sync--arrival-commit 1 'after)
+    (let ((text (concat techo-sync-test-inbox "* Milk\n:PROPERTIES:\n:ID: " techo-sync-test-task-a
+                        "\n:END:\n")))
+      (techo-sync-test-write-file "t.org" text)
+      (setq techo-sync-log nil)
+      (techo-sync--recover-intents)
+      (should (equal (list (techo-sync-test-bytes "t.org") (techo-sync-record techo-sync-test-task-a)
+                           (plist-get (techo-sync-test-arrival-entry) :tried))
+                     (list text nil 1)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 0))
+      (should (equal (list (techo-sync-test-bytes "t.org") (techo-sync-field :arrivals)
+                           techo-sync-test-wire)
+                     (list text nil nil)))
+      (should (= 1 (techo-sync-test-told "is not appended to the capture file")))
+      (techo-sync-test-no-puts))))
+
+(ert-deftest techo-sync-test-an-arrival-held-then-trashed-elsewhere-never-arrives ()
+  "Held before its append, then trashed or purged elsewhere: never appended.
+Its record goes; the buffer's save and the next poll write nothing."
+  (dolist (how '(trash purge))
+    (techo-sync-test-arriving
+      (with-current-buffer (find-file-noselect "t.org")
+        (goto-char (point-max))
+        (insert "Later.\n"))
+      (techo-sync-test-milk-arrives)
+      (should (techo-sync--arriving-p (techo-sync-record techo-sync-test-task-a)))
+      (techo-sync-test-polled (if (eq how 'trash)
+                                  (techo-sync-test-arrival-item 2 techo-sync-test-task-a 2
+                                                                '(state . "trashed"))
+                                (techo-sync-test-item 2 techo-sync-test-task-a 2 "purge" :null)))
+      (should (equal (list how (techo-sync-record techo-sync-test-task-a)) (list how nil)))
+      (with-current-buffer (get-file-buffer "t.org") (save-buffer))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 2))
+      (should (equal (list how (techo-sync-test-bytes "t.org") techo-sync-test-wire)
+                     (list how (concat techo-sync-test-inbox "Later.\n") nil)))
+      (techo-sync-test-no-puts))))
+
+(ert-deftest techo-sync-test-an-arrival-after-a-last-task-with-no-newline-sends-nothing ()
+  "The capture file's last Task, its last line with no newline, gains one.
+Bread, synced and agreed, ends t.org with no newline: Milk, made
+elsewhere, is appended after a newline put there.  Bread reads the
+same, so nothing of it is sent, nor at the file's next save."
+  (techo-sync-test-arriving
+    (let ((bread (techo-sync-test-task techo-sync-test-task-b "Bread" :body "A loaf.\n")))
+      (techo-sync-test-save (concat techo-sync-test-inbox (string-remove-suffix "\n" bread))
+                            "t.org")
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread" nil
+                                                             "A loaf.\n")))
+      (techo-sync-test-milk-arrives)
+      (should (equal (techo-sync-test-bytes "t.org")
+                     (concat techo-sync-test-inbox bread
+                             (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                   :body "Two litres.\n"))))
+      (techo-sync-test-arrival-agreed)
+      (techo-sync-saved "t.org")
+      (techo-sync-push)
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-arrival-agreed techo-sync-test-task-b)
+      (techo-sync-test-no-puts-since-the-creates))))
+
+(defun techo-sync-test-no-puts-since-the-creates ()
+  "Check no PUT but a create, and no POST, was ever sent."
+  (should-not (seq-filter (lambda (r) (or (equal (plist-get r :method) "POST")
+                                          (and (equal (plist-get r :method) "PUT")
+                                               (not (techo-sync-test-header r "If-None-Match")))))
+                          techo-sync-test-sent)))
+
+;; The review of slice M3c8c: an enrolled file not read as text, a write failing.
+
+(defconst techo-sync-test-forgotten-milk
+  (concat "* TODO Milk\n:PROPERTIES:\n:ID: " techo-sync-test-task-a
+          "\n:TECHO_TAGS: []\n:END:\nTwo litres.\n")
+  "Milk's heading as a forget leaves it: its ID kept, no TECHO_KIND.")
+
+(defun techo-sync-test-o-org (case)
+  "Write o.org, an enrolled Task file holding Milk forgotten, as CASE has it.
+CASE `crlf': saved with CR LF line ends; `unreadable': no read
+permission; `mixed': its ID line alone ends in CR LF."
+  (techo-sync-test-task-file "o.org")
+  (techo-sync-test-write-file
+   "o.org" (pcase case
+             ('crlf (string-replace "\n" "\r\n" techo-sync-test-forgotten-milk))
+             ('mixed (string-replace (concat techo-sync-test-task-a "\n")
+                                     (concat techo-sync-test-task-a "\r\n")
+                                     techo-sync-test-forgotten-milk))
+             (_ techo-sync-test-forgotten-milk)))
+  (when (eq case 'unreadable) (set-file-modes "o.org" #o000)))
+
+(ert-deftest techo-sync-test-an-enrolled-file-not-read-as-text-holds-every-arrival ()
+  "An enrolled file there and not read as text holds every Task made elsewhere.
+It may hold a forgotten Task's ID: o.org saved with CR LF line ends, or
+with no read permission.  Milk waits, unread, nothing appended and no
+record made; the file is named once a session.  Read as text again:
+with no ID of Milk's, the next poll appends it; with it, never.  Its
+ID line alone ending in CR LF is read, the CR aside: it stands there,
+and is never appended."
+  (dolist (case '((crlf . clean) (crlf . kept) (unreadable . clean) (unreadable . kept) (mixed)))
+    (techo-sync-test-arriving
+      (techo-sync-test-o-org (car case))
+      (unwind-protect
+          (progn
+            (setq techo-sync-log nil)
+            (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk"))
+            (techo-sync--poll)
+            (techo-sync-test-reply (techo-sync-test-empty-page 1))
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-empty-page 1))
+            (should (equal (list case techo-sync-test-wire (techo-sync-test-bytes "t.org")
+                                 (techo-sync-record techo-sync-test-task-a)
+                                 (mapcar (lambda (e) (plist-get e :id))
+                                         (techo-sync-field :arrivals)))
+                           (list case nil techo-sync-test-inbox nil
+                                 (and (cdr case) (list techo-sync-test-task-a)))))
+            (should (equal (list case (techo-sync-test-told "o\\.org, an enrolled file, cannot be \
+read as text")
+                                 (techo-sync-test-told "is not appended to the capture file"))
+                           (list case (if (cdr case) 1 0) (if (cdr case) 0 1)))))
+        (set-file-modes "o.org" #o644))
+      (when (cdr case)
+        (techo-sync-test-write-file "o.org" (if (eq (cdr case) 'kept)
+                                                techo-sync-test-forgotten-milk
+                                              "* Notes\n"))
+        (techo-sync-poll)
+        (while techo-sync-test-wire
+          (techo-sync-test-reply
+           (if (string-search "/v1/changes" (plist-get (techo-sync-test-request) :url))
+               (techo-sync-test-empty-page 1)
+             (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk" "Two litres.\n"))))
+        (should (equal (list case (techo-sync-test-bytes "t.org") (techo-sync-field :arrivals))
+                       (list case (if (eq (cdr case) 'kept) techo-sync-test-inbox
+                                    (techo-sync-test-arrived))
+                             nil)))
+        (techo-sync-test-no-puts)))))
+
+(ert-deftest techo-sync-test-an-arrival-s-recovery-waits-for-an-enrolled-file-not-read-as-text ()
+  "Recovery appends nothing while an enrolled file cannot be read as text.
+Milk's record and intent were committed, then a kill; o.org, enrolled,
+is then saved with CR LF line ends.  Recovery holds the append, the
+intent kept; once o.org reads as text, holding no ID of Milk's, the
+next recovery appends it once."
+  (techo-sync-test-arriving
+    (techo-sync-test-arrival-killed 'techo-sync--arrival-commit 1 'after)
+    (techo-sync-test-task-file "o.org")
+    (techo-sync-test-write-file "o.org" "* Notes\r\nplain\r\n")
+    (techo-sync--recover-intents)
+    (let ((intent (plist-get (techo-sync-record techo-sync-test-task-a) :intent)))
+      (should (equal (list (techo-sync-test-bytes "t.org") (plist-get intent :arrival)
+                           (plist-get intent :started))
+                     (list techo-sync-test-inbox t nil)))
+      (should (string-search "o.org, an enrolled file, cannot be read as text"
+                             (plist-get intent :held))))
+    (techo-sync-test-write-file "o.org" "* Notes\nplain\n")
+    (techo-sync--recover-intents)
+    (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+    (techo-sync-test-arrival-agreed)
+    (techo-sync-test-no-puts)))
+
+(defmacro techo-sync-test-with-a-failing-temp-file (then &rest body)
+  "Run BODY with the worker's temporary file failing once, as a full disk does.
+THEN, a function or nil, is called first, as another program writing
+the capture file just then."
+  (declare (indent 1) (debug t))
+  `(let ((fail t))
+     (cl-letf* ((real (symbol-function 'make-temp-file))
+                ((symbol-function 'make-temp-file)
+                 (lambda (&rest args)
+                   (if (not fail) (apply real args)
+                     (setq fail nil)
+                     (when ,then (funcall ,then))
+                     (signal 'file-error '("Writing" "No space left on device"))))))
+       ,@body)))
+
+(ert-deftest techo-sync-test-an-arrival-s-failed-write-takes-its-marker-back ()
+  "A write failing after the marker, the file as it was read: the marker goes.
+The temporary file cannot be written (a full disk): t.org is read again
+and is the text the append was made from, so it was not replaced, and
+the next poll appends Milk once, never held as missing."
+  (techo-sync-test-arriving
+    (techo-sync-test-with-a-failing-temp-file nil
+      (techo-sync-test-milk-arrives))
+    (let ((intent (plist-get (techo-sync-record techo-sync-test-task-a) :intent)))
+      (should (equal (list (techo-sync-test-bytes "t.org") (plist-get intent :arrival)
+                           (plist-get intent :started))
+                     (list techo-sync-test-inbox t nil))))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))
+    (should-not (plist-get (techo-sync-record techo-sync-test-task-a) :missing))
+    (techo-sync-test-arrival-agreed)
+    (techo-sync-test-no-puts)))
+
+(ert-deftest techo-sync-test-an-arrival-s-failed-write-on-a-changed-file-keeps-its-marker ()
+  "A write failing after the marker, the file changed meanwhile: the marker stays.
+Another program writes t.org as the worker's write fails: t.org is not
+the text the append was made from, so whether it was replaced cannot be
+told.  The marker stays: Milk, not in t.org, is held missing and never
+appended, and nothing is sent."
+  (techo-sync-test-arriving
+    (let ((theirs (concat techo-sync-test-inbox "Theirs.\n")))
+      (techo-sync-test-with-a-failing-temp-file
+          (lambda () (techo-sync-test-write-file "t.org" theirs))
+        (techo-sync-test-milk-arrives))
+      (should (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :intent) :started))
+      (dotimes (_ 2)
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-empty-page 1)))
+      (let ((record (techo-sync-record techo-sync-test-task-a)))
+        (should (equal (list (techo-sync-test-bytes "t.org") (plist-get record :intent)
+                             (plist-get record :missing))
+                       (list theirs nil t))))
+      (techo-sync-test-no-puts))))
+
+(ert-deftest techo-sync-test-an-enrolled-file-gone-holds-no-arrival-one-unsearchable-does ()
+  "An enrolled file gone holds no ID; one that cannot be searched holds all.
+Gone from disk, it stops nothing: Milk arrives.  In a directory that
+cannot be searched, it is there and not read: Milk waits, nothing
+appended, till the directory can be searched again."
+  (dolist (case '(gone unsearchable))
+    (techo-sync-test-arriving
+      (make-directory "d")
+      (techo-sync-test-task-file "d/o.org")
+      (techo-sync-test-write-file "d/o.org" "* Notes\n")
+      (pcase case
+        ('gone (delete-file "d/o.org"))
+        ('unsearchable (set-file-modes "d" #o000)))
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk"))
+            (while techo-sync-test-wire
+              (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk"
+                                                                "Two litres.\n")))
+            (should (equal (list case (techo-sync-test-bytes "t.org")
+                                 (mapcar (lambda (e) (plist-get e :id))
+                                         (techo-sync-field :arrivals)))
+                           (list case (if (eq case 'gone) (techo-sync-test-arrived)
+                                        techo-sync-test-inbox)
+                                 (and (eq case 'unsearchable) (list techo-sync-test-task-a))))))
+        (set-file-modes "d" #o755))
+      (when (eq case 'unsearchable)
+        (techo-sync-poll)
+        (while techo-sync-test-wire
+          (techo-sync-test-reply
+           (if (string-search "/v1/changes" (plist-get (techo-sync-test-request) :url))
+               (techo-sync-test-empty-page 1)
+             (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk" "Two litres.\n"))))
+        (should (equal (techo-sync-test-bytes "t.org") (techo-sync-test-arrived)))))))
+
+;; The second review of slice M3c8c: recovery's append asks whether it stands here;
+;; a lost lock is never taken for a failed write.
+
+(ert-deftest techo-sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here ()
+  "Recovery's append asks first whether the Task's ID stands here.
+Standing here, it never goes.  Milk's record and intent were
+committed, then a kill.  Meanwhile o.org, enrolled, came to hold Milk
+forgotten: as text at once (CASE `text'), or with CR LF line ends
+first, which holds the append, then as text (CASE `crlf').  Recovery
+then appends nothing: t.org as it was, Milk's record and intent gone,
+nothing sent, Milk not waiting, said once."
+  (dolist (case '(text crlf))
+    (techo-sync-test-arriving
+      (techo-sync-test-arrival-killed 'techo-sync--arrival-commit 1 'after)
+      (setq techo-sync-log nil)
+      (techo-sync-test-o-org (if (eq case 'crlf) 'crlf nil))
+      (techo-sync--recover-intents)
+      (when (eq case 'crlf)
+        (should (equal (list case (techo-sync-test-bytes "t.org")
+                             (techo-sync--arriving-p (techo-sync-record techo-sync-test-task-a)))
+                       (list case techo-sync-test-inbox t)))
+        (techo-sync-test-write-file "o.org" techo-sync-test-forgotten-milk)
+        (techo-sync--recover-intents))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 0))
+      (should (equal (list case (techo-sync-test-bytes "t.org")
+                           (techo-sync-record techo-sync-test-task-a)
+                           (techo-sync-field :arrivals) techo-sync-test-wire)
+                     (list case techo-sync-test-inbox nil nil nil)))
+      (should (equal (list case (techo-sync-test-told "is not appended to the capture file"))
+                     (list case 1)))
+      (techo-sync-test-no-puts))))
+
+(defun techo-sync-test-lose-lock-at (function n)
+  "Lose the scope's lock at FUNCTION's Nth call, as its event's check would.
+Return the advice's name, for `advice-remove'."
+  (let ((count 0))
+    (advice-add function :before
+                (lambda (&rest _)
+                  (when (= (cl-incf count) n) (techo-sync--lock-lost)))
+                '((name . techo-sync-test-lose)))
+    'techo-sync-test-lose))
+
+(ert-deftest techo-sync-test-an-arrival-s-lost-lock-stops-the-session ()
+  "A lock lost at the arrival's marker, or at its acknowledgment, ends the session.
+It is never taken for a failed write: the store stays closed, nothing
+reopens it, and t.org holds what was written by then, nothing more:
+nothing at the marker, Milk at the acknowledgment."
+  (dolist (at '(techo-sync--arrival-marked techo-sync--arrival-acknowledged))
+    (techo-sync-test-arriving
+      (techo-sync-test-lose-lock-at at 1)
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk"))
+            (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk"
+                                                              "Two litres.\n")))
+        (advice-remove at 'techo-sync-test-lose))
+      (should (equal (list at (and techo-sync--store t) (techo-sync-test-bytes "t.org"))
+                     (list at nil (if (eq at 'techo-sync--arrival-marked) techo-sync-test-inbox
+                                    (techo-sync-test-arrived))))))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

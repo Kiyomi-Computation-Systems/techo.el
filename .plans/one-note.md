@@ -1098,8 +1098,8 @@ the settle.
   that say to add a new keyword after the bar in `#+TODO:`; the
   read is not kept as tried, and such a merge waits.
 - **Elsewhere:** a Task trashed or purged on another device stays
-  in place, held and listed. A Task made on another device is not
-  written here (M3c8c).
+  in place, held and listed. A Task made on another device is
+  appended to the capture file (M3c8c, below).
 - **Not fixed:** an edit on top of a write cut before its
   acknowledgment opens a prose review, as for a Note.
 - **Cost,** byte-compiled, one Task's write in a 500-Task file:
@@ -1331,6 +1331,64 @@ it is not one.
   holds recovery, where the probe reviews.
 - **For M3c8c:** `techo-sync--capture-append` (the capture file,
   its read, the text, the marker commit) is the guarded append.
+
+## A Task made on another device (M3c8c)
+
+A feed item for a live Org Task this device has no record of is
+appended at the end of `techo-capture-file` as a managed heading
+(the owner's C5). Any such Task, not only a new one: an older
+Task arrives when it next changes.
+
+- **Never when its ID is already here:** any `:ID:` or
+  `:TECHO_ID:` line, managed or not, in any enrolled file on
+  disk, or the Task of an open promotion. So a forgotten Task
+  does not come back as a second copy. Said once, with the way
+  to have it again: take the ID line out, or delete the heading,
+  and save; its next change elsewhere appends it. (Enrolling the
+  heading again would make a new Task.)
+- **An enrolled file that exists and cannot be read as text**
+  (CR LF, a coding, no permission) holds every arrival, and is
+  named once a session: its IDs are unknown. A file that is gone
+  holds no IDs.
+- **Only into an enrolled Task file.** Otherwise the Task waits
+  in the store's `:arrivals` (ID, revision, why; at most 100),
+  told once a session with a count. Each poll judges the list;
+  once the capture file can take them, each is read by one `GET`
+  before the page, in feed order. Past 100 this is said, and a
+  Task arrives at its next change. Tasks older than this
+  device's cursor wait for the bootstrap (M5a).
+- **The protocol:** the record and the intent (`:intent (:arrival
+  t …)`) in one commit before any write; the marker; the guarded
+  append (`techo-sync--capture-append`); the acknowledgment, which
+  agrees the bytes written. Nothing is sent.
+- **Recovery** (`techo-note-arrival-recover`) decides from the
+  file as it is. The heading there as written: acknowledged.
+  Absent before the marker: appended. **Absent after the marker:
+  never appended again;** the record is held `:missing`, and the
+  way out is forget, then its next change elsewhere. Edited or
+  twice: the intent is dropped, the record agreed on what was
+  written, and the next save sends what differs.
+- **The marker is taken back** when the write did not replace the
+  file: the buffer refused, the file changed underneath, or, after
+  any other error, the file read again is byte for byte the text
+  the append was made from.
+- **Held:** a buffer of the capture file with unsaved edits, a
+  newer auto-save, a block, a promotion open, another write
+  intent on the file, a body the file would read otherwise, a
+  status with no keyword to show it (C7).
+- **While it arrives** no save takes the heading and nothing
+  steps for it; a later item falls behind and is written after
+  the append. Trashed or purged before the append: dropped,
+  nothing appended. Archived Tasks arrive.
+- **Known:** an enrolled file away for a while (an unmounted
+  drive) reads as gone, so a Task forgotten in it can be appended
+  again; an ID standing only in an unsaved buffer does not count,
+  and the duplicate-ID rule then holds both copies; a refusal the
+  capture file caused is kept as tried until the Task changes
+  elsewhere.
+- **Cost:** per unknown Task, one read and one hash of each
+  enrolled file; ID lines are scanned again only when a file's
+  text changed. Not timed.
 
 ## Pre-checks
 

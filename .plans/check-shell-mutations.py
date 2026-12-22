@@ -1233,7 +1233,9 @@ MUTANTS = (
     (SYNC, 'behind-before-the-read-ends-the-page',
      '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node)\n                   nil)',
      '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node)\n                   t)'),
-    (SYNC, 'behind-read-does-not-go-on', '    (techo-sync--feed-go-on)))', '    nil))'),
+    # M3c8c: re-pointed; a Task made elsewhere is read, and goes on, as a Note is.
+    (SYNC, 'behind-read-does-not-go-on', '"")))))\n        (techo-sync--feed-go-on)))))',
+     '"")))))\n        nil))))'),
     # M3b3b round 2: re-pointed into the `let*' that also keeps the parent shown.
     (SYNC, 'behind-revision-not-the-highest',
      '(newest (max (or revision 0) (or (plist-get behind :revision) 0) (or tried 0)))',
@@ -1255,8 +1257,9 @@ MUTANTS = (
     # The review's mE: only a forgotten Note passed over, not one caught up since the judge.
     (SYNC, 'catch-up-reads-a-note-no-longer-behind', '        (when (techo-sync-catch-up-p record)\n          (let ((hold',
      '        (when record\n          (let ((hold'),
-    (SYNC, 'catch-up-dropped-by-a-kept-poll', '                :catch-up (plist-get techo-sync--feed :catch-up)))',
-     '                :catch-up nil))'),
+    # M3c8c: re-pointed; the Tasks made elsewhere to read are kept beside.
+    (SYNC, 'catch-up-dropped-by-a-kept-poll', '                :catch-up (plist-get techo-sync--feed :catch-up)\n',
+     '                :catch-up nil\n'),
     (SYNC, 'catch-up-read-without-its-generation',
      '          (setq techo-sync--feed (plist-put techo-sync--feed :generation generation))',
      '          (ignore generation)'),
@@ -1274,8 +1277,9 @@ MUTANTS = (
     (SYNC, 'behind-not-settled-by-a-step', '    (list (techo-sync-behind-settled record) (nreverse sends))))',
      '    (list record (nreverse sends))))'),
     # M3c4: re-pointed; both hand-offs carry the keys of one constant.
-    (SYNC, 'behind-not-carried-at-the-hand-off', "  '(:behind :gone :shape :context :conflict",
-     "  '(:gone :shape :context :conflict"),
+    # M3c8c: re-pointed; a write intent is carried too.
+    (SYNC, 'behind-not-carried-at-the-hand-off', "  '(:intent :behind :gone :shape :context :conflict",
+     "  '(:intent :gone :shape :context :conflict"),
     (SYNC, 'gone-not-kept', '      (techo-store-put-record techo-sync--store id (plist-put record :gone why))',
      '      (ignore id)'),
     (SYNC, 'gone-kept-without-the-lock',
@@ -1288,7 +1292,9 @@ MUTANTS = (
     (SYNC, 'deleted-node-stops-the-feed',
      '          ((null node)\n           (cons \'gone (format "its node was deleted on the server (%s)" op)))',
      '          ((null node)\n           (cons \'stop (format "its node was deleted on the server (%s)" op)))'),
-    (SYNC, 'read-404-not-gone', '         ((eql status 404)\n', '         ((eql status 4040)\n'),
+    # M3c8c: re-pointed; a Task made elsewhere read 404 never arrives.
+    (SYNC, 'read-404-not-gone', '         ((eql status 404)\n          (techo-sync--gone id',
+     '         ((eql status 4040)\n          (techo-sync--gone id'),
     (SYNC, 'link-not-passed-over', "          ((member op '(\"link\" \"unlink\"))\n", "          ((member op '(\"unlink\"))\n"),
     (SYNC, 'unlink-not-passed-over', "          ((member op '(\"link\" \"unlink\"))\n", "          ((member op '(\"link\"))\n"),
     # M2a1b: the feed's pure functions held to the incoming core's named specs (test/techo-feed-trace-test.el).
@@ -1397,12 +1403,18 @@ MUTANTS = (
     # an event checks the lock; a catch-up read goes only to a Note still to be read; and three guards the
     # review found unheld: no store open goes up out of the judge, a Note back is taken as not gone, and a
     # Note falls behind at its item's node's revision.
-    (SYNC, 'catch-up-unanswered-pauses', '          (if (or (eql status 401) (plist-get techo-sync--feed :page))',
-     '          (if t'),
+    # M3c8c: re-pointed; a Task made elsewhere is read as a Note is.
+    (SYNC, 'catch-up-unanswered-pauses',
+     '          (if (or (eql status 401) (plist-get techo-sync--feed :page))\n'
+     '              (techo-sync--feed-pause id record answer)',
+     '          (if t\n              (techo-sync--feed-pause id record answer)'),
     (SYNC, 'catch-up-unanswered-keeps-the-rest', '    (setq techo-sync--feed (plist-put techo-sync--feed :catch-up nil))\n',
      ''),
-    (SYNC, 'catch-up-401-not-a-pause', '(or (eql status 401) (plist-get techo-sync--feed :page))',
-     '(plist-get techo-sync--feed :page)'),
+    # M3c8c: re-pointed; a Task made elsewhere is read as a Note is.
+    (SYNC, 'catch-up-401-not-a-pause',
+     '(or (eql status 401) (plist-get techo-sync--feed :page))\n'
+     '              (techo-sync--feed-pause id record answer)',
+     '(plist-get techo-sync--feed :page)\n              (techo-sync--feed-pause id record answer)'),
     (SYNC, 'conflict-settled-without-the-lock',
      '          (unless techo-sync--in-event (techo-sync--check-lock))\n'
      '          (techo-store-put-record techo-sync--store (plist-get record :id)',
@@ -2426,8 +2438,11 @@ MUTANTS = (
      '    (ignore trash)'),
     (SYNC, 'move-ack-keeps-no-origin', '(plist-put :trash (and trash (list :from from)))',
      '(plist-put :trash nil)'),
-    (SYNC, 'move-intent-recovered-as-a-write', '            (if (plist-get (plist-get record :intent) :move)\n                (techo-sync--recover-move id record)',
-     '            (if nil\n                (techo-sync--recover-move id record)'),
+    # M3c8c: re-pointed; an arrival's intent is recovered by its own route too.
+    (SYNC, 'move-intent-recovered-as-a-write',
+     '            (cond ((plist-get (plist-get record :intent) :move)\n'
+     '                   (techo-sync--recover-move id record))',
+     '            (cond (nil\n                   (techo-sync--recover-move id record))'),
     # M2d1 round 2: re-pointed.
     (SYNC, 'move-recovery-keeps-the-second-name', '                                (progn (delete-file from) nil)',
      '                                (progn (ignore from) nil)'),
@@ -2576,8 +2591,10 @@ MUTANTS = (
     # acknowledgement, a failure decided at once); its recovery; the list's keys; enrolment of a trash file.
     (SYNC, 'missing-not-listed', "          ((not there)\n           (cons 'deleted",
      "          ((and nil (not there))\n           (cons 'deleted"),
-    (SYNC, 'missing-unavailable-as-deleted', "    (cond (away (cons 'unavailable away))",
-     "    (cond ((and nil away) (cons 'unavailable away))"),
+    # M3c8c: re-pointed; a Task arriving is listed by none.
+    (SYNC, 'missing-unavailable-as-deleted',
+     "          (away (cons 'unavailable away))\n          ((plist-get facts :held)",
+     "          ((and nil away) (cons 'unavailable away))\n          ((plist-get facts :held)"),
     (SYNC, 'missing-gone-not-listed', "          ((plist-get record :gone)\n           (cons 'gone (if there",
      "          ((and nil (plist-get record :gone))\n           (cons 'gone (if there"),
     (SYNC, 'missing-held-not-listed', "          ((plist-get facts :held) (cons 'held (plist-get facts :move)))",
@@ -2591,8 +2608,10 @@ MUTANTS = (
     # M3b5: re-pointed into techo-sync--trashed-row-p.
     (SYNC, 'missing-lists-untrashed-as-trashed', '       (not (plist-get record :untrashed))))\n\n(defun techo-sync--folder-in-trash-p',
      '       t))\n\n(defun techo-sync--folder-in-trash-p'),
-    (SYNC, 'missing-held-above-unavailable', "    (cond (away (cons 'unavailable away))\n          ((plist-get facts :held) (cons 'held (plist-get facts :move)))",
-     "    (cond ((plist-get facts :held) (cons 'held (plist-get facts :move)))\n          (away (cons 'unavailable away))"),
+    # M3c8c: re-pointed; a Task arriving is listed by none.
+    (SYNC, 'missing-held-above-unavailable',
+     "          (away (cons 'unavailable away))\n          ((plist-get facts :held) (cons 'held (plist-get facts :move)))",
+     "          ((plist-get facts :held) (cons 'held (plist-get facts :move)))\n          (away (cons 'unavailable away))"),
     (SYNC, 'missing-purged-above-held', "          ((plist-get facts :held) (cons 'held (plist-get facts :move)))\n          ((plist-get record :purged)\n",
      "          ((plist-get record :purged) (cons 'purged (plist-get facts :move)))\n          ((plist-get facts :held) (cons 'held (plist-get facts :move)))\n          ((plist-get record :purged)\n"),
     (SYNC, 'missing-trashed-above-purged', "          ((plist-get record :purged)\n           (cons 'purged (cond (lost",
@@ -3755,6 +3774,66 @@ MUTANTS = (
     (SYNC, 'promotion-made-as-the-task-reads-now',
      '     ((not (equal task (plist-get intent :value)))',
      '     ((and nil (not (equal task (plist-get intent :value))))'),
+    # Slice M3c8c: a Task made on another device, appended to the capture file.  Never a
+    # second copy of an ID an enrolled file holds, a forget's line among them.
+    (SYNC, 'arrival-appended-though-it-stands-here',
+     '        (dolist (id (plist-get found :ids))',
+     '        (dolist (id nil)'),
+    # Never appended again once its write began and it is gone: the person's deletion.
+    (NOTE, 'arrival-appended-again-after-the-marker',
+     "     ((plist-get intent :started) '(:step drop :reason target-missing))",
+     "     (nil '(:step drop :reason target-missing))"),
+    # Acknowledged by the Task's subtree, never the file: a sibling's bytes hold no Task.
+    (SYNC, 'arrival-acknowledged-by-the-file-s-hash',
+     "    (techo-sync--acknowledge id record intent text (techo-sync--arrival-hash text id))\n"
+     "    (techo-sync--log 'user",
+     "    (techo-sync--acknowledge id record intent text (techo-sync--node-hash nil text))\n"
+     "    (techo-sync--log 'user"),
+    # What is appended is agreed: the server's own text never goes back as the person's edit.
+    (SYNC, 'arrival-sent-back-as-the-person-s-edit',
+     "    (techo-sync--acknowledge id record intent text (techo-sync--arrival-hash text id))\n"
+     "    (techo-sync--log 'user",
+     "    (techo-sync--acknowledge id record intent text (techo-sync--arrival-hash text id))\n"
+     "    (techo-store-put-record techo-sync--store id (plist-put (techo-sync-record id) :agreed nil))\n"
+     "    (techo-sync--log 'user"),
+    # A capture buffer with unsaved edits is never written over.
+    (SYNC, 'arrival-appended-into-a-dirty-buffer',
+     '  (or (techo-sync--promote-write-problem capture (or (plist-get read :text) ""))\n'
+     '      (progn (funcall mark)',
+     '  (or nil\n      (progn (funcall mark)'),
+    # A Task in the server's trash never arrives, by its item or its read.
+    (SYNC, 'arrival-of-a-trashed-task',
+     '       (not (equal (plist-get node :state) "trashed"))))',
+     '       t))'),
+    (SYNC, 'arrival-held-then-trashed-appended',
+     "                                     (not (techo-sync--arrival-p node)))\n"
+     "                                '(unarrive))",
+     "                                     nil)\n"
+     "                                '(unarrive))"),
+    # M3c8c's review: an enrolled file not read as text may hold a forgotten Task's ID: it
+    # holds every arrival, never taken for a file holding none.
+    (SYNC, 'arrival-appended-past-an-unreadable-enrolled-file',
+     '              ((null text)\n               (list :unreadable',
+     '              ((null text)\n               (list :ids nil :was'),
+    # M3c8c's review: a failed write takes its marker back only when the file is the text
+    # the append was made from; changed, the marker stays, and it is never appended again.
+    (SYNC, 'arrival-marker-taken-back-though-the-file-changed',
+     '         (let ((same (techo-sync--same-text-p capture read)))',
+     '         (let ((same t))'),
+    # M3c8c's second review: recovery's append asks whether the ID stands here first;
+    # standing here, it never goes, a second copy.
+    (SYNC, 'arrival-recovered-though-it-stands-here',
+     '     (here (techo-sync--arrival-stands-here id intent here))',
+     '     ((and nil here) (techo-sync--arrival-stands-here id intent here))'),
+    # A lost lock during the append ends the session: never taken for a failed write.
+    (SYNC, 'arrival-append-swallows-a-lost-lock',
+     '        (techo-sync-not-open (signal (car problem) (cdr problem)))\n'
+     '        (techo-note-not-synced',
+     '        (techo-note-not-synced'),
+    # Only into an enrolled Task file: a poll asks nothing.
+    (SYNC, 'arrival-into-a-file-not-a-task-file',
+     '(file (and name (techo-sync--task-file-p name) name)))',
+     '(file name))'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

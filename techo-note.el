@@ -2763,6 +2763,82 @@ written, blank lines at their ends aside, as
                                          (plist-get intent :task)))
                                 found))))
 
+;;;; A Task made on another device (slice M3c8c)
+
+(defun techo-note-arrival-target (capture value &optional parent-title zone)
+  "Append the Task VALUE, made on another device, to CAPTURE, a Task file's text.
+Return (:text NEW :start AT :task SUBTREE :value TASK).  SUBTREE is a
+new Task heading at level 1, as `techo-note-heading-new' writes VALUE
+under CAPTURE's context, PARENT-TITLE and ZONE as that takes them: its
+keyword the status, its planning line the dates, its drawer its ID,
+kind, tags, content type and parent.  NEW is CAPTURE with SUBTREE at
+its end, from AT, as a promotion puts a Task there
+\(`techo-note--promote-target'); TASK what SUBTREE projects to there.
+CAPTURE nil is an empty file.  Or (:refused RULE :detail DETAIL), as
+those refuse it: a status no keyword of CAPTURE shows, a body holding
+local syntax or a line that sets how the file's nodes read, a title
+Org cannot hold; a CAPTURE with a drawer of its own,
+`not-a-task-file'; one with VALUE's ID on any property line,
+`id-taken'; SUBTREE not one Task reading as itself at CAPTURE's end,
+`unrepresentable' (`:file-setting', `:not-one-node', `:capture'); the
+Task that ended CAPTURE reading otherwise with it after (`:sibling').
+Pure."
+  (catch 'techo-note-refused
+    (let* ((capture (or capture ""))
+           (context (techo-note-file-context capture))
+           (new (techo-note-heading-new value 1 context parent-title zone)))
+      (when (plist-get new :refused) (throw 'techo-note-refused new))
+      (let* ((task (plist-get new :text))
+             (read (techo-note-heading-project task 0 (length task) context)))
+        (when (plist-get read :refused) (throw 'techo-note-refused read))
+        (let ((target (techo-note--promote-target capture task (plist-get read :value) context)))
+          (list :text (plist-get target :text) :start (plist-get target :start)
+                :task task :value (plist-get read :value)))))))
+
+(defun techo-note-arrival-recover (intent capture)
+  "Return what recovery of the arrival INTENT does next, CAPTURE its file's text.
+INTENT holds :task, the Task's subtree as it is appended, :value, what
+it projects to, its ID among it, and :started, the write-start marker,
+set just before the capture file's write.  CAPTURE nil: no file is at
+its name.  The Task is found by its ID among CAPTURE's managed
+headings, as a promotion's is (`techo-note-promote-recover'): one whose
+subtree, but for the blank lines that end it, is INTENT's :task is
+written, whatever else in CAPTURE changed.  Return:
+
+- (:step acknowledge): there, once, as written;
+- (:step append :text NEW): absent, the marker not set: NEW is CAPTURE
+  with it at its end (`techo-note--promote-target');
+- (:step hold): absent, the marker not set, and no file at the name:
+  never made by an append;
+- (:step retire :reason RULE :detail DETAIL): absent, the marker not
+  set, and it no longer goes in as it reads, by the append's refusal:
+  nothing was written;
+- (:step drop :reason RULE): `target-missing', absent once the marker
+  is set: it may be the person's deletion, and it is never appended
+  again; `target-twice' or `target-differs', there but not as written.
+
+Asked again of the same texts, it says the same.  Pure."
+  (let* ((value (plist-get intent :value))
+         (found (seq-filter (lambda (node) (equal (plist-get node :id) (plist-get value :id)))
+                            (techo-note-file-nodes (or capture "")))))
+    (cond
+     ((cdr found) '(:step drop :reason target-twice))
+     ;; Blank lines after it, another writer's, are no edit of it.
+     (found (if (equal (substring capture (plist-get (car found) :start)
+                                  (car (techo-note--subtree-ends capture
+                                                                 (plist-get (car found) :start))))
+                       (plist-get intent :task))
+                '(:step acknowledge)
+              '(:step drop :reason target-differs)))
+     ((plist-get intent :started) '(:step drop :reason target-missing))
+     ((null capture) '(:step hold))
+     (t (let ((appended (catch 'techo-note-refused
+                          (techo-note--promote-target capture (plist-get intent :task) value))))
+          (if (plist-get appended :refused)
+              (list :step 'retire :reason (plist-get appended :refused)
+                    :detail (plist-get appended :detail))
+            (list :step 'append :text (plist-get appended :text))))))))
+
 ;;;; The file's bytes
 
 (define-error 'techo-note-error "Techo Note file")
