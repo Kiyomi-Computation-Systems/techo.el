@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1404 tests.
+Baseline: `shell-ert` 1427 tests.
 
 ## Survivors
 
@@ -1531,7 +1531,7 @@ Baseline: `shell-ert` 1404 tests.
 | `link-held-back-sent-before-its-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again` (its recorded tests, run alone) |
 | `restored-file-asks-every-link-to-go` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-file-asks-to-unlink-nothing` (its recorded tests, run alone) |
 | `link-only-save-holds-the-next-feed-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
-| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-forgotten-node-sends-no-link` and 39 more |
+| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-forgotten-node-sends-no-link` and 50 more |
 | `forget-leaves-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-forgotten-node-sends-no-link` (its recorded tests, run alone) |
 | `hand-off-drops-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it`, `sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go` (its recorded tests, run alone) |
 | `hand-off-drops-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create` (its recorded tests, run alone) |

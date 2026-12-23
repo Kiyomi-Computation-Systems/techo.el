@@ -20,7 +20,7 @@ the store in memory, for the unit specs only (M1b3b).
 | `edges` | M3d5: `(source, type, target)`, `present`, and `seq`, the feed item or read that last set it. A removal keeps its row |
 | `heads` | M3d5: by node ID, the highest revision's head; `purged`, a tombstone; `read`, the seq of the last read of the node's whole links, which outranks every older item |
 | `fields` | the server's fields, by name: the cursor and `:seq`, `:account`, `:key-id`, the enrolled files, `:task-files` (those of them that are Task files, M3c4), `:trashed-above` (what was told of nodes under a trashed folder). A Task's record adds `:shape heading`, `:context` (the file's context it was last projected under) and the marks `:missing`, `:id-changed`, `:held-context` |
-| `records` | each Note's record, by node ID: base, agreement, frozen request, request ID, given-up IDs, tag acknowledgment, the hold, what is owed |
+| `records` | each Note's record, by node ID: base, agreement, frozen request, request ID, given-up IDs, tag acknowledgment, the hold, what is owed. An edge of `:edges` may carry `:ack-seq` and `:acked`, the links view's stamp, dropped at a start again (M3d6) |
 
 **A client that holds no mark has a sync due.** A new store has no sync
 record and reads as `(:synced nil :left nil :suspect :unshown :sends 0

@@ -5440,10 +5440,43 @@ known to hold has none of them.  Pure."
                                 (equal (plist-get edge :target) target)))
             (plist-get record :edges)))
 
-(defun techo-sync--edge-put (id edge)
+(defun techo-sync--ack-stamped-p (edge)
+  "Return non-nil when EDGE's `:ack' is the one an answer here stamped.
+An answer, a lookup or a read of links that changed it stamped it
+\(`techo-sync--edge-put'): `:ack-seq' the live feed's seq then, `:acked'
+that `:ack'.  A feed item that changed it since leaves the stamp
+standing for another `:ack': then it stamps nothing.  Pure."
+  (and (natnump (plist-get edge :ack-seq)) (plist-get edge :ack)
+       (eq (plist-get edge :acked) (plist-get edge :ack))))
+
+(defun techo-sync--edge-unstamped (edge)
+  "Return EDGE with no stamp: without `:ack-seq' and `:acked'.
+EDGE itself, `eq', when it has neither (`techo-sync--ack-stamped-p').
+Pure."
+  (if (or (plist-member edge :ack-seq) (plist-member edge :acked))
+      (cl-loop for (key value) on edge by #'cddr
+               unless (memq key '(:ack-seq :acked)) append (list key value))
+    edge))
+
+(defun techo-sync--edge-put (id edge &optional unstamped)
   "Keep EDGE as node ID's record of its edge, in place of the one there.
-In the event open."
-  (let ((record (techo-sync-record id)))
+In the event open.  When EDGE's `:ack' is not the kept edge's, an
+answer or a read of links having changed it, it is stamped (slice
+M3d6's review): `:ack-seq', the store's live `:seq' now, and `:acked',
+that `:ack' (`techo-sync--ack-stamped-p').  The links view trusts the
+store's row of the edge over its `:ack' only when the row is newer
+than that: an answer here is newer than every item the feed showed
+before it.  An `:ack' that does not change keeps the stamp it had.
+UNSTAMPED, for a lookup's: a changed `:ack' drops the stamp instead
+\(`techo-sync--edge-unstamped'), for a lookup says when nothing landed,
+the request perhaps long before the feed's seq now."
+  (let* ((record (techo-sync-record id))
+         (kept (techo-sync--edge-of record (plist-get edge :type) (plist-get edge :target)))
+         (edge (cond ((eq (plist-get kept :ack) (plist-get edge :ack)) edge)
+                     (unstamped (techo-sync--edge-unstamped edge))
+                     (t (thread-first (copy-sequence edge)
+                                      (plist-put :ack-seq (techo-store-field techo-sync--store :seq))
+                                      (plist-put :acked (plist-get edge :ack)))))))
     (techo-store-put-record
      techo-sync--store id
      (plist-put record :edges
@@ -5929,7 +5962,8 @@ or for an edge that holds that request back no more, is passed over."
                (after (techo-queue-edge-looked
                        edge (list :found (list (cons rid found))
                                   :mark-facts (techo-sync--note-mark-facts sync answer event)))))
-          (techo-sync--edge-put id (if (plist-get after :kept) after (plist-put after :sends 0)))
+          ;; Found says the request landed, not when: no stamp (slice M3d6's second review).
+          (techo-sync--edge-put id (if (plist-get after :kept) after (plist-put after :sends 0)) t)
           (techo-sync--log 'step "%s: its request %s, held back after a restore, %s"
                            (techo-sync--edge-name record edge) rid
                            (cond ((plist-get after :kept) "is looked up again")
@@ -14815,7 +14849,10 @@ In the event open, the cursor and its seq go, and each Note at rest
 is to be read again (`techo-sync--settle-due-p'): it gets `:settle'
 and loses `:behind', whose revision is no longer the server's to
 compare.  A mark of a node gone, or of a stop, stays till the Note's
-read decides it.  The store's links and heads are forgotten, and the
+read decides it.  Every edge of every record loses its stamp
+\(`techo-sync--edge-unstamped', slice M3d6's second review): its seq is
+of the copy forgotten, and the links view would trust it over the
+replay's rows.  The store's links and heads are forgotten, and the
 replay is owed again, from the account's first change up to the
 position `latest' gives (`techo-store-replay-from-start', slice
 M3d5): the guide's \"replace your copy with what you read\".  All in
@@ -14828,10 +14865,19 @@ the page (`techo-sync--feed-ask')."
   (techo-store-put-replay techo-sync--store (techo-store-replay-from-start nil))
   (setq techo-sync--replay nil)
   (dolist (id (techo-store-ids techo-sync--store))
-    (let ((record (techo-sync-record id)))
-      (when (techo-sync--settle-due-p record)
+    (let* ((record (techo-sync-record id))
+           (edges (plist-get record :edges))
+           (unstamped (mapcar #'techo-sync--edge-unstamped edges))
+           (settle (techo-sync--settle-due-p record)))
+      (when settle
         (when (plist-get record :behind) (setq record (plist-put record :behind nil)))
-        (techo-store-put-record techo-sync--store id (plist-put record :settle t)))))
+        (setq record (plist-put record :settle t)))
+      ;; A stamp's seq is the old copy's: none outranks the replay's rows
+      ;; (slice M3d6's second review).
+      (unless (cl-every #'eq edges unstamped)
+        (setq record (plist-put record :edges unstamped)))
+      (when (or settle (not (cl-every #'eq edges unstamped)))
+        (techo-store-put-record techo-sync--store id record))))
   (setq techo-sync--feed (and (plist-get techo-sync--feed :wanted) (list :wanted t)))
   (techo-sync--log 'user "the feed starts again (%s): each Note is read again before \
 the next page" why))
@@ -18438,6 +18484,469 @@ replay begun again since its page was asked keeps nothing of it."
         (techo-sync--log 'step "the replay applied %d items%s" (length items)
                          (if done (format ": done, up to item %s, where the live feed began" end)
                            (format ", up to item %s of %s" last end)))))))
+
+;;;; The links view (slice M3d6)
+
+;; `techo-links' shows the links of the node at point in a buffer of
+;; its own, and only shows them: it writes no file, changes no record
+;; and sends no request (decision D3 (a)).  Three parts:
+;;
+;; - Links out, by type.  The person's wish is on the node's record: its
+;;   edges (`:edges') and the sets its file listed at its last save
+;;   taken (`:links').  What the server holds is what the store's
+;;   `edges' say, trusted over an edge's `:ack', which the replay never
+;;   changes (slice M3d5); with no row of the edge there, its answer in
+;;   before the feed's item, its `:ack'.  A link the server holds that
+;;   the file does not list was made elsewhere, and one it listed that
+;;   the server no longer holds was removed elsewhere (D4).
+;; - Links in, from the store, each named by what the feed last said of
+;;   its node (`heads').
+;; - The nodes held here whose latest saved body, Org, holds an `id:'
+;;   link to the node (A9): no link on the server, worked out from the
+;;   records held.
+;;
+;; `techo-sync-links-rows' works the view out, pure, from the facts
+;; `techo-sync--links-facts' reads; the command only reads and draws.
+
+(defconst techo-sync-links-parse-most 100000
+  "The longest body, in characters, that Org's parser reads for the links view.
+A longer one is searched by a plain regexp for `id:' and the node's ID
+\(`techo-sync--body-links-to-p'), so a body held here never costs the
+view more than a parse of this many characters (slice M3d6's review).")
+
+(defun techo-sync--body-links-to-p (body id)
+  "Return non-nil when BODY, an Org body, has an Org `id:' link to node ID.
+The link's ID is read in any case, as Techo reads a node ID (the guide,
+\"Nodes\"), and a search after `::' is no part of it.  Org's own parser
+finds the links, with BODY under a heading and its drawer, as it is in
+a node, as `techo-body-links' does: one in a source block or a comment
+is none.  A BODY that does not hold ID at all is not parsed.  One
+longer than `techo-sync-links-parse-most' is not parsed either: `id:'
+and ID anywhere in it, not followed by more of an ID, is a link.  One
+Org's parser fails on, nested deeper than Emacs goes, holds none.
+Pure."
+  (let ((id (downcase id)))
+    (and (stringp body) (string-search id (downcase body))
+         (if (> (length body) techo-sync-links-parse-most)
+             (let ((case-fold-search t))
+               (and (string-match-p (concat "id:" (regexp-quote id) "\\(?:[^-0-9a-z]\\|\\'\\)")
+                                    body)
+                    t))
+           (condition-case nil
+               (with-temp-buffer
+                 (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+                 (insert "* Node\n:PROPERTIES:\n:END:\n" body)
+                 (and (org-element-map (org-element-parse-buffer) 'link
+                        (lambda (link)
+                          (and (equal (org-element-property :type link) "id")
+                               (equal (downcase (car (split-string (org-element-property :path link)
+                                                                   "::")))
+                                      id)))
+                        nil t)
+                      t))
+             (error nil))))))
+
+(defun techo-sync--link-out-held-p (edge server)
+  "Return non-nil when the server has EDGE's link, for the links view.
+SERVER is the store's row of it, (STATE . SEQ), STATE `present' or
+`absent' (a removal the feed showed) and SEQ the seq that set it, nil
+when not known; or nil for no row.  The row says, unless EDGE's `:ack'
+was stamped by an answer, a lookup or a read of links here
+\(`techo-sync--ack-stamped-p') at a seq the row's is not after: that
+answer is newer than the row, and its `:ack' says.  With no row, the
+`:ack' says, the answer in before the feed's item.  So a row the replay
+alone set after an `:ack' it never changes (slice M3d5) is the
+server's word, and one older than an answer here is not (slice M3d6's
+review).  Pure."
+  (let ((ack (plist-get edge :ack)))
+    (if (and server (or (not (techo-sync--ack-stamped-p edge)) (not (natnump (cdr server)))
+                        (> (cdr server) (plist-get edge :ack-seq))))
+        (eq (car server) 'present)
+      (eq ack 'present))))
+
+(defun techo-sync--link-out-state (edge listed server end purged)
+  "Return where a link out stands, for the links view: a state, or nil for none.
+EDGE is the node's edge record of it, or nil; LISTED non-nil when its
+file listed it at the last save taken (`:links'); SERVER the store's row
+of it, (STATE . SEQ), or nil for none; END the edge's end
+\(`techo-queue-edge-end'), nil for `done'; PURGED non-nil when its
+target is deleted on the server for good.  Whether the server holds it
+is `techo-sync--link-out-held-p''s.  The state: `purged', listed or
+wished for; `stalled', `out' or `read' (its source's links to read
+first); with the link wished for, `made' when the server holds it, else
+END's: `due', `held', `moot' or `waiting', and `removed' for an `:ack'
+the store's newer row says is stale; with its removal wished for and
+the server holding it, END's, and `elsewhere' for a stale `:ack'; with
+no wish, `made' or `elsewhere' (the file does not list it) when the
+server holds it, else, listed, `unasked' when a cancel dropped the
+wish, nothing of it known or its removal here answered last with no
+row newer, else
+`removed' (D4's \"removed elsewhere, still listed\").  Nil for a
+removal made and for a link neither listed nor held.  Pure."
+  (let ((want (plist-get edge :want))
+        (held (techo-sync--link-out-held-p edge server))
+        (end (if (consp end) (car end) (or end 'done))))
+    (cond ((and purged (or listed (eq want 'present))) 'purged)
+          (purged nil)
+          ((plist-get edge :stalled) 'stalled)
+          ((plist-get edge :out) 'out)
+          ((plist-get edge :read-due) 'read)
+          ((eq want 'present) (cond (held 'made) ((eq end 'done) 'removed) (t end)))
+          ((eq want 'absent) (cond ((not held) nil) ((eq end 'done) 'elsewhere) (t end)))
+          (held (if listed 'made 'elsewhere))
+          ((not listed) nil)
+          ;; Its removal here was the last word: a re-add since was cancelled.
+          ((and (techo-sync--ack-stamped-p edge) (eq (plist-get edge :ack) 'absent)
+                (not (and (natnump (cdr server)) (> (cdr server) (plist-get edge :ack-seq)))))
+           'unasked)
+          ((or server (plist-get edge :ack)) 'removed)
+          (t 'unasked))))
+
+(defun techo-sync--link-out-words (state row edge words)
+  "Return the links view's words for ROW, a link out in STATE.
+EDGE is its edge record, or nil; WORDS the edge's own words, or nil
+\(`techo-sync--edge-words'), said for a state they tell: `stalled',
+`held', `moot' or `waiting' on the target.  Else the view's own: what
+the server holds, what goes, and the way out.  The one place of the
+view's words for a link out.  Pure."
+  (let ((property (and (techo-sync--edge-type (plist-get row :type))
+                       (techo-sync--link-property (techo-sync--edge-type (plist-get row :type)))))
+        (removal (if (plist-get edge :out)
+                     (eq (plist-get (plist-get edge :out) :op) 'unlink)
+                   (eq (plist-get edge :want) 'absent))))
+    (or (and (memq state '(stalled held moot waiting)) words)
+        (pcase state
+          ('made "made")
+          ('elsewhere "made elsewhere: the file does not list it")
+          ('removed (format "removed elsewhere, still listed: the server does not hold it, and \
+nothing is sent for it.  Take it out of %s and save; or take it out, save, and put it back to \
+make it again" property))
+          ('unasked (format "not on the server, and not asked for: its request was cancelled.  \
+Take it out of %s, save, and put it back to ask again" property))
+          ('gone "not on the server: this node is deleted there, and no link of it is kept")
+          ('purged (format "%s is deleted on the server for good: no link to it is made.  Take \
+it out of %s and save" (plist-get row :name) property))
+          ('out (if removal "its removal is sent: its answer is awaited"
+                  "sent: its answer is awaited"))
+          ('read "the server's links of this node are read before anything more is sent for it")
+          ('due (if removal "its removal is to be sent" "to be sent"))
+          ('waiting "waits for this node's create to be answered")
+          ('held "held: not sent")
+          ('moot "not made: nothing more is sent for it")
+          ('stalled "got no answer")))))
+
+(defun techo-sync--links-name (id heads record)
+  "Return how the links view names node ID: (NAME . HERE).
+NAME is its title as the feed last showed it, among HEADS, ((ID . HEAD)
+...); else, RECORD being its record held here or nil, that record's
+name (`techo-sync--folder-name'); else ID.  HERE is the name of its
+file when it is held here, else nil.  Pure."
+  (let ((title (plist-get (cdr (assoc id heads)) :title))
+        (file (and record (or (plist-get (plist-get record :trash) :from)
+                              (plist-get record :file)))))
+    (cons (cond ((and (stringp title) (not (equal title ""))) title)
+                (record (techo-sync--folder-name record))
+                (t id))
+          (and file (file-name-nondirectory file)))))
+
+(defun techo-sync--links-before-p (a b)
+  "Return non-nil when the links view's row A comes before row B.
+By type, in the order of `techo-queue-edge-types', then a type Techo
+adds later by its name; then by name, then by ID.  Pure."
+  (let ((rank (lambda (row)
+                (let ((type (plist-get row :type)))
+                  (list (or (seq-position (mapcar #'symbol-name techo-queue-edge-types) type)
+                            (length techo-queue-edge-types))
+                        (or type "") (plist-get row :name) (plist-get row :id))))))
+    (let ((x (funcall rank a)) (y (funcall rank b)))
+      (cond ((/= (car x) (car y)) (< (car x) (car y)))
+            (t (string< (string-join (cdr x) "\0") (string-join (cdr y) "\0")))))))
+
+(defun techo-sync-links-text (id records)
+  "Return the IDs of the nodes among RECORDS whose text links to node ID.
+Each record, not node ID's own, whose latest saved body, its save's or
+else its base's, is Org (`techo-note-org-type-p') and holds an `id:'
+link to it (`techo-sync--body-links-to-p', A9); in RECORDS' order.
+Pure."
+  (cl-loop for other in records
+           for value = (or (plist-get other :save) (plist-get other :base))
+           unless (equal (plist-get other :id) id)
+           when (and (techo-note-org-type-p (techo-sync--file-type other value))
+                     (techo-sync--body-links-to-p (plist-get value :body) id))
+           collect (plist-get other :id)))
+
+(defun techo-sync-links-rows (record facts)
+  "Return the links view of RECORD's node, worked out from FACTS.
+A plist: (:id ID :name NAME :here FILE :partial P :deleted D :out ROWS
+:in ROWS :text ROWS).  FACTS, as `techo-sync--links-facts' reads them:
+`:server', the store's rows of the node's links out that the view
+judges, ((TYPE . TARGET) STATE . SEQ) ..., TYPE a string, STATE
+`present' or `absent' (a removal the feed showed), SEQ the seq that set
+it, nil when not read; `:in', the store's links into it,
+\((TYPE . SOURCE) ...); `:heads', what the feed last said of each node
+named, ((ID . HEAD) ...) as `techo-store-head' gives a head; `:records', every
+record held here; `:text', the IDs of those whose text links to it
+\(`techo-sync-links-text'); `:ends', ((TYPE . TARGET) END WORDS) for
+each edge of RECORD with a step to take or words to say
+\(`techo-sync--edge-open-p'), END its end (`techo-queue-edge-end'),
+WORDS its words (`techo-sync--edge-words'); `:partial', non-nil while
+a replay is owed, the store's links being partial.
+Each row is a plist (:id ID :name NAME :here FILE :held H), as
+`techo-sync--links-name' names its node, H non-nil when it is held
+here.  `:out': a link out, `:type' and `:state' too
+\(`techo-sync--link-out-state') and `:words'
+\(`techo-sync--link-out-words'), for every link wished for, listed or
+held by the server; `:in': a link into the node, its `:type' too;
+`:text': a node of `:text'.  D is non-nil when the node is deleted on
+the server, its own head purged or its record `:purged' or `:gone':
+then each link out is `gone', none made nor waiting.  Each part by type
+\(`techo-sync--links-before-p'), then by name.  Pure."
+  (let* ((id (plist-get record :id))
+         (heads (plist-get facts :heads))
+         (record-of (techo-sync--records-index (plist-get facts :records)))
+         (row (lambda (other &rest more)
+                (let ((name (techo-sync--links-name other heads (funcall record-of other))))
+                  (append (list :id other :name (car name) :here (cdr name)
+                                :held (and (funcall record-of other) t))
+                          more))))
+         (deleted (and (or (plist-get (cdr (assoc id heads)) :purged) (plist-get record :purged)
+                           (plist-get record :gone))
+                       t))
+         (edges (plist-get record :edges))
+         (key (lambda (edge) (cons (symbol-name (plist-get edge :type)) (plist-get edge :target))))
+         (listed (cl-loop for (property targets) on (plist-get record :links) by #'cddr
+                          append (mapcar (lambda (target)
+                                           (cons (substring (symbol-name property) 1) target))
+                                         targets)))
+         (server (plist-get facts :server))
+         (keys (delete-dups (append (mapcar key edges) listed
+                                    (cl-loop for (link state . _) in server
+                                             when (eq state 'present) collect link))))
+         (out (delq nil
+                    (mapcar
+                     (lambda (link)
+                       (let* ((edge (seq-find (lambda (edge) (equal (funcall key edge) link)) edges))
+                              (judged (cdr (assoc link (plist-get facts :ends))))
+                              (state (techo-sync--link-out-state
+                                      edge (member link listed) (cdr (assoc link server)) (car judged)
+                                      (plist-get (cdr (assoc (cdr link) heads)) :purged)))
+                              (state (if (and state deleted) 'gone state)))
+                         (when state
+                           (let ((it (funcall row (cdr link) :type (car link) :state state)))
+                             (append it (list :words (techo-sync--link-out-words
+                                                      state it edge (cadr judged))))))))
+                     keys)))
+         (in (mapcar (lambda (link) (funcall row (cdr link) :type (car link)))
+                     (plist-get facts :in)))
+         (text (mapcar row (plist-get facts :text)))
+         (self (techo-sync--links-name id heads record)))
+    (list :id id :name (car self) :here (cdr self) :partial (and (plist-get facts :partial) t)
+          :deleted deleted
+          :out (sort out #'techo-sync--links-before-p)
+          :in (sort in #'techo-sync--links-before-p)
+          :text (sort text #'techo-sync--links-before-p))))
+
+(defun techo-sync--links-facts (record)
+  "Return the facts the links view of RECORD's node is worked out from.
+As `techo-sync-links-rows' takes them: the store's links out of the
+node and into it, its row of each of RECORD's edges with the seq that
+set it, every record held here and those whose text links to the node,
+what the feed last said of each node a row names and of the node
+itself, each open edge's end and words, and whether a replay is owed.
+Reads the store, every record once: nothing is sent, written or kept."
+  (let* ((store (techo-sync--open))
+         (id (plist-get record :id))
+         (edges (plist-get record :edges))
+         (out (techo-store-links-out store id))
+         (in (techo-store-links-in store id))
+         (server (let ((rows (mapcar (lambda (link) (list link 'present)) out)))
+                   (dolist (edge edges rows)
+                     (let* ((link (cons (symbol-name (plist-get edge :type)) (plist-get edge :target)))
+                            (row (techo-store-edge store id (car link) (cdr link))))
+                       (when row
+                         (setf (alist-get link rows nil nil #'equal)
+                               (cons (if (car row) 'present 'absent) (cdr row))))))))
+         (open (seq-filter #'techo-sync--edge-open-p edges))
+         (context (and open (techo-sync--edge-context id open)))
+         (records (mapcar #'techo-sync-record (techo-store-ids store)))
+         (text (techo-sync-links-text id records))
+         (named (delete-dups
+                 (append (list id) (mapcar #'cdr out) (mapcar #'cdr in) text
+                         (mapcar (lambda (edge) (plist-get edge :target)) edges)
+                         (cl-loop for (_property targets) on (plist-get record :links) by #'cddr
+                                  append targets)))))
+    (list :server server :in in :records records :text text
+          :heads (delq nil (mapcar (lambda (each)
+                                     (let ((head (techo-store-head store each)))
+                                       (and head (cons each head))))
+                                   named))
+          :ends (mapcar (lambda (edge)
+                          (list (cons (symbol-name (plist-get edge :type)) (plist-get edge :target))
+                                (techo-queue-edge-end edge context)
+                                (techo-sync--edge-words record edge context)))
+                        open)
+          :partial (and (techo-store-replay store) t))))
+
+(defconst techo-links-buffer "*Techo links*"
+  "The name of the links view's buffer (`techo-links').")
+
+(defvar-local techo-links--node nil
+  "The ID of the node the links view's buffer shows.")
+
+(defvar-keymap techo-links-mode-map
+  :doc "Keys of the links view (`techo-links')."
+  :parent special-mode-map
+  "RET" #'techo-links-visit
+  "g" #'revert-buffer)
+
+(define-derived-mode techo-links-mode special-mode "Techo links"
+  "A node's links: out of it, into it, and from the text held here.
+Shown only: once a session is open, nothing is written or sent.
+\\<techo-links-mode-map>\\[techo-links-visit] visits the node a line names when it is
+held here; \\[revert-buffer] works the links out again."
+  (setq-local revert-buffer-function #'techo-links--revert))
+
+(defun techo-links--line (row text)
+  "Insert TEXT, a line of the links view, for ROW, and keep ROW on it."
+  (insert (propertize (concat text "\n") 'techo-links-row row)))
+
+(defun techo-links--label (row)
+  "Return how a line of the links view names ROW's node: its name and its file."
+  (let ((here (plist-get row :here)))
+    (if (and here (not (equal here (plist-get row :name))))
+        (format "%s (%s)" (plist-get row :name) here)
+      (plist-get row :name))))
+
+(defun techo-links--part (title rows format-row)
+  "Insert the part TITLE of the links view: each of ROWS by FORMAT-ROW."
+  (insert "\n" (propertize title 'face 'bold) "\n")
+  (if rows
+      (dolist (row rows) (techo-links--line row (funcall format-row row)))
+    (insert "  none\n")))
+
+(defun techo-links--draw (view)
+  "Draw VIEW, as `techo-sync-links-rows' gives it, in the current buffer.
+Nil VIEW: the node is synced here no more."
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (if (null view)
+        (insert "This node is no longer synced here: it has no links to show.\n")
+      (insert (format "Links of %s\n" (techo-links--label view)))
+      (when (plist-get view :deleted)
+        (insert "\nThis node is deleted on the server: no link to or from it is kept there.\n"))
+      (when (plist-get view :partial)
+        (insert "\nThe server's links are still being read from its first change: the links \
+shown may be incomplete or out of date.\n"))
+      (techo-links--part "Links out" (plist-get view :out)
+                         (lambda (row) (format "  %-9s %-30s %s" (plist-get row :type)
+                                               (techo-links--label row) (plist-get row :words))))
+      (techo-links--part "Links in" (plist-get view :in)
+                         (lambda (row) (format "  %-9s %s" (plist-get row :type)
+                                               (techo-links--label row))))
+      (techo-links--part "Linked from the text of" (plist-get view :text)
+                         (lambda (row) (concat "  " (techo-links--label row)))))
+    (goto-char (point-min))))
+
+(defun techo-links--view (id &optional record)
+  "Return the links view of node ID now, or nil when it is not synced here.
+RECORD is its record, when read already."
+  (let ((record (or record (techo-sync-record id))))
+    (and record (techo-sync-links-rows record (techo-sync--links-facts record)))))
+
+(defun techo-links--revert (&rest _)
+  "Work the links view out again, for its buffer's `revert-buffer'.
+Point stays on its line.  When no store opens the person is told why,
+and the lines stay."
+  (let ((line (line-number-at-pos)) (id techo-links--node))
+    (techo-sync--command (lambda () (techo-links--draw (techo-links--view id))))
+    (forward-line (1- line))))
+
+(defun techo-links--unsynced-name (file)
+  "Return how the links view names what is at point in FILE, not synced.
+In a Task file the Task at point, by its file and heading
+\(`techo-sync--task-at'); else FILE's name."
+  (let ((heading (and (techo-sync--task-file-p file)
+                      (plist-get (techo-sync--task-at file) :heading))))
+    (if heading
+        (format "%s: %s" (file-name-nondirectory file)
+                (save-excursion
+                  (save-restriction
+                    (widen)
+                    (goto-char (1+ (plist-get heading :start)))
+                    (org-get-heading t t t t))))
+      (file-name-nondirectory file))))
+
+;;;###autoload
+(defun techo-links (file &optional position show)
+  "Show the links of FILE's node: out of it, into it, and from text held here.
+Return the view, as `techo-sync-links-rows' gives it.  Shown only:
+once a session is open, nothing is written, kept or sent; worked out
+from the node's record, the store's links and heads, and the records
+held here (slice M3d6).  The first command of a session opens the
+store, which takes an earlier session's restart first, as any does.
+In a Task file the node is the Task at POSITION, point when
+interactive (`techo-sync--node-at').  Links out: each link FILE's
+node lists, wished for or the server holds, and where it stands; links
+in, from the server, as the feed showed them; and the Notes and Tasks
+held here whose latest saved Org body links to the node by its ID.
+While a replay is owed the buffer says the links shown may be
+incomplete or out of date; for a node deleted on the server, it says so.
+They go to the buffer `techo-links-buffer' (`techo-links-mode'):
+\\<techo-links-mode-map>\\[techo-links-visit] visits a node held here,
+\\[revert-buffer] works them out again.  A file not synced is said.
+SHOW, non-nil when called interactively: the buffer is shown.  When no
+store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
+                     (point) t))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let* ((record (techo-sync--node-at file))
+            (view (and record (techo-links--view (plist-get record :id) record))))
+       (if (null record)
+           (progn (techo-sync--log 'user "%s is not synced: it has no links to show"
+                                   (techo-links--unsynced-name file))
+                  nil)
+         (with-current-buffer (get-buffer-create techo-links-buffer)
+           (techo-links-mode)
+           (setq techo-links--node (plist-get record :id))
+           (techo-links--draw view))
+         (when show (pop-to-buffer techo-links-buffer))
+         view)))
+   position))
+
+(defun techo-links-visit ()
+  "Visit the node the links view's line at point names, when it is held here.
+Its file; a Task's, at its heading.  A node not held here, or whose
+file is not there, has nothing to visit: the person is told so."
+  (interactive)
+  (let ((row (or (get-text-property (line-beginning-position) 'techo-links-row)
+                 (user-error "Techo: no node on this line"))))
+    (techo-sync--command (lambda () (techo-links--visit row)))))
+
+(defun techo-links--visit (row)
+  "Visit ROW's node, a line of the links view, as `techo-links-visit' does."
+  (let* ((record (techo-sync-record (plist-get row :id)))
+         (file (plist-get record :file))
+         (name (plist-get row :name)))
+    (cond ((null record)
+           (techo-sync--log 'user "%s is not held here, so there is nothing to visit" name))
+          ((not (and file (techo-sync--there-p file)))
+           (techo-sync--log 'user "%s: %s is not there, so there is no file to visit" name
+                            (and file (abbreviate-file-name file))))
+          (t (find-file file)
+             (when (techo-sync--heading-p record)
+               (let ((found (techo-sync--heading-of
+                             record (techo-sync--file-nodes
+                                     (save-restriction
+                                       (widen)
+                                       (buffer-substring-no-properties (point-min) (point-max)))))))
+                 (if (plist-get found :refused)
+                     (techo-sync--log 'user "%s: its heading is not found once in %s" name
+                                      (file-name-nondirectory file))
+                   (let ((at (1+ (plist-get (plist-get found :node) :start))))
+                     (unless (<= (point-min) at (point-max)) (widen))
+                     (goto-char at)))))))))
 
 ;;;; The missing list and restore (slice M2d2)
 

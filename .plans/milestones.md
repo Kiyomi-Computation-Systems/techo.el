@@ -621,6 +621,8 @@ kind.
 - **M3d5, done 2026-12-23:** links from the feed kept in the store,
   filled by one replay; store schema 2. The done-when's "there to
   here" half runs.
+- **M3d6, done 2026-12-23:** `techo-links` shows links out, links
+  in and links from text.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 
