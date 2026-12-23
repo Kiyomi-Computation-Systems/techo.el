@@ -3950,10 +3950,11 @@ MUTANTS = (
      "                    #'techo-note--filter-substring)\n",
      "      (ignore 'filter-buffer-substring-function)\n"),
     # Only into an enrolled Task file: a poll asks nothing.
-    # M3d8: re-pointed; the code it mutates moved.
+    # M3d8: re-pointed; the code it mutates moved.  M3d8b: re-pointed; a Contact's kind is judged
+    # beside it.
     (SYNC, 'arrival-into-a-file-not-a-task-file',
-     '         (file (and name (techo-sync--task-file-p name) (not (techo-sync--contact-file-p name))\n                    name)))',
-     '         (file name))'),
+     '         (file (and name (techo-sync--task-file-p name)\n',
+     '         (file (and name\n'),
     # M3d3: the three link properties read into the value as sets, never written; a self-link refused.
     (NOTE, 'link-to-the-node-itself-taken',
      "      (when (member id set)\n        (techo-note--refuse 'links-invalid value))",
@@ -4269,6 +4270,30 @@ MUTANTS = (
     (SYNC, 'contact-in-a-task-file-made',
      '     ((techo-sync--misplaced-words truename (plist-get node :kind))\n',
      '     ((ignore truename node)\n'),
+    # M3d8b: Contacts made elsewhere arrive in the contacts file.  Shared with a Task's arrival, so
+    # held by M3c8c's mutants: never appended though its ID stands here
+    # (arrival-appended-though-it-stands-here, arrival-recovered-though-it-stands-here), nor again
+    # after the marker (arrival-appended-again-after-the-marker), the acknowledgment agreeing the
+    # bytes written (arrival-acknowledged-by-the-file-s-hash, arrival-sent-back-as-the-person-s-edit);
+    # a Task never into the contacts file (contact-file-takes-a-task-made-elsewhere, M3d8's).
+    (SYNC, 'contact-arrival-into-a-task-file',
+     '(if contact (techo-sync--contact-file-p name)', '(if contact t'),
+    (SYNC, 'contact-arrival-into-the-capture-file',
+     '(capture (and (not here) (not unreadable) (techo-sync--arrival-capture nil kind)))',
+     '(capture (and (not here) (not unreadable) (techo-sync--arrival-capture nil "task")))'),
+    (SYNC, 'contact-arrival-writes-props-it-cannot-hold',
+     "    (if held\n        (list :refused 'props-inexact :detail held)",
+     "    (if nil\n        (list :refused 'props-inexact :detail held)"),
+    # M3d8b's review: each kind bounded on its own, so Contacts waiting never push a Task out;
+    # and a read showing another node's ID is no arrival of the item's.
+    (SYNC, 'arrivals-bound-counted-over-both-kinds',
+     '          ((< (techo-sync--arrivals-of-kind kind) techo-sync--arrivals-bound)',
+     '          ((< (length arrivals) techo-sync--arrivals-bound)'),
+    (SYNC, 'arrival-read-of-another-node-appended',
+     '         ((not (and (equal (plist-get node :id) id) (techo-sync--arrival-p node)',
+     '         ((not (and t (techo-sync--arrival-p node)'),
+    (SYNC, 'arrival-record-without-props',
+     ':node node :mark mark :started nil', ':node (plist-put (copy-sequence node) :props nil) :mark mark :started nil'),
 
 )
 

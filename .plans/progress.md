@@ -139,7 +139,8 @@ close-out under **Close-outs**, newest first.
   in the shell. M3d5 (2026-12-23): edges from the feed and the
   replay. M3d6 (2026-12-23): `techo-links`. M3d7 (2026-12-23):
   Contact, pure. M3d8 (2026-12-23): Contact files in the shell.
-  **Next:** M3d8b, Contacts made elsewhere arrive.
+  M3d8b (2026-12-23): Contacts made elsewhere arrive. **Next:**
+  M3d9, the exit.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -271,6 +272,27 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d8b: Contacts made elsewhere arrive (2026-12-23)
+
+- **Delivers:** a Contact made on another device is appended to
+  `techo-contacts-file`, by the Task's arrival given a kind
+  ([one-note.md](one-note.md#contacts-made-elsewhere-m3d8b)).
+  The round trip makes one there, reads it here with members
+  this client never reads, and edits it back. The 0k kill trip
+  holds the arrival. No model, table or trace changed.
+- **Reviewed once. No text lost and no kind in the other's file; found that 100 waiting Contacts dropped a Task that had to wait (each kind now bounded on its own), an older unpinned guard on a read's ID, and a round-trip check loosened too far. Fixed; the fix read, not reviewed again.**
+- **Decided on the way** (told to the owner): one file named by
+  both options takes the kind it is enrolled for; each kind
+  waits 100 at most on its own; held props wait, unwritten.
+- **Known and left:** a node forgotten with its file comes back
+  at its next feed item (M3c8c's rule, seen in the round trip).
+- **The gate:** `make check-slice` 1027 s; the round trip 159 s
+  (693 checks); the two shorter kill trips 1010 s.
+- **Under the gate:** build 65 minutes, its gate runs in them;
+  fixes 18; review 16.
+- **Evidence:** 1,757 ERT tests; six new shell mutants, each
+  killed by name.
 
 ### M3 slice M3d8: Contact files in the shell (2026-12-23)
 

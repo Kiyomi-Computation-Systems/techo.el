@@ -1822,7 +1822,6 @@ created, replaced, merged and recovered as a Task is.
   Contact phase.
 - **Known:**
   - A server `-0` reads as `0`.
-  - Contacts made elsewhere do not arrive until M3d8b.
   - Promotion out of a Contact file says "Task file".
   - A stopped Contact released from `props-held` waits for its
     resume, and is told so.
@@ -1832,6 +1831,46 @@ created, replaced, merged and recovered as a Task is.
   twice; a whole number's form and size; that Techo's stored
   form is stable and means what was sent; that `props` is an
   object in every answer; that a revision copy holds the props.
+
+## Contacts made elsewhere (M3d8b)
+
+A feed item for a live Contact this device has no record of is
+appended at the end of `techo-contacts-file` (D8), by
+[the Task's arrival](#a-task-made-on-another-device-m3c8c): every
+rule there holds, with "Contact file" for "Task file".
+
+- **`techo-contacts-file`:** nil by default, and then Contacts
+  wait. It must be an enrolled Contact file. Where it and
+  `techo-capture-file` name one file, the kind the file is
+  enrolled for arrives and the other waits, with words.
+- **Kinds keep to their files.** The item's kind picks the file;
+  a read answering another kind, or another node, appends
+  nothing and leaves the list.
+- **The block holds the server's props whole,** in its form, on
+  one line. The record is a Contact's enrolled here and
+  acknowledged, with no `:props-ack`: the next save sends
+  nothing, a title edit no props, a block edit the props whole.
+- **Held props do not arrive** (`props-inexact`): judged at the
+  item and at the read, nothing written, tried at that revision;
+  a later version the client can hold arrives.
+- **Waiting:** an entry of `:arrivals` carries `:kind "contact"`;
+  one without is a Task's. Each kind waits 100 at most, on its
+  own, and is told once a session apart.
+- **The 0k kill trip** holds a Contact's arrival (118 points).
+- **Known:**
+  - A Contact or Task forgotten together with its file comes
+    back as a managed copy at its next feed item, one for a
+    change made before the forget too: its ID stands in no
+    enrolled file (M3c8c's rule). Nothing is sent; the old file
+    keeps a heading of the same ID.
+  - A Contact whose name Org reads as a keyword, a priority or
+    tags ("TODO Call", "Ada :work:") waits until renamed
+    elsewhere; the words give no way on.
+  - A waiting entry's why can be stale after an option changes.
+  - Contacts older than this device's cursor wait for M5a.
+- **The guide is silent** (sent to the owner): that a feed item's
+  node carries `props` whole. Safe either way: the read is
+  judged again.
 
 ## Pre-checks
 

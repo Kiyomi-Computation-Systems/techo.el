@@ -4221,6 +4221,119 @@ nothing sent"
            (not (techo-sync--contact-file-p file)))
       (techo-e2e-since mark))))
 
+;;;; Contacts made elsewhere (slice M3d8b)
+
+(defun techo-e2e-other-contact (title props)
+  "As the other device, make a Contact of TITLE and PROPS; return its ID."
+  (let* ((id (techo-sync-uuid (truncate (* 1000 (float-time)))))
+         (answer (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                  `((kind . "contact") (title . ,title) (body . "")
+                                    (content_type . "text/org") (props . ,props))
+                                  (list (cons "If-None-Match" "*")))))
+    (techo-e2e-check "the other device makes a Contact"
+      (eql (plist-get answer :status) 201)
+      answer)
+    id))
+
+(defun techo-e2e-contact-arrivals ()
+  "Check Contacts made on another device (M3d8b), appended to the contacts file.
+1. people.org, enrolled as a Contact file, is `techo-contacts-file',
+and `techo-capture-file' is not set.  The other device makes Ada, her
+props holding members this client never reads (a phone's features and
+label, her pronouns): a poll appends her to people.org, once, a
+Contact heading with no keyword, her block the props as the server
+holds them, agreed, no props acknowledgment; only reads are sent.
+The file then holds exactly three Contacts, each ID once: Ada; the
+limits phase's Contact, made there and waiting since; and Maya, whom
+the contacts phase forgot with her file before the feed showed the
+other device's last change of her.  2.  Her email changed here and
+saved: one PUT; the other device reads the edit, the members never
+read here intact.  Then each Contact the file
+took is forgotten, and the file: nothing is sent."
+  (let* ((techo-contacts-file (techo-e2e-write "people.org" "#+title: People\n"))
+         (techo-capture-file nil)
+         (title (concat "Ada Lovelace " techo-e2e-scripts))
+         (theirs '((emails (e1 (address . "ada@example.com")))
+                   (phones (p1 (number . "+1 555 0142") (features (mobile . t)) (label . "cell")))
+                   (speakToAs (pronouns (k1 (pronouns . "she/her"))))))
+         (mark nil) (ada nil))
+    (with-current-buffer (find-file-noselect techo-contacts-file)
+      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "contacts")))
+        (let ((current-prefix-arg '(4)))
+          (call-interactively #'techo-sync-enrol)))
+      (kill-buffer))
+    (techo-e2e-wait)
+    ;; 1. Made on the other device: appended once.
+    (setq ada (techo-e2e-other-contact title theirs))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-poll)
+    (let* ((subtree (techo-e2e-subtree techo-contacts-file ada))
+           (block (techo-e2e-contact-block techo-contacts-file ada))
+           (ids (techo-e2e-task-ids techo-contacts-file))
+           (titles (let ((bytes (techo-e2e-bytes techo-contacts-file)) (at 0) (found nil))
+                     (while (string-match "^\\* \\(.*\\)$" bytes at)
+                       (push (match-string 1 bytes) found)
+                       (setq at (match-end 0)))
+                     (sort found #'string<))))
+      (techo-e2e-check "contact arrivals: the other device's Contact is appended once, her block \
+its props whole, the members never read here among them, agreed; only reads sent"
+        (and (= 1 (cl-count ada ids :test #'equal))
+             (string-prefix-p (concat "* " title "\n:PROPERTIES:\n:ID: " ada "\n:TECHO_KIND: contact\n")
+                              subtree)
+             block
+             (techo-note--json-equal (json-parse-string block :object-type 'alist :null-object :null
+                                                        :false-object :false)
+                                     (alist-get 'props (techo-e2e-node ada)))
+             (techo-e2e-task-agreed-p techo-contacts-file ada)
+             (null (plist-get (techo-sync-record ada) :props-ack))
+             ;; No Contact waits, and the file holds exactly these, each ID
+             ;; once: Ada; the limits phase's Contact, titled Ada, waiting
+             ;; since; and Maya, the contacts phase's.  Maya comes back by
+             ;; M3c8c's rule: forgotten with her file, her ID stands in no
+             ;; enrolled file, and the other device's last change of her,
+             ;; made before the forget, reached this device's feed after it.
+             (cl-notany (lambda (entry) (equal (plist-get entry :kind) "contact"))
+                        (techo-sync-field :arrivals))
+             (equal ids (seq-uniq ids))
+             (equal titles (sort (list "Ada" title (concat "Maya L. Chen " techo-e2e-scripts))
+                                 #'string<))
+             (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark)))
+        (techo-e2e-bytes techo-contacts-file) titles (techo-e2e-since mark) (techo-sync-record ada)
+        (techo-sync-field :arrivals)))
+    ;; 2. Edited here: the other device reads it.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks techo-contacts-file (lambda () (search-forward "ada@example.com")
+                                              (replace-match "ada@home.example" t t)))
+    (let* ((node (techo-e2e-node ada)) (props (alist-get 'props node))
+           (phone (alist-get 'p1 (alist-get 'phones props))))
+      (techo-e2e-check "contact arrivals: her email changed here, one PUT; the other device reads \
+it, the members never read here intact"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'address (alist-get 'e1 (alist-get 'emails props))) "ada@home.example")
+             (equal (alist-get 'label phone) "cell")
+             (eq (alist-get 'mobile (alist-get 'features phone)) t)
+             (equal (alist-get 'pronouns (alist-get 'k1 (alist-get 'pronouns (alist-get 'speakToAs props))))
+                    "she/her")
+             (techo-e2e-task-agreed-p techo-contacts-file ada))
+        (techo-e2e-since mark) node))
+    ;; Forgotten, each Contact the file took and the file, so the later
+    ;; phases meet none: nothing is sent.
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect techo-contacts-file)
+      (dolist (id (techo-e2e-task-ids techo-contacts-file))
+        (goto-char (point-min))
+        (search-forward (concat ":ID: " id))
+        (techo-sync-forget techo-contacts-file nil (point)))
+      (save-buffer)
+      (goto-char (point-min))
+      (techo-sync-forget techo-contacts-file nil (point))
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "contact arrivals: each forgotten, and the file; nothing sent"
+      (and (null (techo-e2e-since mark)) (null (techo-sync-record ada))
+           (not (techo-sync--contact-file-p techo-contacts-file)))
+      (techo-e2e-since mark))))
+
 ;;;; Link steps in the shell (slice M3d4)
 
 (defun techo-e2e-links-of (id)
@@ -5412,6 +5525,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-promotion)
     (techo-e2e-arrivals)
     (techo-e2e-contacts)
+    (techo-e2e-contact-arrivals)
     (techo-e2e-links)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
@@ -5669,8 +5783,10 @@ After the Task file, kill.org relates to its Task, then no longer
 \(slice M3d4, `techo-e2e-kills-links').  Then a TODO promoted out of
 kpromo.org into kcapture.org (slice M3c8b, `techo-e2e-kills-promotion'),
 then a Task the other device makes, appended to karrive.org (slice
-M3c8c, `techo-e2e-kills-arrival'), which it then links to kill.org
-\(slice M3d5, `techo-e2e-kills-their-link').  The replay after the
+M3c8c, `techo-e2e-kills-arrival'), and a Contact, appended to
+kcarrive.org (slice M3d8b, `techo-e2e-kills-contact-arrival'); the
+other device then links its Task to kill.org (slice M3d5,
+`techo-e2e-kills-their-link').  The replay after the
 start again reads four items a page, so a kill lands between its
 pages (slice M3d5)."
   (setq techo-sync-replay-limit 4)
@@ -5706,6 +5822,8 @@ pages (slice M3d5)."
     (techo-e2e-kills-promotion)
     ;; Slice M3c8c: a Task made on the other device, appended to karrive.org.
     (techo-e2e-kills-arrival)
+    ;; Slice M3d8b: a Contact made on the other device, appended to kcarrive.org.
+    (techo-e2e-kills-contact-arrival)
     ;; Slice M3d5: the other device links its Task to kill.org, once: a link
     ;; the feed brings, then the replay after the start again.
     (techo-e2e-kills-their-link)
@@ -6001,6 +6119,107 @@ appends it."
     (techo-sync-poll)
     (techo-e2e-kills-wait)))
 
+(defun techo-e2e-kills-contact-arrive-file ()
+  "Return the path of the 0k trip's contacts file (slice M3d8b)."
+  (techo-e2e-file "kcarrive.org"))
+
+(defun techo-e2e-kills-contact-arrival-id ()
+  "Return the ID of the other device's Contact in the 0k trip (slice M3d8b).
+Made once for the trip, and kept in a file of its directory, as the
+Task's is (`techo-e2e-kills-arrival-id')."
+  (let ((file (expand-file-name "contact-arrival-id" (techo-e2e-getenv "DIR"))))
+    (unless (file-exists-p file)
+      (write-region (techo-sync-uuid (truncate (* 1000 (float-time)))) nil file nil 'silent))
+    (with-temp-buffer (insert-file-contents file) (buffer-string))))
+
+(defconst techo-e2e-kills-contact-arrival-title (concat "Kill contact arrival " techo-e2e-scripts)
+  "The title of the Contact the other device makes in the 0k trip (slice M3d8b).")
+
+(defconst techo-e2e-kills-contact-arrival-props
+  '((emails (e1 (address . "arrive@example.com")))
+    (phones (p1 (number . "+1 555 0197") (features (mobile . t)))))
+  "The props of the Contact the other device makes in the 0k trip (slice M3d8b).")
+
+(defun techo-e2e-kills-contact-arrival ()
+  "The 0k trip's Contact arrival (slice M3d8b), each step done again unless done.
+kcarrive.org, `techo-contacts-file', is enrolled as a Contact file; the
+other device makes a Contact, once; a poll appends it.  A kill between
+the write-start marker and the append leaves it missing, never
+appended again (C5): the person forgets it, outside its Contacts, and
+the other device changes it, whose item then appends it."
+  (let ((techo-contacts-file (techo-e2e-kills-contact-arrive-file))
+        (id (techo-e2e-kills-contact-arrival-id)))
+    (unless (file-exists-p techo-contacts-file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region "#+title: Kill contact arrivals\n" nil techo-contacts-file nil 'silent)))
+    (unless (techo-sync--contact-file-p techo-contacts-file)
+      (techo-e2e-kills-visit
+       (lambda ()
+         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "contacts")))
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'techo-sync-enrol))))
+       techo-contacts-file)
+      (techo-e2e-kills-wait))
+    (unless (equal (alist-get 'id (techo-e2e-node id)) id)
+      (let ((answer (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                     `((kind . "contact") (title . ,techo-e2e-kills-contact-arrival-title)
+                                       (body . "") (content_type . "text/org")
+                                       (props . ,techo-e2e-kills-contact-arrival-props))
+                                     (list (cons "If-None-Match" "*")))))
+        (techo-e2e-check "kills: the other device makes a Contact"
+          (eql (plist-get answer :status) 201)
+          answer)))
+    ;; Killed after the marker, before the append: held missing.  The
+    ;; person forgets it, and the other device's change of it appends it.
+    (let ((record (techo-sync-record id))
+          (forgot (expand-file-name "contact-arrival-forgotten" (techo-e2e-getenv "DIR"))))
+      (when (and (plist-get record :missing)
+                 (not (member id (techo-e2e-task-ids techo-contacts-file))))
+        (write-region "forgotten\n" nil forgot nil 'silent)
+        (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "all of them")))
+          (with-current-buffer (find-file-noselect techo-contacts-file)
+            (goto-char (point-min))
+            (techo-sync-forget techo-contacts-file nil (point))
+            (kill-buffer))))
+      (when (and (file-exists-p forgot) (eql (alist-get 'revision (techo-e2e-node id)) 1))
+        (techo-e2e-edit-contact id techo-e2e-kills-contact-arrival-title
+                                techo-e2e-kills-contact-arrival-props "A line.\n")))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-contact-arrival-end ()
+  "Check the end of the 0k trip's Contact arrival (slice M3d8b); return its ID.
+kcarrive.org holds the Contact the other device made, its heading
+once, its block the server's props, at rest on the server's revision,
+agreed; every change of it on the server is the other device's."
+  (let* ((file (techo-e2e-kills-contact-arrive-file)) (id (techo-e2e-kills-contact-arrival-id))
+         (record (techo-sync-record id)) (node (techo-e2e-node id))
+         (block (techo-e2e-contact-block file id))
+         (items (seq-filter (lambda (i) (equal (alist-get 'id i) id))
+                            (append (alist-get 'items (techo-http-json
+                                                       (techo-e2e-other
+                                                        "GET" "/v1/changes?limit=100")))
+                                    nil))))
+    (techo-e2e-check "kills: the Contact made on the other device is appended once, its props \
+whole, at rest, agreed"
+      (and (equal (techo-e2e-task-ids file) (list id))
+           (string-prefix-p (concat "* " techo-e2e-kills-contact-arrival-title "\n:PROPERTIES:\n:ID: "
+                                    id "\n:TECHO_KIND: contact\n")
+                            (techo-e2e-subtree file id))
+           block
+           (techo-note--json-equal (json-parse-string block :object-type 'alist :null-object :null
+                                                      :false-object :false)
+                                   (alist-get 'props node))
+           (eq (plist-get record :state) 'idle)
+           (null (plist-get record :intent)) (null (plist-get record :missing))
+           (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+           (techo-e2e-task-agreed-p file id))
+      (techo-e2e-bytes file) record node)
+    (techo-e2e-check "kills: no change of the Contact on the server is this device's"
+      (and items (cl-every (lambda (i) (eq (alist-get 'request i) :null)) items))
+      items)
+    id))
+
 (defun techo-e2e-kills-their-link ()
   "As the other device, link karrive.org's Task to kill.org, once (slice M3d5).
 Then a poll brings the link item.  The link survives to the trip's end,
@@ -6089,12 +6308,15 @@ the feed's end; and no write of this session met a 412."
          ;; Slice M3c8c: the Task the other device made.
          (arrived (techo-e2e-kills-arrival-end))
          ;; Slice M3d8: the Contact.
-         (contact (techo-e2e-kills-contact-end)))
+         (contact (techo-e2e-kills-contact-end))
+         ;; Slice M3d8b: the Contact the other device made.
+         (contact-arrived (techo-e2e-kills-contact-arrival-end)))
     ;; Slice M3d4: kill.org's link to its Task.
     (techo-e2e-kills-links-end id task-id items)
     (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
-                  (sort (append (list id task-id arrived contact) promoted) #'string<))
+                  (sort (append (list id task-id arrived contact contact-arrived) promoted)
+                        #'string<))
            (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
                                             (equal (alist-get 'id i) id)))
                            items))
