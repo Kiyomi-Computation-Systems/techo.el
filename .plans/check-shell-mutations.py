@@ -558,11 +558,11 @@ MUTANTS = (
     (SYNC, 'wait-due-as-before', '  (and (techo-sync--may-step-p record) (not (plist-get record :waiting))\n',
      '  (and (techo-sync--may-step-p record)\n'),
     (SYNC, 'wait-takes-no-turn-after-a-try',
-     '            (when (plist-get (techo-sync-record id) :waiting)\n'
+     '            (when (techo-sync--tried-again (techo-sync-record id))\n'
      '              (techo-sync--try-again id))\n'
      '            (unless techo-sync--out\n'
      '              (techo-sync--turn id)))',
-     '            (if (plist-get (techo-sync-record id) :waiting)\n'
+     '            (if (techo-sync--tried-again (techo-sync-record id))\n'
      '                (techo-sync--try-again id)\n'
      '              (techo-sync--turn id)))'),
     (SYNC, 'wait-owe-sends-at-once', '(plist-get record :stopped) (plist-get record :waiting)\n                (null techo-sync--key)',
@@ -1761,7 +1761,7 @@ MUTANTS = (
     # M3b4b: re-pointed; a review `parent' is resolved on its own path first.
     (SYNC, 'take-sends', '             (theirs (techo-sync--take-theirs file))\n', ''),
     (SYNC, 'take-keeps-the-review',
-     '                                  ((plist-get record :review) (techo-sync--review-ended record))\n', ''),
+     '                                   (review (techo-sync--review-ended taken))\n', ''),
     (SYNC, 'take-busy-by-its-own-command', '(techo-sync--busy-p own)', '(techo-sync--busy-p)'),
     (SYNC, 'take-intent-marked-synced', ':mark (or took (plist-get (techo-store-sync techo-sync--store)',
      ':mark (or nil (plist-get (techo-store-sync techo-sync--store)'),
@@ -3678,8 +3678,8 @@ MUTANTS = (
     ('techo-queue.el', 'promotion-note-sent-before-the-task-is-made',
      '          :dependency (plist-get record :dependency))))', '          :dependency nil)))'),
     (SYNC, 'promotion-wait-lost-at-the-hand-off',
-     ':review :settle :owed :in-flight :retry-at :promotion :dependency)',
-     ':review :settle :owed :in-flight :retry-at :promotion)'),
+     ':review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links)',
+     ':review :settle :owed :in-flight :retry-at :promotion :edges :links)'),
     # The intent is committed before any write, the marker before the capture file's.
     (SYNC, 'promotion-intent-committed-after-a-write',
      '      (techo-sync--promotion-commit (plist-get record :id)\n',
@@ -3952,41 +3952,111 @@ MUTANTS = (
      '    (let* ((want (techo-note--without-links (techo-note-normal value)))',
      '    (let* ((want (techo-note-normal value))'),
     (NOTE, 'techo-mentions-the-person-s', '"TECHO_PARENT" "TECHO_MENTIONS"\n', '"TECHO_PARENT"\n'),
-    # M3d3's guard: a node listing a link is refused wherever the core refused one before; M3d4
-    # lifts the guard, and these with it.
-    (SYNC, 'links-guard-open-at-the-seam-s-read',
-     '         (techo-sync--links-refusal\n          (pcase-exhaustive (techo-sync--node-shape record)',
-     '         (identity\n          (pcase-exhaustive (techo-sync--node-shape record)'),
-    (SYNC, 'links-guard-open-at-the-seam-s-write',
-     "    (or (and (not (plist-get injected :refused)) (techo-sync--links-in-node record text))",
-     '    (or nil'),
-    (SYNC, 'links-guard-reads-no-line',
-     """      (unless (member (match-string 1 text) '("" "[]")) (setq found t))""",
-     '      (ignore text)'),
-    (SYNC, 'links-guard-open-for-an-id-held',
-     '      (equal (plist-get (plist-get (techo-sync--links-refusal (techo-note-project text)) :value)',
-     '      (equal (plist-get (plist-get (techo-note-project text) :value)'),
-    (SYNC, 'links-guard-open-for-a-note-s-todo',
-     '          ((and (techo-sync--links-in-text-p note)\n                (techo-sync--link-listed',
-     '          ((and nil (techo-sync--links-in-text-p note)\n                (techo-sync--link-listed'),
-    (SYNC, 'links-guard-open-for-a-todo-s-own-links',
-     '          ((techo-sync--link-listed (plist-get cut :value))',
-     '          ((and nil (techo-sync--link-listed (plist-get cut :value)))'),
-    (SYNC, 'links-guard-open-at-a-promotion-s-recovery',
-     '    (if (and note (techo-sync--links-in-text-p note)',
-     '    (if (and nil note (techo-sync--links-in-text-p note)'),
-    (SYNC, 'links-guard-open-at-a-heading-s-enrolment',
-     "    (if listed (list :refused 'outside-slice :detail listed) enrolled)))",
-     '    (if nil nil enrolled)))'),
-    (SYNC, 'links-guard-open-at-a-new-id',
-     '    (if (and (plist-get new :text) (techo-sync--links-in-node record text))',
-     '    (if (and nil (plist-get new :text) (techo-sync--links-in-node record text))'),
-    # A3: a link set alone is no local edit, so no replace is sent for it.
+    # A3: a link set alone is no local edit, so no replace is sent for it (M3d4's mutant 6: a change to
+    # an edge property sends a replace).
     (SYNC, 'link-set-taken-as-an-edit',
      '              (equal (plist-get save :title) (plist-get agreed :title))\n              (equal (techo-sync--dates save)',
      '              (equal (plist-get save :title) (plist-get agreed :title))\n'
      '              (equal (plist-get save :related) (plist-get agreed :related))\n'
      '              (equal (techo-sync--dates save)'),
+    # M3d4: link steps in the shell, each killed by a named spec.
+    (SYNC, 'link-sent-before-its-commit',
+     '    (techo-sync--edge-put id (plist-put (copy-sequence edge) :sends\n                                        (1+ (or (plist-get edge :sends) 0))))\n    (techo-sync--send (techo-sync-link-request request)',
+     '    (techo-sync--send (techo-sync-link-request request)'),
+    (SYNC, 'link-sends-if-match', """    `(("Techo-Request-Id" . ,(plist-get request :rid)))""",
+     """    `(("If-Match" . "\\"1\\"") ("Techo-Request-Id" . ,(plist-get request :rid)))"""),
+    (SYNC, 'link-sent-again-under-a-new-id', "      ('send (techo-sync--edge-send id edge context))",
+     "      ('send (techo-sync--edge-send id (plist-put (copy-sequence edge) :out\n"
+     "                                                   (list :op (plist-get (plist-get edge :out) :op)\n"
+     "                                                         :rid (techo-sync-uuid)))\n"
+     "                                    context))"),
+    (SYNC, 'link-sent-with-no-mark', '    nil)\n   (plist-get request :mark)))', '    nil)\n   nil))'),
+    (SYNC, 'link-held-back-sent-before-its-lookup',
+     '          ;; And its link requests out are held back (slice M3d4, rule 5).\n          (techo-sync--links-restore-learned id))',
+     '          (ignore id))'),
+    (SYNC, 'restored-file-asks-every-link-to-go', '  (if (plist-get intent :restore)\n      (thread-first record',
+     '  (if nil\n      (thread-first record'),
+    (SYNC, 'link-only-save-holds-the-next-feed-write',
+     '              (let ((value (techo-note--without-links value)))', '              (let ((value value))'),
+    (SYNC, 'link-asked-of-a-source-not-given',
+     '              (cons id (append (mapcar (lambda (edge) (plist-get edge :target)) edges)',
+     '              (cons nil (append (mapcar (lambda (edge) (plist-get edge :target)) edges)'),
+    (SYNC, 'forget-leaves-the-edges',
+     '  (when record (techo-store-drop-record techo-sync--store (plist-get record :id)))',
+     '  (when record (techo-store-drop-record techo-sync--store (plist-get record :id))\n'
+     '    (when (plist-get record :edges)\n'
+     '      (techo-store-put-record techo-sync--store (plist-get record :id)\n'
+     '                              (list :id (plist-get record :id) :edges (plist-get record :edges)))))'),
+    (SYNC, 'hand-off-drops-the-edges', ':promotion :dependency :edges :links)',
+     ':promotion :dependency :links)'),
+    (SYNC, 'hand-off-drops-the-baseline', ':promotion :dependency :edges :links)',
+     ':promotion :dependency :edges)'),
+    (SYNC, 'held-save-moves-the-baseline',
+     '    (if (or (techo-sync-precheck-hold record) (equal before after))',
+     '    (if (equal before after)'),
+    (SYNC, 'link-intents-lost-at-enrolment',
+     '             (techo-sync--step id \'capture (list :value value))\n             ;; Every member of its link sets is new (slice M3d4, A5).\n             (techo-sync--links-saved id value)',
+     '             (techo-sync--step id \'capture (list :value value))'),
+    (SYNC, 'link-never-stalls',
+     '      ((and (or \'send \'look) (guard (>= (or (plist-get edge :sends) 0) techo-queue-attempt-budget)))',
+     '      ((and (or \'send \'look) (guard nil))'),
+    # M3d4's first review: two ways to get stuck, two link-intent gaps, four unpinned guards.
+    (SYNC, 'link-refused-sent-again-without-a-retry',
+     '                        (techo-queue-no-rule (techo-queue-edge-refused edge (cdr decoded)))',
+     '                        (techo-queue-no-rule edge)'),
+    (SYNC, 'answer-for-a-forgotten-note-makes-a-record',
+     "  (if (null (techo-sync-record id))\n      (techo-sync--log 'step \"%s: an answer to its %s",
+     "  (if nil\n      (techo-sync--log 'step \"%s: an answer to its %s"),
+    (SYNC, 'link-due-whatever-holds-the-note',
+     '    (and edges (techo-sync--may-step-p record)\n         (let* ((id (plist-get record :id))',
+     '    (and edges\n         (let* ((id (plist-get record :id))'),
+    (SYNC, 'stopped-save-takes-no-link',
+     '      ;; Its links with it: they go once it is resumed (slice M3d4).\n      (techo-sync--links-saved id value)\n',
+     ''),
+    (SYNC, 'heading-capture-takes-no-link',
+     "           (techo-sync--step id 'capture (list :value value))\n           ;; Every member of its link sets is new (slice M3d4, A5).\n           (techo-sync--links-saved id value)\n",
+     "           (techo-sync--step id 'capture (list :value value))\n"),
+    (SYNC, 'kept-review-takes-no-link',
+     "                       (techo-sync--links-saved (plist-get record :id) (plist-get resolved :save))\n",
+     ''),
+    (SYNC, 'taken-review-takes-no-link',
+     '         (taken (if (and review (not settled)) (techo-sync--links-taken record value) record)))',
+     '         (taken record))'),
+    (SYNC, 'parent-review-kept-takes-no-link',
+     "                                                            (list there (plist-get node :revision))\n"
+     "                                                          (plist-get (plist-get record :review)\n"
+     "                                                                     :taken))))))\n"
+     "        ;; The file as it stands is the latest save: its links too (slice\n"
+     "        ;; M3d4's first review).\n"
+     "        (techo-sync--links-saved id value)\n",
+     "                                                            (list there (plist-get node :revision))\n"
+     "                                                          (plist-get (plist-get record :review)\n"
+     "                                                                     :taken))))))\n"),
+    (SYNC, 'status-review-kept-takes-no-link',
+     "                                                                  (plist-get node :revision))\n"
+     "                                                          (plist-get (plist-get record :review)\n"
+     "                                                                     :taken))))))\n"
+     "        ;; The file as it stands is the latest save: its links too (slice\n"
+     "        ;; M3d4's first review).\n"
+     "        (techo-sync--links-saved id value)\n",
+     "                                                                  (plist-get node :revision))\n"
+     "                                                          (plist-get (plist-get record :review)\n"
+     "                                                                     :taken))))))\n"),
+    (SYNC, 'restore-keeps-unmet-link-wishes',
+     '                    (plist-put :links (techo-sync--link-sets value))\n'
+     "                    (plist-put :edges (mapcar #'techo-queue-edge-cancel\n"
+     '                                              (plist-get record :edges))))',
+     '                    (plist-put :links (techo-sync--link-sets value)))'),
+    # M3d4's second review: a restore waits for a link that goes by itself.
+    (SYNC, 'restore-hold-ignores-the-links', '          ((techo-sync--links-unsettled record)\n',
+     '          ((and nil (techo-sync--links-unsettled record))\n'),
+    (SYNC, 'held-review-save-takes-no-link',
+     '      (techo-store-put-record techo-sync--store id (techo-sync--review-save record value))\n'
+     '      (techo-sync--links-saved id value))',
+     '      (techo-store-put-record techo-sync--store id (techo-sync--review-save record value)))'),
+    (SYNC, 'link-answer-without-its-echo-taken',
+     '          ((or (plist-get answer :error) (techo-sync-failure answer)\n               (not (techo-sync--echo-p answer rid)))',
+     '          ((or (plist-get answer :error) (techo-sync-failure answer))'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

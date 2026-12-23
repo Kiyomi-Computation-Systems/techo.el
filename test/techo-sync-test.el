@@ -28153,7 +28153,8 @@ TITLE is the plumber's by default."
 (defun techo-sync-test-serve-nodes (&optional rounds)
   "Answer what is on the wire, up to ROUNDS times (12), as Techo would.
 A create of a node not made: 201 at revision 1; a PUT on a node's
-revision: 200 at the next; on another: 412; a page: empty."
+revision: 200 at the next; on another: 412; a page: empty; a link's
+PUT, 201, and its DELETE, 204 (slice M3d4)."
   (dotimes (_ (or rounds 12))
     (when techo-sync-test-wire
       (let* ((request (techo-sync-test-request))
@@ -28164,6 +28165,9 @@ revision: 200 at the next; on another: 412; a page: empty."
         (techo-sync-test-reply
          (cond
           ((string-search "/v1/changes" url) (techo-sync-test-empty-page (techo-sync-field :seq)))
+          ;; A link (slice M3d4): made, or removed.
+          ((string-search "/links/" url)
+           (techo-sync-test-echoed (if (equal (plist-get request :method) "PUT") 201 204) nil))
           ((not (equal (plist-get request :method) "PUT"))
            (ert-fail (list "unexpected request" (plist-get request :method) url)))
           ((and (null node) (techo-sync-test-header request "If-None-Match"))
@@ -31768,7 +31772,10 @@ second review)."
 revision 2, not Org: its body is now a source block Emacs keeps read-only\\.  Its Org text is \
 revision 1 on the server\\'")))
 
-;;;; Links the shell does not send yet (slice M3d3's guard; M3d4 lifts it)
+;;;; Links in the shell (slice M3d4)
+
+(defconst techo-sync-test-link-target "019ae000-0000-7000-8000-000000000007"
+  "A node a link names, held nowhere here.")
 
 (defconst techo-sync-test-link-lines
   '(":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000007\"]"
@@ -31784,197 +31791,926 @@ revision 1 on the server\\'")))
   "Return the property LINE, one of `techo-sync-test-link-lines', names."
   (substring line 1 (string-search ":" line 1)))
 
-(ert-deftest techo-sync-test-a-save-listing-a-link-sends-nothing ()
-  "A save whose node lists a link in any link property sends nothing.
-As before slice M3d3 for TECHO_RELATED and TECHO_BLOCKS: the core
-reads them since, the shell sends none till M3d4.  TECHO_MENTIONS
-listing a node, which synced before as a property of the person's, is
-held the same way.  For a Note sent and a new one; the person is told
-it was not sent, and why.  A property listing none syncs as before."
+(defun techo-sync-test-link-type (line)
+  "Return the link type LINE, one of `techo-sync-test-link-lines', lists."
+  (downcase (substring (techo-sync-test-link-property line) (length "TECHO_"))))
+
+(defun techo-sync-test-related (&optional text target)
+  "Return TEXT, the Note's by default, relating it to TARGET, the link target's."
+  (techo-sync-test-linked (format ":TECHO_RELATED: [\"%s\"]" (or target techo-sync-test-link-target))
+                          (or text (techo-sync-test-text))))
+
+(defun techo-sync-test-link-url (type target &optional source)
+  "Return the URL of SOURCE's link of TYPE to TARGET, SOURCE the Note by default."
+  (format "http://techo.test/v1/nodes/%s/links/%s/%s" (or source techo-sync-test-id) type target))
+
+(defun techo-sync-test-link-answer (status &optional code)
+  "Return a function answering a link's PUT or DELETE with STATUS, echoed.
+CODE, the error's code; a 200 or 201 has the link's object."
+  (lambda (request)
+    (techo-sync-test-answer status (cond (code `((code . ,code)))
+                                         ((memql status '(200 201))
+                                          `((type . "related") (created . 1))))
+                            (techo-sync-test-header request "Techo-Request-Id"))))
+
+(defun techo-sync-test-edge (&optional type target id)
+  "Return node ID's edge of TYPE, `related', to TARGET, the link target, or nil."
+  (techo-sync--edge-of (techo-sync-record (or id techo-sync-test-id)) (or type 'related)
+                       (or target techo-sync-test-link-target)))
+
+(defun techo-sync-test-related-out ()
+  "Save the Note, created, relating it to the link target; return the PUT out."
+  (techo-sync-test-created)
+  (techo-sync-test-save (techo-sync-test-related))
+  (let ((request (techo-sync-test-request)))
+    (should (equal (list (plist-get request :method) (plist-get request :url))
+                   (list "PUT" (techo-sync-test-link-url "related" techo-sync-test-link-target))))
+    request))
+
+(defun techo-sync-test-pantry ()
+  "Save o.org, the second Note, titled Pantry: its create is put on the wire."
+  (techo-sync-test-save (string-replace "#+title: Shopping" "#+title: Pantry"
+                                        (techo-sync-test-other-text))
+                        "o.org"))
+
+(defun techo-sync-test-lost-wire ()
+  "Lose what is on the wire, as a kill would, then take the store's restart."
+  (setq techo-sync-test-wire nil techo-sync--out nil)
+  (techo-sync--restarted)
+  (techo-sync-push))
+
+(ert-deftest techo-sync-test-a-save-listing-a-link-sends-it ()
+  "A save listing a link in any link property sends the link, and nothing else.
+For a Note sent, a link line added alone sends the link's PUT, no
+replace (A3).  For a new Note, the create goes first; the link once
+its 201 is in (A6: its own end must be made), from the upload record
+the hand-off made.  A property listing none sends nothing."
   (dolist (line techo-sync-test-link-lines)
-    (techo-sync-test-session
-      (techo-sync-test-created)
-      (let ((record (techo-sync-test-record)) (sent (length techo-sync-test-sent)))
-        (setq techo-sync-log nil)
-        (techo-sync-test-save (techo-sync-test-linked line (techo-sync-test-text "Groceries")))
-        (should (equal (list line (nthcdr sent techo-sync-test-sent) (techo-sync-test-record))
-                       (list line nil record)))
-        (techo-sync-test-told-once (concat "\\`n\\.org was not sent: outside-slice "
-                                           (techo-sync-test-link-property line)))))
-    (techo-sync-test-session
-      (techo-sync-test-save (techo-sync-test-linked line (techo-sync-test-text)))
-      (should (equal (list line techo-sync-test-sent (techo-sync-record techo-sync-test-id))
-                     (list line nil nil)))))
+    (let ((url (techo-sync-test-link-url (techo-sync-test-link-type line)
+                                         techo-sync-test-link-target)))
+      (techo-sync-test-session
+        (techo-sync-test-created)
+        (let ((sent (length techo-sync-test-sent)))
+          (techo-sync-test-save (techo-sync-test-linked line (techo-sync-test-text)))
+          (should (equal (list line (techo-sync-test-sent-since sent))
+                         (list line (list (list "PUT" url)))))))
+      (techo-sync-test-session
+        (techo-sync-test-save (techo-sync-test-linked line (techo-sync-test-text)))
+        (should (equal (list line (techo-sync-test-urls)) (list line (list (techo-sync-test-node-url)))))
+        (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+        (should (equal (list line (techo-sync-test-urls)) (list line (list url)))))))
   (techo-sync-test-session
     (techo-sync-test-created)
-    (techo-sync-test-save (techo-sync-test-linked ":TECHO_MENTIONS: []"
-                                                  (techo-sync-test-text "Groceries")))
-    (should (equal (alist-get 'title (techo-sync-test-body (techo-sync-test-request))) "Groceries"))))
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-save (techo-sync-test-linked ":TECHO_MENTIONS: []" (techo-sync-test-text)))
+      (should-not (techo-sync-test-sent-since sent)))))
 
-(ert-deftest techo-sync-test-a-head-at-rest-is-not-written-into-a-node-listing-a-link ()
-  "A newer revision is not written into a file whose node lists a link.
-As the core refused TECHO_RELATED and TECHO_BLOCKS before slice M3d3:
-the seam refuses the write as it refuses the node's projection, so the
-file keeps its bytes, nothing is sent, and the Note waits behind,
-saying why.  A save listing one is never agreed, so the node is at
-rest with it only when it was agreed before the upgrade, as a
-TECHO_MENTIONS synced till M3d3 as the person's own text was: here
-its agreement is made by hand."
+(ert-deftest techo-sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match ()
+  "A link's PUT names no revision: its request ID and the mark of the last sync.
+No `If-Match', which the guide refuses with a 400, and no body.  Its
+201 makes the edge present, and nothing more goes.  The save changed
+only a link line, so the Note agrees with its new bytes (item 10)."
+  (techo-sync-test-session
+    (let ((request (techo-sync-test-related-out)))
+      (should (equal (list (techo-sync-test-header request "If-Match") (plist-get request :body)
+                           (techo-sync-test-header request "Techo-Mark")
+                           (techo-sync-test-header request "Content-Type"))
+                     (list nil nil techo-sync-test-m0 nil)))
+      (should (string-match-p "\\`[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{12\\}\\'"
+                              (techo-sync-test-header request "Techo-Request-Id")))
+      (should (equal (techo-sync-test-header request "Techo-Request-Id")
+                     (plist-get (plist-get (techo-sync-test-edge) :out) :rid)))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :ack)
+                             (plist-get (techo-sync-test-edge) :out)
+                             (equal (plist-get record :hash) (plist-get record :agreed-hash)))
+                       '(nil present nil t)))))))
+
+(ert-deftest techo-sync-test-a-link-leaves-only-once-its-freeze-is-committed ()
+  "A link's request goes on the wire only after the commit that records it out.
+At the transport, no transaction is open, and the store holds the
+edge's frozen request under the ID the request carries."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let* ((seen nil)
+           (techo-http-transport
+            (lambda (request callback)
+              (when (string-search "/links/" (plist-get request :url))
+                (push (list (techo-store-in-transaction-p techo-sync--store)
+                            (plist-get (plist-get (techo-sync-test-edge) :out) :rid)
+                            (techo-sync-test-header request "Techo-Request-Id"))
+                      seen))
+              (techo-sync-test-transport request callback))))
+      (techo-sync-test-save (techo-sync-test-related))
+      (should (= (length seen) 1))
+      (should (equal (list (nth 0 (car seen)) (stringp (nth 2 (car seen))))
+                     '(nil t)))
+      (should (equal (nth 1 (car seen)) (nth 2 (car seen)))))))
+
+(ert-deftest techo-sync-test-a-link-sent-again-carries-its-own-id ()
+  "A link with no answer, or cut by a restart, goes again with the same request ID.
+No answer at all, an answer without the echo, and a restart with it on
+the wire: each copy the same PUT, its ID the first's.  Its 201 then
+settles it."
+  (techo-sync-test-session
+    (let* ((first (techo-sync-test-related-out))
+           (rid (techo-sync-test-header first "Techo-Request-Id")))
+      (techo-sync-test-reply '(:error timeout))
+      (techo-sync-test-reply (techo-sync-test-answer 200 '((type . "related"))))
+      (techo-sync-test-lost-wire)
+      (let ((links (seq-filter (lambda (request) (string-search "/links/" (plist-get request :url)))
+                               techo-sync-test-sent)))
+        (should (equal (mapcar (lambda (request) (techo-sync-test-header request "Techo-Request-Id"))
+                               links)
+                       (list rid rid rid rid))))
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id") rid))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :ack)
+                           (plist-get (techo-sync-test-edge) :rids))
+                     (list nil 'present (list rid)))))))
+
+(ert-deftest techo-sync-test-a-link-with-no-answer-stalls-then-goes-again-at-a-retry ()
+  "A link with no answer after its budget stalls, said; a retry sends it.
+Four copies, the same ID; the fifth is not sent, and the person is
+told why and the way on.  `techo-sync-retry' sends it again, its ID
+the same."
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-header (techo-sync-test-related-out) "Techo-Request-Id")))
+      (setq techo-sync-log nil)
+      (dotimes (_ (1- techo-queue-attempt-budget))
+        (techo-sync-test-reply '(:error timeout)))
+      (techo-sync-test-reply '(:error timeout))
+      (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :stalled))
+                     '(nil t)))
+      (should (techo-sync-test-logged "related link to .* got no answer after 4 requests"))
+      (should (string-match-p "got no answer" (techo-sync-behind "n.org")))
+      (techo-sync-retry "n.org")
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id") rid))))
+  ;; A removal stalled, its member put back meanwhile: named by its request
+  ;; out, the removal (slice M3d4's second review).
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (techo-sync-test-save (techo-sync-test-text))
+    (dotimes (_ techo-queue-attempt-budget)
+      (techo-sync-test-reply '(:error timeout)))
+    (techo-sync-test-save (techo-sync-test-related))
+    (should (string-match-p "\\`the removal of n\\.org's related link to .* got no answer"
+                            (techo-sync-behind "n.org")))))
+
+(ert-deftest techo-sync-test-a-member-taken-out-removes-its-link ()
+  "A member taken out of its line removes the link: `DELETE' on the same path.
+Its own request ID, the mark, no `If-Match'.  A 204 makes the edge
+absent; so does a 404, there being none.  A line put back makes it
+again, under a new ID."
+  (dolist (status '(204 404))
+    (techo-sync-test-session
+      (let ((made (techo-sync-test-header (techo-sync-test-related-out) "Techo-Request-Id")))
+        (techo-sync-test-reply (techo-sync-test-link-answer 201))
+        (techo-sync-test-save (techo-sync-test-text))
+        (let ((request (techo-sync-test-request)))
+          (should (equal (list (plist-get request :method) (plist-get request :url)
+                               (techo-sync-test-header request "If-Match")
+                               (techo-sync-test-header request "Techo-Mark"))
+                         (list "DELETE" (techo-sync-test-link-url "related" techo-sync-test-link-target)
+                               nil techo-sync-test-m0)))
+          (should-not (equal (techo-sync-test-header request "Techo-Request-Id") made)))
+        (techo-sync-test-reply (techo-sync-test-link-answer status (and (eql status 404) "not_found")))
+        (should (equal (list status techo-sync-test-wire (plist-get (techo-sync-test-edge) :ack))
+                       (list status nil 'absent)))
+        (techo-sync-test-save (techo-sync-test-related))
+        (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+        (should (= 3 (length (plist-get (techo-sync-test-edge) :rids))))))))
+
+(ert-deftest techo-sync-test-a-link-goes-after-the-node-s-own-step ()
+  "A save that changes a title and a link sends the replace first, then the link.
+The node's own work goes first; its links after (`techo-sync--turn')."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text "Errands")))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                             '((title . "Errands")))))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-link-url "related" techo-sync-test-link-target))))))
+
+(ert-deftest techo-sync-test-a-link-only-save-takes-the-next-feed-write ()
+  "After a save that changes only a link line, the feed's next version is written.
+Item 10: a link line is no content, so the save makes its bytes the
+agreed ones, and the server's new title goes into the file, the
+person's link line kept byte for byte.  The write changes no wish and
+no baseline."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (let ((edges (plist-get (techo-sync-test-record) :edges))
+          (links (plist-get (techo-sync-test-record) :links)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2)))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-id 2 '((title . "Errands")))))
+      (should (string-search (format ":TECHO_RELATED: [\"%s\"]\n" techo-sync-test-link-target)
+                             (techo-sync-test-bytes "n.org")))
+      (should (equal (plist-get (plist-get (techo-note-project (techo-sync-test-bytes "n.org")) :value)
+                                :title)
+                     "Errands"))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                           (plist-get (techo-sync-test-record) :behind)
+                           (plist-get (techo-sync-test-record) :edges)
+                           (plist-get (techo-sync-test-record) :links))
+                     (list 2 nil edges links)))
+      (should-not (techo-sync-test-puts)))))
+
+(ert-deftest techo-sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link ()
+  "A newer revision is written into a file whose node lists a link, the line kept.
+For each link property: the line stays byte for byte where it was,
+nothing is sent, and the link's wish and its baseline are as they were."
   (dolist (line techo-sync-test-link-lines)
     (techo-sync-test-session
       (techo-sync-test-created)
-      (let* ((text (techo-sync-test-linked line (techo-sync-test-text)))
-             (record (techo-sync-test-record))
-             (hash (techo-sync--node-hash record text)))
-        (let ((coding-system-for-write 'utf-8-unix))
-          (write-region text nil "n.org" nil 'silent))
-        (techo-store-put-record techo-sync--store techo-sync-test-id
-                                (thread-first (copy-sequence record)
-                                              (plist-put :hash hash)
-                                              (plist-put :agreed-hash hash)))
+      (techo-sync-test-save (techo-sync-test-linked line (techo-sync-test-text)))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (let ((record (techo-sync-test-record)))
         (techo-sync-poll)
         (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2)))
         (techo-sync-test-reply (techo-sync-test-answer
                                 200 (techo-sync-test-node techo-sync-test-id 2
                                                           '((title . "Errands")))))
-        (should (equal (list line (techo-sync-test-bytes "n.org") (techo-sync-test-puts))
-                       (list line text nil)))
-        (should (string-match-p (concat "outside-slice " (techo-sync-test-link-property line))
-                                (plist-get (plist-get (techo-sync-test-record) :behind) :why)))))))
+        (should (equal (list line (string-search (concat line "\n") (techo-sync-test-bytes "n.org"))
+                             (plist-get (plist-get (techo-note-project (techo-sync-test-bytes "n.org"))
+                                                   :value)
+                                        :title)
+                             techo-sync-test-wire
+                             (plist-get (techo-sync-test-record) :edges)
+                             (plist-get (techo-sync-test-record) :links))
+                       (list line (string-search (concat line "\n")
+                                                 (techo-sync-test-linked line (techo-sync-test-text)))
+                             "Errands" nil (plist-get record :edges) (plist-get record :links))))))))
 
-(ert-deftest techo-sync-test-a-file-listing-a-link-takes-no-write ()
-  "A file whose node lists a link takes no write, holds no ID and gives up no TODO.
-As before slice M3d3, for each link property: the seam refuses what is
-written into it, `outside-slice' naming the property; it holds its ID
-for no one; its TODO is not promoted, `not-a-note'; edited to list
-one, it reads as no Note a promotion's recovery cut
-\(`source-diverged'); and a heading listing one is not given a new ID
-at forget, `unrepresentable'.  The same file listing none takes each."
+(ert-deftest techo-sync-test-a-restored-file-asks-to-unlink-nothing ()
+  "A file restored from the server holds no link line, and asks for no unlink.
+Its link made, the file deleted here and restored: the server's version
+written alone is its baseline, so neither the write nor the next save,
+an edit of the title, asks for the link to go; its wish stands."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-save (techo-sync-test-related bytes))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201)))
+    (delete-file "n.org")
+    (should (techo-restore-local-copy "n.org"))
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 1)))
+    (should-not (string-search "TECHO_RELATED" (techo-sync-test-bytes "n.org")))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-record) :links)
+                         (plist-get (techo-sync-test-edge) :want))
+                   '(nil nil present)))
+    (techo-sync-test-save (string-replace "#+title: Shopping" "#+title: Errands"
+                                          (techo-sync-test-bytes "n.org")))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                             '((title . "Errands")))))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :want))
+                   '(nil present)))))
+
+(ert-deftest techo-sync-test-a-link-refused-for-the-trash-is-held-then-retried ()
+  "A link refused `409' `wrong_state' is held, said, and sent at a retry.
+Nothing more goes for it while its ends are as they were;
+`techo-sync-behind' says why.  `techo-sync-retry' sends it again
+under a new ID, and its 201 makes it present."
+  (techo-sync-test-session
+    (let ((first (techo-sync-test-header (techo-sync-test-related-out) "Techo-Request-Id")))
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-link-answer 409 "wrong_state"))
+      (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :phase))
+                     '(nil held)))
+      (should (techo-sync-test-logged "related link to .* was not made: the server refused it \
+(409 wrong_state)"))
+      (should (string-match-p "409 wrong_state" (techo-sync-behind "n.org")))
+      (techo-sync-push)
+      (should-not techo-sync-test-wire)
+      (techo-sync-retry "n.org")
+      (let ((request (techo-sync-test-request)))
+        (should (equal (plist-get request :url)
+                       (techo-sync-test-link-url "related" techo-sync-test-link-target)))
+        (should-not (equal (techo-sync-test-header request "Techo-Request-Id") first)))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :ack)
+                           (techo-sync-behind "n.org"))
+                     '(nil present nil))))))
+
+(ert-deftest techo-sync-test-a-link-to-no-node-is-moot-then-retried ()
+  "A link's `404' makes it moot, said with the way out; a retry sends it again.
+Nothing more goes for it till then."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (setq techo-sync-log nil)
+    (techo-sync-test-reply (techo-sync-test-link-answer 404 "not_found"))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :phase))
+                   '(nil moot)))
+    (should (techo-sync-test-logged "related link to .* cannot be made"))
+    (techo-sync-retry "n.org")
+    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))))
+
+(ert-deftest techo-sync-test-link-words ()
+  "The words of a link that does not go: waiting, held, moot, refused, cancelled.
+One spec holds each family's words."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    ;; Waiting: o.org's create is on the wire, not answered.
+    (techo-sync-test-pantry)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-related nil techo-sync-test-other-id))
+    (should (equal (techo-sync-test-logged "waits")
+                   "n.org's related link to Pantry waits: Pantry is not on the server yet; it goes \
+once Pantry's create is answered"))
+    (should (equal (techo-sync-behind "n.org")
+                   "n.org's related link to Pantry waits: Pantry is not on the server yet; it goes \
+once Pantry's create is answered"))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-other-node)))
+    ;; Held by the server.
+    (setq techo-sync-log nil)
+    (techo-sync-test-reply (techo-sync-test-link-answer 409 "wrong_state"))
+    (should (equal (techo-sync-test-logged "409")
+                   "n.org's related link to Pantry was not made: the server refused it (409 \
+wrong_state), for an end of it is in its trash; once that end is out of it, M-x techo-sync-retry \
+here sends it again"))
+    ;; Retried, then held here for the trash.
+    (let ((other (techo-sync-record techo-sync-test-other-id)))
+      (techo-store-put-record techo-sync--store techo-sync-test-other-id
+                              (plist-put other :base (plist-put (plist-get other :base)
+                                                                :state "trashed"))))
+    (setq techo-sync-log nil)
+    (techo-sync-retry "n.org")
+    (should (equal (techo-sync-test-logged "go again")
+                   "n.org: its links go again: related to Pantry"))
+    (should-not techo-sync-test-wire)
+    (should (equal (techo-sync-behind "n.org")
+                   "n.org's related link to Pantry is held: Pantry is in the server's trash, \
+where no link is made; it goes once Pantry is out of it"))
+    ;; Cancelled.
+    (setq techo-sync-log nil)
+    (techo-sync-cancel "n.org")
+    (should (equal (techo-sync-test-logged "cancelled")
+                   "n.org: its links not made or removed yet are cancelled (related to Pantry): \
+nothing more is sent for them, and its link properties are kept as written; a save that changes \
+a member asks again"))
+    (should-not (techo-sync-behind "n.org"))
+    ;; Moot: a target this account has no node of, in Pantry's place,
+    ;; whose removal goes first.
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-related))
+    (should (equal (plist-get (techo-sync-test-reply (techo-sync-test-link-answer 204)) :method)
+                   "DELETE"))
+    (techo-sync-test-reply (techo-sync-test-link-answer 404 "not_found"))
+    (should (equal (techo-sync-test-logged "cannot be made")
+                   (format "n.org's related link to %s cannot be made: %s is no node of this \
+account on the server, or is gone from it; nothing more is sent for it.  Take it out of \
+TECHO_RELATED and save; or M-x techo-sync-retry here sends it again"
+                           techo-sync-test-link-target techo-sync-test-link-target)))
+    ;; Refused, an answer no rule takes (slice M3d4's first review).
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-link-answer 400 "invalid_request"))
+    (should (equal (techo-sync-test-logged "was refused")
+                   (format "n.org's related link to %s was refused by the server (400 \
+invalid_request): nothing more is sent for it.  Take it out of TECHO_RELATED and save; or M-x \
+techo-sync-retry here sends it again" techo-sync-test-link-target)))
+    (should (string-search "was refused by the server" (techo-sync-behind "n.org")))
+    ;; Taken out, it asks for nothing more, and says nothing.
+    (techo-sync-test-save (techo-sync-test-text))
+    (should (equal (list techo-sync-test-wire (techo-sync-behind "n.org")) '(nil nil)))
+    ;; A removal refused (slice M3d4's second review): made, then taken out.
+    (techo-sync-test-save (techo-sync-test-related))
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (techo-sync-test-save (techo-sync-test-text))
+    (should (equal (plist-get (techo-sync-test-reply
+                               (techo-sync-test-link-answer 400 "invalid_request"))
+                              :method)
+                   "DELETE"))
+    (should (equal (techo-sync-test-logged "was refused")
+                   (format "the removal of n.org's related link to %s was refused by the server \
+\(400 invalid_request): the link stays on the server, and nothing more is sent for it.  M-x \
+techo-sync-retry here sends it again; or put it back in TECHO_RELATED and save"
+                           techo-sync-test-link-target)))
+    (should (string-search "the link stays on the server" (techo-sync-behind "n.org")))))
+
+(ert-deftest techo-sync-test-a-link-waits-for-its-target-s-create ()
+  "A link to a node held here whose create is not answered waits, then goes.
+Said at the save (A6: an end held here must be made); once the
+target's 201 is in, the link goes."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-pantry)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-related nil techo-sync-test-other-id))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+    (should (techo-sync-test-logged "related link to Pantry waits"))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-other-node)))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-link-url "related" techo-sync-test-other-id))))))
+
+(ert-deftest techo-sync-test-a-link-to-a-node-in-the-trash-here-is-held-not-sent ()
+  "A new link to a node in the server's trash here is held, not sent, and said.
+A link to be removed is not held for it.  A node purged here makes its
+link moot, nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-pantry)
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-other-node)))
+    (let ((other (techo-sync-record techo-sync-test-other-id)))
+      (techo-store-put-record techo-sync--store techo-sync-test-other-id
+                              (plist-put other :base (plist-put (plist-get other :base)
+                                                                :state "trashed"))))
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-related nil techo-sync-test-other-id))
+    (should (equal (list techo-sync-test-wire
+                         (techo-queue-edge-end (techo-sync-test-edge 'related techo-sync-test-other-id)
+                                               (techo-sync--edge-context
+                                                techo-sync-test-id
+                                                (plist-get (techo-sync-test-record) :edges))))
+                   '(nil held)))
+    (should (techo-sync-test-logged "is held: Pantry is in the server's trash"))
+    (let ((other (techo-sync-record techo-sync-test-other-id)))
+      (techo-store-put-record techo-sync--store techo-sync-test-other-id (plist-put other :purged t)))
+    (setq techo-sync-log nil)
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-test-edge 'related techo-sync-test-other-id) :phase))
+                   '(nil moot)))))
+
+(ert-deftest techo-sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again ()
+  "A link out when a restore is learnt is looked up first, then goes with its ID.
+Rule 5: its 201 showing another mark is set aside and a sync is due;
+the sync's read shows the restore.  The next request for the link is
+`GET /v1/requests/ID'; `unknown_request', and it goes again unchanged,
+its own ID with the new mark."
+  (techo-sync-test-session
+    (let* ((first (techo-sync-test-related-out))
+           (rid (techo-sync-test-header first "Techo-Request-Id")))
+      (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                     (techo-sync-test-link-answer 201)))
+      (should (plist-get (techo-sync-test-edge) :out))
+      (techo-sync-test-read-mark techo-sync-test-m1)
+      (should (plist-get (techo-sync-test-edge) :kept))
+      (techo-sync-poll)
+      (techo-sync-test-feed-starts-again
+       techo-sync-test-m1 (techo-sync-test-marked techo-sync-test-m1
+                                                  (techo-sync-test-answer
+                                                   200 (techo-sync-test-node techo-sync-test-id 1))))
+      (let ((links (seq-filter (lambda (request) (or (string-search "/links/" (plist-get request :url))
+                                                     (string-search "/requests/" (plist-get request :url))))
+                               (cdr (memq first techo-sync-test-sent)))))
+        (should (equal (mapcar (lambda (request) (plist-get request :url)) links)
+                       (list (concat "http://techo.test/v1/requests/" rid)))))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-answer 404 '((code . "unknown_request")))))
+      (let ((again (techo-sync-test-request)))
+        (should (equal (list (plist-get again :method) (techo-sync-test-header again "Techo-Request-Id")
+                             (techo-sync-test-header again "Techo-Mark"))
+                       (list "PUT" rid techo-sync-test-m1))))
+      (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                     (techo-sync-test-link-answer 201)))
+      (should (eq (plist-get (techo-sync-test-edge) :ack) 'present)))))
+
+(ert-deftest techo-sync-test-a-forgotten-node-sends-no-link ()
+  "A node forgotten while its link is out sends nothing more for it.
+The answer that comes is passed over: no record comes back, and no
+link goes.  A node forgotten with a link waiting for its target's
+create sends none once that create is answered."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-forget "n.org" t)
+    (techo-sync-test-reply '(:error timeout))
+    (techo-sync-push)
+    (should (equal (list (techo-sync-test-record) techo-sync-test-wire) '(nil nil))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-pantry)
+    (techo-sync-test-save (techo-sync-test-related nil techo-sync-test-other-id))
+    (techo-sync-forget "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-other-node)))
+    (techo-sync-push)
+    (should (equal (list (techo-sync-test-record) techo-sync-test-wire) '(nil nil)))))
+
+(ert-deftest techo-sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line ()
+  "A cancel drops a link wish not met with nothing out, the file untouched (A11).
+Refused for the server's trash, the link is cancelled: nothing is
+sent, the line stays, and a save that leaves the line as it was asks
+for nothing; one that takes the member out asks for its removal, and
+put back, it asks again.  A request out is not cancelled."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 409 "wrong_state"))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-cancel "n.org")
+      (should (equal (list (techo-sync-test-bytes "n.org") (plist-get (techo-sync-test-edge) :want)
+                           techo-sync-test-wire)
+                     (list bytes nil nil))))
+    (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text nil "* apples\n* pears\n")))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2)))
+    (should-not techo-sync-test-wire)
+    ;; Taken out, it asks for the link to go, which the server judges.
+    (techo-sync-test-save (techo-sync-test-text nil "* apples\n* pears\n"))
+    (should (equal (plist-get (techo-sync-test-request) :method) "DELETE"))
+    (techo-sync-test-reply (techo-sync-test-link-answer 404 "not_found"))
+    (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text nil "* apples\n* pears\n")))
+    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+    (techo-sync-cancel "n.org")
+    (should (plist-get (techo-sync-test-edge) :out))))
+
+(ert-deftest techo-sync-test-a-save-held-for-a-limit-takes-no-link ()
+  "A save held for a limit sends no link and moves no baseline.
+Its title past the server's limit, a link line added: nothing is sent
+and nothing is asked of the link.  The next save, within the limit and
+without the line, asks for no removal of a link never asked for; one
+with the line asks for it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text (make-string 1001 ?x))))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-record) :links)
+                         (plist-get (techo-sync-test-record) :edges))
+                   '(nil nil nil)))
+    (techo-sync-test-save (techo-sync-test-text "Errands"))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                             '((title . "Errands")))))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text "Errands")))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-link-url "related" techo-sync-test-link-target))))))
+
+(ert-deftest techo-sync-test-a-file-listing-a-link-takes-every-write ()
+  "A file whose node lists a link takes writes, holds its ID and gives up its TODO.
+Since slice M3d4, for each link property: the seam writes into it, the
+line kept; it holds its ID; its TODO is promoted; edited to list one,
+it reads as the Note a promotion's recovery cut; and a heading listing
+one is given a new ID at forget."
   (let* ((value (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* plums\n"
                       :content-type "text/org" :tags [] :props nil))
          (org (techo-sync-test-text nil "* TODO Call\n" "[]"))
          (start (string-search "* TODO" org))
          (task "019ae000-0000-7000-8000-0000000000aa"))
-    (should (plist-get (techo-sync--node-inject nil org value) :text))
-    (should-not (plist-get (techo-sync--promote-cut org start nil task) :refused))
     (dolist (line techo-sync-test-link-lines)
-      (let ((linked (techo-sync-test-linked line org))
-            (property (techo-sync-test-link-property line)))
-        (should (equal (list line (techo-sync--node-inject nil linked value))
-                       (list line (list :refused 'outside-slice :detail property))))
-        (should (equal (list line (techo-sync--promote-cut linked (string-search "* TODO" linked)
-                                                           nil task))
-                       (list line '(:refused not-a-note :detail outside-slice))))
-        (should (equal (list line (techo-sync--node-new-id nil linked task))
-                       (list line '(:refused unrepresentable :detail :changed))))
+      (let ((linked (techo-sync-test-linked line org)))
+        (should (string-search line (plist-get (techo-sync--node-inject nil linked value) :text)))
+        (should-not (plist-get (techo-sync--promote-cut linked (string-search "* TODO" linked)
+                                                        nil task)
+                               :refused))
+        (should (plist-get (techo-sync--node-new-id nil linked task) :text))
         (let ((intent (techo-sync--promote-intent (techo-sync--promote-cut org start nil task)
                                                   "/c.org"))
               (edited (string-replace "#+title: Shopping" "#+title: Other" org)))
-          (should (eq (plist-get (techo-sync--promote-decide intent edited nil) :step) 'write-target))
-          (should (equal (list line (techo-sync--promote-decide
-                                     intent (techo-sync-test-linked line edited) nil))
-                         (list line '(:step review :reason source-diverged :detail nil)))))
+          (should (eq (plist-get (techo-sync--promote-decide
+                                  intent (techo-sync-test-linked line edited) nil)
+                                 :step)
+                      'write-target)))
         (techo-sync-test-session
           (let ((coding-system-for-write 'utf-8-unix))
-            (write-region linked nil "l.org" nil 'silent)
-            (write-region org nil "o.org" nil 'silent))
-          (should (equal (list line (techo-sync--file-holds-p "o.org" techo-sync-test-id nil)
-                               (techo-sync--file-holds-p "l.org" techo-sync-test-id nil))
-                         (list line t nil))))))
-    (let* ((milk (techo-sync-test-task techo-sync-test-task-a "Milk"))
-           (record (list :id techo-sync-test-task-a :shape 'heading)))
-      (should (plist-get (techo-sync--node-new-id record (concat "#+TODO: TODO | DONE\n" milk)
-                                                  task)
-                         :text))
-      (should (equal (techo-sync--node-new-id record
-                                              (concat "#+TODO: TODO | DONE\n"
-                                                      (techo-sync-test-linked
-                                                       (car techo-sync-test-link-lines) milk))
-                                              task)
-                     '(:refused unrepresentable :detail :changed))))))
+            (write-region linked nil "l.org" nil 'silent))
+          (should (techo-sync--file-holds-p "l.org" techo-sync-test-id nil)))))
+    (let ((milk (techo-sync-test-task techo-sync-test-task-a "Milk"))
+          (record (list :id techo-sync-test-task-a :shape 'heading)))
+      (should (plist-get (techo-sync--node-new-id
+                          record (concat "#+TODO: TODO | DONE\n"
+                                         (techo-sync-test-linked (car techo-sync-test-link-lines)
+                                                                 milk))
+                          task)
+                         :text)))))
 
-(ert-deftest techo-sync-test-a-todo-listing-a-link-is-not-promoted ()
-  "A TODO whose own drawer lists a link is not promoted.
-As before slice M3d3: the promotion is refused, saying so, and
-neither the Note nor the capture file is written; no promotion is
-kept.  Its cut is refused as its projection is."
+(ert-deftest techo-sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go ()
+  "A TODO whose own drawer lists a link is promoted; its Task makes the link.
+The line was the person's in the Note, body text; in the Task it is
+its link property, every member new at its enrolment: after the
+Task's create, its link's PUT goes from the Task."
   (dolist (line techo-sync-test-link-lines)
     (let ((todo (concat "* TODO Call the plumber\n:PROPERTIES:\n" line "\n:END:\nAbout the sink.\n")))
-      (should (equal (techo-sync--promote-cut
-                      (techo-sync-test-text nil (techo-sync-test-plumber-body todo))
-                      (string-search "* TODO" (techo-sync-test-text nil (techo-sync-test-plumber-body todo)))
-                      nil "019ae000-0000-7000-8000-0000000000aa")
-                     (list :refused 'outside-slice :detail (techo-sync-test-link-property line))))
       (techo-sync-test-promoting
         (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-plumber-body todo)))
         (techo-sync-test-serve-nodes)
-        (let ((note (techo-sync-test-bytes "n.org")) (capture (techo-sync-test-bytes "t.org")))
-          (should (string-match-p "\\`Techo: the TODO was not promoted: "
-                                  (cadr (should-error (techo-sync-test-promote) :type 'user-error))))
-          (techo-sync-test-serve-nodes)
-          (should (equal (list line (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
-                               (plist-get (techo-sync-test-record) :promotion))
-                         (list line note capture nil))))))))
+        (techo-sync-test-promote)
+        (techo-sync-test-serve-nodes)
+        (should (equal (list line (seq-filter (lambda (url) (string-search "/links/" url))
+                                              (mapcar (lambda (request) (plist-get request :url))
+                                                      techo-sync-test-sent)))
+                       (list line (list (techo-sync-test-link-url (techo-sync-test-link-type line)
+                                                                  techo-sync-test-link-target
+                                                                  techo-sync-test-promoted)))))
+        (should (eq (plist-get (techo-sync-test-edge (intern (techo-sync-test-link-type line))
+                                                     techo-sync-test-link-target
+                                                     techo-sync-test-promoted)
+                               :ack)
+                    'present))))))
 
-(ert-deftest techo-sync-test-a-heading-listing-a-link-is-not-enrolled ()
-  "A heading whose drawer lists a link is not enrolled.
-As before slice M3d3: refused as its projection is, `outside-slice'
-naming the property, the buffer left as it was.  One whose drawer
-lists none is."
+(ert-deftest techo-sync-test-a-todo-refused-outside-the-slice-says-which-line ()
+  "A TODO refused `outside-slice' is told the line that refuses it.
+A TECHO_PARENT is the cut's own rule, and its words say so; a TECHO_ID
+line in the TODO's drawer, refused by the projection, is named as it
+is, never as a TECHO_PARENT (slice M3d4: before it, the guard's link
+lines were the other case)."
+  (let ((note (lambda (line)
+                (techo-sync-test-text nil (techo-sync-test-plumber-body
+                                           (concat "* TODO Call the plumber\n:PROPERTIES:\n" line
+                                                   "\n:END:\nAbout the sink.\n"))))))
+    (dolist (case '((":TECHO_ID: 019ae000-0000-7000-8000-0000000000ab" . "TECHO_ID")
+                    (":TECHO_PARENT: 019ae000-0000-7000-8000-0000000000ab" . "TECHO_PARENT")))
+      (let* ((text (funcall note (car case)))
+             (cut (techo-sync--promote-cut text (string-search "* TODO" text) nil
+                                           "019ae000-0000-7000-8000-0000000000aa"))
+             (words (techo-sync--not-promoted-words (plist-get cut :refused)
+                                                    (plist-get cut :detail))))
+        (should (equal (list (plist-get cut :refused) (plist-get cut :detail))
+                       (list 'outside-slice (cdr case))))
+        (should (string-search (cdr case) words))
+        (should (equal (cdr case) (if (string-search "TECHO_PARENT" words) "TECHO_PARENT"
+                                    "TECHO_ID")))))))
+
+(ert-deftest techo-sync-test-a-heading-listing-a-link-is-enrolled ()
+  "A heading whose drawer lists a link is enrolled; its link follows its create.
+For each link property its enrolment text is made; enrolled at point
+and saved, its create goes, then its link, from the Task."
   (let ((todo "* TODO Call the plumber\n:PROPERTIES:\n%s\n:END:\nAbout the sink.\n"))
     (dolist (line techo-sync-test-link-lines)
-      (should (equal (list line (techo-sync--heading-enrol-text
-                                 (concat "#+TODO: TODO | DONE\n" (format todo line)) 20))
-                     (list line (list :refused 'outside-slice
-                                      :detail (techo-sync-test-link-property line))))))
-    (should (plist-get (techo-sync--heading-enrol-text
-                        (concat "#+TODO: TODO | DONE\n" (format todo ":TECHO_RELATED: []")) 20)
-                       :text))
+      (should (plist-get (techo-sync--heading-enrol-text
+                          (concat "#+TODO: TODO | DONE\n" (format todo line)) 20)
+                         :text)))
     (techo-sync-test-session
       (techo-sync-test-task-file)
-      (let ((text (concat "#+TODO: TODO | DONE\n" (format todo (car techo-sync-test-link-lines)))))
-        (let ((coding-system-for-write 'utf-8-unix))
-          (write-region text nil "t.org" nil 'silent))
-        (techo-sync-test-at-task "Call the plumber"
-                                 (lambda (at)
-                                   (should (string-match-p
-                                            "cannot be a Task this build syncs: outside-slice"
-                                            (cadr (should-error (techo-sync-enrol nil at)
-                                                                :type 'user-error))))))
-        (should (equal (techo-sync-test-bytes "t.org") text))))))
+      (techo-sync-test-write-file "t.org" (concat "#+TODO: TODO | DONE\n"
+                                                  (format todo (car techo-sync-test-link-lines))))
+      (techo-sync-test-at-task "Call the plumber" (lambda (at) (techo-sync-enrol nil at)))
+      (let* ((create (techo-sync-test-request))
+             (id (car (last (split-string (plist-get create :url) "/")))))
+        (should (techo-sync-test-header create "If-None-Match"))
+        (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-task-node
+                                                            id 1 "Call the plumber" nil
+                                                            "About the sink.\n")))
+        (should (equal (techo-sync-test-urls)
+                       (list (techo-sync-test-link-url "related" techo-sync-test-link-target
+                                                       id))))))))
 
-(ert-deftest techo-sync-test-a-task-save-listing-a-link-sends-nothing ()
-  "A Task listing a link is not sent at its file's save; its sibling is.
-As before slice M3d3: the Task is refused, `outside-slice' naming the
-property, and said so; Bread, beside it, is sent."
+(ert-deftest techo-sync-test-a-task-save-listing-a-link-sends-it ()
+  "A Task listing a link sends it at its file's save; its sibling its replace.
+Milk's line added alone sends Milk's link and no replace of Milk;
+Bread, retitled beside it, sends its replace, the two in the store's
+order."
   (dolist (line techo-sync-test-link-lines)
     (techo-sync-test-session
       (techo-sync-test-tasks-created)
-      (setq techo-sync-log nil)
       (let ((sent (length techo-sync-test-sent)))
         (techo-sync-test-save
          (techo-sync-test-two-tasks
           (techo-sync-test-linked line (techo-sync-test-task techo-sync-test-task-a "Milk"
-                                                             :body "Three litres.\n"))
+                                                             :body "Two litres.\n"))
           (techo-sync-test-task techo-sync-test-task-b "Loaf"))
          "t.org")
-        (should (equal (list line (mapcar (lambda (request) (plist-get request :url))
-                                          (nthcdr sent techo-sync-test-sent)))
-                       (list line (list (concat "http://techo.test/v1/nodes/"
-                                                techo-sync-test-task-b)))))
-        (should (techo-sync-test-logged (concat "Milk was not sent: outside-slice "
-                                                (techo-sync-test-link-property line))))))))
+        (techo-sync-test-reply (techo-sync-test-link-answer 201))
+        (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-task-node
+                                                            techo-sync-test-task-b 2 "Loaf")))
+        (should (equal (list line (mapcar #'cadr (techo-sync-test-sent-since sent)))
+                       (list line (list (techo-sync-test-link-url (techo-sync-test-link-type line)
+                                                                  techo-sync-test-link-target
+                                                                  techo-sync-test-task-a)
+                                        (concat "http://techo.test/v1/nodes/"
+                                                techo-sync-test-task-b)))))))))
 
 (ert-deftest techo-sync-test-a-link-change-is-no-edit ()
   "A change of a link set alone is no local edit: it sends no replace (A3).
 `techo-sync-pending-p' compares what a write sends, which holds no
-link set; the shell sends links from slice M3d4."
+link set, and `techo-sync--same-save-p' takes two values that differ
+in their link sets alone for one save (item 10)."
   (let* ((agreed (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* apples\n"
                        :content-type "text/org" :tags [] :props nil))
          (save (append agreed (list :related '("019ae000-0000-7000-8000-000000000007")))))
     (should-not (techo-sync-pending-p (list :save save :agreed agreed)))
     (should (techo-sync-pending-p (list :save (plist-put (copy-sequence save) :title "Errands")
-                                        :agreed agreed)))))
+                                        :agreed agreed)))
+    (should (techo-sync--same-save-p save agreed))
+    (should-not (techo-sync--same-save-p (plist-put (copy-sequence save) :title "Errands") agreed))))
+
+;;;; Links: the first review's fixes (slice M3d4)
+
+(ert-deftest techo-sync-test-a-link-answer-no-rule-takes-rests-it-and-the-note-goes-on ()
+  "A link answered so no rule takes it rests moot; the Note is not stopped.
+A 400 `invalid_request' and a 409 `request_id_reused', each with the
+echo: the person is told, the Note's content edit syncs, and nothing
+more is sent for the link, at a push nor at that save, till a retry,
+which sends it under a new ID."
+  (dolist (answer '((400 . "invalid_request") (409 . "request_id_reused")))
+    (techo-sync-test-session
+      (let ((first (techo-sync-test-header (techo-sync-test-related-out) "Techo-Request-Id")))
+        (setq techo-sync-log nil)
+        (techo-sync-test-reply (techo-sync-test-link-answer (car answer) (cdr answer)))
+        (should (equal (list answer (plist-get (techo-sync-test-record) :stopped)
+                             (plist-get (techo-sync-test-edge) :out)
+                             (plist-get (techo-sync-test-edge) :phase) techo-sync-test-wire)
+                       (list answer nil nil 'moot nil)))
+        (should (techo-sync-test-logged (format "related link to .* was refused by the server \
+(%d %s)" (car answer) (cdr answer))))
+        (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text "Errands")))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                            techo-sync-test-id 2
+                                                            '((title . "Errands")))))
+        (techo-sync-push)
+        (should-not techo-sync-test-wire)
+        (techo-sync-retry "n.org")
+        (let ((again (techo-sync-test-request)))
+          (should (equal (plist-get again :url)
+                         (techo-sync-test-link-url "related" techo-sync-test-link-target)))
+          (should-not (equal (techo-sync-test-header again "Techo-Request-Id") first)))))))
+
+(ert-deftest techo-sync-test-a-create-s-answer-after-a-forget-makes-no-record ()
+  "A create's answer for a Note forgotten while it was out is passed over.
+Forgotten with a prefix argument (`techo-sync-forget', ANYWAY) while
+the create is on the wire, then its 201: no record is made for the
+Note, and enrolling the file again makes its record and queues its
+create."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-forget "n.org" t)
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+    (should-not (techo-sync-test-record))
+    (should (techo-sync-test-logged "no longer synced, passed over"))
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect (with-current-buffer buffer (techo-sync-enrol))
+        (kill-buffer buffer)))
+    (should (equal (list (plist-get (techo-sync-test-record) :machine) (techo-sync-test-urls))
+                   (list 'create (list (techo-sync-test-node-url)))))))
+
+(ert-deftest techo-sync-test-a-stopped-or-reviewed-note-sends-no-link ()
+  "A Note stopped, or in review, sends no link it lists; resumed, it goes.
+Its links wait for the Note as its other work does
+\(`techo-sync--may-step-p'): a link line saved while it is stopped is
+taken with the save, and goes at the resume; one saved in a review goes
+once the review is resolved."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :stopped "a stop"))
+    (techo-sync-test-save (techo-sync-test-related))
+    (should-not techo-sync-test-wire)
+    (techo-sync-resume "n.org")
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-link-url "related" techo-sync-test-link-target)))))
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text nil "* theirs\n")))
+    (should (plist-get (techo-sync-test-record) :review))
+    (should-not techo-sync-test-wire)
+    (techo-sync-resolve "n.org")
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                         techo-sync-test-id 2
+                                                         '((body . "* theirs\n"))))))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-link-url "related" techo-sync-test-link-target))))))
+
+(ert-deftest techo-sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create ()
+  "A member listed at a Note's first save, made after its create, then taken out.
+The create's hand-off carries the link sets the intents came from, so
+taking the member out asks for the link to go: a `DELETE'."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-related))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (techo-sync-test-save (techo-sync-test-text "Errands"))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                             '((title . "Errands")))))
+    (let ((request (techo-sync-test-request)))
+      (should (equal (list (plist-get request :method) (plist-get request :url))
+                     (list "DELETE" (techo-sync-test-link-url "related"
+                                                              techo-sync-test-link-target)))))))
+
+(ert-deftest techo-sync-test-a-review-resolved-takes-the-file-s-links ()
+  "A review resolved takes the link lines its file holds as they stand.
+Prose, the file changed on disk to list a link: keeping it sends the
+content, then the link.  Taking the server's version keeps the
+person's line in the file, and the link goes after.  A review `parent'
+and a review `status', kept, take the file's links with it."
+  (dolist (theirs '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-reviewed)
+      (with-temp-file "n.org" (insert (techo-sync-test-related (techo-sync-test-text nil "* theirs\n"))))
+      (let ((this-command (and theirs 'techo-sync-resolve)))
+        (techo-sync-resolve "n.org" theirs))
+      (unless theirs
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (techo-sync-test-reply (techo-sync-test-marked
+                                techo-sync-test-m1
+                                (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                             techo-sync-test-id 2
+                                                             '((body . "* theirs\n")))))))
+      (should (string-search "TECHO_RELATED" (techo-sync-test-bytes "n.org")))
+      (when theirs
+        (should (techo-sync-test-logged "is resolved, taking the server's revision 1 into the \
+file; nothing of its text is sent, and the links its file lists go\\'")))
+      (should (equal (list theirs (plist-get (techo-sync-test-record) :review) (techo-sync-test-urls))
+                     (list theirs nil (list (techo-sync-test-link-url
+                                             "related" techo-sync-test-link-target)))))))
+  (techo-sync-test-session
+    (techo-sync-test-both-moved)
+    (techo-sync-test-write-file "n.org" (techo-sync-test-related
+                                         (techo-sync-test-child-text techo-sync-test-parent
+                                                                     techo-sync-test-fruit)))
+    (techo-sync-resolve "n.org")
+    (should (equal (list (plist-get (techo-sync-test-record) :links)
+                         (plist-get (techo-sync-test-edge) :want))
+                   (list (list :related (list techo-sync-test-link-target)) 'present))))
+  (techo-sync-test-session
+    (techo-sync-test-milk-both-changed)
+    (techo-sync-test-write-file
+     "t.org" (techo-sync-test-cancelled-file
+              (techo-sync-test-linked (car techo-sync-test-link-lines)
+                                      (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                            :keyword "DONE"
+                                                            :body "Two litres.\n"))))
+    (techo-sync-test-at-milk (techo-sync-resolve "t.org" nil (point)))
+    (should (equal (plist-get (techo-sync-test-edge 'related techo-sync-test-link-target
+                                                    techo-sync-test-task-a)
+                              :want)
+                   'present))))
+
+(ert-deftest techo-sync-test-a-restore-drops-unmet-link-wishes ()
+  "A restore waits for a link that goes by itself, and drops one held or moot.
+The restored file lists no link.  A link waiting for its target's
+create, one due behind another Note's request, and one whose request
+is out: each holds the restore, which says so and writes nothing
+\(slice M3d4's second review).  A link held by the server's 409, or
+moot by its 404, does not: the file restored, its wish is dropped, and
+a retry sends nothing for it."
+  (dolist (how '(waiting due out))
+    (techo-sync-test-session
+      (techo-sync-test-made-by-hand)
+      (pcase how
+        ('waiting (techo-sync-test-pantry)
+                  (techo-sync-test-save (techo-sync-test-related (techo-sync-test-bytes "n.org")
+                                                                 techo-sync-test-other-id)))
+        ('due (techo-sync-test-pantry)
+              (techo-sync-test-save (techo-sync-test-related (techo-sync-test-bytes "n.org"))))
+        ('out (techo-sync-test-save (techo-sync-test-related (techo-sync-test-bytes "n.org")))
+              (should (string-search "/links/" (plist-get (techo-sync-test-request) :url)))))
+      (delete-file "n.org")
+      (setq techo-sync-log nil)
+      (should-not (techo-restore-local-copy "n.org"))
+      (should (equal (list how (and (techo-sync-test-logged "holds links not made or removed \
+yet (related to ") t)
+                           (file-exists-p "n.org"))
+                     (list how t nil)))))
+  (dolist (answer '((409 . "wrong_state") (404 . "not_found")))
+    (techo-sync-test-session
+      (techo-sync-test-made-by-hand)
+      (techo-sync-test-save (techo-sync-test-related (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-reply (techo-sync-test-link-answer (car answer) (cdr answer)))
+      (delete-file "n.org")
+      (should (techo-restore-local-copy "n.org"))
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 1)))
+      (techo-sync-retry "n.org")
+      (should (equal (list answer techo-sync-test-wire (plist-get (techo-sync-test-edge) :want))
+                     (list answer nil nil))))))
+
+(ert-deftest techo-sync-test-a-link-saved-in-a-held-review-goes-once-it-ends ()
+  "A link line saved in a held request's review goes once the review ends.
+The save is kept as the review keeps one (`techo-sync--review-save'),
+its links with it.  Another restore ends the review without a resolve:
+the node read as it was, the held write goes again, then the latest
+save, then the link."
+  (techo-sync-test-session
+    (let ((techo-sync-test-change '((body . "* theirs\n"))))
+      (techo-sync-test-held-put))
+    (should (techo-sync--held-review-p (techo-sync-test-record)))
+    (techo-sync-test-save (techo-sync-test-related (techo-sync-test-text "Mine" "* two\n")))
+    (should-not techo-sync-test-wire)
+    (let ((m2 "00000000000000a2") (links nil))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-marked m2 (techo-sync-test-empty-page 0)))
+      (techo-sync-test-read-mark m2)
+      (dotimes (_ 10)
+        (when techo-sync-test-wire
+          (let* ((request (techo-sync-test-request))
+                 (url (plist-get request :url)) (method (plist-get request :method)))
+            (techo-sync-test-reply
+             (techo-sync-test-marked
+              m2
+              (cond ((string-search "/links/" url)
+                     (push url links)
+                     (techo-sync-test-link-answer 201))
+                    ((string-search "/v1/requests/" url)
+                     (techo-sync-test-answer 404 '((code . "unknown_request"))))
+                    ((and (equal method "GET") (equal url (techo-sync-test-node-url)))
+                     (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 1)))
+                    ((equal method "PUT")
+                     (techo-sync-test-echoed
+                      200 (techo-sync-test-node
+                           techo-sync-test-id
+                           (1+ (string-to-number
+                                (substring (techo-sync-test-header request "If-Match") 1))))))
+                    (t (techo-sync-test-empty-page 0))))))))
+      (should (equal links (list (techo-sync-test-link-url "related" techo-sync-test-link-target))))
+      (should (eq (plist-get (techo-sync-test-edge) :ack) 'present)))))
 
 (provide 'techo-sync-test)
 

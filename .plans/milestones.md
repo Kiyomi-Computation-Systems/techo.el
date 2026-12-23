@@ -616,6 +616,8 @@ kind.
   the done-when's Markdown half runs.
 - **M3d3, done 2026-12-23:** the link sets and the edge core,
   pure. The shell is guarded until M3d4.
+- **M3d4, done 2026-12-23:** links made and removed at a save; the
+  done-when's "here to there" half runs.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

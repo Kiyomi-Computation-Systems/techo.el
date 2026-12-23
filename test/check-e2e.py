@@ -250,6 +250,7 @@ class Proxy(http.server.ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.nodes_log = None       # a Path: the node log, one JSON line a node request
         self.nodes_lock = threading.Lock()
+        self.links_log = None       # a Path: the link log, one JSON line a link's PUT or DELETE (M3d4)
         super().__init__(('127.0.0.1', 0), ProxyHandler)
 
 
@@ -258,6 +259,8 @@ MOVE_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})/move')
 # A Task command (slice M3c7), logged as COMMAND: no body.
 COMMAND_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})/(?:done|wontdo|reopen)')
 REQUEST_PATH = re.compile(r'/v1/requests/([0-9a-f-]{36})')
+# A link's PUT or DELETE (slice M3d4), logged with its request ID: SOURCE, TYPE, TARGET.
+LINK_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})/links/(mentions|related|blocks)/([0-9a-f-]{36})')
 
 
 def if_match_revision(value):
@@ -405,6 +408,16 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.node_log(entry)
         else:
             answer, data = self.upstream(body)
+        link = LINK_PATH.fullmatch(self.path.split('?')[0])
+        if self.server.links_log and link and self.command in ('PUT', 'DELETE'):
+            # Slice M3d4: whether a request ID, the mark and If-Match went, never the mark's value.
+            with self.server.lock, open(self.server.links_log, 'a', encoding='utf-8') as out:
+                out.write(json.dumps({'method': self.command, 'source': link.group(1),
+                                      'type': link.group(2), 'target': link.group(3),
+                                      'rid': self.headers.get('Techo-Request-Id'),
+                                      'mark': 'Techo-Mark' in self.headers,
+                                      'if_match': 'If-Match' in self.headers,
+                                      'status': answer.status, 'time': time.time()}) + '\n')
         with self.server.lock:
             lose = self.server.lose
             if lose and lose['method'] in (None, self.command) and self.path.startswith(lose['prefix']):
@@ -512,8 +525,10 @@ def one_run(server_dir, transport, script, revision):
         with Server(server_dir, revision, directory) as server:
             proxy = Proxy(server.port, server)
             if script:
-                # A script may run a kill trip whole, whose end reads the node log.
+                # A script may run a kill trip whole, whose end reads the node log, and the
+                # link log (slice M3d4).
                 proxy.nodes_log = directory / 'nodes.jsonl'
+                proxy.links_log = directory / 'links.jsonl'
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             try:
@@ -687,6 +702,7 @@ def kill_sweep(server_dir, transport, revision, trip=None, sample=1, offset=0):
                 if trip:
                     env['TECHO_E2E_KILL_TRIP'] = trip
                 proxy.nodes_log = run / 'nodes.jsonl' if trip == 'merge' else None
+                proxy.links_log = run / 'links.jsonl'
                 code, output = run_emacs(script, 'techo-e2e-kills-batch',
                                          dict(env, TECHO_E2E_KILL_AT=str(k)), 300)
                 assert password not in output, f'{what}: the password is in the output'

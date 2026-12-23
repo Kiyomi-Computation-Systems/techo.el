@@ -3789,7 +3789,7 @@ the Note and save again"
 
 (defconst techo-sync--hand-off-keys
   '(:intent :behind :gone :shape :context :conflict :missing :id-changed :held-context :stopped
-    :review :settle :owed :in-flight :retry-at :promotion :dependency)
+    :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
 `techo-sync--hand-off-decided'): what the feed left waiting past the
@@ -3801,7 +3801,10 @@ file's context, a stop, a review, a settle, a request out or owed, a
 backoff, a promotion out of the Note open (`:promotion'), and the Task
 its next edit waits for (`:dependency', slice M3c8b); and a write of
 Techo's not acknowledged (`:intent'), which holds a Task arriving
-\(`:arrival', slice M3c8c) and which no create record has.  A spec reads
+\(`:arrival', slice M3c8c) and which no create record has.  And the
+node's edge records and the link sets they were born from (`:edges',
+`:links', slice M3d4): a link made before the create was answered goes
+after it, from the upload record.  A spec reads
 those functions' forms and fails when one reads a key no hand-off
 keeps (slice M3c4's second review).")
 
@@ -5012,6 +5015,9 @@ is told.  In the event open."
                                                                   (plist-get node :revision))
                                                           (plist-get (plist-get record :review)
                                                                      :taken))))))
+        ;; The file as it stands is the latest save: its links too (slice
+        ;; M3d4's first review).
+        (techo-sync--links-saved id value)
         (techo-sync--log
          'user "%s is resolved, %s" name
          (cond ((and theirs (not (equal prior there)))
@@ -5292,6 +5298,9 @@ is told.  In the event open."
                                                             (list there (plist-get node :revision))
                                                           (plist-get (plist-get record :review)
                                                                      :taken))))))
+        ;; The file as it stands is the latest save: its links too (slice
+        ;; M3d4's first review).
+        (techo-sync--links-saved id value)
         (techo-sync--log
          'user "%s is resolved, %s" name
          (cond (theirs
@@ -5306,6 +5315,597 @@ the server's version is read again and merged into the file"
 text merged into the file, and the move goes on it"
                           (techo-sync--parent-words (plist-get value :parent))))))
         (techo-sync--pump)))))
+
+;;;; Links (slice M3d4)
+
+;; A person lists node IDs in TECHO_MENTIONS, TECHO_RELATED or
+;; TECHO_BLOCKS (the owner's D1), and a save makes or removes a link for
+;; each member that changed since the last save whose steps were taken
+;; (A5): never from what the server holds, nor from a body (the guide,
+;; "A link written in a body").  Edges are no content (A3): a value's
+;; link sets ride in it through the node seam, but no replace sends
+;; them, no judgement of content counts them (`techo-sync-pending-p',
+;; `techo-sync--same-save-p'), and no write puts them in a file
+;; (`techo-note--without-links').
+;;
+;; Each edge is a record of the edge core's (`techo-queue-edge', one per
+;; source, type and target), kept on its source's record (`:edges', A4)
+;; with the sets its intents were last worked out from (`:links', the
+;; baseline): both change in the save's own event
+;; (`techo-sync--links-saved').  A save held for a limit, its body or its
+;; parent (`techo-sync-precheck-hold') moves neither: what the person is
+;; told is not sent stays unsent, and the save that ends the hold asks
+;; for the difference.  A file written from the server alone, a restore
+;; of one deleted here, has no link line: its acknowledgement takes the
+;; sets it holds, none, as the baseline, and asks for nothing
+;; (`techo-sync--links-written').  Every other write keeps the person's
+;; lines byte for byte, and the baseline with them; the feed never
+;; changes a wish.
+;;
+;; A link goes when the core says (`techo-queue-edge-next'): its
+;; source's create answered, an end held here created, and, for a new
+;; link, no end in the trash here.  Its turn comes after the node's own
+;; work (`techo-sync--turn'): a request owed, then its create, replace,
+;; move or Task command, then one link step; and only while the node may
+;; step (`techo-sync--may-step-p'): not stopped, in review, held for a
+;; limit, in two files or reserved.  The freeze commits in the turn's
+;; event, and the request goes on the wire only once it has
+;; (`techo-sync--event'): `PUT' or `DELETE' of
+;; `/v1/nodes/SOURCE/links/TYPE/TARGET', its request ID and the mark of
+;; the last sync, no `If-Match' and no body (the guide, "Links" and "What
+;; a client does", 2).  A copy sent again, after no answer or a restart,
+;; is the same request with the same ID (`techo-queue-edge-request');
+;; after `techo-queue-attempt-budget' copies with no answer it stalls,
+;; told, till `techo-sync-retry'.  The answer goes through the client's
+;; sync, then the core (`techo-queue-edge-answered'): `201' or `200'
+;; present, `204' or a `DELETE''s `404' absent, a `PUT''s `404' moot,
+;; `409' `wrong_state' held.  A restore learnt while one is out holds it
+;; back (rule 5) till its lookup settles it (`techo-queue-edge-looked').
+;; Feed `link' and `unlink' items are still passed over (slice M3d5's).
+
+(defconst techo-sync--link-keys '(:mentions :related :blocks)
+  "The keys of a value's link sets, each a link property's (slice M3d4).
+In the order of `techo-queue-edge-types'.")
+
+(defun techo-sync--link-sets (value)
+  "Return VALUE's links as a plist: (:mentions IDS :related IDS :blocks IDS).
+Its link sets, each only when it lists a node, as the projection reads them
+\(`techo-note--links'): a value with none has none.  Pure."
+  (cl-loop for key in techo-sync--link-keys
+           for set = (plist-get value key)
+           when set append (list key set)))
+
+(defun techo-sync--link-property (type)
+  "Return the drawer property of TYPE, a link's type: TECHO_RELATED for `related'."
+  (concat "TECHO_" (upcase (symbol-name type))))
+
+(defun techo-sync--edge-context (id edges &optional sets source sync)
+  "Return the edge core's context for node ID's EDGES: the nodes held here.
+`:records', the queue views (`techo-sync--node-view') of node ID, the
+source, and of each target of EDGES and of SETS, a value's link sets,
+held here: a target with no record here is in none, and is taken as
+made (A6).  `:sync', the client's sync record.  SOURCE and SYNC, when
+given, are the source's view and the sync record, read once by a
+caller that judges many edges.  Reads the store."
+  (let ((ids (delete-dups
+              (cons id (append (mapcar (lambda (edge) (plist-get edge :target)) edges)
+                               (apply #'append (cl-loop for (_key set) on sets by #'cddr
+                                                        collect set)))))))
+    (list :records (delq nil (mapcar (lambda (each)
+                                       (if (and source (equal each id)) source
+                                         (techo-sync--node-view each)))
+                                     ids))
+          :sync (or sync (techo-store-sync techo-sync--store)))))
+
+(defun techo-sync--edge-open-p (edge)
+  "Return non-nil when EDGE may have a link step to take, or words to say.
+Its request out, or a wish not met; or stalled.  An edge whose wish
+the server is known to hold has neither.  Pure."
+  (or (plist-get edge :out) (plist-get edge :stalled)
+      (and (plist-get edge :want) (not (eq (plist-get edge :want) (plist-get edge :ack))))))
+
+(defun techo-sync--edge-of (record type target)
+  "Return RECORD's edge of TYPE to TARGET, or nil when it has none.  Pure."
+  (seq-find (lambda (edge) (and (eq (plist-get edge :type) type)
+                                (equal (plist-get edge :target) target)))
+            (plist-get record :edges)))
+
+(defun techo-sync--edge-put (id edge)
+  "Keep EDGE as node ID's record of its edge, in place of the one there.
+In the event open."
+  (let ((record (techo-sync-record id)))
+    (techo-store-put-record
+     techo-sync--store id
+     (plist-put record :edges
+                (mapcar (lambda (held)
+                          (if (and (eq (plist-get held :type) (plist-get edge :type))
+                                   (equal (plist-get held :target) (plist-get edge :target)))
+                              edge
+                            held))
+                        (plist-get record :edges))))))
+
+(defun techo-sync--links-saved (id value)
+  "Take the links VALUE lists, node ID's latest save just taken: its intents.
+In the save's own event, once the save is kept (A4, A5).  The intents
+are the difference between VALUE's sets and the baseline, the sets of
+the last save whose steps were taken (`:links'), none at enrolment,
+when every member is new; they set the wishes of the node's edge
+records (`:edges', `techo-queue-edge-born'), and VALUE's sets are the
+baseline after.  A save held for a limit, its body or its parent
+\(`techo-sync-precheck-hold') takes neither: the person is told it is
+not sent, and its links are not.  A link that cannot go yet is told
+\(`techo-sync--links-told').  Nothing is kept when no set changed
+\(`techo-sync--links-taken')."
+  (let* ((record (techo-sync-record id))
+         (taken (and record (techo-sync--links-taken record value))))
+    (unless (eq taken record)
+      (techo-store-put-record techo-sync--store id taken)
+      (techo-sync--links-told id (techo-queue-edge-intents id (plist-get record :links)
+                                                           (plist-get taken :links))
+                              (techo-sync--edge-context id (plist-get taken :edges))))))
+
+(defun techo-sync--links-taken (record value)
+  "Return RECORD with the intents VALUE's links ask for, its latest save's.
+The intents are the difference between VALUE's sets and the baseline
+\(`:links'), set on RECORD's edges (`techo-queue-edge-born'), and VALUE's
+sets the baseline after.  RECORD itself, `eq', when it is held for a
+limit, its body or its parent (`techo-sync-precheck-hold') or no set
+changed.  Reads the store, for the nodes the edges name."
+  (let ((before (plist-get record :links))
+        (after (techo-sync--link-sets value)))
+    (if (or (techo-sync-precheck-hold record) (equal before after))
+        record
+      (let* ((id (plist-get record :id))
+             (edges (plist-get record :edges))
+             (context (techo-sync--edge-context id edges after)))
+        (thread-first (copy-sequence record)
+                      (plist-put :edges (techo-queue-edge-born edges id before after context))
+                      (plist-put :links after))))))
+
+(defun techo-sync--links-written (record intent value)
+  "Return RECORD after INTENT's write of VALUE, its baseline a restore's.
+A restore makes the file from the server's version alone (`:restore'),
+which holds no link line: VALUE's sets, none, are the baseline, and no
+intent is made, so the file's next save asks for nothing the person
+did not change, never for every link to go.  No file lists a wish not
+yet met then, so each is dropped (`techo-queue-edge-cancel', slice
+M3d4's first review): a link held or moot asks for nothing, not even
+at a retry.  No link of it is due, waiting or out then: the restore
+is refused while one is (`techo-sync--restore-hold'), and nothing goes
+between that and this acknowledgement, a restart's recovery coming
+before any turn.  A link the server holds stays as it is.  Any other
+write keeps the person's lines byte for byte
+\(`techo-note--without-links'), the baseline and the wishes with them.
+Pure."
+  (if (plist-get intent :restore)
+      (thread-first record
+                    (plist-put :links (techo-sync--link-sets value))
+                    (plist-put :edges (mapcar #'techo-queue-edge-cancel
+                                              (plist-get record :edges))))
+    record))
+
+(defun techo-sync--edge-name (record edge)
+  "Return how EDGE, of RECORD's node, is named to the person.
+\"n.org's related link to Groceries\", the target by its title when it
+is held here, else by its ID; for an edge whose request out is an
+unlink, or with none out whose wish is its removal, \"the removal of\"
+that (slice M3d4's second review).  Reads the store."
+  (let ((name (format "%s's %s link to %s" (techo-sync--name record) (plist-get edge :type)
+                      (techo-sync--parent-name (plist-get edge :target))))
+        (out (plist-get (plist-get edge :out) :op)))
+    (if (if out (eq out 'unlink) (eq (plist-get edge :want) 'absent))
+        (concat "the removal of " name)
+      name)))
+
+(defun techo-sync--edge-trashed-end (edge context)
+  "Return the end of EDGE in the trash here, by CONTEXT's records; or nil.
+Its source, then its target.  Pure."
+  (seq-find (lambda (id)
+              (let ((view (seq-find (lambda (view) (equal (plist-get view :id) id))
+                                    (plist-get context :records))))
+                (equal (plist-get (plist-get view :base) :state) "trashed")))
+            (list (plist-get edge :source) (plist-get edge :target))))
+
+(defun techo-sync--edge-words (record edge context)
+  "Return why EDGE, of RECORD's node, is not as the person asked, in words; or nil.
+CONTEXT is the edges'.  Its wish not met and none of it going now:
+waiting on its target, held here or by the server's 409, moot or
+stalled.  Nil for a wish met, a request out or due, or one waiting
+on the node's own create, which the node's words tell.  Reads the
+store."
+  (let ((name (techo-sync--edge-name record edge))
+        (target (techo-sync--parent-name (plist-get edge :target)))
+        (retry "M-x techo-sync-retry here sends it again"))
+    (if (plist-get edge :stalled)
+        (format "%s got no answer after %d requests; %s" name techo-queue-attempt-budget retry)
+      (pcase (techo-queue-edge-end edge context)
+        (`(waiting ,end)
+         (and (not (equal end (plist-get edge :source)))
+              (format "%s waits: %s is not on the server yet; it goes once %s's create is answered"
+                      name target target)))
+        ('held
+         (let ((trashed (techo-sync--edge-trashed-end edge context)))
+           (if trashed
+               (let ((there (techo-sync--parent-name trashed)))
+                 (format "%s is held: %s is in the server's trash, where no link is made; it \
+goes once %s is out of it" name there there))
+             (format "%s was not made: the server refused it (409 wrong_state), for an end of it \
+is in its trash; once that end is out of it, %s" name retry))))
+        ('moot
+         (let ((refusal (plist-get edge :refusal)))
+           (cond
+            ;; The last request answered so: no rule takes it (slice M3d4's review).
+            ((and refusal (equal (plist-get refusal :rid) (car (last (plist-get edge :rids))))
+                  (eq (plist-get refusal :op) 'unlink))
+             (format "%s was refused by the server (%s): the link stays on the server, and \
+nothing more is sent for it.  %s; or put it back in %s and save" name
+                     (techo-sync--status-words (plist-get refusal :status) (plist-get refusal :code))
+                     (concat (upcase (substring retry 0 1)) (substring retry 1))
+                     (techo-sync--link-property (plist-get edge :type))))
+            ((and refusal (equal (plist-get refusal :rid) (car (last (plist-get edge :rids))))
+                  (not (eq (plist-get edge :want) 'absent)))
+             (format "%s was refused by the server (%s): nothing more is sent for it.  Take it out \
+of %s and save; or %s" name (techo-sync--status-words (plist-get refusal :status)
+                                                    (plist-get refusal :code))
+                     (techo-sync--link-property (plist-get edge :type)) retry))
+            ;; Taken out: nothing is to remove for a link never made.
+            ((eq (plist-get edge :want) 'absent) nil)
+            (t (format "%s cannot be made: %s is no node of this account on the server, or is \
+gone from it; nothing more is sent for it.  Take it out of %s and save; or %s" name target
+                       (techo-sync--link-property (plist-get edge :type)) retry)))))))))
+
+(defun techo-sync--links-told (id intents context)
+  "Tell the person of each of node ID's INTENTS whose link cannot go now.
+INTENTS as `techo-queue-edge-intents' gives them, CONTEXT the edges':
+one waiting on a target not created yet, one held for an end in the
+trash here, one moot (`techo-sync--edge-words').  Reads the store."
+  (let ((record (techo-sync-record id)))
+    (pcase-dolist (`(,type ,target ,_want) intents)
+      (let ((words (techo-sync--edge-words record (techo-sync--edge-of record type target)
+                                           context)))
+        (when words (techo-sync--log 'refused "%s" words))))))
+
+(defun techo-sync--links-words (record)
+  "Return why RECORD's links are not all as the person asked, in words; or nil.
+Each edge's that is not (`techo-sync--edge-words'), joined.  Reads the
+store."
+  (let ((edges (seq-filter #'techo-sync--edge-open-p (plist-get record :edges))))
+    (and edges
+         (let* ((context (techo-sync--edge-context (plist-get record :id) edges))
+                (words (delq nil (mapcar (lambda (edge) (techo-sync--edge-words record edge context))
+                                         edges))))
+           (and words (string-join words "; "))))))
+
+(defun techo-sync--edge-due (edge context)
+  "Return EDGE's link step to take now, CONTEXT the edges': a symbol, or nil.
+`look', its request held back after a restore, to look up (rule 5);
+`send', its frozen request, to send again; `freeze', a request to
+freeze and send (`techo-queue-edge-next'); `moot', a wish not met
+whose end is lost here (`techo-queue-edge-moot').  Nil for an edge
+stalled, with nothing to do, or that waits.  Pure."
+  (let ((want (plist-get edge :want)))
+    (cond ((plist-get edge :stalled) nil)
+          ((plist-get edge :out)
+           (cond ((plist-get edge :kept) 'look)
+                 ((techo-queue-edge-request edge context) 'send)))
+          ((techo-queue-edge-next edge context) 'freeze)
+          ((and want (not (eq want (plist-get edge :ack)))
+                (not (eq (plist-get edge :phase) 'moot))
+                (eq (plist-get (techo-queue-edge-moot edge context) :phase) 'moot))
+           'moot))))
+
+(defun techo-sync--link-due (record)
+  "Return (EDGE STEP CONTEXT) for RECORD's first edge with a link step due.
+STEP as `techo-sync--edge-due' says; CONTEXT the edge's, its two ends
+\(`techo-sync--edge-context').  Only an edge with a request out or a
+wish not met is judged (`techo-sync--edge-open-p'), each by its own
+ends, the source's read once: a node whose links are all made costs no
+read.  Nil when RECORD has none, or may not step
+\(`techo-sync--may-step-p'): stopped, in review, held for a limit, in
+two files, reserved, or with a request of its own out or owed.  Reads
+the store."
+  (let ((edges (seq-filter #'techo-sync--edge-open-p (plist-get record :edges))))
+    (and edges (techo-sync--may-step-p record)
+         (let* ((id (plist-get record :id))
+                (source (techo-sync--node-view id))
+                (sync (techo-store-sync techo-sync--store)))
+           (cl-loop for edge in edges
+                    for context = (techo-sync--edge-context id (list edge) nil source sync)
+                    for step = (techo-sync--edge-due edge context)
+                    when step return (list edge step context))))))
+
+(defun techo-sync--link-turn (id)
+  "Take node ID's link step, its first edge's that is due: one request at most.
+In the event open, the pump's.  A wish whose end is lost here goes
+moot, told unless the node is lost itself, and nothing is sent.  A
+request to make is frozen with a new request ID and kept in this
+event, then sent (`techo-sync--edge-send'); one frozen already goes
+again with its own ID; one held back after a restore is looked up
+\(`techo-sync--edge-look').  Either, once `techo-queue-attempt-budget'
+copies went with no answer, stalls instead, told.  The request goes on
+the wire only once the event commits (`techo-sync--event')."
+  (let* ((record (techo-sync-record id))
+         (due (techo-sync--link-due record))
+         (edge (nth 0 due))
+         (context (nth 2 due)))
+    (pcase (nth 1 due)
+      ('moot
+       (let ((moot (techo-queue-edge-moot edge context)))
+         (techo-sync--edge-put id moot)
+         (let ((words (techo-sync--edge-words record moot context)))
+           (unless (or (null words)
+                       (memq (plist-get (techo-sync--node-view id) :state) '(purged dead watch)))
+             (techo-sync--log 'refused "%s" words)))))
+      ('freeze
+       (techo-sync--edge-send
+        id (plist-put (techo-queue-edge-freeze edge (append (list :rid-new (techo-sync-uuid))
+                                                            context))
+                      :sends 0)
+        context))
+      ((and (or 'send 'look) (guard (>= (or (plist-get edge :sends) 0) techo-queue-attempt-budget)))
+       (let ((stalled (plist-put (copy-sequence edge) :stalled t)))
+         (techo-sync--edge-put id stalled)
+         (techo-sync--log 'refused "%s" (techo-sync--edge-words record stalled context))))
+      ('send (techo-sync--edge-send id edge context))
+      ('look (techo-sync--edge-look id edge)))))
+
+(defun techo-sync-link-request (request)
+  "Return REQUEST, the edge core's (`techo-queue-edge-request'), to send.
+`PUT' for a link, `DELETE' for an unlink, of
+`/v1/nodes/SOURCE/links/TYPE/TARGET'; its request ID and its mark,
+the mark of the last sync (the guide, \"What a client does\", 2).  No
+body and no `If-Match': the guide refuses one, which would guard
+nothing.  Pure."
+  (techo-http-with-mark
+   (techo-http-make-request
+    (if (eq (plist-get request :op) 'link) "PUT" "DELETE")
+    (techo-sync--url (format "/v1/nodes/%s/links/%s/%s" (plist-get request :source)
+                             (plist-get request :type) (plist-get request :target)))
+    `(("Techo-Request-Id" . ,(plist-get request :rid)))
+    nil)
+   (plist-get request :mark)))
+
+(defun techo-sync--edge-send (id edge context)
+  "Keep EDGE, node ID's, its frozen request sent once more, and send that request.
+In the event open: the record commits, a copy more counted
+\(`:sends'), and the request, the core's for EDGE and CONTEXT, goes on
+the wire only after (`techo-sync--event').  Its answer is one event of
+its own (`techo-sync--link-answer')."
+  (let ((request (techo-queue-edge-request edge context))
+        (record (techo-sync-record id)))
+    (techo-sync--edge-put id (plist-put (copy-sequence edge) :sends
+                                        (1+ (or (plist-get edge :sends) 0))))
+    (techo-sync--send (techo-sync-link-request request)
+                      (format "%s %s" (plist-get request :op) (techo-sync--edge-name record edge))
+                      (lambda (answer _token)
+                        (techo-sync--event
+                         (lambda ()
+                           (techo-sync--link-answer id (plist-get request :type)
+                                                    (plist-get request :target)
+                                                    (plist-get request :rid)
+                                                    (plist-get request :mark) answer))))
+                      nil nil id)))
+
+(defun techo-sync-link-answer (answer rid)
+  "Return ANSWER to a link request sent with the request ID RID, decoded.
+\(answered . DECODED), DECODED (:rid :status :code :replayed) for the
+edge core (`techo-queue-edge-answered').  Or (timeout), nothing
+decided: no answer at all, a request the transport would not send, a
+5xx, a 429, or an answer that is not Techo's word, for it does not
+carry RID back (the guide, \"The echo\"): the same request goes again.
+A 401 is nil: nothing is decided, and the request goes again after a
+login.  Pure."
+  (let ((status (plist-get answer :status)))
+    (cond ((eql status 401) nil)
+          ((or (plist-get answer :error) (techo-sync-failure answer)
+               (not (techo-sync--echo-p answer rid)))
+           (list 'timeout))
+          (t (cons 'answered
+                   (list :rid rid :status status
+                         :code (alist-get 'code (techo-sync--json answer))
+                         :replayed (equal (techo-http-header answer "techo-replayed") "true")))))))
+
+(defun techo-sync--link-answer (id type target rid mark answer)
+  "Take ANSWER to node ID's link request RID, of TYPE to TARGET, sent with MARK.
+In its own event.  An answer for a node forgotten meanwhile is passed
+over, and nothing of it is sent again.  Else it goes through the
+client's sync first (`techo-sync--sync-answer'), a 412 `restored'
+showing no mark judged a restore when its copy carried the mark synced
+to; a mark left behind sends the request again after the shell's
+backoff.  An answer to a request the edge no longer has out is passed
+over.  No answer, or one that is not Techo's word, leaves the request
+out, to go again (`techo-sync--link-turn').  Else the edge core takes
+it (`techo-queue-edge-answered') with the mark facts it shows
+\(`techo-sync--note-mark-facts'): one a mark sets aside changes nothing.
+One no rule of the core takes, a 400 or a 409 not `wrong_state', rests
+the link moot with nothing out, said (`techo-queue-edge-refused'): the
+Note is not stopped, its content syncs on, and nothing more goes for
+the link till a retry, a cancel or a save that takes the member out
+\(slice M3d4's first review)."
+  (when (techo-sync-record id)
+    (let* ((record (techo-sync-record id))
+           (edge (techo-sync--edge-of record type target))
+           (sync (techo-store-sync techo-sync--store))
+           (decoded (techo-sync-link-answer answer rid))
+           (restored (techo-http-restored-p answer)))
+      (when (plist-get answer :status)
+        (techo-sync--sync-answer answer (and restored (null (techo-http-mark answer))
+                                             (equal mark (plist-get sync :synced)))))
+      (cond
+       ((not (equal (plist-get (plist-get edge :out) :rid) rid))
+        (techo-sync--log 'step "%s: an answer to link request %s, no longer out, passed over"
+                         (techo-sync--name record) rid))
+       ((null decoded))
+       ((eq (car decoded) 'timeout)
+        (techo-sync--log 'step "%s: no answer the client can take, %s; it goes again"
+                         (techo-sync--edge-name record edge)
+                         (or (plist-get answer :status) (plist-get answer :error))))
+       (t
+        (when (memq 'mark-old (techo-sync-sync-answer-facts sync answer nil))
+          (techo-sync--later
+           id (techo-sync--backoff-delay (max 1 (or (plist-get edge :sends) 1)))))
+        (let* ((context (append (list :mark-facts (techo-sync--note-mark-facts
+                                                   sync answer (and restored 'restored)))
+                                ;; Its own two ends: a node of many links reads two.
+                                (techo-sync--edge-context id (list edge))))
+               (after (condition-case nil
+                          (techo-queue-edge-answered edge (cdr decoded) context)
+                        ;; An answer no rule takes, a 400 or a 409 that is not
+                        ;; `wrong_state': the link rests, moot, nothing out; the
+                        ;; Note goes on (slice M3d4's first review).
+                        (techo-queue-no-rule (techo-queue-edge-refused edge (cdr decoded)))
+                        (techo-queue-not-given
+                         (techo-sync--stop id (format "%s was answered %s %s, and its ends are \
+not known here: nothing more is sent for it" (techo-sync--edge-name record edge)
+                                                      (plist-get answer :status)
+                                                      (or (plist-get (cdr decoded) :code) "")))
+                         nil))))
+          (when after
+            (techo-sync--edge-put id after)
+            (techo-sync--link-said record after context))))))))
+
+(defun techo-sync--link-said (record edge context)
+  "Tell the person what an answer made of EDGE, of RECORD's node.
+Held or moot: why, and the ways out (`techo-sync--edge-words').  Made
+or removed: in the log.  CONTEXT is the edges'.  Reads the store."
+  (unless (plist-get edge :out)
+    (pcase (plist-get edge :phase)
+      ((or 'held 'moot)
+       ;; A wish dropped meanwhile, by a restore, says nothing (slice M3d4's review).
+       (let ((words (techo-sync--edge-words record edge context)))
+         (when words (techo-sync--log 'refused "%s" words))))
+      (_ (techo-sync--log 'step "%s: the server holds it %s" (techo-sync--edge-name record edge)
+                          (plist-get edge :ack))))))
+
+(defun techo-sync--edge-look (id edge)
+  "Look up EDGE's request, node ID's, held back after a restore: rule 5.
+In the event open: a lookup more counted (`:sends'), then `GET
+/v1/requests/ID', its answer an event of its own
+\(`techo-sync--link-looked')."
+  (let ((rid (plist-get (plist-get edge :out) :rid))
+        (record (techo-sync-record id)))
+    (techo-sync--edge-put id (plist-put (copy-sequence edge) :sends
+                                        (1+ (or (plist-get edge :sends) 0))))
+    (techo-sync--send (techo-sync-lookup-request rid)
+                      (format "lookup %s" (techo-sync--edge-name record edge))
+                      (lambda (answer _token)
+                        (techo-sync--event
+                         (lambda ()
+                           (techo-sync--link-looked id (plist-get edge :type)
+                                                    (plist-get edge :target) rid answer))))
+                      nil nil id)))
+
+(defun techo-sync--link-looked (id type target rid answer)
+  "Take ANSWER to the lookup of node ID's link request RID, of TYPE to TARGET.
+In its own event, through the client's sync first.  Rule 5: found, it
+landed, and the edge is as it made it; `unknown_request', it never
+lands, every copy having carried the old mark, so it goes again as it
+is, its own ID with the new mark (`techo-queue-edge-looked').  A
+lookup set aside for its mark changes nothing, and so does any other
+answer: it is asked again.  An answer for a node forgotten meanwhile,
+or for an edge that holds that request back no more, is passed over."
+  (when (techo-sync-record id)
+    (let* ((record (techo-sync-record id))
+           (edge (techo-sync--edge-of record type target))
+           (sync (techo-store-sync techo-sync--store))
+           (event (techo-sync-answer-event 'upload 'lookup answer)))
+      (when (plist-get answer :status) (techo-sync--sync-answer answer nil))
+      (when (and (plist-get edge :kept) (equal (plist-get (plist-get edge :out) :rid) rid)
+                 (memq event '(found not-so-far)))
+        (let* ((json (techo-sync--json answer))
+               (found (and (eq event 'found)
+                           (cons (alist-get 'revision json) (techo-sync--answer-node 'found json))))
+               (after (techo-queue-edge-looked
+                       edge (list :found (list (cons rid found))
+                                  :mark-facts (techo-sync--note-mark-facts sync answer event)))))
+          (techo-sync--edge-put id (if (plist-get after :kept) after (plist-put after :sends 0)))
+          (techo-sync--log 'step "%s: its request %s, held back after a restore, %s"
+                           (techo-sync--edge-name record edge) rid
+                           (cond ((plist-get after :kept) "is looked up again")
+                                 (found "landed")
+                                 (t "never landed, and goes again"))))))))
+
+(defun techo-sync--links-restore-learned (id)
+  "Hold back each of node ID's link requests out: the server was restored (rule 5).
+Each edge takes `techo-queue-edge-restore-learned', and one held back
+starts a new count of requests for its lookup.  In the sync's event."
+  (let ((record (techo-sync-record id)))
+    (when (seq-some (lambda (edge) (plist-get edge :out)) (plist-get record :edges))
+      (techo-store-put-record
+       techo-sync--store id
+       (plist-put record :edges
+                  (mapcar (lambda (edge)
+                            (if (plist-get edge :out)
+                                (plist-put (techo-queue-edge-restore-learned edge) :sends 0)
+                              edge))
+                          (plist-get record :edges)))))))
+
+(defun techo-sync--links-retried (id)
+  "Send node ID's held, moot and stalled links again: `techo-sync-retry' (A11).
+A held or moot edge whose wish is not met is idle again, to go under
+the core's rules (`techo-queue-edge-retry'): an end still in the
+trash here holds it again, one lost here keeps it moot.  A stalled one
+goes again, its own request with its own ID, a new count begun.
+Return the edges that go again.  In the event open."
+  (let* ((record (techo-sync-record id))
+         (edges (plist-get record :edges))
+         (context (techo-sync--edge-context id edges))
+         (again nil)
+         (new (mapcar (lambda (edge)
+                        (let ((retried (cond ((plist-get edge :stalled)
+                                              (thread-first (copy-sequence edge)
+                                                            (plist-put :stalled nil)
+                                                            (plist-put :sends 0)))
+                                             ((not (eq (plist-get edge :want)
+                                                       (plist-get edge :ack)))
+                                              (techo-queue-edge-retry edge context))
+                                             (t edge))))
+                          (unless (equal retried edge) (push retried again))
+                          retried))
+                      edges)))
+    (when again
+      (techo-store-put-record techo-sync--store id (plist-put record :edges new)))
+    (nreverse again)))
+
+(defun techo-sync--links-cancelled (id)
+  "Drop node ID's link wishes not yet met with nothing out: a cancel (A11).
+Each edge takes `techo-queue-edge-cancel'.  The link properties in
+its file are not touched: the person keeps them as written, and only
+a later save that changes a member asks again.  Return the edges
+dropped.  In the event open."
+  (let* ((record (techo-sync-record id))
+         (dropped nil)
+         (new (mapcar (lambda (edge)
+                        (let ((cancelled (techo-queue-edge-cancel edge)))
+                          (unless (equal cancelled edge) (push edge dropped))
+                          cancelled))
+                      (plist-get record :edges))))
+    (when dropped
+      (techo-store-put-record techo-sync--store id (plist-put record :edges new)))
+    (nreverse dropped)))
+
+(defun techo-sync--links-unsettled (record)
+  "Return RECORD's edges whose link would reach the server by itself, or nil.
+Due, waiting for an end's create, a request out, or a links read due
+\(`techo-queue-edge-end' `due', (waiting ID), `out', `read'): each would
+be dropped unsaid by a restore of its file, which lists no link.  Held
+and moot ones wait for the person, done ones for nothing.  Reads the
+store."
+  (let ((edges (seq-filter #'techo-sync--edge-open-p (plist-get record :edges))))
+    (and edges
+         (let ((context (techo-sync--edge-context (plist-get record :id) edges)))
+           (seq-filter (lambda (edge)
+                         (let ((end (techo-queue-edge-end edge context)))
+                           (or (memq end '(due out read)) (eq (car-safe end) 'waiting))))
+                       edges)))))
+
+(defun techo-sync--edges-words (edges)
+  "Return EDGES in words: \"related to Groceries, mentions to ID\".
+Each target by its title when it is held here, else by its ID.  Reads
+the store."
+  (mapconcat (lambda (edge) (format "%s to %s" (plist-get edge :type)
+                                    (techo-sync--parent-name (plist-get edge :target))))
+             edges ", "))
 
 ;;;; The wire
 
@@ -5616,7 +6216,9 @@ one.  The feed's is a behind Note's read, or a page
       (push id taken)
       (condition-case problem
           (progn
-            (when (plist-get (techo-sync-record id) :waiting)
+            ;; Taken for its links alone, a waiting Note waits on as it was
+            ;; (slice M3d4).
+            (when (techo-sync--tried-again (techo-sync-record id))
               (techo-sync--try-again id))
             (unless techo-sync--out
               (techo-sync--turn id)))
@@ -5631,18 +6233,23 @@ one.  The feed's is a behind Note's read, or a page
 
 (defun techo-sync--next-work (taken)
   "Return the next Note to take a turn on the wire, none of TAKEN; or nil.
-A Note owed a request first, then a Note due a send or waiting on
-facts that changed, in the store's order."
+A Note owed a request first, then a Note due a send, waiting on facts
+that changed, or with a link step due (`techo-sync--link-due', slice
+M3d4), in the store's order."
   (let ((ids (seq-difference (techo-store-ids techo-sync--store) taken)))
     (or (cl-find-if (lambda (id) (techo-sync--owes-p (techo-sync-record id))) ids)
         (cl-find-if (lambda (id)
                       (let ((record (techo-sync-record id)))
-                        (or (techo-sync--due-p record) (techo-sync--tried-again record))))
+                        (or (techo-sync--due-p record) (techo-sync--tried-again record)
+                            (techo-sync--link-due record))))
                     ids))))
 
 (defun techo-sync--turn (id)
   "Take node ID's turn on the wire: send what it is owed, or step as due.
-A move is the queue table's (`techo-sync--move-dispatch', slice M3b4a)."
+A move is the queue table's (`techo-sync--move-dispatch', slice M3b4a).
+With nothing of its own due, a link step (`techo-sync--link-turn', slice
+M3d4): a node's request owed, its create, replace, move and Task
+command go before its links."
   (let* ((record (techo-sync-record id))
          (event (techo-sync--due-event record)))
     (cond ((techo-sync--owes-p record) (techo-sync--send-owed id))
@@ -5653,7 +6260,9 @@ A move is the queue table's (`techo-sync--move-dispatch', slice M3b4a)."
            ;; Dropped, the edit it held back takes the turn.
            (techo-sync--move-dropped id)
            (unless (techo-sync--move-busy-p (techo-sync-record id)) (techo-sync--turn id)))
-          (event (techo-sync--step id event (list :rid-new (techo-sync-uuid)))))))
+          (event (techo-sync--step id event (list :rid-new (techo-sync-uuid))))
+          ;; Its links, once nothing of its own is due (slice M3d4).
+          ((techo-sync--link-due record) (techo-sync--link-turn id)))))
 
 (defun techo-sync--owes-p (record)
   "Return non-nil when RECORD is owed a request, not stopped and not waiting."
@@ -5983,7 +6592,9 @@ holds back (`techo-sync-held', slice M3a4)."
 Work owed or due while the client-wide wait holds it back counts too:
 it goes once the probe is answered.  So does a restore's read the
 person asked for (`techo-sync--restoring', slice M2d2).  A stalled sync
-waits for the person, and the work behind it with it.
+waits for the person, and the work behind it with it.  So does a link
+step due (`techo-sync--link-due', slice M3d4); a link held, moot,
+waiting or stalled does not.
 A waiting Note does not count: it waits for its facts to change, or
 for the person.  With no store open, only a request out counts: no
 store is opened."
@@ -5996,7 +6607,9 @@ store is opened."
                    (cl-some (lambda (id)
                               (let ((record (techo-sync-record id)))
                                 (or (techo-sync--due-p record)
-                                    (techo-sync--owes-p record))))
+                                    (techo-sync--owes-p record)
+                                    ;; A link step (slice M3d4).
+                                    (techo-sync--link-due record))))
                             (techo-store-ids techo-sync--store))
                    (and (plist-get techo-sync--feed :wanted)
                         (not (plist-get techo-sync--feed :stop)))))))))
@@ -6066,7 +6679,18 @@ and the request goes again after the shell's backoff.  A write's lost
 answer is never set aside, a sync due or not (slice M3a4): its table
 notes that the write may have landed (`techo-sync--lost-write-p').  A
 head read after a 412 at or below the revision sent stops the Note at
-once (`techo-sync--head-not-past', the owner's decision 9)."
+once (`techo-sync--head-not-past', the owner's decision 9).  An answer
+for a Note forgotten meanwhile is passed over, with a line in the log,
+as a move's is (`techo-sync--move-answer'): no record is made for it
+\(slice M3d4's first review)."
+  (if (null (techo-sync-record id))
+      (techo-sync--log 'step "%s: an answer to its %s, the Note no longer synced, passed over"
+                       id kind)
+    (techo-sync--note-answer-1 id kind rid answer token)))
+
+(defun techo-sync--note-answer-1 (id kind rid answer token)
+  "Feed ANSWER to node ID's request of KIND, RID; see `techo-sync--note-answer'.
+TOKEN is the request's callback token.  Node ID has a record."
   (let* ((record (plist-put (techo-sync-record id) :in-flight nil))
          (event (techo-sync--head-event
                  record (techo-sync-answer-event (plist-get record :machine) kind answer rid)
@@ -6372,14 +6996,18 @@ backoff."
 (defun techo-sync--restore-learned ()
   "Every Note takes `restore-learned': the server was restored.
 A request out is held and its node read again; a Note at rest is
-unchanged.  A stopped Note takes it too, and sends once resumed."
+unchanged.  A stopped Note takes it too, and sends once resumed.  A
+link request out is held back till its lookup settles it
+\(`techo-sync--links-restore-learned', slice M3d4)."
   (dolist (id (techo-store-ids techo-sync--store))
     (condition-case problem
         (progn
           (techo-sync--step id 'restore-learned)
           ;; A Note's move record takes it on the queue table (slice M3b4a).
           (when (plist-get (techo-sync-record id) :move)
-            (techo-sync--move-step id 'restore-learned)))
+            (techo-sync--move-step id 'restore-learned))
+          ;; And its link requests out are held back (slice M3d4, rule 5).
+          (techo-sync--links-restore-learned id))
       (error (techo-sync--stop id (format "an error in the shell: %s"
                                           (error-message-string problem)))))))
 
@@ -6541,79 +7169,6 @@ from before or not.  Pure."
         (plist-put (copy-sequence value) :props (append props (list (cons 'closed time))))
       value)))
 
-;; Links the shell does not send yet (slice M3d3's guard; slice M3d4
-;; removes this guard and each use of it).  Since M3d3 the pure core
-;; reads TECHO_MENTIONS, TECHO_RELATED and TECHO_BLOCKS into a node's
-;; value (`techo-note--links'), where before it refused TECHO_RELATED or
-;; TECHO_BLOCKS listing a node, `outside-slice', and kept TECHO_MENTIONS
-;; as a property of the person's.  The shell sends no link before M3d4:
-;; taken as it is, a save listing one would make no link and say
-;; nothing.  So a node whose value lists one is refused, `outside-slice'
-;; naming its property, as the core refused it before, where the core
-;; did: at the seam, which every save, feed write, agreement, merge,
-;; resolve, undo and restore goes through (`techo-sync--node-project',
-;; `techo-sync--node-inject'); and where the shell asks the core
-;; directly: an ID held by a file (`techo-sync--file-holds-p'), a
-;; promotion's cut, of a Note or of a TODO whose own drawer lists one
-;; (`techo-sync--promote-cut'), a promotion's recovery
-;; (`techo-sync--promote-decide'), a heading's enrolment
-;; (`techo-sync--heading-enrol-text') and a new ID at forget
-;; (`techo-sync--node-new-id').  TECHO_MENTIONS listing a node is
-;; refused the same way, though before M3d3 it synced as local text:
-;; the contract owns it since M3d0, and its line is kept as written.
-;; An arrival needs none: it writes the server's value, which lists no
-;; link, and an injection writes no link property
-;; (`techo-note--without-links').
-
-(defconst techo-sync--link-guard
-  '((:related . "TECHO_RELATED") (:blocks . "TECHO_BLOCKS") (:mentions . "TECHO_MENTIONS"))
-  "The link sets the shell refuses till slice M3d4, each with its property.
-In the order the core named them before slice M3d3, TECHO_MENTIONS,
-new, last.  Slice M3d4 removes it.")
-
-(defun techo-sync--link-listed (value)
-  "Return the property of the first link set VALUE lists a node in, or nil.
-VALUE is a node's text projected; the sets as `techo-sync--link-guard'
-orders them.  Slice M3d4 removes it.  Pure."
-  (cdr (seq-find (lambda (link) (plist-get value (car link))) techo-sync--link-guard)))
-
-(defun techo-sync--links-refusal (projected)
-  "Return PROJECTED, a node's text projected, refused when it lists a link.
-\(:refused outside-slice :detail PROPERTY), PROPERTY the first link
-property listing a node (`techo-sync--link-listed'), as the core
-refused TECHO_RELATED and TECHO_BLOCKS before slice M3d3.  Any other
-PROJECTED, a refusal among them, is given back.  Slice M3d4 removes
-it.  Pure."
-  (let ((listed (techo-sync--link-listed (plist-get projected :value))))
-    (if listed (list :refused 'outside-slice :detail listed) projected)))
-
-(defun techo-sync--links-in-text-p (text)
-  "Return non-nil when TEXT may hold a link property that lists a node.
-A line of TECHO_MENTIONS, TECHO_RELATED or TECHO_BLOCKS, in any case,
-whose value is neither empty nor `[]': a text with none costs one
-search and projects no link.  Slice M3d4 removes it.  Pure."
-  (let ((case-fold-search t) (start 0) (found nil))
-    (while (and (not found)
-                (string-match
-                 "^[ \t]*:TECHO_\\(?:MENTIONS\\|RELATED\\|BLOCKS\\)\\+?:[ \t]*\\(.*?\\)[ \t]*$"
-                 text start))
-      (unless (member (match-string 1 text) '("" "[]")) (setq found t))
-      (setq start (match-end 0)))
-    found))
-
-(defun techo-sync--links-in-node (record text)
-  "Return RECORD's node in TEXT refused for a link it lists, or nil.
-As its projection is refused (`techo-sync--node-project'), with no
-projection made when TEXT holds no link line listing a node
-\(`techo-sync--links-in-text-p').  Nil too for a node refused for
-another rule, or not found, which the core refuses on its own.  Slice
-M3d4 removes it.  Pure."
-  (and (techo-sync--links-in-text-p text)
-       (let ((projected (techo-sync--node-project record text)))
-         (and (eq (plist-get projected :refused) 'outside-slice)
-              (rassoc (plist-get projected :detail) techo-sync--link-guard)
-              projected))))
-
 (defun techo-sync--node-project (record text &optional facts closed)
   "Return RECORD's node in TEXT, its file's text, as a value.
 \(:value VALUE), or (:refused RULE :detail DETAIL), as
@@ -6627,23 +7182,21 @@ too.  A body that is not Org is its one source block's, unescaped
 \(`techo-note-project', slice M3d1); with no type line in the text, it
 reads under the type RECORD's agreement holds (`techo-note-typed',
 slice M3d2), so a type line taken out sends no block's text as Org.
-A node that lists a link is refused, as before slice M3d3
-\(`techo-sync--links-refusal'; M3d4 lifts it).  Pure."
+Pure."
   (let ((projected
-         (techo-sync--links-refusal
-          (pcase-exhaustive (techo-sync--node-shape record)
-            ('file (techo-note-project text))
-            ('heading
-             (let* ((facts (or facts (techo-sync--task-file-facts text)))
-                    (found (techo-sync--heading-of record (plist-get facts :nodes))))
-               (if (plist-get found :refused) found
-                 (let* ((node (plist-get found :node))
-                        (projected (techo-note-heading-project text (plist-get node :start)
-                                                               (plist-get node :end)
-                                                               (plist-get facts :context))))
-                   (if (plist-get projected :refused) projected
-                     (list :value (techo-sync--with-closed (plist-get projected :value) text node
-                                                           closed)))))))))))
+         (pcase-exhaustive (techo-sync--node-shape record)
+           ('file (techo-note-project text))
+           ('heading
+            (let* ((facts (or facts (techo-sync--task-file-facts text)))
+                   (found (techo-sync--heading-of record (plist-get facts :nodes))))
+              (if (plist-get found :refused) found
+                (let* ((node (plist-get found :node))
+                       (projected (techo-note-heading-project text (plist-get node :start)
+                                                              (plist-get node :end)
+                                                              (plist-get facts :context))))
+                  (if (plist-get projected :refused) projected
+                    (list :value (techo-sync--with-closed (plist-get projected :value) text node
+                                                          closed))))))))))
     (if (plist-get projected :value)
         (list :value (techo-note-typed (plist-get projected :value)
                                        (plist-get (plist-get record :agreed) :content-type)))
@@ -6677,16 +7230,11 @@ is its subtree, found by its ID: VALUE goes into it alone
 the bytes it was made from, every other byte of TEXT kept
 \(`techo-sync--heading-splice', slice M3c5).  VALUE's body that is not
 Org goes in as one escaped source block (`techo-note-inject', slice
-M3d1).  Nothing is written into a node that lists a link, which is
-refused as its projection is, as the core refused it before slice
-M3d3 (`techo-sync--links-in-node'; M3d4 lifts it).  Pure."
-  (let ((injected (pcase-exhaustive (techo-sync--node-shape record)
-                    ('file (techo-note-inject text value parent-title))
-                    ('heading (techo-sync--heading-splice
-                               record text
-                               (techo-sync--heading-inject record text value parent-title))))))
-    (or (and (not (plist-get injected :refused)) (techo-sync--links-in-node record text))
-        injected)))
+M3d1).  Pure."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-inject text value parent-title))
+    ('heading (techo-sync--heading-splice
+               record text (techo-sync--heading-inject record text value parent-title)))))
 
 (defun techo-sync--heading-inject (record text value &optional parent-title)
   "Write VALUE into RECORD's heading in TEXT, a Task file's: its new subtree.
@@ -6912,18 +7460,8 @@ refusal.  Pure but for the ID."
 \(:text NEW :id ID), as `techo-note-heading-enrol-text' gives it, a new
 version 7 ID offered; or its refusal.  A heading whose drawer names a
 content type that is not Org is enrolled, and its save held as a new
-node's (`techo-sync--body-held', slice M3d2).  One whose drawer lists a
-link is refused as its projection is, as before slice M3d3
-\(`techo-sync--links-refusal'; M3d4 lifts it).  Pure but for the ID."
-  (let* ((enrolled (techo-note-heading-enrol-text text start (techo-sync--new-uuid)))
-         (new (plist-get enrolled :text))
-         (node (and new (techo-sync--links-in-text-p new)
-                    (seq-find (lambda (node) (= (plist-get node :start) start))
-                              (techo-note-file-nodes new))))
-         (listed (and node (techo-sync--link-listed
-                            (plist-get (techo-note-heading-project new start (plist-get node :end))
-                                       :value)))))
-    (if listed (list :refused 'outside-slice :detail listed) enrolled)))
+node's (`techo-sync--body-held', slice M3d2).  Pure but for the ID."
+  (techo-note-heading-enrol-text text start (techo-sync--new-uuid)))
 
 (defun techo-sync--forget-heading-text (record text)
   "Return TEXT, RECORD's Task file's, with RECORD's heading no longer managed.
@@ -6958,19 +7496,13 @@ A file node's drawer takes it (`techo-note-new-id', slice M3b1); a
 heading's ID line, found by RECORD's ID, its subtree and every other
 byte kept (`techo-note-heading-new-id'): a Task's create can meet the
 review `identity' too, its 412 not stopped (slice M3c4's review).
-Whatever its content type (slice M3d2).  A node that lists a link is
-`unrepresentable', as before slice M3d3 (`techo-sync--links-in-node';
-M3d4 lifts it).  Pure."
-  (let ((new (pcase-exhaustive (techo-sync--node-shape record)
-               ('file (techo-note-new-id text id))
-               ('heading
-                (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
-                  (if (plist-get found :refused) found
-                    (techo-note-heading-new-id text (plist-get (plist-get found :node) :start)
-                                               id)))))))
-    (if (and (plist-get new :text) (techo-sync--links-in-node record text))
-        (list :refused 'unrepresentable :detail :changed)
-      new)))
+Whatever its content type (slice M3d2).  Pure."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-new-id text id))
+    ('heading
+     (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
+       (if (plist-get found :refused) found
+         (techo-note-heading-new-id text (plist-get (plist-get found :node) :start) id))))))
 
 (defun techo-sync--local-text-p (text)
   "Return non-nil when there is local-only text in TEXT, a file node's.
@@ -7004,17 +7536,13 @@ refused first, so it signals.  Writes the disk."
 TASKS non-nil: FILE is a Task file, which holds it when a managed
 heading of it has the ID (`techo-note-file-nodes'), once or more.  Else
 a file node's file, which holds it when its projection's ID is ID,
-whatever its content type (slice M3d2); a file that lists a link holds
-none, as before slice M3d3 (`techo-sync--links-refusal'; M3d4 lifts
-it).  Reads the disk."
+whatever its content type (slice M3d2).  Reads the disk."
   (let ((text (or (plist-get (techo-note-read file) :text) "")))
     (if tasks
         (and (seq-find (lambda (node) (equal (plist-get node :id) id))
                        (techo-sync--file-nodes text))
              t)
-      (equal (plist-get (plist-get (techo-sync--links-refusal (techo-note-project text)) :value)
-                        :id)
-             id))))
+      (equal (plist-get (plist-get (techo-note-project text) :value) :id) id))))
 
 (defun techo-sync--promote-cut (note start capture task-id)
   "Cut the TODO at START of NOTE, a Note's text, for CAPTURE, a Task file's.
@@ -7025,18 +7553,11 @@ whose own drawer names a content type that is not Org is refused
 `content-type-changed', as a new node of that type's save is
 \(`techo-note-save-refusal'): Emacs makes no such node, and neither
 file is written.  A TODO in a body that is not Org is in no heading:
-the core refuses it (slice M3d2).  As before slice M3d3, a Note that
-lists a link is `not-a-note', and a TODO whose own drawer lists one is
-refused as its projection is (`techo-sync--links-refusal'; M3d4 lifts
-it).  Pure."
+the core refuses it (slice M3d2).  Pure."
   (let ((cut (techo-note-promote-cut note start (or capture "") task-id)))
-    (cond ((plist-get cut :refused) cut)
-          ((and (techo-sync--links-in-text-p note)
-                (techo-sync--link-listed (plist-get (techo-note-project note) :value)))
-           (list :refused 'not-a-note :detail 'outside-slice))
-          ((techo-sync--link-listed (plist-get cut :value))
-           (techo-sync--links-refusal (list :value (plist-get cut :value))))
-          (t (or (techo-note-save-refusal nil (plist-get cut :value)) cut)))))
+    (or (and (not (plist-get cut :refused))
+             (techo-note-save-refusal nil (plist-get cut :value)))
+        cut)))
 
 (defun techo-sync--promote-intent (cut capture)
   "Return the intent of the promotion CUT into CAPTURE, its Task file's truename.
@@ -7047,18 +7568,8 @@ As `techo-note-promote-intent' makes it.  Pure."
   "Return what the promotion INTENT does next, NOTE and CAPTURE its files' texts.
 Each nil for a file that is missing.  As `techo-note-promote-recover'
 decides it (slice M3c8a): `write-target', `write-source',
-`finalise', `retire' or `review'.  A NOTE neither as it was before
-the cut nor after it that lists a link reads as no Note of INTENT's,
-as before slice M3d3: `source-diverged', unless a review of the
-Task's comes first (`techo-sync--link-listed'; M3d4 lifts it).  Pure."
-  (let ((decided (techo-note-promote-recover intent note capture)))
-    (if (and note (techo-sync--links-in-text-p note)
-             (not (member (techo-note-node-hash note 0 (length note))
-                          (list (plist-get intent :before) (plist-get intent :after))))
-             (techo-sync--link-listed (plist-get (techo-note-project note) :value))
-             (not (memq (plist-get decided :reason) '(target-twice target-differs target-unmarked))))
-        (list :step 'review :reason 'source-diverged :detail nil)
-      decided)))
+`finalise', `retire' or `review'.  Pure."
+  (techo-note-promote-recover intent note capture))
 
 (defun techo-sync--promote-found (intent note capture)
   "Return where the promotion INTENT's text stands in NOTE and CAPTURE, exactly.
@@ -7861,6 +8372,8 @@ synced until one is removed or given a new ID"
                      :hash (plist-get read :hash) :sends 0)
                value))
              (techo-sync--step id 'capture (list :value value))
+             ;; Every member of its link sets is new (slice M3d4, A5).
+             (techo-sync--links-saved id value)
              (techo-sync--say-wait id)))
           (t (setq known (techo-sync--conflict-settled known))
              (if (plist-get known :conflict)
@@ -8202,6 +8715,8 @@ it now reads."
                    :hash (plist-get node :hash) :sends 0)
              value))
            (techo-sync--step id 'capture (list :value value))
+           ;; Every member of its link sets is new (slice M3d4, A5).
+           (techo-sync--links-saved id value)
            (techo-sync--say-wait id))
           (t
            (techo-sync--save-events (thread-first (copy-sequence record)
@@ -8373,13 +8888,18 @@ review).  Pure."
 Its `closed' is read from its `CLOSED:' line, local text (decision 6),
 or is the time of a save: no replace or command sends it, and the
 server sets its own.  Its status is not aside: a keyword showing
-another is a change of the person's (slice M3c5).  Pure."
+another is a change of the person's (slice M3c5).  Its link sets are
+aside too (`techo-note--without-links', A3): no write sends them, and
+a save that changes only a link line makes its bytes the agreed ones
+as local text does, so the server's next version is written into them
+\(slice M3d4).  Pure."
   (cl-flet ((open (value)
-              (if (assq 'closed (plist-get value :props))
-                  (plist-put (copy-sequence value) :props
-                             (cl-remove-if (lambda (m) (eq (car m) 'closed))
-                                           (plist-get value :props)))
-                value)))
+              (let ((value (techo-note--without-links value)))
+                (if (assq 'closed (plist-get value :props))
+                    (plist-put (copy-sequence value) :props
+                               (cl-remove-if (lambda (m) (eq (car m) 'closed))
+                                             (plist-get value :props)))
+                  value))))
     (equal (open a) (open b))))
 
 (defun techo-sync--save-events (record value hash)
@@ -8442,12 +8962,15 @@ the server's next change is written into them."
     (cond
      ((plist-get record :stopped)
       (techo-store-put-record techo-sync--store id (techo-sync--stopped-save record value events))
+      ;; Its links with it: they go once it is resumed (slice M3d4).
+      (techo-sync--links-saved id value)
       (techo-sync--log 'user "%s is stopped; the save was not sent"
                        (techo-sync--name record)))
      ((and events (techo-sync--held-review-p record))
       ;; No row takes a save there (`base-mark-stale'): it is kept as a
       ;; review keeps one, and nothing is sent till resolved (M2b5).
-      (techo-store-put-record techo-sync--store id (techo-sync--review-save record value)))
+      (techo-store-put-record techo-sync--store id (techo-sync--review-save record value))
+      (techo-sync--links-saved id value))
      (t
       (let ((stop nil) (taken nil))
         (dolist (event events)
@@ -8460,6 +8983,8 @@ the server's next change is written into them."
           ;; The person's save releases an edit held for the trash (M3a4).
           (setq record (techo-sync--released record))
           (techo-store-put-record techo-sync--store id record)
+          ;; Its link changes, in this same event (slice M3d4, A5).
+          (techo-sync--links-saved id value)
           ;; A save to a Note in the server's trash is kept, not sent (M3a4).
           (let ((trash (and events (techo-sync--trash-words record))))
             (when trash (techo-sync--log 'refused "%s" trash)))
@@ -8868,7 +9393,9 @@ CODE nil or empty, the status alone.  Pure."
   "Take back FILE's Note whose create never left: forget it, sending nothing.
 Only a create its record proves never left (`techo-sync-never-left-p',
 the owner's decision 6): its record and its enrolment go, and its file
-is kept as it is.  Anything else is refused, in words: what was sent
+is kept as it is.  For any other, its link wishes not yet met with
+nothing out are dropped, its file not touched (slice M3d4, A11).
+Anything else is refused, in words: what was sent
 cannot be taken back until Techo can trash a Note (M3e); a Note being
 read after a 412, or one watched, before anything else
 \(`techo-sync-cancel-refusal').  When no store opens, return why
@@ -8916,12 +9443,19 @@ In a Task file it takes the Task at POSITION, point when interactive
                   file record (member (file-truename file) (techo-sync-field :enrolled))
                   (format "%s is cancelled: its create never left, so nothing was sent; it is \
 no longer synced, and its file is kept as it is" (techo-sync--name record))))
-                (t (techo-sync--log 'user "%s cannot be cancelled: %s" (techo-sync--name record)
-                                    (if (eq (plist-get record :machine) 'create)
-                                        "its create was sent to the server.  Taking it back is \
-not in this slice; M-x techo-sync-forget stops syncing it"
-                                      "it is on the server.  Taking it back is not in this \
-slice; M-x techo-sync-forget stops syncing it")))))))))) position))
+                (t
+                 ;; Its links not made or removed yet (slice M3d4, A11).
+                 (let ((dropped (techo-sync--links-cancelled (plist-get record :id))))
+                   (if dropped
+                       (techo-sync--log 'user "%s: its links not made or removed yet are \
+cancelled (%s): nothing more is sent for them, and its link properties are kept as written; a \
+save that changes a member asks again" (techo-sync--name record) (techo-sync--edges-words dropped))
+                     (techo-sync--log 'user "%s cannot be cancelled: %s" (techo-sync--name record)
+                                      (if (eq (plist-get record :machine) 'create)
+                                          "its create was sent to the server.  Taking it back \
+is not in this slice; M-x techo-sync-forget stops syncing it"
+                                        "it is on the server.  Taking it back is not in this \
+slice; M-x techo-sync-forget stops syncing it")))))))))))) position))
 
 (defun techo-sync--same-content-p (a b)
   "Return non-nil when the Note values A and B are one but for their parent.
@@ -9087,7 +9621,8 @@ there goes: put its TECHO_PARENT back and save to keep it where it is" (techo-sy
 (defun techo-sync-retry (file &optional position)
   "Send FILE's Note's refused save again, with a new request ID.
 The tables' `retry' (the owner's decision, 2026-12-18): the same save,
-a new request ID, never the refused one's.  Refused, with words and
+a new request ID, never the refused one's.  Its links held, moot or
+stalled go again too (slice M3d4, A11).  Refused, with words and
 nothing sent, when the Note holds no refused save, is stopped, in two
 files, held for a limit (`techo-sync-precheck-hold'), or held for the
 server's trash (`techo-sync-held').  During the client-wide wait the
@@ -9153,14 +9688,23 @@ it in Emacs, then retry" (techo-sync--name record)))
 (defun techo-sync--retry-1 (file)
   "Send FILE's refused save again, in the event open; see `techo-sync-retry'.
 A refused move's file is judged on disk first
-\(`techo-sync--retry-disk-problem')."
+\(`techo-sync--retry-disk-problem').  Its held, moot and stalled links
+go again too (`techo-sync--links-retried', slice M3d4, A11), whatever
+else holds it; with no refused save, nothing more is said."
   (let* ((record (techo-sync--node-at file))
+         (links (and record (techo-sync--links-retried (plist-get record :id))))
+         (refused (and record (or (eq (plist-get record :state) 'refused)
+                                  (eq (plist-get (plist-get record :move) :state) 'refused))))
          (problem (cond ((null record) (format "%s is not synced: there is nothing to retry"
                                                (file-name-nondirectory file)))
                         ((techo-sync--retry-problem record))
                         ((eq (plist-get (plist-get record :move) :state) 'refused)
                          (techo-sync--retry-disk-problem record)))))
+    (when links
+      (techo-sync--log 'user "%s: its links go again: %s" (techo-sync--name record)
+                       (techo-sync--edges-words links)))
     (cond
+     ((and links (not refused)) (techo-sync--pump))
      (problem (techo-sync--log 'user "%s" problem))
      ((eq (plist-get (plist-get record :move) :state) 'refused)
       ;; The queue table's `retry': the step queued again, to go with a
@@ -9617,6 +10161,9 @@ into the Task's keyword first, over MINE, the status last agreed."
                             ;; A command the file asks for goes after it (slice M3c7).
                             (command (techo-sync--status-wanted resolved)))
                        (techo-store-put-record techo-sync--store (plist-get record :id) resolved)
+                       ;; The file kept is a save whose steps are taken: its links
+                       ;; too (slice M3d4's first review).
+                       (techo-sync--links-saved (plist-get record :id) (plist-get resolved :save))
                        (techo-sync--pump)
                        (format "%s is resolved, keeping the file%s%s" (techo-sync--name record)
                                (cond ((and (not (techo-sync-pending-p resolved)) (not command))
@@ -9655,7 +10202,9 @@ held again if the Note is still in the trash" revision
   "Resolve the review of FILE's Note by taking the server's version into the file.
 Written as a feed write is, outside any event (`techo-sync--write-target'):
 the write intent commits, then the file and an open buffer take it,
-then the acknowledgement ends the review.  Held, the review stays."
+then the acknowledgement ends the review, taking the link lines the
+file keeps as the person's (slice M3d4's first review), and what that
+asks for goes.  Held, the review stays."
   (let* ((record (techo-sync--conflict-settled (techo-sync--node-at file)))
          (problem (techo-sync-resolve-problem
                    record (techo-sync--resolve-read record file) t nil
@@ -9675,7 +10224,7 @@ then the acknowledgement ends the review.  Held, the review stays."
 taken: %s.  C-u M-x techo-sync-resolve tries again" (techo-sync--name record) revision
                                (plist-get (plist-get after :behind) :why))
             (techo-sync--log 'user "%s is resolved, taking the server's revision %s into \
-the file%s%s; nothing is sent" (techo-sync--name record) revision
+the file%s%s; %s" (techo-sync--name record) revision
                              ;; Its parent line the server's: the move is dropped (M3b4b).
                              (if moving
                                  (format ", its TECHO_PARENT among it, so its move %s is dropped"
@@ -9686,7 +10235,16 @@ the file%s%s; nothing is sent" (techo-sync--name record) revision
                              (if (and commanding (not (techo-sync--status-wanted after)))
                                  (format ", its keyword among it, so its %s is dropped"
                                          (car commanding))
-                               ""))))))))
+                               "")
+                             ;; Its link lines, the person's and kept (slice M3d4's
+                             ;; second review).
+                             (if (techo-sync--link-due after)
+                                 "nothing of its text is sent, and the links its file lists go"
+                               "nothing is sent"))
+            ;; Its link lines may ask for a link now (slice M3d4's first
+            ;; review): only then the wire is asked.
+            (when (techo-sync--link-due after)
+              (techo-sync--pump))))))))
 
 ;;;; Promotion (slice M3c8b)
 
@@ -9848,8 +10406,13 @@ file has none")
     ('not-todo (format "this heading is %s, not still to do: only a heading still to do is \
 promoted" a))
     ('not-a-note (format "this file is not a Note this build syncs (%s)" a))
-    ('outside-slice "this heading has a TECHO_PARENT: a promoted Task is made at the top \
-level; take the line out, promote it, then file the Task")
+    ;; The cut's own rule names TECHO_PARENT; any other line this build does
+    ;; not sync, TECHO_ID, is named as it is (slice M3d4).
+    ('outside-slice (if (equal a "TECHO_PARENT")
+                        "this heading has a TECHO_PARENT: a promoted Task is made at the top \
+level; take the line out, promote it, then file the Task"
+                      (format "this heading has %s, which this build does not sync: take it \
+out, then promote" a)))
     ('id-taken (format "its ID, %s, is in the Note or the capture file already: give the TODO \
 another ID" a))
     ('link-taken (format "a line of the Note is the link the TODO would leave already (%s): \
@@ -10324,6 +10887,9 @@ of it back.  Return `done', or as a hold returns.  TOLD as
                    :hash (techo-sync--node-hash probe text) :sends 0)
              task))
            (techo-sync--step task-id 'capture (list :value task))
+           ;; Its own link properties, the person's in the Note till now:
+           ;; every member new, as at any enrolment (slice M3d4).
+           (techo-sync--links-saved task-id task)
            ;; The Note's save, from its file: its next edit waits for the
            ;; Task's create (operations.md E, D9).  The intent goes with it.
            (techo-sync--save-events (thread-first (copy-sequence now)
@@ -13962,9 +14528,13 @@ Task at POSITION, point when interactive (`techo-sync--node-at')."
   "Return why FILE's Note does not hold the server's newest version, or nil.
 See `techo-sync-behind'.  FILE may also be the name a Note had before
 its text went to its local trash (slice M2d1).  Last, a create waiting
-on its parent's, or orphaned (`techo-sync--wait-words', slice M3b3)."
+on its parent's, or orphaned (`techo-sync--wait-words', slice M3b3).
+Its links not as the person asked follow: waiting, held, moot or
+stalled (`techo-sync--links-words', slice M3d4)."
   (let ((record (and techo-sync--store (techo-sync--node-at file))))
-    (techo-sync--and-held-words
+    (techo-sync--and-link-words
+     record
+     (techo-sync--and-held-words
      record
      (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
            ;; A promotion out of it open (slice M3c8b).
@@ -14000,7 +14570,16 @@ on its parent's, or orphaned (`techo-sync--wait-words', slice M3b3)."
           ((and record (techo-sync--dependency-words record)))
           ;; A create waiting on its parent's, or orphaned (slice M3b3).
           ((and record (not (techo-sync-precheck-hold record)))
-           (techo-sync--wait-words record))))))
+           (techo-sync--wait-words record)))))))
+
+(defun techo-sync--and-link-words (record why)
+  "Return WHY, a reason RECORD's Note is behind, with its links' words.
+Either alone, or both, the links' last (`techo-sync--links-words',
+slice M3d4).  Reads the store."
+  (let ((links (and record (techo-sync--links-words record))))
+    (cond ((null links) why)
+          (why (concat why "; " links))
+          (t links))))
 
 (defun techo-sync--and-held-words (record why)
   "Return WHY, a reason RECORD's Note is behind, with its hold for a limit.
@@ -15516,8 +16095,13 @@ Note read again since the feed started again, in this same commit
 \(`techo-sync--settled').  A Note in review took the server's version
 \(`techo-sync-resolve'): its review ends in this same commit
 \(`techo-sync--review-ended'), whether the write is acknowledged now
-or by its recovery; a mark to settle stays.  A commit of its own,
-outside any transaction."
+or by its recovery; a mark to settle stays.  The node's link wishes
+are kept; a restore's file, which holds no link line, is the baseline
+of its links (`techo-sync--links-written', slice M3d4).  Taken in a
+review, the server's version keeps the person's link lines, and the
+file is their save, its link changes taken (`techo-sync--links-taken',
+slice M3d4's first review).  A commit of its own, outside any
+transaction."
   (let* ((value (plist-get (techo-sync--node-project record text) :value))
          (node (plist-get intent :node))
          ;; The person's status kept by the rebase (slice M3c6's review): the
@@ -15526,6 +16110,7 @@ outside any transaction."
          (kept (and (techo-sync--heading-p record)
                     (not (equal (or (car (techo-sync--finished value)) "TODO")
                                 (or (alist-get 'status (plist-get node :props)) "TODO")))))
+         (review (plist-get record :review))
          (record (thread-first record
                                (plist-put :base node)
                                (techo-sync-behind-settled)
@@ -15540,12 +16125,23 @@ outside any transaction."
                                (plist-put :agreed-hash (and (not kept) hash))
                                (plist-put :intent nil)
                                ;; A Task takes the context it was written under.
-                               (techo-sync--with-context text))))
+                               (techo-sync--with-context text)
+                               ;; A restore's file holds no link line (slice M3d4).
+                               (techo-sync--links-written intent value)))
+         ;; The server's version taken in a review keeps the person's link
+         ;; lines: the file as it stands is their save, links and all (slice
+         ;; M3d4's review).
+         (taken (if (and review (not settled)) (techo-sync--links-taken record value) record)))
     (techo-store-put-record techo-sync--store id
                             (techo-sync--moves-settled
                              (cond (settled (techo-sync--settled record))
-                                   ((plist-get record :review) (techo-sync--review-ended record))
-                                   (t record))))))
+                                   (review (techo-sync--review-ended taken))
+                                   (t record))))
+    ;; A link it asks for that cannot go yet is told (slice M3d4's second review).
+    (unless (eq taken record)
+      (techo-sync--links-told id (techo-queue-edge-intents id (plist-get record :links)
+                                                           (plist-get taken :links))
+                              (techo-sync--edge-context id (plist-get taken :edges))))))
 
 ;;;; Applying a merge (slice M2b3)
 
@@ -17648,7 +18244,12 @@ server refused among them, gives the way out that works with no file
 \(`techo-sync--deleted-way-out'), and so does a save held for a limit,
 which never goes by itself.  A promotion out of it open is one too
 \(slice M3c8b's review): its recovery decides the file, and an abandon
-drops it.  Pure."
+drops it.  So is a link of it that goes by itself, due, waiting for an
+end's create or with its request out (`techo-sync--links-unsettled',
+slice M3d4's second review): the restored file lists no link, so the
+restore would drop it unsaid.  A link held or moot does not hold it:
+the restore drops its wish (`techo-sync--links-written').  Pure but
+for its links' ends, read from the store."
   (let ((out (techo-sync--deleted-way-out record)))
     (cond ((techo-sync--heading-p record) (techo-sync--heading-restore-words record))
           ((plist-get record :promotion)
@@ -17679,6 +18280,12 @@ file; %s" out))
           ((techo-sync-pending-p record)
            "it holds an edit not sent yet, which goes to the server first: restore it once that \
 is answered")
+          ;; Its links that go by themselves, as an edit not sent does (slice
+          ;; M3d4's second review): a restore's file lists none.
+          ((techo-sync--links-unsettled record)
+           (format "it holds links not made or removed yet (%s), which go to the server first: \
+restore it once they are answered, or M-x techo-sync-cancel drops those not sent yet"
+                   (techo-sync--edges-words (techo-sync--links-unsettled record))))
           ((plist-get record :given-up)
            (format "a request of it was given up, and is not settled yet; %s" out))
           ((techo-sync-local-edit-p record)

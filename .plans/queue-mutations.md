@@ -10,10 +10,10 @@ traces, and the events a step raises on other nodes).
 Each breaks one guard or one value; none touches the table, which
 [machine-mutations.md](machine-mutations.md) mutates.
 
-421 mutants: 420 killed, 1 survived.
+425 mutants: 424 killed, 1 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-420 met only the tests the previous record names for them, and one of
+424 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 1 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -21,7 +21,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `queue-ert` 155 tests.
+Baseline: `queue-ert` 158 tests.
 
 ## Survivors
 
@@ -453,3 +453,7 @@ Baseline: `queue-ert` 155 tests.
 | `m3d3-item-while-out-asks-no-read` | `techo-queue.el` | killed | queue-ert: `test-edge-an-item-while-a-request-is-out-asks-for-a-read` (its recorded tests, run alone) |
 | `m3d3-sent-before-the-read` | `techo-queue.el` | killed | queue-ert: `test-edge-an-item-while-a-request-is-out-asks-for-a-read` (its recorded tests, run alone) |
 | `m3d3-landing-in-the-feed-not-taken` | `techo-queue.el` | killed | queue-ert: `test-edge-its-landing-in-the-feed-settles-it` (its recorded tests, run alone) |
+| `m3d4-retry-leaves-a-held-edge-held` | `techo-queue.el` | killed | queue-ert: `test-edge-a-retry-ends-a-hold-or-a-moot` (its recorded tests, run alone) |
+| `m3d4-retry-reopens-a-moot-edge-to-a-lost-end` | `techo-queue.el` | killed | queue-ert: `test-edge-a-retry-ends-a-hold-or-a-moot` (its recorded tests, run alone) |
+| `m3d4-cancel-drops-a-wish-whose-request-is-out` | `techo-queue.el` | killed | queue-ert: `test-edge-a-cancel-drops-an-unmet-wish-with-nothing-out` (its recorded tests, run alone) |
+| `m3d4-refused-link-sent-again` | `techo-queue.el` | killed | queue-ert: `test-edge-an-answer-no-rule-takes-rests-it-moot` (its recorded tests, run alone) |

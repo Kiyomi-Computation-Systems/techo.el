@@ -135,8 +135,9 @@ close-out under **Close-outs**, newest first.
   M3d0 (2026-12-22): the contract re-cut. The server pin is
   `99b1b40` since 2026-12-22. M3d1 (2026-12-22): a body that is
   not Org, pure. M3d2 (2026-12-22): the same in the shell.
-  M3d3 (2026-12-23): edges, pure. **Next:** M3d4, link steps in
-  the shell.
+  M3d3 (2026-12-23): edges, pure. M3d4 (2026-12-23): link steps
+  in the shell. **Next:** M3d5, edges from the feed and the
+  replay.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -268,6 +269,33 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d4: link steps in the shell (2026-12-23)
+
+- **Delivers:** a member added to or taken out of
+  `TECHO_MENTIONS`, `TECHO_RELATED` or `TECHO_BLOCKS` makes or
+  removes a link at the save, offline and crash-safe
+  ([one-note.md](one-note.md#link-steps-in-the-shell-m3d4)).
+  **The done-when's "here to there" half runs** against a real
+  server, with a link to a node trashed there held, then made at
+  a retry. The 0k kill trip makes and removes a link (85
+  points). M3d3's guard is gone. No model, table or trace
+  changed.
+- **Two reviews, three rounds. Neither found a way to lose a person's text. The first found a Note stopped for good by a link the server refused, links missed at a resolve, a link no file lists sent after a restore, and four guards no spec pinned; the second found a waiting link dropped unsaid by a restore, now refused as an unsent edit is, and a refused removal never told.**
+- **An older fault fixed here:** forgetting a Note while its
+  create was on the wire left a ghost record at the `201`, and
+  the file never synced again.
+- **Decided on the way** (told to the owner): a restored file
+  asks to unlink nothing and drops wishes not yet met; a resolve
+  takes the file's link lines; a refused link rests, the Note
+  goes on; four tries with no answer, then stalled.
+- **Until M3d5** links made or removed elsewhere are not seen.
+- **The gate:** `make check-slice` 944 s; the round trip 158 s
+  (651 checks); the two shorter kill trips 766 s.
+- **Under the gate:** build 85 minutes, its gate runs in them;
+  fixes 46 and 13; reviews 29 and 12.
+- **Evidence:** 1,633 ERT tests; the new shell and queue mutants
+  each killed by name; M3d3's nine guard mutants removed.
 
 ### M3 slice M3d3: edges, pure (2026-12-23)
 
