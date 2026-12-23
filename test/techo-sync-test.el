@@ -34403,11 +34403,11 @@ Slice M3d7's guard spec held them all `outside-slice'."
                    '(:refused unrepresentable :detail :title)))))
 
 (ert-deftest techo-sync-test-a-contact-heading-is-not-enrolled-or-taken ()
-  "In a Task file a heading is enrolled as a Task, never a Contact; none arrives.
+  "In a Task file a heading is enrolled as a Task, never a Contact.
 Enrolment refuses a Contact heading as a heading managed already, and
 makes a plain heading a Task; a promotion into a capture file whose
-last heading is a Contact goes; a node of kind contact is no Task that
-may arrive (Contacts made elsewhere are slice M3d8b's)."
+last heading is a Contact goes.  A Contact made elsewhere may arrive
+since slice M3d8b, in the contacts file alone (its own specs)."
   (let ((text (techo-sync-test-with-contact)))
     (should (equal (techo-sync--heading-enrol-text text (string-search "* Maya" text))
                    '(:refused outside-slice :detail managed)))
@@ -34421,9 +34421,7 @@ may arrive (Contacts made elsewhere are slice M3d8b's)."
            (cut (techo-sync--promote-cut note (string-search "* TODO" note) text
                                          "019ae000-0000-7000-8000-0000000000aa")))
       (should-not (plist-get cut :refused))
-      (should (string-prefix-p text (plist-get cut :capture-after))))
-    (should-not (techo-sync--arrival-p (list :id techo-sync-test-task-b :kind "contact"
-                                             :state "active")))))
+      (should (string-prefix-p text (plist-get cut :capture-after))))))
 
 (defconst techo-sync-test-arrived
   (list :id "019ae000-0000-7000-8000-0000000000ab" :kind "task" :title "Arrived" :body "b\n"
@@ -34538,7 +34536,7 @@ managed already is refused, saying where it goes."
                                           "{}\n:END:\nMet at the fair.\n")
                                   (buffer-string)))
           (goto-char (point-min))
-          (search-forward "Ada")
+          (search-forward "* Ada") ; not "Ada": the fold finds "ada" in a new ID
           (should (string-search "a Contact has no planning line"
                                  (cadr (should-error (techo-sync-enrol nil (point))
                                                      :type 'user-error))))
@@ -35505,6 +35503,618 @@ stopped")))
       (unwind-protect (progn (search-forward "Maya") (techo-sync-resume "c.org" (point)))
         (kill-buffer)))
     (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match") "\"1\""))))
+
+;;;; Contacts made elsewhere arrive (slice M3d8b)
+
+(defconst techo-sync-test-people-head "#+title: People\n"
+  "The contacts file's text before a Contact made elsewhere arrives.")
+
+(defconst techo-sync-test-maya-there
+  '((emails (e1 (address . "maya@example.com") (contexts (private . t))))
+    (phones (p1 (number . "+1 555 0100") (features (mobile . t)))))
+  "Maya's props as the other device made her: nested members never read here.")
+
+(defconst techo-sync-test-maya-there-json
+  (concat "{\"emails\":{\"e1\":{\"address\":\"maya@example.com\",\"contexts\":{\"private\":true}}},"
+          "\"phones\":{\"p1\":{\"number\":\"+1 555 0100\",\"features\":{\"mobile\":true}}}}")
+  "Maya's block's line as her arrival writes it.")
+
+(defmacro techo-sync-test-contacts-arriving (&rest body)
+  "Run BODY in a session, c.org `techo-contacts-file', an enrolled Contact file.
+It holds `techo-sync-test-people-head'; `techo-capture-file' is not
+set.  Every buffer visiting a file of the session is killed after."
+  (declare (indent 0) (debug t))
+  `(techo-sync-test-session
+     (let ((techo-contacts-file (expand-file-name "c.org"))
+           (techo-capture-file nil)
+           (dir default-directory))
+       (unwind-protect
+           (progn
+             (add-hook 'after-save-hook #'techo-sync--after-save)
+             (techo-sync-test-contact-file)
+             (techo-sync-test-write-file "c.org" techo-sync-test-people-head)
+             ,@body)
+         (dolist (buffer (buffer-list))
+           (when (and (buffer-file-name buffer)
+                      (string-prefix-p (file-truename dir) (file-truename (buffer-file-name buffer))))
+             (with-current-buffer buffer (set-buffer-modified-p nil))
+             (kill-buffer buffer)))))))
+
+(defun techo-sync-test-maya-arrived (&optional block drawer)
+  "Return c.org once Maya, made elsewhere, arrived at its end.
+BLOCK her block's JSON, `techo-sync-test-maya-there-json' by default;
+DRAWER her drawer's lines after TECHO_TAGS."
+  (concat techo-sync-test-people-head "\n"
+          (techo-sync-test-contact drawer nil (or block techo-sync-test-maya-there-json))))
+
+(defun techo-sync-test-maya-arrives (&optional props fields)
+  "Poll a page showing Maya, made elsewhere at revision 1, and answer her read.
+PROPS are hers, `techo-sync-test-maya-there' by default; FIELDS more of
+her node, in the item and the read."
+  (let ((props (or props techo-sync-test-maya-there)))
+    (techo-sync-test-polled
+     (techo-sync-test-item 1 techo-sync-test-task-b 1 nil
+                           (append `((kind . "contact") (title . "Maya Chen") (props . ,props))
+                                   fields)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of techo-sync-test-task-b))))
+    (techo-sync-test-reply (techo-sync-test-maya-read 1 props fields))))
+
+(defun techo-sync-test-maya-agreed ()
+  "Check Maya rests agreed on c.org, as a Contact enrolled here and acknowledged.
+Her base, her latest save and her agreement hold her props as the
+server has them, with no props acknowledgment: nothing is pending and
+nothing is on the wire."
+  (let ((record (techo-sync-test-maya)))
+    (pcase-let ((`(,_revision ,hash ,agreed ,subtree ,pending)
+                 (techo-sync-test-task-agreed techo-sync-test-task-b "c.org")))
+      (should (equal (list hash agreed pending (plist-get record :intent) (plist-get record :machine)
+                           (plist-get record :state) (plist-get record :shape)
+                           (plist-get record :file) (plist-get record :props-ack) techo-sync-test-wire)
+                     (list subtree subtree nil nil 'upload 'idle 'heading (file-truename "c.org")
+                           nil nil))))
+    (should (equal (mapcar (lambda (key) (plist-get (plist-get record key) :kind))
+                           '(:base :save :agreed))
+                   '("contact" "contact" "contact")))
+    (should (cl-every (lambda (key) (techo-note--json-equal (plist-get (plist-get record key) :props)
+                                                           (plist-get (plist-get record :base) :props)))
+                      '(:save :agreed)))))
+
+(defun techo-sync-test-maya-raw-item (seq revision props)
+  "Return a page of item SEQ, Maya at REVISION, her props member PROPS, raw JSON.
+PROPS nil leaves the member out."
+  (let ((rev (number-to-string revision)))
+    (list :status 200 :headers nil
+          :body (concat "{\"items\":[{\"seq\":" (number-to-string seq) ",\"op\":\"update\",\"id\":\""
+                        techo-sync-test-task-b "\",\"revision\":" rev ",\"request\":null,\"node\":"
+                        "{\"id\":\"" techo-sync-test-task-b "\",\"kind\":\"contact\",\"state\":\"active\","
+                        "\"parent\":null,\"title\":\"Maya Chen\",\"content_type\":\"text/org\","
+                        (if props (concat "\"props\":" props ",") "")
+                        "\"tags\":[],\"revision\":" rev ",\"snapshot\":" rev "}}],\"cursor\":\"c"
+                        (number-to-string seq) "\",\"latest\":{\"seq\":" (number-to-string seq) "}}"))))
+
+(defun techo-sync-test-maya-raw-read (revision props)
+  "Return a read of Maya at REVISION, her props member PROPS, raw JSON text.
+PROPS nil leaves the member out."
+  (let ((rev (number-to-string revision)))
+    (list :status 200 :headers nil
+          :body (concat "{\"id\":\"" techo-sync-test-task-b "\",\"kind\":\"contact\","
+                        "\"state\":\"active\",\"parent\":null,\"title\":\"Maya Chen\",\"body\":\"\","
+                        "\"content_type\":\"text/org\","
+                        (if props (concat "\"props\":" props ",") "")
+                        "\"tags\":[],\"revision\":" rev ",\"created\":1,\"updated\":" rev "}"))))
+
+(ert-deftest techo-sync-test-a-contact-made-elsewhere-is-appended-to-the-contacts-file ()
+  "D8(a): a Contact made elsewhere, held nowhere here, arrives in c.org.
+Its item shows a Contact; it is read and appended at the end, a
+Contact heading with no keyword, its block the server's props whole,
+members this client never reads among them, on one line.  Its record
+is a Contact's enrolled here and acknowledged: on the server's
+revision, its props the base's, the bytes agreed, no props
+acknowledgment.  Nothing is sent, nor at the file's next save; no
+capture file is set."
+  (techo-sync-test-contacts-arriving
+    (techo-sync-test-maya-arrives)
+    (should (equal (techo-sync-test-bytes "c.org") (techo-sync-test-maya-arrived)))
+    (techo-sync-test-maya-agreed)
+    (should (equal (list (plist-get (plist-get (techo-sync-test-maya) :base) :revision)
+                         (techo-sync-field :seq) (techo-sync-field :arrivals))
+                   '(1 1 nil)))
+    (techo-sync-saved "c.org")
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-no-puts)
+    (techo-sync-test-maya-agreed)))
+
+(ert-deftest techo-sync-test-an-arrived-contact-sends-props-only-when-its-block-changed ()
+  "Maya arrived; her title changed here: a replace on revision 1, no props.
+The server keeps its own.  Then her phone's number changed in her
+block: a replace with her props whole, the members this client never
+reads among them."
+  (techo-sync-test-contacts-arriving
+    (techo-sync-test-maya-arrives)
+    (techo-sync-test-save (string-replace "* Maya Chen\n" "* Maya L. Chen\n"
+                                          (techo-sync-test-bytes "c.org"))
+                          "c.org")
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (plist-get put :method) (techo-sync-test-header put "If-Match")
+                           (alist-get 'title (techo-sync-test-body put))
+                           (techo-sync-test-sent-props put))
+                     '("PUT" "\"1\"" "Maya L. Chen" absent))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                        2 techo-sync-test-maya-there
+                                                        '((title . "Maya L. Chen")))))
+    (techo-sync-test-save (string-replace "+1 555 0100" "+1 555 0199" (techo-sync-test-bytes "c.org"))
+                          "c.org")
+    (let ((put (techo-sync-test-request)))
+      (should (equal (techo-sync-test-header put "If-Match") "\"2\""))
+      (should (techo-note--json-equal
+               (techo-sync-test-sent-props put)
+               (json-parse-string (string-replace "+1 555 0100" "+1 555 0199"
+                                                  techo-sync-test-maya-there-json)
+                                  :object-type 'alist))))))
+
+(ert-deftest techo-sync-test-a-contact-made-elsewhere-names-its-parent ()
+  "Its TECHO_PARENT names its Project by title when the Project is held here.
+Else by its ID alone, as a Task made elsewhere does: at the end of
+c.org whatever its parent; nothing sent."
+  (dolist (held '(t nil))
+    (techo-sync-test-contacts-arriving
+      (when held (techo-sync-test-project-created))
+      (techo-sync-test-maya-arrives nil `((parent . ,techo-sync-test-parent)))
+      (let ((arrived (techo-sync-test-maya-arrived
+                      nil (concat ":TECHO_PARENT: [[id:" techo-sync-test-parent "][Winter edition]]\n"
+                                  ":TECHO_CONTENT_TYPE: text/org\n"))))
+        (should (equal (list held (techo-sync-test-bytes "c.org"))
+                       (list held (if held arrived
+                                    (string-replace "][Winter edition]]" "]]" arrived))))))
+      (techo-sync-test-maya-agreed)
+      (should (equal (plist-get (plist-get (techo-sync-test-maya) :save) :parent)
+                     techo-sync-test-parent)))))
+
+(ert-deftest techo-sync-test-contacts-made-elsewhere-wait-for-a-contacts-file ()
+  "No contacts file, one not enrolled, a Note's, a Task file, the capture file.
+Contacts made elsewhere wait, each entry a Contact's, said once a
+session with why; nothing is read or written, and the cursor moves on.
+A Task file named by both options takes Tasks, never a Contact.  Set
+to an enrolled Contact file, the next poll reads each and appends it."
+  (dolist (case '((unset . "techo-contacts-file is not set")
+                  (plain . "p\\.org, techo-contacts-file, is not enrolled as a Contact file")
+                  (note . "n\\.org, techo-contacts-file, is enrolled as a Note")
+                  (tasks . "t\\.org, techo-contacts-file, is a Task file, not a Contact file")
+                  (same . "t\\.org is both techo-contacts-file and techo-capture-file")))
+    (techo-sync-test-contacts-arriving
+      (techo-sync-test-write-file "p.org" "#+title: Plain\n")
+      (techo-sync-test-write-file "t.org" "#+title: Tasks\n")
+      (techo-sync-test-task-file "t.org")
+      (when (eq (car case) 'note)
+        (techo-sync-test-created)
+        (techo-store-set-field techo-sync--store :enrolled
+                               (cons (file-truename "n.org") (techo-sync-field :enrolled))))
+      (let ((note (techo-sync-test-bytes-or-nil "n.org")))
+        (let ((techo-contacts-file (pcase (car case)
+                                     ('plain (expand-file-name "p.org"))
+                                     ('note (expand-file-name "n.org"))
+                                     ((or 'tasks 'same) (expand-file-name "t.org")))))
+          (let ((techo-capture-file (and (eq (car case) 'same) (expand-file-name "t.org"))))
+            (setq techo-sync-log nil)
+            (techo-sync-test-polled (techo-sync-test-maya-item 1 1 techo-sync-test-maya-there))
+            (techo-sync--poll)
+            (techo-sync-test-reply (techo-sync-test-empty-page 1))
+            (let ((entry (techo-sync-test-arrival-entry techo-sync-test-task-b)))
+              (should (equal (list (car case) techo-sync-test-wire (techo-sync-field :seq)
+                                   (mapcar (lambda (e) (plist-get e :id)) (techo-sync-field :arrivals))
+                                   (plist-get entry :kind) (plist-get entry :tried)
+                                   (techo-sync-test-maya) (techo-sync-test-bytes "c.org")
+                                   (techo-sync-test-bytes "t.org") (techo-sync-test-bytes "p.org")
+                                   (techo-sync-test-bytes-or-nil "n.org"))
+                             (list (car case) nil 1 (list techo-sync-test-task-b) "contact" nil nil
+                                   techo-sync-test-people-head "#+title: Tasks\n" "#+title: Plain\n"
+                                   note)))
+              (should (string-match-p (cdr case) (plist-get entry :why))))
+            (should (equal (list (car case) (techo-sync-test-told "1 Contact made on other devices \
+waits to be appended to the contacts file")
+                                 (techo-sync-test-told (cdr case)))
+                           (list (car case) 1 1)))))
+        ;; c.org: the next poll brings her.
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                     techo-sync-test-task-b))))
+        (techo-sync-test-reply (techo-sync-test-maya-read 1 techo-sync-test-maya-there))
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
+        (should (equal (techo-sync-test-bytes "c.org") (techo-sync-test-maya-arrived)))
+        (techo-sync-test-maya-agreed)
+        (should-not (techo-sync-field :arrivals))))))
+
+(ert-deftest techo-sync-test-a-contact-made-elsewhere-whose-props-emacs-cannot-hold-waits ()
+  "Maya's props missing, null, no object, not whole, twice, too deep: she waits.
+Shown so in her item: she is not read.  Shown so in her read, her
+item's props readable: nothing is written and no record made.  Either
+way she waits, tried at that revision, in words of her own, so the
+next poll reads nothing; a later version the file can hold is read
+and appended."
+  (dolist (where '(item read))
+    (dolist (case `((nil . "came with no props") ("null" . "came as null")
+                    ("\"x\"" . "are not a JSON object")
+                    ("{\"x-n\":1.5}" . "hold a number that is not whole")
+                    ("{\"emails\":{},\"emails\":{}}" . "name a member twice")
+                    ;; Nested past what Emacs writes (slice M3d8b's review).
+                    (,(concat "{\"x-deep\":" (make-string 70 ?\[) "1" (make-string 70 ?\]) "}")
+                     . "nested too deep")))
+      (techo-sync-test-contacts-arriving
+        (setq techo-sync-log nil)
+        (techo-sync-poll)
+        (if (eq where 'item)
+            (techo-sync-test-reply (techo-sync-test-maya-raw-item 1 1 (car case)))
+          (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-maya-item
+                                                         1 1 techo-sync-test-maya-there)))
+          (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of
+                                                       techo-sync-test-task-b))))
+          (techo-sync-test-reply (techo-sync-test-maya-raw-read 1 (car case))))
+        (let ((entry (techo-sync-test-arrival-entry techo-sync-test-task-b)))
+          (should (equal (list where (car case) techo-sync-test-wire (techo-sync-test-maya)
+                               (techo-sync-test-bytes "c.org") (plist-get entry :tried)
+                               (plist-get entry :kind) (techo-sync-field :seq))
+                         (list where (car case) nil nil techo-sync-test-people-head 1 "contact" 1)))
+          (should (string-search (cdr case) (plist-get entry :why)))
+          (should (= 1 (techo-sync-test-told (regexp-quote (cdr case))))))
+        ;; Not read again at the same revision.
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+        (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-maya-item
+                                                       2 2 techo-sync-test-maya-there)))
+        (techo-sync-test-reply (techo-sync-test-maya-read 2 techo-sync-test-maya-there))
+        (should (equal (techo-sync-test-bytes "c.org") (techo-sync-test-maya-arrived)))
+        (techo-sync-test-maya-agreed)
+        (techo-sync-test-no-puts)))))
+
+(ert-deftest techo-sync-test-a-contact-read-as-another-kind-is-not-appended ()
+  "Her item shows a Contact; her read, a Task: no file takes it, nor waits for it.
+The guide says a node's kind never changes: an answer of another kind
+is no node the item showed, so nothing is written to either file and
+she leaves the waiting list; her next item tries again."
+  (techo-sync-test-contacts-arriving
+    (let ((techo-capture-file (expand-file-name "t.org")))
+      (techo-sync-test-task-file "t.org")
+      (techo-sync-test-write-file "t.org" "#+title: Tasks\n")
+      (techo-sync-test-polled (techo-sync-test-maya-item 1 1 techo-sync-test-maya-there))
+      (techo-sync-test-reply (techo-sync-test-maya-read 1 '((status . "TODO"))
+                                                        '((kind . "task"))))
+      (should (equal (list techo-sync-test-wire (techo-sync-test-maya) (techo-sync-field :arrivals)
+                           (techo-sync-test-bytes "c.org") (techo-sync-test-bytes "t.org"))
+                     (list nil nil nil techo-sync-test-people-head "#+title: Tasks\n"))))))
+
+(defun techo-sync-test-waiting-entries (kind)
+  "Return 100 waiting entries made elsewhere, each of KIND: a Task or a Contact."
+  (mapcar (lambda (n) (append (list :id (format "019ae000-0000-7000-8000-%012d" n)
+                                    :revision 1 :why "why")
+                              (and (equal kind "contact") '(:kind "contact"))))
+          (number-sequence 1 100)))
+
+(ert-deftest techo-sync-test-each-kind-made-elsewhere-waits-100-at-most ()
+  "The waiting list keeps 100 Tasks and 100 Contacts; one more of a kind, not.
+Said once a session, naming it and its own kind alone: it arrives at
+its next change.  One of the other kind is kept beside them.  Tasks
+alone keep slice M3c8c's bound (slice M3d8b's review)."
+  (dolist (kind '("task" "contact"))
+    (techo-sync-test-contacts-arriving
+      (let* ((task (equal kind "task"))
+             (techo-contacts-file nil)
+             (milk (lambda (seq revision)
+                     (techo-sync-test-task-item seq techo-sync-test-task-a revision "Milk")))
+             (maya (lambda (seq revision)
+                     (techo-sync-test-maya-item seq revision techo-sync-test-maya-there)))
+             (own (if task techo-sync-test-task-a techo-sync-test-task-b))
+             (other (if task techo-sync-test-task-b techo-sync-test-task-a)))
+        (techo-store-set-field techo-sync--store :arrivals (techo-sync-test-waiting-entries kind))
+        (setq techo-sync-log nil)
+        (techo-sync-test-polled (funcall (if task milk maya) 1 1))
+        ;; The timer's poll, which forgets nothing told.
+        (techo-sync--poll)
+        (techo-sync-test-reply (techo-sync-test-items (funcall (if task milk maya) 2 2)))
+        (should (equal (list kind (length (techo-sync-field :arrivals))
+                             (techo-sync-test-arrival-entry own) techo-sync-test-wire)
+                       (list kind 100 nil nil)))
+        (should (= 1 (techo-sync-test-told
+                      (if task "more Tasks made on other devices wait than Techo keeps waiting \
+(100): the Task Milk arrives when it next changes on another device"
+                        "more Contacts made on other devices wait than Techo keeps waiting (100): \
+the Contact Maya Chen arrives when it next changes on another device"))))
+        ;; One of the other kind is kept.
+        (techo-sync--poll)
+        (techo-sync-test-reply (techo-sync-test-items (funcall (if task maya milk) 3 1)))
+        (should (equal (list kind (length (techo-sync-field :arrivals))
+                             (and (techo-sync-test-arrival-entry other) t))
+                       (list kind 101 t)))))))
+
+(ert-deftest techo-sync-test-a-node-made-elsewhere-waits-beside-100-of-the-other-kind ()
+  "The waiting list bounds each kind on its own (slice M3d8b's review).
+100 Contacts wait for a contacts file, none being set; Milk, made
+elsewhere, waits too while t.org is gone from disk a moment: it is
+kept, and arrives once the file is back.  The reverse: 100 Tasks
+wait, and Maya, her c.org gone a moment, is kept and arrives."
+  (dolist (kind '("task" "contact"))
+    (techo-sync-test-contacts-arriving
+      (techo-sync-test-task-file "t.org")
+      (techo-sync-test-write-file "t.org" techo-sync-test-inbox)
+      (let* ((task (equal kind "task"))
+             (techo-capture-file (and task (expand-file-name "t.org")))
+             (techo-contacts-file (and (not task) (expand-file-name "c.org")))
+             (file (if task "t.org" "c.org"))
+             (bytes (techo-sync-test-bytes file))
+             (id (if task techo-sync-test-task-a techo-sync-test-task-b)))
+        (techo-store-set-field techo-sync--store :arrivals
+                               (techo-sync-test-waiting-entries (if task "contact" "task")))
+        (delete-file file)
+        (techo-sync-test-polled (if task (techo-sync-test-task-item 1 id 1 "Milk")
+                                  (techo-sync-test-maya-item 1 1 techo-sync-test-maya-there)))
+        (should (equal (list kind (length (techo-sync-field :arrivals))
+                             (and (techo-sync-test-arrival-entry id) t) techo-sync-test-wire)
+                       (list kind 101 t nil)))
+        ;; The file back: the next poll reads it, and appends it.
+        (techo-sync-test-write-file file bytes)
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of id))))
+        (techo-sync-test-reply (if task (techo-sync-test-task-read id 1 "Milk" "Two litres.\n")
+                                 (techo-sync-test-maya-read 1 techo-sync-test-maya-there)))
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
+        (should (equal (list kind (techo-sync-test-bytes file) (length (techo-sync-field :arrivals)))
+                       (list kind (if task (techo-sync-test-arrived) (techo-sync-test-maya-arrived))
+                             100)))))))
+
+(ert-deftest techo-sync-test-a-read-of-another-node-made-elsewhere-appends-nothing ()
+  "A read that answers with another node's JSON appends nothing, Task or Contact.
+Milk's item, or Maya's, then a read of it showing a node of another
+ID: no file is written, no record made for either ID, and it leaves
+the waiting list; its next item tries again (slice M3d8b's review)."
+  (dolist (kind '("task" "contact"))
+    (techo-sync-test-contacts-arriving
+      (techo-sync-test-task-file "t.org")
+      (techo-sync-test-write-file "t.org" techo-sync-test-inbox)
+      (let ((techo-capture-file (expand-file-name "t.org"))
+            (other techo-sync-test-task-c))
+        (if (equal kind "task")
+            (progn
+              (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk"))
+              (techo-sync-test-reply (techo-sync-test-task-read other 1 "Milk" "Two litres.\n")))
+          (techo-sync-test-polled (techo-sync-test-maya-item 1 1 techo-sync-test-maya-there))
+          (techo-sync-test-reply
+           (techo-sync-test-answer 200 (techo-sync-test-node
+                                        other 1 `((kind . "contact") (title . "Maya Chen") (body . "")
+                                                  (props . ,techo-sync-test-maya-there))))))
+        (should (equal (list kind techo-sync-test-wire (techo-sync-field :arrivals)
+                             (techo-sync-test-bytes "t.org") (techo-sync-test-bytes "c.org")
+                             (mapcar #'techo-sync-record
+                                     (list techo-sync-test-task-a techo-sync-test-task-b other)))
+                       (list kind nil nil techo-sync-test-inbox techo-sync-test-people-head
+                             '(nil nil nil))))))))
+
+;; Cut short, and never twice.
+
+(defun techo-sync-test-maya-killed (function n how)
+  "Poll Maya made elsewhere and answer her read, killed at FUNCTION's Nth call.
+HOW as `techo-sync-test-killed-at' takes it.  Check the kill came, then
+forget what memory held, as a restart does: the store stays."
+  (techo-sync-test-polled (techo-sync-test-maya-item 1 1 techo-sync-test-maya-there))
+  (should (techo-sync-test-killed-at
+           function n how
+           (lambda () (techo-sync-test-reply (techo-sync-test-maya-read 1 techo-sync-test-maya-there)))))
+  (techo-sync-test-arrival-restarted))
+
+(defun techo-sync-test-maya-carried-on ()
+  "Carry on as the next session does: recovery, then the page again, read again."
+  (techo-sync--recover-intents)
+  (techo-sync-poll)
+  (while techo-sync-test-wire
+    (techo-sync-test-reply
+     (if (string-search "/v1/changes" (plist-get (techo-sync-test-request) :url))
+         (techo-sync-test-items (techo-sync-test-maya-item 1 1 techo-sync-test-maya-there))
+       (techo-sync-test-maya-read 1 techo-sync-test-maya-there)))))
+
+(ert-deftest techo-sync-test-a-contact-s-arrival-survives-a-kill-at-each-step ()
+  "A kill at each step of a Contact's arrival; the next session carries it on.
+After the record and intent's commit, before the marker: appended at
+recovery.  After the append, before the acknowledgment, and killed
+again during recovery: acknowledged, her heading once.  Either way
+agreed, nothing sent.  After the marker, before the append: never
+appended again (C5): held missing, nothing sent."
+  (dolist (point '(commit marker append ack again))
+    (techo-sync-test-contacts-arriving
+      (pcase point
+        ('commit (techo-sync-test-maya-killed 'techo-sync--arrival-commit 1 'after))
+        ('marker (techo-sync-test-maya-killed 'techo-sync--arrival-marked 1 'after))
+        ('append (techo-sync-test-maya-killed 'techo-sync--promote-write 1 'after))
+        ('ack (techo-sync-test-maya-killed 'techo-sync--acknowledge 1 'before))
+        ('again (techo-sync-test-maya-killed 'techo-sync--arrival-commit 1 'after)
+                (should (techo-sync-test-killed-at 'techo-sync--promote-write 1 'after
+                                                   #'techo-sync--recover-intents))
+                (techo-sync-test-arrival-restarted)))
+      (should (plist-get (plist-get (techo-sync-test-maya) :intent) :arrival))
+      (techo-sync-test-maya-carried-on)
+      (techo-sync-test-maya-carried-on)
+      (techo-sync-test-no-puts)
+      (let ((record (techo-sync-test-maya)))
+        (if (eq point 'marker)
+            (should (equal (list point (techo-sync-test-bytes "c.org") (plist-get record :intent)
+                                 (plist-get record :missing) (techo-sync--may-step-p record))
+                           (list point techo-sync-test-people-head nil t nil)))
+          (should (equal (list point (techo-sync-test-bytes "c.org"))
+                         (list point (techo-sync-test-maya-arrived))))
+          (techo-sync-test-maya-agreed))))))
+
+(ert-deftest techo-sync-test-a-contact-standing-here-already-is-never-appended ()
+  "Never twice, nor back after a forget: an ID in an enrolled file stays out.
+A Contact heading of her ID in c.org not saved yet; her heading
+forgotten in c.org, its ID line kept; her ID in t.org, a Task file.
+Nothing is read or written, and it is said once for her ID."
+  (dolist (case '(managed forgotten task-file))
+    (techo-sync-test-contacts-arriving
+      (pcase case
+        ('managed (techo-sync-test-write-file "c.org" (techo-sync-test-people)))
+        ('forgotten
+         (techo-sync-test-maya-arrives)
+         (with-current-buffer (find-file-noselect "c.org")
+           (search-forward "Maya")
+           (techo-sync-forget "c.org" nil (point))
+           (save-buffer)
+           (kill-buffer))
+         (should-not (techo-sync-test-maya))
+         (should (string-search (concat ":ID: " techo-sync-test-task-b "\n")
+                                (techo-sync-test-bytes "c.org"))))
+        ('task-file (techo-sync-test-task-file "t.org")
+                    (techo-sync-test-write-file "t.org" (concat "* Maya\n:PROPERTIES:\n:ID: "
+                                                                techo-sync-test-task-b "\n:END:\n"))))
+      (let ((before (techo-sync-test-bytes "c.org")) (seq (1+ (techo-sync-field :seq))))
+        (setq techo-sync-log nil)
+        (techo-sync-test-polled (techo-sync-test-maya-item seq 2 techo-sync-test-maya-there))
+        (techo-sync--poll)
+        (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-maya-item
+                                                       (1+ seq) 3 techo-sync-test-maya-there)))
+        (should (equal (list case techo-sync-test-wire (techo-sync-field :seq) (techo-sync-test-maya)
+                             (techo-sync-field :arrivals) (techo-sync-test-bytes "c.org"))
+                       (list case nil (1+ seq) nil nil before)))
+        (should (= 1 (techo-sync-test-told "is not appended to the contacts file")))))))
+
+(ert-deftest techo-sync-test-a-contact-trashed-or-purged-before-it-arrived-never-does ()
+  "A Contact trashed or purged before it arrived never does.
+Trashed in its item: not read.  Trashed in its read: not appended.
+Purged while it waits: off the waiting list.  Held by c.org's unsaved
+edits, then trashed: its record goes, and nothing is appended."
+  (techo-sync-test-contacts-arriving
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-task-b 2 nil
+                                                  '((kind . "contact") (state . "trashed"))))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :seq)) '(nil 1)))
+    (techo-sync-test-polled (techo-sync-test-maya-item 2 3 techo-sync-test-maya-there))
+    (techo-sync-test-reply (techo-sync-test-maya-read 3 techo-sync-test-maya-there
+                                                      '((state . "trashed"))))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :seq)) '(nil 2)))
+    (let ((techo-contacts-file nil))
+      (techo-sync-test-polled (techo-sync-test-maya-item 3 4 techo-sync-test-maya-there))
+      (should (techo-sync-test-arrival-entry techo-sync-test-task-b))
+      (techo-sync-test-polled (techo-sync-test-item 4 techo-sync-test-task-b 5 "purge" :null))
+      (should (equal (list techo-sync-test-wire (techo-sync-field :arrivals)) '(nil nil))))
+    (with-current-buffer (find-file-noselect "c.org")
+      (goto-char (point-max))
+      (insert "Later.\n"))
+    (techo-sync-test-polled (techo-sync-test-maya-item 5 6 techo-sync-test-maya-there))
+    (techo-sync-test-reply (techo-sync-test-maya-read 6 techo-sync-test-maya-there))
+    (should (techo-sync--arriving-p (techo-sync-test-maya)))
+    (techo-sync-test-polled (techo-sync-test-item 6 techo-sync-test-task-b 7 nil
+                                                  '((kind . "contact") (state . "trashed"))))
+    (should-not (techo-sync-test-maya))
+    (with-current-buffer (get-file-buffer "c.org") (save-buffer))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 6))
+    (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire)
+                   (list (concat techo-sync-test-people-head "Later.\n") nil)))
+    (techo-sync-test-no-puts)))
+
+;; Kinds kept apart.
+
+(ert-deftest techo-sync-test-tasks-and-contacts-made-elsewhere-keep-to-their-files ()
+  "A Task never goes into the contacts file, nor a Contact into the capture file.
+With only c.org set, Milk waits for a capture file, t.org untouched,
+and Maya arrives; with only t.org set, Maya waits for a contacts file,
+c.org untouched, and Milk arrives.  Both set: one page, Milk to t.org
+and Maya to c.org.  The two options swapped, each naming the other
+kind's file: both wait, neither file written."
+  (dolist (case '(contacts-only capture-only both swapped))
+    (techo-sync-test-contacts-arriving
+      (techo-sync-test-task-file "t.org")
+      (techo-sync-test-write-file "t.org" techo-sync-test-inbox)
+      (let ((techo-capture-file (and (memq case '(capture-only both swapped))
+                                     (expand-file-name (if (eq case 'swapped) "c.org" "t.org"))))
+            (techo-contacts-file (and (memq case '(contacts-only both swapped))
+                                      (expand-file-name (if (eq case 'swapped) "t.org" "c.org")))))
+        (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 1 "Milk")
+                                (techo-sync-test-maya-item 2 1 techo-sync-test-maya-there))
+        (while techo-sync-test-wire
+          (techo-sync-test-reply
+           (if (string-search techo-sync-test-task-a (plist-get (techo-sync-test-request) :url))
+               (techo-sync-test-task-read techo-sync-test-task-a 1 "Milk" "Two litres.\n")
+             (techo-sync-test-maya-read 1 techo-sync-test-maya-there))))
+        (let ((milk (and (memq case '(capture-only both)) t))
+              (maya (and (memq case '(contacts-only both)) t)))
+          (should (equal (list case (techo-sync-test-bytes "t.org") (techo-sync-test-bytes "c.org")
+                               (and (techo-sync-record techo-sync-test-task-a) t)
+                               (and (techo-sync-test-maya) t)
+                               (mapcar (lambda (e) (plist-get e :id)) (techo-sync-field :arrivals)))
+                         (list case (if milk (techo-sync-test-arrived) techo-sync-test-inbox)
+                               (if maya (techo-sync-test-maya-arrived) techo-sync-test-people-head)
+                               milk maya
+                               (append (and (not milk) (list techo-sync-test-task-a))
+                                       (and (not maya) (list techo-sync-test-task-b)))))))
+        (techo-sync-test-no-puts)))))
+
+;; The words, one family.
+
+(ert-deftest techo-sync-test-a-contact-made-elsewhere-s-words-say-each-cause-and-the-way-on ()
+  "The words of a Contact made elsewhere say the cause and the way on.
+Each family's: waiting, no contacts file, the two options naming one
+Task file, standing here, held props, appended, dropped, and the
+contacts file's enrolment.  The other specs of slice M3d8b assert
+reasons; this one holds the words."
+  (techo-sync-test-contacts-arriving
+    (techo-sync-test-task-file "t.org")
+    (techo-sync-test-write-file "o.org" "")
+    (let ((b techo-sync-test-task-b) (o (file-truename "o.org")))
+      (techo-sync--arrival-wait b 1 "why" t nil "Maya Chen" "contact")
+      (should (equal
+               (list (techo-sync--arrivals-waiting-words
+                      (techo-sync--arrivals-none-words nil "contact") "contact")
+                     (techo-sync--arrivals-none-words (file-truename "p.org") "contact")
+                     (let ((techo-capture-file (expand-file-name "t.org")))
+                       (techo-sync--arrivals-none-words (file-truename "t.org") "contact"))
+                     (techo-sync--arrival-here-words b (cons o t) "Maya Chen" "contact")
+                     (techo-sync--arrival-hold (file-truename "c.org") '(:missing t) nil "contact")
+                     (techo-sync--arrival-props-words :not-an-object)
+                     (techo-sync--arrivals-enrol-words (file-truename "c.org") "contact")
+                     (techo-sync--arrivals-enrol-words o "contact"))
+               (list (concat "1 Contact made on other devices waits to be appended to the contacts \
+file, and nothing of it is lost: techo-contacts-file is not set: set techo-contacts-file to a \
+Contact file, or C-u M-x techo-sync-enrol in the file it names and choose contacts.  They are \
+appended at the next poll after that; a Contact past the 100 Techo keeps waiting arrives when it \
+next changes on another device")
+                     "p.org, techo-contacts-file, is not enrolled as a Contact file: set \
+techo-contacts-file to a Contact file, or C-u M-x techo-sync-enrol in the file it names and choose \
+contacts"
+                     "t.org is both techo-contacts-file and techo-capture-file, and one file holds \
+Tasks or Contacts, never both: it is a Task file, so no Contact made on another device goes into \
+it; set techo-contacts-file to another file, a Contact file"
+                     "the Contact Maya Chen, made on another device, is not appended to the \
+contacts file: o.org holds a Contact heading of its ID already, not synced yet, which that file's \
+save takes"
+                     "c.org, the contacts file, is gone from disk: Contacts made on other devices \
+are appended once it is back"
+                     "its Contact details on the server are not a JSON object, so they are not \
+written into its TECHO_CONTACT block, nor sent back (props-inexact); nothing of it is written, and \
+a later version of it whose details Emacs can write back exactly is appended"
+                     "it is techo-contacts-file: Contacts made on other devices are appended to it \
+from now on, and the 1 waiting at the next poll; older ones arrive when they next change on \
+another device"
+                     "Contacts made on other devices go to techo-contacts-file, not here")))
+      (techo-sync--arrival-forget b)
+      (techo-sync-test-maya-arrives)
+      (let ((record (techo-sync-test-maya)))
+        (should (equal (list (techo-sync--arrived-words record)
+                             (techo-sync--arrival-dropped-words record 'target-missing))
+                       (list "c.org: Maya Chen: made on another device, appended to the contacts \
+file"
+                             "c.org: Maya Chen, a Contact made on another device, is not in c.org, \
+and Techo had begun to append it: it may have been deleted, so it is not appended again.  It stays \
+on the server.  M-x techo-sync-forget in c.org, with point in none of its Contacts, stops syncing \
+it; its next change on another device then appends it")))))))
+
+(ert-deftest techo-sync-test-the-contacts-file-s-enrolment-says-what-arrives ()
+  "D8(a): the contacts file enrolled says Contacts made elsewhere arrive.
+From now on; older ones when they change."
+  (techo-sync-test-session
+    (let ((techo-contacts-file (expand-file-name "c.org")))
+      (techo-sync-test-write-file "c.org" "#+title: People\n")
+      (with-current-buffer (find-file-noselect "c.org")
+        (techo-sync--enrol-tasks nil nil t)
+        (kill-buffer))
+      (should (= 1 (techo-sync-test-told "Contacts made on other devices are appended to it from \
+now on"))))))
 
 (provide 'techo-sync-test)
 

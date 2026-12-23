@@ -3476,7 +3476,9 @@ Org cannot hold; a CAPTURE with a drawer of its own,
 `id-taken'; SUBTREE not one Task reading as itself at CAPTURE's end,
 `unrepresentable' (`:file-setting', `:not-one-node', `:capture'); the
 Task that ended CAPTURE reading otherwise with it after (`:sibling').
-Pure."
+A Contact VALUE, made elsewhere, goes to the end of a Contact file's
+text alike, as `techo-note-heading-new' writes one: no keyword, no
+planning line, its block holding its props (slice M3d8b).  Pure."
   (catch 'techo-note-refused
     (let* ((capture (or capture ""))
            (context (techo-note-file-context capture))

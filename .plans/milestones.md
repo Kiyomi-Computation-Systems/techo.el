@@ -627,6 +627,8 @@ kind.
   guarded until M3d8.
 - **M3d8, done 2026-12-23:** Contact files in the shell: made,
   changed, merged and recovered as a Task is.
+- **M3d8b, done 2026-12-23:** Contacts made elsewhere arrive in
+  `techo-contacts-file`.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

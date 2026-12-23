@@ -377,6 +377,17 @@ by the time it is finished (slice M3c8b)."
   :type '(choice (const :tag "None" nil) file)
   :group 'techo)
 
+(defcustom techo-contacts-file nil
+  "The Contact file a Contact made on another device is appended to, or nil.
+Nil, such Contacts wait, as Tasks do with no `techo-capture-file', till
+it names a file enrolled as a Contact file (`techo-sync-enrol' with
+a prefix, kind contacts); then the next poll appends them (decision
+D8(a), slice M3d8b).  A Task never goes into it, nor a Contact into
+the capture file: one file named by both takes the kind it is
+enrolled for."
+  :type '(choice (const :tag "None" nil) file)
+  :group 'techo)
+
 (defconst techo-sync-cursor-bound 65536
   "The longest cursor, in bytes, a page may carry: the client's own bound.")
 
@@ -463,9 +474,11 @@ The key goes to no other address (`techo-sync--session-key').")
 
 (defvar techo-sync--arrivals-told nil
   "What this session told the person once of Tasks made elsewhere that wait.
-`none' for a capture file that is no enrolled Task file, and the
-truename of each enrolled file not read as text that holds them: each
-is told once a session (`techo-sync--arrival-wait', slice M3c8c).")
+Each key is (WHAT . KIND), KIND \"task\" or \"contact\" (slice M3d8b):
+WHAT `none' for a capture file that is no enrolled Task file, or a
+contacts file that is no enrolled Contact file, and the truename of
+each enrolled file not read as text that holds them: each is told once
+a session (`techo-sync--arrival-wait', slice M3c8c).")
 
 (defvar techo-sync--feed nil
   "The feed: a plist of :wanted, :stop, :page, :items, :again, :generation.
@@ -8188,9 +8201,18 @@ disk."
 As `techo-note-arrival-target' makes it (slice M3c8c): NODE's value
 \(`techo-sync--node-value'), its parent named by its title when that
 is held here (`techo-sync--held-title'), as every write names one.
-Pure but for the parent's title, read from the store."
-  (techo-note-arrival-target capture (techo-sync--node-value node)
-                             (techo-sync--held-title (plist-get node :parent))))
+A Contact's props whole, as the server holds them, written as a feed
+write writes them (`techo-sync--node-value'); props the file cannot
+hold exactly (`techo-sync--props-held') are refused, `props-inexact',
+its detail why: never written into a block, so never sent back from
+one (slice M3d8b).  Pure but for the parent's title, read from the
+store."
+  (let* ((value (techo-sync--node-value node))
+         (held (techo-sync--props-held value)))
+    (if held
+        (list :refused 'props-inexact :detail held)
+      (techo-note-arrival-target capture value
+                                 (techo-sync--held-title (plist-get node :parent))))))
 
 (defun techo-sync--arrival-decide (intent capture)
   "Return what the arrival INTENT does next, CAPTURE its file's text or nil.
@@ -8473,7 +8495,9 @@ was not enrolled" (file-name-nondirectory file) what)))
             (contacts
              (techo-sync--log 'user "%s is enrolled as a Contact file: M-x techo-sync-enrol on a \
 heading in it makes the heading a Contact, its full name the heading and its details the JSON \
-of its TECHO_CONTACT block" (file-name-nondirectory file)))
+of its TECHO_CONTACT block; %s" (file-name-nondirectory file)
+                              ;; Contacts made on other devices (slice M3d8b).
+                              (techo-sync--arrivals-enrol-words truename "contact")))
             (t
              (techo-sync--log 'user "%s is enrolled as a Task file: M-x techo-sync-enrol on a \
 heading in it makes the heading a Task; %s" (file-name-nondirectory file)
@@ -12035,15 +12059,50 @@ its file's next save sends it as a new Task" (file-name-nondirectory (plist-get 
 (defconst techo-sync--arrivals-bound 100
   "How many Tasks made on other devices the store keeps waiting at most.
 Past it, a Task made elsewhere is not remembered: it arrives when it
-next changes on another device.")
+next changes on another device.  Contacts made elsewhere are bounded
+alike, on their own: so many Tasks and so many Contacts (slice M3d8b).")
 
 (defun techo-sync--arrival-p (node)
   "Return non-nil when NODE, an item's or a read's, is a Task that may arrive.
-Of kind `task', and not in the server's trash; nil for a node deleted.
-A body that is not Org arrives as its source block, read-only here
-\(slice M3d2).  Pure."
-  (and node (equal (plist-get node :kind) "task")
+Of kind `task', or `contact' (slice M3d8b), and not in the server's
+trash; nil for a node deleted.  A body that is not Org arrives as its
+source block, read-only here (slice M3d2).  Pure."
+  (and node (member (plist-get node :kind) '("task" "contact"))
        (not (equal (plist-get node :state) "trashed"))))
+
+;; A Contact made on another device arrives as a Task does (decision
+;; D8(a), slice M3d8b): every rule above holds, with a Contact file for
+;; the Task file and `techo-contacts-file' for `techo-capture-file'.  Its
+;; kind, the node's, which never changes, picks the file; a waiting
+;; Contact's entry keeps it (`:kind'), an entry with none being a Task's.
+;; A Contact whose props the file cannot hold exactly waits, its props
+;; never written (`techo-sync--arrival-target').
+
+(defun techo-sync--arrival-kind (kind)
+  "Return KIND, a node's or a waiting entry's, as an arrival takes it.
+\"contact\" for a Contact's; \"task\" for any other, nil among them: an
+entry from before slice M3d8b is a Task's.  Pure."
+  (if (equal kind "contact") "contact" "task"))
+
+(defun techo-sync--arrival-what (kind)
+  "Return how a node of KIND made elsewhere is named: Contact or Task.  Pure."
+  (if (equal (techo-sync--arrival-kind kind) "contact") "Contact" "Task"))
+
+(defun techo-sync--arrival-option (kind)
+  "Return the option that names the file a node of KIND arrives in, a symbol.
+`techo-contacts-file' for a Contact, `techo-capture-file' for a Task.
+Pure."
+  (if (equal (techo-sync--arrival-kind kind) "contact") 'techo-contacts-file 'techo-capture-file))
+
+(defun techo-sync--arrival-file-words (kind)
+  "Return how the file a node of KIND arrives in is named to the person.  Pure."
+  (if (equal (techo-sync--arrival-kind kind) "contact") "the contacts file" "the capture file"))
+
+(defun techo-sync--arrival-truename (kind)
+  "Return the truename of the file KIND's option names, or nil when unset.
+As `techo-sync--arrival-option' names the option.  Reads the disk."
+  (let ((name (symbol-value (techo-sync--arrival-option kind))))
+    (and (stringp name) (not (equal name "")) (file-truename (expand-file-name name)))))
 
 (defun techo-sync--arriving-p (record)
   "Return non-nil when RECORD's Task is arriving: its arrival not acknowledged.
@@ -12052,24 +12111,31 @@ which holds it: nothing of it steps, no save of its file takes it, and
 no feed write goes into it, till its recovery decides it.  Pure."
   (and (plist-get (plist-get record :intent) :arrival) t))
 
-(defun techo-sync--arrival-capture (&optional own)
+(defun techo-sync--arrival-capture (&optional own kind)
   "Return the capture file a Task made elsewhere would take now, and its hold.
 A plist: `:file', the truename of `techo-capture-file' when it is an
 enrolled Task file, else `:none' t; `:read', that file read once
 \(`techo-sync--promote-read'); `:hold', why nothing goes into it now, or
 nil (`techo-sync--arrival-hold').  OWN, an arriving Task's ID, is not
-its own hold.  Reads the store and the disk."
-  (let* ((name (and (stringp techo-capture-file) (not (equal techo-capture-file ""))
-                    (file-truename (expand-file-name techo-capture-file))))
-         ;; A Contact file holds no Task (slice M3d8).
-         (file (and name (techo-sync--task-file-p name) (not (techo-sync--contact-file-p name))
+its own hold.  KIND \"contact\": the file a Contact made elsewhere would
+take, `techo-contacts-file' when it is an enrolled Contact file (slice
+M3d8b).  Never one of the other kind: a Task file takes no Contact and
+a Contact file no Task, the two options naming one file among them.
+Reads the store and the disk."
+  (let* ((contact (equal (techo-sync--arrival-kind kind) "contact"))
+         (name (techo-sync--arrival-truename kind))
+         ;; A Contact file holds no Task (slice M3d8), a Task file no Contact
+         ;; (slice M3d8b).
+         (file (and name (techo-sync--task-file-p name)
+                    (if contact (techo-sync--contact-file-p name)
+                      (not (techo-sync--contact-file-p name)))
                     name)))
     (if (null file)
-        (list :none t :hold (techo-sync--arrivals-none-words name))
+        (list :none t :hold (techo-sync--arrivals-none-words name kind))
       (let ((read (techo-sync--promote-read file)))
-        (list :file file :read read :hold (techo-sync--arrival-hold file read own))))))
+        (list :file file :read read :hold (techo-sync--arrival-hold file read own kind))))))
 
-(defun techo-sync--arrival-hold (file read &optional own)
+(defun techo-sync--arrival-hold (file read &optional own kind)
   "Return why FILE, the capture file, takes no Task made elsewhere now; or nil.
 READ is FILE as `techo-sync--promote-read' read it, once.  Held, with
 words, nothing stored or written: FILE gone from disk, which an
@@ -12079,42 +12145,59 @@ but OWN's, the arriving Task's ID, so they arrive in the order they
 came.  What keeps any worker's write out of FILE, a buffer with
 unsaved edits (A3) or stale, a block, a newer auto-save, is judged by
 the append itself, on the same read (`techo-sync--capture-append'):
-the arrival then waits, its intent stored.  Reads the store and the
-disk."
+the arrival then waits, its intent stored.  KIND \"contact\": FILE is
+the contacts file, and the words say so (slice M3d8b).  Reads the
+store and the disk."
   (let ((name (file-name-nondirectory file))
+        (where (techo-sync--arrival-file-words kind))
+        (what (techo-sync--arrival-what kind))
         (open (seq-find (lambda (record)
                           (and (techo-sync--write-pending-p record)
                                (not (equal (plist-get record :id) own))))
                         (techo-sync--records-of-file file))))
     (cond
      ((plist-get read :missing)
-      (format "%s, the capture file, is gone from disk: Tasks made on other devices are appended \
-once it is back" name))
+      (format "%s, %s, is gone from disk: %ss made on other devices are appended once it is \
+back" name where what))
      ((plist-get read :refused)
-      (format "%s, the capture file, cannot be read as text (%s): make it readable, then poll \
-again" name (or (plist-get read :detail) (plist-get read :refused))))
+      (format "%s, %s, cannot be read as text (%s): make it readable, then poll again" name where
+              (or (plist-get read :detail) (plist-get read :refused))))
      ((seq-find (lambda (promotion) (equal (plist-get (cdr promotion) :capture) file))
                 (techo-sync--promotions))
-      (format "a promotion into %s, the capture file, is open: Tasks made on other devices are \
-appended once it is finished" name))
+      (format "a promotion into %s, %s, is open: %ss made on other devices are appended once it \
+is finished" name where what))
      (open (techo-sync--intent-words open)))))
 
-(defun techo-sync--arrivals-none-words (name)
+(defun techo-sync--arrivals-none-words (name &optional kind)
   "Return why no capture Task file takes Tasks made elsewhere, NAME the one set.
 NAME is the truename `techo-capture-file' names, nil when it is not
-set: then no file, or a file not enrolled as a Task file, or a Note's."
-  (let ((fix "set techo-capture-file to a Task file, or C-u M-x techo-sync-enrol in the file it \
-names and choose tasks"))
-    (cond ((null name) (format "techo-capture-file is not set: %s" fix))
-          ;; A Contact file holds no Task (slice M3d8).
-          ((techo-sync--contact-file-p name)
-           (format "%s, techo-capture-file, is a Contact file, not a Task file: %s"
-                   (file-name-nondirectory name) fix))
+set: then no file, or a file not enrolled as a Task file, or a Note's.
+KIND \"contact\": why no Contact file takes Contacts made elsewhere,
+NAME the truename `techo-contacts-file' names (slice M3d8b).  NAME the
+file the other option names too: it takes the kind it is enrolled
+for, never both, and the words say so."
+  (let* ((contact (equal (techo-sync--arrival-kind kind) "contact"))
+         (option (symbol-name (techo-sync--arrival-option kind)))
+         (other (symbol-name (techo-sync--arrival-option (if contact "task" "contact"))))
+         (what (techo-sync--arrival-what kind))
+         (fix (format "set %s to a %s file, or C-u M-x techo-sync-enrol in the file it names and \
+choose %s" option what (if contact "contacts" "tasks")))
+         (file (and name (file-name-nondirectory name)))
+         (is (if (and name (techo-sync--contact-file-p name)) "a Contact file" "a Task file")))
+    (cond ((null name) (format "%s is not set: %s" option fix))
+          ;; One file named by both options, enrolled for the other kind
+          ;; (slice M3d8b): its kind decides.
+          ((and (techo-sync--task-file-p name)
+                (equal name (techo-sync--arrival-truename (if contact "task" "contact"))))
+           (format "%s is both %s and %s, and one file holds Tasks or Contacts, never both: it \
+is %s, so no %s made on another device goes into it; set %s to another file, a %s file" file
+                   option other is what option what))
+          ;; A Contact file holds no Task (slice M3d8), a Task file no Contact.
+          ((techo-sync--task-file-p name)
+           (format "%s, %s, is %s, not a %s file: %s" file option is what fix))
           ((techo-sync--enrolled-p name)
-           (format "%s, techo-capture-file, is enrolled as a Note, not as a Task file: %s"
-                   (file-name-nondirectory name) fix))
-          (t (format "%s, techo-capture-file, is not enrolled as a Task file: %s"
-                     (file-name-nondirectory name) fix)))))
+           (format "%s, %s, is enrolled as a Note, not as a %s file: %s" file option what fix))
+          (t (format "%s, %s, is not enrolled as a %s file: %s" file option what fix)))))
 
 (defun techo-sync--arrival-ids ()
   "Return where each node ID stands in the enrolled files, read now.
@@ -12135,14 +12218,15 @@ store and the disk."
             (puthash (car id) (cons file (cdr id)) table)))))
     (cons table unreadable)))
 
-(defun techo-sync--arrival-unreadable-words (unreadable)
+(defun techo-sync--arrival-unreadable-words (unreadable &optional kind)
   "Return why no Task made elsewhere is appended: UNREADABLE, (FILE . WHY).
 FILE, an enrolled file, cannot be read as text, for WHY: it may hold
 any Task's ID, a forgotten one's among them, which must not come back
-as a second copy."
-  (format "%s, an enrolled file, cannot be read as text (%s): no Task made on another device is \
+as a second copy.  KIND \"contact\" names a Contact (slice M3d8b)."
+  (format "%s, an enrolled file, cannot be read as text (%s): no %s made on another device is \
 appended till it can, as it may hold one's ID; make it readable as UTF-8 text with Unix line \
-ends, then poll again" (file-name-nondirectory (car unreadable)) (cdr unreadable)))
+ends, then poll again" (file-name-nondirectory (car unreadable)) (cdr unreadable)
+          (techo-sync--arrival-what kind)))
 
 (defun techo-sync--arrival-here (id &optional ids)
   "Return where node ID stands here already, or nil: (FILE . MANAGED).
@@ -12160,33 +12244,40 @@ when IDS is nil."
       (list 'promotion)
     (gethash (downcase id) (car (or ids (techo-sync--arrival-ids))))))
 
-(defun techo-sync--arrival-name (id &optional title)
+(defun techo-sync--arrival-name (id &optional title kind)
   "Return how Task ID, made elsewhere, is named to the person: by its TITLE.
-TITLE nil: the one its waiting entry keeps, else its ID."
-  (let ((title (or title (plist-get (techo-sync--arrival-entry id) :title))))
-    (if (member title '(nil "")) (format "the Task %s" id) (format "the Task %s" title))))
+TITLE nil: the one its waiting entry keeps, else its ID.  KIND, else
+its waiting entry's, \"contact\": named a Contact (slice M3d8b)."
+  (let* ((entry (techo-sync--arrival-entry id))
+         (title (or title (plist-get entry :title)))
+         (what (techo-sync--arrival-what (or kind (plist-get entry :kind)))))
+    (format "the %s %s" what (if (member title '(nil "")) id title))))
 
-(defun techo-sync--arrival-here-words (id here &optional title)
+(defun techo-sync--arrival-here-words (id here &optional title kind)
   "Return why Task ID, TITLE, made on another device, is not appended: it is HERE.
-HERE as `techo-sync--arrival-here' gives it."
-  (let ((name (techo-sync--arrival-name id title)))
+HERE as `techo-sync--arrival-here' gives it.  KIND \"contact\": a
+Contact, not appended to the contacts file (slice M3d8b)."
+  (let ((name (techo-sync--arrival-name id title kind))
+        (where (techo-sync--arrival-file-words kind))
+        (what (techo-sync--arrival-what kind)))
     (pcase here
-      (`(promotion) (format "%s, made on another device, is not appended to the capture file: a \
-promotion here is making it" name))
-      (`(,file . t) (format "%s, made on another device, is not appended to the capture file: %s \
-holds a Task heading of its ID already, not synced yet, which that file's save takes" name
-                            (file-name-nondirectory file)))
-      (`(,file . ,_) (format "%s, made on another device, is not appended to the capture file: %s \
-holds a heading or a line with its ID, %s, that Techo does not sync, as a Task forgotten here \
-keeps it.  To have it here again, take that ID line out of %s, or delete the heading, and save: \
-its next change on another device then appends it to the capture file"
-                             name (file-name-nondirectory file) id
-                             (file-name-nondirectory file))))))
+      (`(promotion) (format "%s, made on another device, is not appended to %s: a promotion \
+here is making it" name where))
+      (`(,file . t) (format "%s, made on another device, is not appended to %s: %s holds a %s \
+heading of its ID already, not synced yet, which that file's save takes" name where
+                            (file-name-nondirectory file) what))
+      (`(,file . ,_) (format "%s, made on another device, is not appended to %s: %s holds a \
+heading or a line with its ID, %s, that Techo does not sync, as a %s forgotten here keeps it.  To \
+have it here again, take that ID line out of %s, or delete the heading, and save: its next change \
+on another device then appends it to %s"
+                             name where (file-name-nondirectory file) id what
+                             (file-name-nondirectory file) where)))))
 
 (defun techo-sync--arrival-entry (id)
   "Return the store's waiting entry of Task ID, made elsewhere, or nil.
 \(:id ID :revision R :why WORDS :tried T), R the newest revision known
-to wait, T a revision whose read showed a cause only a read sees."
+to wait, T a revision whose read showed a cause only a read sees; a
+Contact's has `:kind' \"contact\" too (slice M3d8b)."
   (seq-find (lambda (entry) (equal (plist-get entry :id) id)) (techo-sync-field :arrivals)))
 
 (defun techo-sync--arrivals-put (arrivals)
@@ -12202,7 +12293,7 @@ Outside an event, a commit of its own, the scope's lock checked first."
     (techo-sync--arrivals-put (seq-remove (lambda (entry) (equal (plist-get entry :id) id))
                                           (techo-sync-field :arrivals)))))
 
-(defun techo-sync--arrival-wait (id revision why &optional once tried title)
+(defun techo-sync--arrival-wait (id revision why &optional once tried title kind)
   "Keep Task ID, made elsewhere, waiting: REVISION waits, for WHY; return WHY.
 TITLE, its title when known, is kept to name it.  ONCE t: no capture
 Task file is set, and the person is told once a session how many
@@ -12212,8 +12303,12 @@ is told once for ID (`techo-sync--say-once').  TRIED, a revision whose read
 showed a cause only a read sees, is kept: the next poll reads it only
 for a newer revision.  The store keeps the first
 `techo-sync--arrivals-bound' of them: one past it is not kept, and
-arrives when it next changes on another device, which is said."
+arrives when it next changes on another device, which is said.  KIND,
+else its entry's, \"contact\": a Contact, its entry keeping `:kind',
+its words its own, told once a session apart from the Tasks' (slice
+M3d8b)."
   (let* ((entry (techo-sync--arrival-entry id))
+         (kind (techo-sync--arrival-kind (or kind (plist-get entry :kind))))
          (arrivals (techo-sync-field :arrivals))
          (new (list :id id :revision (max (or revision 0) (or (plist-get entry :revision) 0))
                     :why why))
@@ -12221,34 +12316,52 @@ arrives when it next changes on another device, which is said."
          (tried (or tried (plist-get entry :tried))))
     (when tried (setq new (append new (list :tried tried))))
     (when title (setq new (append new (list :title title))))
+    ;; A Task's entry has no kind, as before slice M3d8b.
+    (when (equal kind "contact") (setq new (append new (list :kind kind))))
     (cond (entry (techo-sync--arrivals-put
                   (mapcar (lambda (e) (if (equal (plist-get e :id) id) new e)) arrivals)))
-          ((< (length arrivals) techo-sync--arrivals-bound)
+          ;; Each kind bounded on its own (slice M3d8b's review).
+          ((< (techo-sync--arrivals-of-kind kind) techo-sync--arrivals-bound)
            (techo-sync--arrivals-put (append arrivals (list new))))
-          (t (techo-sync--say-once 'arrivals-past 'user
-                                   (format "more Tasks made on other devices wait than Techo keeps \
+          (t (techo-sync--say-once (if (equal kind "contact") 'arrivals-past-contact
+                                     'arrivals-past)
+                                   'user
+                                   (format "more %ss made on other devices wait than Techo keeps \
 waiting (%d): %s arrives when it next changes on another device"
+                                           (techo-sync--arrival-what kind)
                                            techo-sync--arrivals-bound
-                                           (techo-sync--arrival-name id title)))))
+                                           (techo-sync--arrival-name id title kind)))))
     (if once
-        (let ((key (if (stringp once) once 'none)))
+        (let ((key (cons (if (stringp once) once 'none) kind)))
           (techo-sync--log (if (member key techo-sync--arrivals-told) 'step 'user) "%s"
-                           (if (stringp once) why (techo-sync--arrivals-waiting-words why)))
+                           (if (stringp once) why (techo-sync--arrivals-waiting-words why kind)))
           (cl-pushnew key techo-sync--arrivals-told :test #'equal))
       (techo-sync--say-once (cons 'arrival id) 'user
-                            (format "%s, made on another device, waits to be appended to the \
-capture file: %s" (techo-sync--arrival-name id title) why)))
+                            (format "%s, made on another device, waits to be appended to %s: %s"
+                                    (techo-sync--arrival-name id title kind)
+                                    (techo-sync--arrival-file-words kind) why)))
     why))
 
-(defun techo-sync--arrivals-waiting-words (why)
+(defun techo-sync--arrivals-of-kind (kind)
+  "Return how many entries of the store's waiting list are of KIND.
+A Task's or a Contact's, as `techo-sync--arrival-kind' reads KIND and
+each entry's (slice M3d8b).  Reads the store."
+  (let ((kind (techo-sync--arrival-kind kind)))
+    (seq-count (lambda (entry) (equal (techo-sync--arrival-kind (plist-get entry :kind)) kind))
+               (techo-sync-field :arrivals))))
+
+(defun techo-sync--arrivals-waiting-words (why &optional kind)
   "Return the words of the Tasks made elsewhere that wait for a capture Task file.
-WHY says why none is set, and what to do."
-  (let ((count (length (techo-sync-field :arrivals))))
-    (format "%d Task%s made on other devices wait%s to be appended to the capture file, and \
-nothing of %s is lost: %s.  They are appended at the next poll after that; a Task past the %d \
-Techo keeps waiting arrives when it next changes on another device"
-            count (if (= count 1) "" "s") (if (= count 1) "s" "") (if (= count 1) "it" "them")
-            why techo-sync--arrivals-bound)))
+WHY says why none is set, and what to do.  KIND \"contact\": the
+Contacts that wait for a Contact file, counted apart (slice M3d8b)."
+  (let ((count (techo-sync--arrivals-of-kind kind))
+        (what (techo-sync--arrival-what kind)))
+    (format "%d %s%s made on other devices wait%s to be appended to %s, and nothing of %s is \
+lost: %s.  They are appended at the next poll after that; a %s past the %d Techo keeps waiting \
+arrives when it next changes on another device"
+            count what (if (= count 1) "" "s") (if (= count 1) "s" "")
+            (techo-sync--arrival-file-words kind) (if (= count 1) "it" "them")
+            why what techo-sync--arrivals-bound)))
 
 (defun techo-sync--arrival-item (id node)
   "Take a feed item showing NODE, Task ID, made on another device and held nowhere.
@@ -12261,33 +12374,52 @@ text, which may hold its ID: it waits, the file named once a session
 waits, said.  Read already at that revision, showing a cause only a
 read sees: it waits, not read again.  Else its node is read, for its
 body (`techo-sync--read-arrival').  Return non-nil when the read went
-out: its answer goes on with the page."
+out: its answer goes on with the page.  A Contact goes to the
+contacts file (slice M3d8b), and one whose props, as the item shows
+them, the file cannot hold exactly (`:props-held') waits, in words,
+not read: tried at that revision, so a later version is read."
   (let* ((revision (plist-get node :revision))
          (title (plist-get node :title))
-         (capture (techo-sync--arrival-capture))
+         (kind (techo-sync--arrival-kind (plist-get node :kind)))
+         (capture (techo-sync--arrival-capture nil kind))
          (ids (and (not (plist-get capture :none)) (techo-sync--arrival-ids)))
          (here (and ids (techo-sync--arrival-here id ids)))
-         (entry (techo-sync--arrival-entry id)))
+         (entry (techo-sync--arrival-entry id))
+         (held (techo-sync--props-held node)))
     (cond (here
            (techo-sync--say-once (cons 'arrival-here id) 'user
-                                 (techo-sync--arrival-here-words id here title))
+                                 (techo-sync--arrival-here-words id here title kind))
            (techo-sync--arrival-forget id)
            nil)
           ;; An enrolled file not read as text may hold its ID (slice M3c8c's review).
           ((cdr ids)
-           (techo-sync--arrival-wait id revision (techo-sync--arrival-unreadable-words (cdr ids))
-                                     (car (cdr ids)) nil title)
+           (techo-sync--arrival-wait id revision
+                                     (techo-sync--arrival-unreadable-words (cdr ids) kind)
+                                     (car (cdr ids)) nil title kind)
            nil)
           ((plist-get capture :hold)
            (techo-sync--arrival-wait id revision (plist-get capture :hold)
-                                     (plist-get capture :none) nil title)
+                                     (plist-get capture :none) nil title kind)
            nil)
           ((and entry (>= (or (plist-get entry :tried) 0) revision))
-           (techo-sync--arrival-wait id revision (plist-get entry :why) nil nil title)
+           (techo-sync--arrival-wait id revision (plist-get entry :why) nil nil title kind)
            nil)
-          (t (techo-sync--read-arrival id revision) t))))
+          ;; Props the file cannot hold, as the item shows them (slice M3d8b).
+          (held
+           (techo-sync--arrival-wait id revision (techo-sync--arrival-props-words held) nil revision
+                                     title kind)
+           nil)
+          (t (techo-sync--read-arrival id revision kind) t))))
 
-(defun techo-sync--arrival-fetched (id answer revision)
+(defun techo-sync--arrival-props-words (held)
+  "Return why a Contact made elsewhere waits: its props are HELD, in words.
+HELD is `techo-sync--props-problem''s: nothing of it is written, and a
+later version whose props the file can hold exactly is appended (slice
+M3d8b).  Pure."
+  (format "%s; nothing of it is written, and a later version of it whose details Emacs can write \
+back exactly is appended" (techo-sync--props-held-words held)))
+
+(defun techo-sync--arrival-fetched (id answer revision &optional kind)
   "Take ANSWER, the read of node ID, a Task made elsewhere, REVISION waiting.
 No answer the feed can take is as for a Note's read
 \(`techo-sync--feed-pause', `techo-sync--arrival-unanswered').  A
@@ -12295,40 +12427,49 @@ record of ID made meanwhile takes it, as any Task held here.  A 404,
 or a node no longer a Task that may arrive, in the server's trash
 among them: never appended, and off the waiting Tasks.  Any other
 answer but a 200 keeps it waiting.  A 200 brings it to the capture
-file (`techo-sync--arrive').  Then the page being applied goes on."
+file (`techo-sync--arrive').  Then the page being applied goes on.
+KIND is the kind the read was asked for, the item's or the waiting
+entry's: a node read of another kind, which the guide says never
+changes, is not appended, and leaves the waiting list (slice M3d8b)."
   (when (techo-sync--feed-marked-p answer)
     (let ((status (plist-get answer :status))
-          (node (techo-sync--node (techo-sync--json answer))))
+          (node (techo-sync--node (techo-sync--json answer)))
+          (what (techo-sync--arrival-what kind)))
       (if (techo-sync-read-unanswered-p status)
           (if (or (eql status 401) (plist-get techo-sync--feed :page))
               (techo-sync--feed-pause id nil answer)
-            (techo-sync--arrival-unanswered id answer))
+            (techo-sync--arrival-unanswered id answer kind))
         (cond
          ((techo-sync-record id)
           (techo-sync--log 'step "%s, read to arrive, is synced here already" id))
          ((eql status 404)
           (techo-sync--arrival-forget id)
-          (techo-sync--log 'step "the Task %s, made on another device, is gone from the server: \
-nothing is appended" id))
+          (techo-sync--log 'step "the %s %s, made on another device, is gone from the server: \
+nothing is appended" what id))
          ((not (eql status 200))
           (techo-sync--arrival-wait id revision
                                     (format "the read of it answered %s %s" status
-                                            (or (alist-get 'code (techo-sync--json answer)) ""))))
-         ((not (and (equal (plist-get node :id) id) (techo-sync--arrival-p node)))
+                                            (or (alist-get 'code (techo-sync--json answer)) ""))
+                                    nil nil nil kind))
+         ((not (and (equal (plist-get node :id) id) (techo-sync--arrival-p node)
+                    ;; Of the kind it was read for (slice M3d8b).
+                    (equal (techo-sync--arrival-kind (plist-get node :kind))
+                           (techo-sync--arrival-kind kind))))
           (techo-sync--arrival-forget id)
-          (techo-sync--log 'step "the Task %s, made on another device, is in the server's trash, \
-or no Task in Org: nothing is appended" id))
+          (techo-sync--log 'step "the %s %s, made on another device, is in the server's trash, \
+or no %s in Org: nothing is appended" what id what))
          (t (techo-sync--arrive id node)))
         (techo-sync--feed-go-on)))))
 
-(defun techo-sync--arrival-unanswered (id answer)
+(defun techo-sync--arrival-unanswered (id answer &optional kind)
   "Ask the page next: the read of Task ID, made elsewhere, waiting, got ANSWER.
 No answer, a 429 or a 5xx: it waits as it was, and nothing else is read
-in this poll, as for a Note's catch-up (`techo-sync--catch-up-unanswered')."
+in this poll, as for a Note's catch-up (`techo-sync--catch-up-unanswered').
+KIND \"contact\" names a Contact (slice M3d8b)."
   (setq techo-sync--feed (plist-put (plist-put techo-sync--feed :catch-up nil) :arrive nil))
   (techo-sync--log (if (plist-get techo-sync--down :until) 'step 'user)
-                   "the read of the Task %s, made on another device, got no answer the feed can \
-take (%s): the page is asked, and the next poll tries it again" id
+                   "the read of the %s %s, made on another device, got no answer the feed can \
+take (%s): the page is asked, and the next poll tries it again" (techo-sync--arrival-what kind) id
                    (or (plist-get answer :status) (plist-get answer :error))))
 
 (defun techo-sync--arrival-fixed-here-p (refusal)
@@ -12342,18 +12483,23 @@ read again only once it changes (`:tried').  Pure."
            (eq (plist-get refusal :detail) :sibling))))
 
 (defun techo-sync--arrival-refused-words (name refusal node)
-  "Return why NODE, a Task made elsewhere, is not appended to NAME, by REFUSAL."
-  (let ((rule (plist-get refusal :refused)) (detail (plist-get refusal :detail)))
+  "Return why NODE, a Task made elsewhere, is not appended to NAME, by REFUSAL.
+A Contact's named so, and its props the file cannot hold,
+`props-inexact', said (slice M3d8b)."
+  (let ((rule (plist-get refusal :refused)) (detail (plist-get refusal :detail))
+        (what (techo-sync--arrival-what (plist-get node :kind))))
     (cond ((techo-sync--keyword-refusal-p refusal)
            (format "it cannot be written into %s: %s" name
                    (techo-sync--keyword-words refusal node "the next poll appends it")))
+          ;; Props the file cannot hold exactly (slice M3d8b).
+          ((eq rule 'props-inexact) (techo-sync--arrival-props-words detail))
           ((and (eq rule 'unrepresentable) (eq detail :sibling))
-           (format "the Task at the end of %s would read otherwise with it after: end that Task \
-with a blank line and save, and the next poll appends it" name))
+           (format "the %s at the end of %s would read otherwise with it after: end that %s \
+with a blank line and save, and the next poll appends it" what name what))
           ((and (eq rule 'unrepresentable) (memq detail '(:keywords :drawers)))
-           (format "its body holds a line that would change how %s's other Tasks read, a TODO \
+           (format "its body holds a line that would change how %s's other %ss read, a TODO \
 keyword or a drawer setting: take it out on the device that wrote it, and its next version is \
-appended" name))
+appended" name what))
           ((memq rule '(body-local-syntax body-has-title))
            (format "%s; take it out on the device that wrote it, and its next version is \
 appended" (techo-sync--unwritable-words refusal)))
@@ -12371,32 +12517,36 @@ as it reads, waits, in words, a refusal for NODE's own text read again
 only once it changes (`:tried').  Else one event makes its record and
 its arrival intent (`techo-sync--arrival-commit'), and the arrival is
 carried on from that same read (`techo-sync--arrival-go').  Outside any
-transaction, as the feed's writes are."
-  (let* ((ids (techo-sync--arrival-ids))
+transaction, as the feed's writes are.  A Contact goes to the contacts
+file, never the capture file, and its props the file cannot hold
+exactly wait, nothing written (`props-inexact', slice M3d8b)."
+  (let* ((kind (techo-sync--arrival-kind (plist-get node :kind)))
+         (ids (techo-sync--arrival-ids))
          (here (techo-sync--arrival-here id ids))
          (unreadable (and (not here) (cdr ids)))
-         (capture (and (not here) (not unreadable) (techo-sync--arrival-capture)))
+         (capture (and (not here) (not unreadable) (techo-sync--arrival-capture nil kind)))
          (read (plist-get capture :read))
          (made (and capture (not (plist-get capture :hold))
                     (techo-sync--arrival-target (plist-get read :text) node)))
-         (revision (plist-get node :revision)))
+         (revision (plist-get node :revision))
+         (title (plist-get node :title)))
     (cond
      (here (techo-sync--arrival-forget id)
            (techo-sync--say-once (cons 'arrival-here id) 'user
-                                 (techo-sync--arrival-here-words id here (plist-get node :title))))
+                                 (techo-sync--arrival-here-words id here title kind)))
      ;; An enrolled file not read as text may hold its ID (slice M3c8c's review).
      (unreadable
-      (techo-sync--arrival-wait id revision (techo-sync--arrival-unreadable-words unreadable)
-                                (car unreadable) nil (plist-get node :title)))
+      (techo-sync--arrival-wait id revision (techo-sync--arrival-unreadable-words unreadable kind)
+                                (car unreadable) nil title kind))
      ((plist-get capture :hold)
       (techo-sync--arrival-wait id revision (plist-get capture :hold) (plist-get capture :none)
-                                nil (plist-get node :title)))
+                                nil title kind))
      ((plist-get made :refused)
       (techo-sync--arrival-wait
        id revision
        (techo-sync--arrival-refused-words (file-name-nondirectory (plist-get capture :file))
                                           made node)
-       nil (and (not (techo-sync--arrival-fixed-here-p made)) revision) (plist-get node :title)))
+       nil (and (not (techo-sync--arrival-fixed-here-p made)) revision) title kind))
      ((techo-store-in-transaction-p techo-sync--store)
       (error "Techo: a file write inside a store transaction"))
      (t (techo-sync--arrival-commit id node (plist-get capture :file) made)
@@ -12473,8 +12623,9 @@ never taken for missing.  TOLD as `techo-sync--arrival-go' takes it."
                                                    told))
               ('acknowledge (techo-sync--arrival-recovered id intent capture read told))
               ('hold (techo-sync--arrival-held
-                      id (format "%s, the capture file, is gone from disk: it is appended once \
-it is back" (file-name-nondirectory capture))
+                      id (format "%s, %s, is gone from disk: it is appended once it is back"
+                                 (file-name-nondirectory capture)
+                                 (techo-sync--arrival-file-words (techo-sync--kind-of record)))
                       told))
               ('retire (techo-sync--arrival-retired id intent (plist-get next :reason)
                                                     (plist-get next :detail)))
@@ -12504,11 +12655,12 @@ holds (slice M3c8c's review).  A lost lock is no failure: it ends the
 session.  Written, it is acknowledged from the bytes written
 \(`techo-sync--arrival-acknowledged'); a sync that failed leaves that
 to the next poll.  TOLD as `techo-sync--arrival-go' takes it."
-  (let* ((ids (techo-sync--arrival-ids))
+  (let* ((kind (techo-sync--kind-of (techo-sync-record id)))
+         (ids (techo-sync--arrival-ids))
          (here (techo-sync--arrival-here id ids))
          (held (and (not here)
-                    (if (cdr ids) (techo-sync--arrival-unreadable-words (cdr ids))
-                      (techo-sync--arrival-hold capture read id)))))
+                    (if (cdr ids) (techo-sync--arrival-unreadable-words (cdr ids) kind)
+                      (techo-sync--arrival-hold capture read id kind)))))
     (cond
      ;; Its ID stands in an enrolled file now: never a second copy (slice
      ;; M3c8c's second review).
@@ -12580,9 +12732,10 @@ checked first.  The person is told.  Return `done'."
     'done))
 
 (defun techo-sync--arrived-words (record)
-  "Return what the person is told of RECORD's Task, made elsewhere, once appended."
-  (format "%s: made on another device, appended to the capture file"
-          (techo-sync--name record)))
+  "Return what the person is told of RECORD's Task, made elsewhere, once appended.
+A Contact's, appended to the contacts file (slice M3d8b)."
+  (format "%s: made on another device, appended to %s"
+          (techo-sync--name record) (techo-sync--arrival-file-words (techo-sync--kind-of record))))
 
 (defun techo-sync--arrival-recovered (id intent capture read told)
   "Acknowledge node ID's arrival INTENT, found in CAPTURE, READ, as written.
@@ -12634,21 +12787,22 @@ event; the person is told what holds it, and the ways out."
 (defun techo-sync--arrival-dropped-words (record reason)
   "Return what the person is told of RECORD's arrival dropped for REASON.
 As `techo-sync--arrival-dropped' takes REASON: what holds the Task now,
-and the ways out."
+and the ways out.  A Contact's named so (slice M3d8b)."
   (let ((name (techo-sync--name record))
-        (capture (file-name-nondirectory (plist-get record :file))))
+        (capture (file-name-nondirectory (plist-get record :file)))
+        (what (techo-sync--arrival-what (techo-sync--kind-of record))))
     (pcase reason
       ('target-missing
-       (format "%s, a Task made on another device, is not in %s, and Techo had begun to append \
+       (format "%s, a %s made on another device, is not in %s, and Techo had begun to append \
 it: it may have been deleted, so it is not appended again.  It stays on the server.  M-x \
-techo-sync-forget in %s, with point in none of its Tasks, stops syncing it; its next change on \
-another device then appends it" name capture capture))
+techo-sync-forget in %s, with point in none of its %ss, stops syncing it; its next change on \
+another device then appends it" name what capture capture what))
       ('target-twice
-       (format "%s, a Task made on another device, is in %s twice: neither is synced until one is \
-removed or given a new ID, and saved" name capture))
-      (_ (format "%s, a Task made on another device, is in %s, but not as Techo appended it: it \
+       (format "%s, a %s made on another device, is in %s twice: neither is synced until one is \
+removed or given a new ID, and saved" name what capture))
+      (_ (format "%s, a %s made on another device, is in %s, but not as Techo appended it: it \
 was edited before Techo took it.  The file's next save takes it as it is, and sends what of it \
-differs from the server" name capture)))))
+differs from the server" name what capture)))))
 
 (defun techo-sync--arrival-retired (id intent reason detail)
   "Drop node ID's arrival INTENT, never begun: REASON and DETAIL say why.
@@ -12669,7 +12823,7 @@ told."
          (techo-sync--arrival-wait id (plist-get node :revision) words nil
                                    (and (not (techo-sync--arrival-fixed-here-p refusal))
                                         (plist-get node :revision))
-                                   (plist-get node :title)))))
+                                   (plist-get node :title) (plist-get node :kind)))))
     'retired))
 
 (defun techo-sync--arrival-stands-here (id intent here)
@@ -12689,7 +12843,8 @@ INTENT judged again in it; said once, as the feed says it.  Return
          (techo-sync--arrival-forget id)))))
   (techo-sync--say-once (cons 'arrival-here id) 'user
                         (techo-sync--arrival-here-words
-                         id here (plist-get (plist-get intent :node) :title)))
+                         id here (plist-get (plist-get intent :node) :title)
+                         (plist-get (plist-get intent :node) :kind)))
   'retired)
 
 (defun techo-sync--arrival-abandoned (id intent)
@@ -12703,8 +12858,9 @@ it; the person is told."
      (let ((record (techo-sync-record id)))
        (when (and (equal (plist-get record :intent) intent) (not (plist-get intent :started)))
          (techo-store-drop-record techo-sync--store id)
-         (techo-sync--log 'user "%s, a Task made on another device, was trashed or deleted there \
-before Techo appended it: it is not appended" (techo-sync--name record)))))))
+         (techo-sync--log 'user "%s, a %s made on another device, was trashed or deleted there \
+before Techo appended it: it is not appended" (techo-sync--name record)
+                          (techo-sync--arrival-what (techo-sync--kind-of record))))))))
 
 (defun techo-sync--arrival-held (id words told)
   "Keep node ID's arrival open, held for WORDS; return `held'.
@@ -12734,47 +12890,54 @@ read as text, each stays, the file named once a session (slice
 M3c8c's review).  One whose last read
 showed a cause only a read sees stays, unread, till a newer revision
 waits (`:tried').  The rest are read before the next page (`:arrive',
-`techo-sync--feed-ask')."
-  (let ((capture (and (techo-sync-field :arrivals) (techo-sync--arrival-capture)))
-        (ids nil) (ready nil))
+`techo-sync--feed-ask').  Each is judged by the file of its kind: a
+Contact's, the contacts file (slice M3d8b), each file read once."
+  (let ((captures nil) (ids nil) (ready nil))
     (dolist (entry (techo-sync-field :arrivals))
-      (let ((id (plist-get entry :id)))
+      (let* ((id (plist-get entry :id))
+             (kind (techo-sync--arrival-kind (plist-get entry :kind)))
+             ;; Each kind's file read once, when an entry of it waits.
+             (capture (cdr (or (assoc kind captures)
+                               (car (push (cons kind (techo-sync--arrival-capture nil kind))
+                                          captures))))))
         (cond
          ((techo-sync-record id) (techo-sync--arrival-forget id))
          ;; Held: nothing of the enrolled files is read for it.
          ((plist-get capture :hold)
-          (techo-sync--arrival-wait id nil (plist-get capture :hold) (plist-get capture :none)))
+          (techo-sync--arrival-wait id nil (plist-get capture :hold) (plist-get capture :none)
+                                    nil nil kind))
          ((let ((here (techo-sync--arrival-here
                        id (or ids (setq ids (techo-sync--arrival-ids))))))
             (when here
               (techo-sync--say-once (cons 'arrival-here id) 'user
-                                    (techo-sync--arrival-here-words id here))
+                                    (techo-sync--arrival-here-words id here nil kind))
               (techo-sync--arrival-forget id)
               t)))
          ;; An enrolled file not read as text may hold its ID (slice M3c8c's review).
          ((cdr ids)
-          (techo-sync--arrival-wait id nil (techo-sync--arrival-unreadable-words (cdr ids))
-                                    (car (cdr ids))))
+          (techo-sync--arrival-wait id nil (techo-sync--arrival-unreadable-words (cdr ids) kind)
+                                    (car (cdr ids)) nil nil kind))
          ((>= (or (plist-get entry :tried) 0) (plist-get entry :revision)))
          (t (push id ready)))))
     (nreverse ready)))
 
-(defun techo-sync--arrivals-enrol-words (truename)
+(defun techo-sync--arrivals-enrol-words (truename &optional kind)
   "Return what a Task file TRUENAME enrolled means for Tasks made elsewhere.
 The capture file: Tasks made on other devices are appended to it from
 now on, those waiting at the next poll; ones made before that never
 came arrive when they next change (decision C5).  Another Task file:
-they go to the capture file, not here."
-  (let ((capture (and (stringp techo-capture-file) (not (equal techo-capture-file ""))
-                      (file-truename (expand-file-name techo-capture-file))))
-        (count (length (techo-sync-field :arrivals))))
-    (if (equal capture truename)
-        (format "it is techo-capture-file: Tasks made on other devices are appended to it from \
-now on%s; older ones arrive when they next change on another device"
+they go to the capture file, not here.  KIND \"contact\": a Contact
+file, and Contacts, `techo-contacts-file' (slice M3d8b)."
+  (let* ((option (symbol-name (techo-sync--arrival-option kind)))
+         (what (techo-sync--arrival-what kind))
+         (count (techo-sync--arrivals-of-kind kind)))
+    (if (equal (techo-sync--arrival-truename kind) truename)
+        (format "it is %s: %ss made on other devices are appended to it from now on%s; older ones \
+arrive when they next change on another device" option what
                 (if (> count 0)
                     (format ", and the %d waiting at the next poll" count)
                   ""))
-      "Tasks made on other devices go to techo-capture-file, not here")))
+      (format "%ss made on other devices go to %s, not here" what option))))
 
 ;;;; Login and the key
 
@@ -15624,7 +15787,8 @@ longer waiting, is passed over.  Return non-nil when a read went out."
         (let ((entry (techo-sync--arrival-entry next)))
           (when (and entry (null (techo-sync-record next)))
             (setq id next)
-            (techo-sync--read-arrival id (plist-get entry :revision))))))
+            (techo-sync--read-arrival id (plist-get entry :revision)
+                                      (techo-sync--arrival-kind (plist-get entry :kind)))))))
     id))
 
 (defun techo-sync--fall-behind (id revision why &optional tried node)
@@ -15880,7 +16044,8 @@ applied (`techo-sync--fall-behind'); a node deleted marks its Note
 gone (`techo-sync--gone'), and a node alive brings a gone Note back
 \(`techo-sync--come-back').  A Task made on another device, held
 nowhere here, arrives in the capture file (`techo-sync--arrival-item',
-slice M3c8c); one trashed or purged before it arrived never does."
+slice M3c8c), and a Contact in the contacts file (slice M3d8b); one
+trashed or purged before it arrived never does."
   (let ((done nil))
     (while (not done)
       (let ((item (car (plist-get techo-sync--feed :items))))
@@ -16125,7 +16290,10 @@ A merge's (`:apply'), an undo's (`:undo'), a Task made on another
 device (`:arrival', slice M3c8c), or the server's version."
   (cond ((plist-get intent :apply) "the merge")
         ((plist-get intent :undo) "what it held before the merge")
-        ((plist-get intent :arrival) "the Task made on another device")
+        ((plist-get intent :arrival)
+         ;; A Contact's (slice M3d8b).
+         (format "the %s made on another device"
+                 (techo-sync--arrival-what (plist-get (plist-get intent :node) :kind))))
         (t "the server's version")))
 
 (defun techo-sync--intent-words (record)
@@ -16151,8 +16319,9 @@ the buffers its recovery found (`:held' on the intent,
                    name (or held "the next poll decides it")))
           ;; A Task made elsewhere, arriving (slice M3c8c).
           ((plist-get intent :arrival)
-           (format "%s, a Task made on another device, is not appended yet: %s"
-                   name (or held "the next poll carries it on")))
+           (format "%s, a %s made on another device, is not appended yet: %s"
+                   name (techo-sync--arrival-what (plist-get (plist-get intent :node) :kind))
+                   (or held "the next poll carries it on")))
           (t (format "a write of the server's version into %s is not acknowledged \
 yet: %s" name (or held "the next poll tries again"))))))
 
@@ -16502,15 +16671,16 @@ against RECORD's generation now, as the read is sent."
        (techo-sync--feed-guarded
          (techo-sync--fetched id answer generation revision))))))
 
-(defun techo-sync--read-arrival (id revision)
+(defun techo-sync--read-arrival (id revision &optional kind)
   "Read node ID, a Task made on another device, REVISION waiting, for its body.
-`techo-sync--arrival-fetched' takes the answer."
+`techo-sync--arrival-fetched' takes the answer, judged for KIND, the
+kind it was read for (slice M3d8b)."
   (techo-sync--send
    (techo-http-make-request "GET" (techo-sync--url (concat "/v1/nodes/" id)) nil nil)
    (format "read %s, made on another device" id)
    (lambda (answer _token)
      (techo-sync--feed-guarded
-       (techo-sync--arrival-fetched id answer revision)))))
+       (techo-sync--arrival-fetched id answer revision kind)))))
 
 (defun techo-sync--fetched (id answer generation revision)
   "Write into its file the node ID as ANSWER, a node read, gives it.
