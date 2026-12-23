@@ -2695,6 +2695,84 @@ have none."
                                        (techo-queue-test-ends (techo-queue-test-end "A")))
                 'link))))
 
+(ert-deftest techo-queue-test-edge-a-retry-ends-a-hold-or-a-moot ()
+  "A retry makes a held or moot edge go again, under a new ID (slice M3d4, A11).
+Held by a 409 `wrong_state', its ends unchanged here: nothing goes
+till the retry, then the link does.  Moot by a 404, its ends not lost
+here: likewise.  An end in the trash here holds the link again; an end
+lost here keeps it moot; an edge neither held nor moot is as it was."
+  (let* ((held (techo-queue-test-edge-answered (techo-queue-test-edge :want 'present) "N1" 409
+                                               :code "wrong_state"))
+         (moot (techo-queue-test-edge-answered (techo-queue-test-edge :want 'present) "N1" 404
+                                               :code "not_found")))
+    (dolist (edge (list held moot))
+      (should-not (techo-queue-edge-next edge techo-queue-test-a-b))
+      (let ((again (techo-queue-edge-retry edge techo-queue-test-a-b)))
+        (should (equal (list (plist-get again :phase) (plist-get again :seen)
+                             (techo-queue-edge-next again techo-queue-test-a-b))
+                       '(idle nil link)))
+        (should (equal (plist-get (techo-queue-test-edge-sent again "N2") :rids) '("N1" "N2")))))
+    (let ((trashed (techo-queue-test-ends (techo-queue-test-end "A")
+                                          (techo-queue-test-end
+                                           "B" :base (techo-queue-test-node :state "trashed")))))
+      (should (eq (techo-queue-edge-end (techo-queue-edge-retry held trashed) trashed) 'held)))
+    (let ((lost (techo-queue-test-ends (techo-queue-test-end "A")
+                                       (techo-queue-test-end "B" :state 'purged))))
+      (should (eq (plist-get (techo-queue-edge-retry moot lost) :phase) 'moot)))
+    (let ((idle (techo-queue-test-edge :want 'present)))
+      (should (equal (techo-queue-edge-retry idle techo-queue-test-a-b) idle)))))
+
+(ert-deftest techo-queue-test-edge-a-cancel-drops-an-unmet-wish-with-nothing-out ()
+  "A cancel drops an edge's wish not yet met with nothing out (slice M3d4, A11).
+Then it asks for nothing.  A request out is sent work, and the cancel
+leaves it to its answer; a wish met is no work."
+  (let* ((waiting (techo-queue-test-edge :want 'present))
+         (held (techo-queue-test-edge-answered waiting "N1" 409 :code "wrong_state"))
+         (sent (techo-queue-test-edge-sent waiting "N1"))
+         (met (techo-queue-test-edge :want 'present :ack 'present)))
+    (dolist (edge (list waiting held))
+      (let ((cancelled (techo-queue-edge-cancel edge)))
+        (should (equal (list (plist-get cancelled :want) (plist-get cancelled :phase)
+                             (techo-queue-edge-next cancelled techo-queue-test-a-b)
+                             (techo-queue-edge-end cancelled techo-queue-test-a-b))
+                       '(nil idle nil done)))))
+    (should (equal (techo-queue-edge-cancel sent) sent))
+    (should (equal (techo-queue-edge-cancel met) met))))
+
+(ert-deftest techo-queue-test-edge-an-answer-no-rule-takes-rests-it-moot ()
+  "An answer no rule takes rests the edge moot, nothing out (slice M3d4's review).
+A link's 400 and its 409 `request_id_reused' are no rule's in
+`techo-queue-edge-answered'; `techo-queue-edge-refused' takes them:
+nothing out or held back, moot, its ID kept as one that made no
+change, the answer kept for the words.  Nothing goes; a retry sends
+it again under a new ID, a cancel drops its wish, and the member taken
+out asks for nothing.  An answer to another request changes nothing."
+  (dolist (answer (list (techo-queue-test-edge-answer "N1" 400 :code "invalid_request")
+                        (techo-queue-test-edge-answer "N1" 409 :code "request_id_reused")))
+    (let ((sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+      (should-error (techo-queue-edge-answered sent answer techo-queue-test-a-b)
+                    :type 'techo-queue-no-rule)
+      (let ((refused (techo-queue-edge-refused sent answer)))
+        (should (equal (list (plist-get refused :out) (plist-get refused :kept)
+                             (plist-get refused :phase) (plist-get refused :unchanged)
+                             (plist-get refused :refusal)
+                             (techo-queue-edge-next refused techo-queue-test-a-b))
+                       (list nil nil 'moot '("N1")
+                             (list :rid "N1" :op 'link :status (plist-get answer :status)
+                                   :code (plist-get answer :code))
+                             nil)))
+        (should (equal (plist-get (techo-queue-test-edge-sent
+                                   (techo-queue-edge-retry refused techo-queue-test-a-b) "N2")
+                                  :rids)
+                       '("N1" "N2")))
+        (should-not (plist-get (techo-queue-edge-cancel refused) :want))
+        (should-not (techo-queue-edge-next (car (techo-queue-edge-born (list refused) "A"
+                                                                       '(:related ("B")) nil
+                                                                       techo-queue-test-a-b))
+                                           techo-queue-test-a-b))
+        (should (equal (techo-queue-edge-refused refused (techo-queue-test-edge-answer "N9" 400))
+                       refused))))))
+
 ;;;; Effects
 
 (ert-deftest techo-queue-test-drop-record-leaves-none ()

@@ -2453,8 +2453,10 @@ then queues a step on it, through the table (`command').  Pure."
 ;; The edge record's machine: a hand port of the operations model's
 ;; `Edge' (`.plans/check-operations.py', decision D10), untabled, as the
 ;; model leaves it.  Each function names the model's function it
-;; follows.  No shell calls it yet: slice M3d4 keeps the records on the
-;; source's record and sends their requests.
+;; follows, but for a person's retry and cancel of an edge, which the
+;; model has none of (slice M3d4).  The shell keeps the records on the
+;; source's record and sends their requests since slice M3d4
+;; (`techo-sync.el', "Links").
 ;;
 ;; An edge record is a plist, one per source, type and target:
 ;;
@@ -2479,6 +2481,9 @@ then queues a step on it, through the table (`command').  Pure."
 ;;            request was out: the answer may be older or newer than the
 ;;            item, so the server's links are read before anything more
 ;;            is sent (rule 4: "compare the node's links")
+;;   :refusal  the last answer no rule takes, (:rid :op :status :code), that
+;;            made the edge moot (`techo-queue-edge-refused', slice M3d4);
+;;            for the person's words while that request is the last sent
 ;;
 ;; Its context is a plist, as a node's event's: `:records', the queue
 ;; records of the nodes held here (a Note's through
@@ -2855,6 +2860,68 @@ for an edge held whose ends changed, which goes again."
            'held)
           ((not (eq condition 'go)) (list 'waiting condition))
           (t 'due))))
+
+(defun techo-queue-edge-retry (edge context)
+  "Return EDGE once the person asks for its request again: a retry (A11).
+A held edge, refused `wrong_state' or kept back for an end in the
+trash here, is idle again, its ends forgotten: it goes once its
+condition lets it (`techo-queue-edge-next'), so an end still in the
+trash here holds it again.  A moot one is idle again too, as a wish
+made again makes it (`techo-queue-edge-born'), unless an end of it is
+lost here (`techo-queue--edge-lost-p', CONTEXT's `:records' the nodes
+held here): a link's 404 says an end is no node of the account's,
+which an end with no record here may since have become (D5).  Its
+wish, what the server holds and every ID it sent are as they were:
+one that goes takes a new ID.  Any other EDGE is as it is.  Slice
+M3d4's; the model has no person's retry of an edge."
+  (pcase (plist-get edge :phase)
+    ('held (techo-queue--put edge :phase 'idle :seen nil))
+    ('moot (if (progn (techo-queue--edge-source-held edge context)
+                      (seq-some (lambda (id) (techo-queue--edge-lost-p id context))
+                                (list (plist-get edge :source) (plist-get edge :target))))
+               edge
+             (techo-queue--put edge :phase 'idle)))
+    (_ edge)))
+
+(defun techo-queue-edge-cancel (edge)
+  "Return EDGE with its wish dropped when nothing of it has gone: a cancel (A11).
+A wish the server is not known to hold, with no request out, is
+unsent work: it goes, and the edge asks for nothing more
+\(`techo-queue-edge-next'), whatever the link property says; the person
+keeps the property as written, and only a later save that changes the
+member asks again.  A request out is sent work, answered as it comes;
+a wish met is no work.  Any other EDGE is as it is.  Slice M3d4's; the
+model has no person's cancel of an edge."
+  (if (and (plist-get edge :want) (null (plist-get edge :out))
+           (not (eq (plist-get edge :want) (plist-get edge :ack))))
+      (techo-queue--put edge :want nil :phase 'idle :seen nil)
+    edge))
+
+(defun techo-queue-edge-refused (edge answer)
+  "Return EDGE after ANSWER to its frozen request, an answer no rule here takes.
+ANSWER is decoded as `techo-queue-edge-answered' takes one, which
+signals `techo-queue-no-rule' for it: a 400, a 409 that is not
+`wrong_state' (`request_id_reused'), any status the guide gives a link
+no meaning for.  The server made no change and kept no ID
+\(`:unchanged'), and the same request would meet the same answer: the
+edge rests moot, nothing of it out (`:out', `:kept' nil), the answer
+kept for the person's words (`:refusal', (:rid RID :op OP :status
+STATUS :code CODE)).  Nothing more goes for it till the person asks: a retry
+makes it go again under a new ID (`techo-queue-edge-retry'), a cancel
+drops its wish, and a save that takes the member out asks for nothing
+\(an unlink of a moot edge never goes).  An answer to a request that
+is not EDGE's frozen one, or one set aside for its mark (CONTEXT's
+`:mark-facts' in `techo-queue-edge-answered', which the caller asks
+first), changes nothing.  Slice M3d4's first review; the model has no
+such answer."
+  (let ((out (plist-get edge :out)))
+    (if (and out (equal (plist-get out :rid) (plist-get answer :rid)))
+        (techo-queue--put edge :out nil :kept nil :phase 'moot
+                          :unchanged (append (plist-get edge :unchanged) (list (plist-get out :rid)))
+                          :refusal (list :rid (plist-get out :rid) :op (plist-get out :op)
+                                         :status (plist-get answer :status)
+                                         :code (plist-get answer :code)))
+      edge)))
 
 ;;;; A restart
 

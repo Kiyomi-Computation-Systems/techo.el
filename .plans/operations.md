@@ -311,7 +311,9 @@ check (h)'s last clause, the links exploration), is superseded by
 left as it is. Its edge record, when a link may go, the freeze and the
 answers are otherwise what production ports (M3d3: `techo-queue.el`,
 "Edges"; where it differs is in
-[one-note.md](one-note.md#edges-pure-m3d3)).
+[one-note.md](one-note.md#edges-pure-m3d3) and, for retry, cancel,
+the refusal and the budget,
+[the shell's section](one-note.md#link-steps-in-the-shell-m3d4)).
 
 ## Bulk tag commands (H)
 

@@ -50,6 +50,10 @@ Note round trip against a disposable server (`make check-e2e`).
 - A long Note with text of your own in it (clock lines, log
   drawers) now takes a change from another device however far
   apart the changed lines are.
+- Links on purpose. List node IDs in a node's `TECHO_MENTIONS`,
+  `TECHO_RELATED` or `TECHO_BLOCKS`: each save makes or removes
+  the links that changed, offline too. Techo never writes those
+  lines.
 - A Note or Task whose body is not Org, such as Markdown written
   by another app, now syncs. Emacs shows its body as a read-only
   source block and never changes it; its title, tags, parent,

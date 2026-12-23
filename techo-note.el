@@ -819,8 +819,8 @@ An enrolled Org ID (TECHO_ID) is `outside-slice', named in the detail.
 Checked after every contract rule.  A file node's and a heading's
 alike (slice M3c2).  A content type that is not Org is in the slice
 since M3d1: its body is one source block (`techo-note--block-body').
-Links are since M3d3: read into the value (`techo-note--links'); the
-shell keeps refusing a node that lists one till it sends them."
+Links are since M3d3: read into the value (`techo-note--links'), which
+the shell sends as link steps since M3d4."
   (let ((techo-id (funcall get "TECHO_ID")))
     (unless (member techo-id '(nil "" "[]"))
       (techo-note--refuse 'outside-slice "TECHO_ID"))))

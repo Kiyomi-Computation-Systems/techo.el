@@ -1502,7 +1502,7 @@ parent, keyword and dates sync as any node's.
 
 ## Edges, pure (M3d3)
 
-Pure code; the shell does not call the edge core until M3d4.
+Pure code; the shell calls the edge core since M3d4 (below).
 
 - **The sets** (`techo-note.el`). `TECHO_MENTIONS`,
   `TECHO_RELATED` and `TECHO_BLOCKS` are owned keys, each read
@@ -1538,24 +1538,76 @@ Pure code; the shell does not call the edge core until M3d4.
     `:read-due`: nothing more is frozen until the node's links
     are read (`techo-queue-edge-read-due-p`, `-links-read`), the
     guide's rule 4. M3d5 calls it.
-- **The shell's guard, until M3d4** (`techo-sync--link-guard`):
-  a node whose value lists a link is refused `outside-slice` on
-  every path, as before this slice: the seam's read and write,
-  an ID held by a file, promotion's cut and recovery, a
-  heading's enrolment, the new ID at forget.
-- **A person can see:** `TECHO_MENTIONS` listing a node is now
-  refused like the other two, and a malformed one is
+- **A person can see:** a malformed `TECHO_MENTIONS` is
   `links-invalid`; `TECHO_RELATED: [ ]` is no longer refused; a
   few refusals name another rule first.
 - **Known:** a new wish on a held edge does not end the hold;
-  M3d4's retry does.
-- **For M3d4:** `techo-sync--same-save-p` compares whole values,
-  so a save changing only a link line would hold the next feed
-  write; a file restored from the server has no link line, and
-  must set the baseline for intents, making none; a page is
-  applied to edges only at the mark synced to; promotion's words
-  for `outside-slice` always name `TECHO_PARENT`.
-- **Cost:** the guard's line search, 1.5 ms per MiB.
+  retry does (M3d4).
+
+## Link steps in the shell (M3d4)
+
+M3d3's guard is gone. A member added to `TECHO_MENTIONS`,
+`TECHO_RELATED` or `TECHO_BLOCKS` and saved makes a link; one
+taken out removes it; offline too.
+
+- **On the record:** `:edges`, the edge records, and `:links`,
+  the baseline: the sets of the last save whose steps were
+  taken. Intents are a save's difference from the baseline, in
+  the save's transaction (`techo-sync--links-saved`). A save
+  held or refused here does not move it. At enrolment, at a
+  heading's enrolment, for a promoted Task and for a new ID,
+  every member is new. The hand-off keeps both keys.
+- **Not content.** The sets ride in the value and
+  `techo-sync--same-save-p` leaves them out: a link-only save
+  sends no replace, and the next feed write goes.
+- **The request:** `PUT` or `DELETE`, `Techo-Request-Id`, the
+  mark of the last sync, no `If-Match`, no body. The freeze is
+  committed before it leaves; a copy after a timeout or a
+  restart carries the same ID.
+- **Order.** In a node's turn: its owed request, its due step
+  (create, replace, move, command, recovery), then at most one
+  link step. A link waits for its source's create. None goes
+  while the node is stopped, in review, held, reserved by a
+  promotion or backing off.
+- **Answers:** `201`, `200` present; `DELETE` `204`, `404`
+  absent; `PUT` `404` moot; `409` `wrong_state` held, and sent
+  again by itself once an end changes here. An answer no rule
+  takes (a `400`, another `409`) rests the link moot with words
+  (`techo-queue-edge-refused`); the Note goes on. A `401` decides
+  nothing. Four copies or lookups with no answer: stalled, said.
+- **Rule 5:** a link out when the mark changes is looked up
+  before it goes again; `unknown_request` sends it again
+  unchanged.
+- **A file written from the server asks to unlink nothing.** A
+  restore's acknowledgement makes the baseline the restored
+  file's sets (none) and drops every wish not yet met
+  (`techo-sync--links-written`); links the server holds stay. **A
+  restore is refused while a link of the node is due, waiting or
+  out** (`techo-sync--links-unsettled`), as for an unsent edit;
+  only held and moot wishes are dropped. A feed write changes
+  neither baseline nor wish.
+- **A resolve takes the file's link lines,** keep or take, in the
+  event that puts the resolved record: the file as it stands is
+  a save whose steps are taken.
+- **Retry** (`techo-sync-retry`) sends a stalled request again
+  under its ID and reopens a held or moot link, unless an end is
+  lost here. **Cancel** drops wishes not yet met with nothing
+  out; the line in the file stays. **Forget** drops the edges and
+  sends nothing.
+- **An answer for a Note no longer synced is passed over**
+  (`techo-sync--note-answer`): a create's `201` after a forget
+  made a ghost record before (older than this slice).
+- **Production differs from the model:** retry and cancel
+  (`techo-queue-edge-retry`, `-cancel`), the refusal, the budget.
+- **Known, until M3d5:** feed `link` and `unlink` items are passed
+  over. A link removed elsewhere still reads as present here; a
+  late copy is not seen; an edge settles only by its answer.
+  Cancel also drops a wish that only waited its turn. A member
+  listed at a create and taken out before its `201` sends one
+  `DELETE` that finds nothing.
+- **Cost:** a save of a Note listing 500 links 186 ms; each link
+  step then about 39 ms, for every event rewrites the record
+  that holds every edge (10 links: 4 ms and 2 ms).
 
 ## Pre-checks
 

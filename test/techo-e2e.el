@@ -164,9 +164,10 @@
 (defvar techo-e2e-save-times nil "Seconds each `techo-sync-saved' took.")
 (defvar techo-e2e-measures nil "What was measured, an alist.")
 (defvar techo-e2e-sent nil
-  "Each request the shell sent, newest first: (LABEL METHOD PATH MARK TIME RID H).
-TIME is when the shell sent it, by `float-time'; RID its request
-ID, H the SHA-256 of its body (slice M3a4).")
+  "Each request the shell sent, newest first.
+\(LABEL METHOD PATH MARK TIME RID H I): TIME is when the shell sent
+it, by `float-time'; RID its request ID, H the SHA-256 of its body
+\(slice M3a4); I its `If-Match', or nil (slice M3d4).")
 (defvar techo-e2e-gaps nil "The known gaps met, newest first: not passes.")
 
 (defconst techo-e2e-scripts
@@ -3958,6 +3959,118 @@ nothing sent"
       (and (null (techo-e2e-since mark)) (cl-notany #'techo-sync-record (list jam kale)))
       (techo-e2e-since mark))))
 
+;;;; Link steps in the shell (slice M3d4)
+
+(defun techo-e2e-links-of (id)
+  "Return node ID's links out as the other device lists them, sorted.
+Each (TYPE . TARGET)."
+  (sort (mapcar (lambda (item) (cons (alist-get 'type item) (alist-get 'id (alist-get 'node item))))
+                (append (alist-get 'items (techo-http-json
+                                           (techo-e2e-other "GET" (concat "/v1/nodes/" id "/links"))))
+                        nil))
+        (lambda (a b) (string< (format "%s" a) (format "%s" b)))))
+
+(defun techo-e2e-other-note (title)
+  "As the other device, make a Note of TITLE, never held here; return its ID."
+  (let ((id (techo-sync-uuid (truncate (* 1000 (float-time))))))
+    (techo-e2e-check (concat "the other device makes " title)
+      (eql 201 (nth 1 (techo-e2e-raw-create title `((kind . "note") (title . ,title) (body . "")
+                                                    (content_type . "text/org"))
+                                            id))))
+    id))
+
+(defun techo-e2e-link-lines (file lines)
+  "Make FILE's drawer hold LINES, each (PROPERTY . VALUE), VALUE nil for none.
+Then save it, kill its buffer, and wait."
+  (with-current-buffer (find-file-noselect file)
+    (dolist (line lines) (techo-e2e-set-property (car line) (cdr line)))
+    (save-buffer)
+    (kill-buffer))
+  (techo-e2e-wait))
+
+(defun techo-e2e-links-sent (count)
+  "Return the link requests sent since COUNT of `techo-e2e-sent', oldest first.
+Each (METHOD MARK RID IF), IF its `If-Match' or nil."
+  (mapcar (lambda (s) (list (nth 1 s) (nth 3 s) (nth 5 s) (nth 7 s)))
+          (seq-filter (lambda (s) (string-search "/links/" (nth 2 s)))
+                      (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) count))))))
+
+(defun techo-e2e-links ()
+  "Links made and removed here, and one held for the trash (slice M3d4).
+la.org lists lb.org, held here, in TECHO_RELATED, and a Note the other
+device made, never held here, in TECHO_MENTIONS: one save, two PUTs,
+each 201, and no replace; each carries its request ID and the mark
+synced to, no `If-Match'; the other device's `GET .../links' lists
+both.  Both lines taken out: two DELETEs, each 204, and the list is
+empty.  Then a Note the other device made and put in its trash:
+listed, its PUT is refused 409 and held, the person told; nothing
+more goes for it; untrashed there, `techo-sync-retry' sends it, and
+the other device's list shows it.  Then la.org and lb.org are
+forgotten."
+  (let* ((start (float-time))
+         (a (techo-e2e-new-note "la.org" (techo-e2e-plain-text "Linked")))
+         (b (techo-e2e-new-note "lb.org" (techo-e2e-plain-text "Related")))
+         (c (techo-e2e-other-note (concat "Mentioned " techo-e2e-scripts)))
+         (file (techo-e2e-file "la.org"))
+         (mark (techo-e2e-mark)) (sent (length techo-e2e-sent)))
+    (techo-e2e-link-lines file `(("TECHO_RELATED" . ,(format "[\"%s\"]" b))
+                                 ("TECHO_MENTIONS" . ,(format "[\"%s\"]" c))))
+    (techo-e2e-check "links: A related B and mentioning C, held nowhere here, is two PUTs, no replace"
+      (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID/links/mentions/ID" 201)
+                                      ("PUT" "/v1/nodes/ID/links/related/ID" 201)))
+      (techo-e2e-since mark))
+    (let ((links (techo-e2e-links-sent sent)) (synced (techo-e2e-sync :synced)))
+      (techo-e2e-check "links: each PUT carries its own request ID and the mark synced to, no If-Match"
+        (and (= 2 (length links))
+             (cl-every (lambda (l) (and (equal (nth 1 l) synced) (stringp (nth 2 l)) (null (nth 3 l))))
+                       links)
+             (not (equal (nth 2 (car links)) (nth 2 (cadr links)))))
+        links synced))
+    (techo-e2e-check "links: the other device lists both"
+      (equal (techo-e2e-links-of a) (sort (list (cons "mentions" c) (cons "related" b))
+                                          (lambda (x y) (string< (format "%s" x) (format "%s" y)))))
+      (techo-e2e-links-of a))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-link-lines file '(("TECHO_RELATED") ("TECHO_MENTIONS")))
+    (techo-e2e-check "links: both lines taken out, two DELETEs, each 204"
+      (equal (techo-e2e-since mark) '(("DELETE" "/v1/nodes/ID/links/mentions/ID" 204)
+                                      ("DELETE" "/v1/nodes/ID/links/related/ID" 204)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "links: the other device sees them gone"
+      (null (techo-e2e-links-of a))
+      (techo-e2e-links-of a))
+    (let ((trashed (techo-e2e-other-note (concat "Trashed " techo-e2e-scripts))))
+      (techo-e2e-check "links: the other device trashes the target" (eql 200 (techo-e2e-put-away
+                                                                               trashed "trash")))
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-link-lines file `(("TECHO_RELATED" . ,(format "[\"%s\"]" trashed))))
+      (techo-e2e-check "links: a link to a node in the trash there is refused, 409, held and told"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID/links/related/ID" 409)))
+             (= 1 (techo-e2e-told start "la.org" "'s related link to [0-9a-f-]+ was not made: the \
+server refused it (409 wrong_state)"))
+             (string-search "409 wrong_state" (techo-sync-behind file)))
+        (techo-e2e-since mark) (techo-sync-behind file))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "links: nothing more goes for it while it is held"
+        (equal (seq-filter (lambda (r) (string-search "/links/" (nth 1 r))) (techo-e2e-since mark))
+               '(("PUT" "/v1/nodes/ID/links/related/ID" 409)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "links: the other device untrashes the target"
+        (eql 200 (techo-e2e-put-away trashed "untrash")))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-retry file)
+      (techo-e2e-wait)
+      (techo-e2e-check "links: a retry sends it, 201, and the other device lists it"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID/links/related/ID" 201)))
+             (equal (techo-e2e-links-of a) (list (cons "related" trashed)))
+             (null (techo-sync-behind file)))
+        (techo-e2e-since mark) (techo-e2e-links-of a)))
+    ;; Forgotten, as the phases before leave their Notes: a later phase
+    ;; counts the Notes at rest a start again reads.
+    (techo-sync-forget file)
+    (techo-sync-forget (techo-e2e-file "lb.org"))))
+
 ;;;; A move's 412 (slice M3b4b)
 
 (defun techo-e2e-refile (file parent)
@@ -4838,7 +4951,8 @@ No poll timer: the round trip polls by hand."
                             (cdr (assoc "Techo-Mark" (plist-get request :headers)))
                             (float-time)
                             (cdr (assoc "Techo-Request-Id" (plist-get request :headers)))
-                            (secure-hash 'sha256 (or (plist-get request :body) "")))
+                            (secure-hash 'sha256 (or (plist-get request :body) ""))
+                            (cdr (assoc "If-Match" (plist-get request :headers))))
                       techo-e2e-sent)))
   (run-at-time 0 0.002 #'techo-e2e-tick)
   ;; Before any key: the backup a restore that rolls the keys back takes.
@@ -4879,6 +4993,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-tasks)
     (techo-e2e-promotion)
     (techo-e2e-arrivals)
+    (techo-e2e-links)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)
@@ -4953,7 +5068,8 @@ one's removal, is one too, and so is a create's name made, before its
 temporary name's removal.  So is the answer to a PUT, a Note's move
 \(`POST .../move', slice M3b4b) or a Task's `POST .../done' (slice
 M3c6) the server applied (200 or 201), arrived and not yet taken:
-none of it is committed, and the write landed."
+none of it is committed, and the write landed.  A link's `PUT' is a
+PUT; a link's `DELETE' answered 204 is one too (slice M3d4)."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -4973,12 +5089,17 @@ none of it is committed, and the write landed."
   (advice-add 'techo-sync--answered :before
               (lambda (token request _label _handler _sent answer)
                 (when (and (eql token (plist-get techo-sync--out :token))
-                           (or (equal (plist-get request :method) "PUT")
-                               (and (equal (plist-get request :method) "POST")
-                                    (or (string-suffix-p "/move" (plist-get request :url))
-                                        ;; A Task command (slice M3c6).
-                                        (string-suffix-p "/done" (plist-get request :url)))))
-                           (memql (plist-get answer :status) '(200 201)))
+                           (or (and (or (equal (plist-get request :method) "PUT")
+                                        (and (equal (plist-get request :method) "POST")
+                                             (or (string-suffix-p "/move" (plist-get request :url))
+                                                 ;; A Task command (slice M3c6).
+                                                 (string-suffix-p "/done"
+                                                                  (plist-get request :url)))))
+                                    (memql (plist-get answer :status) '(200 201)))
+                               ;; A link removed (slice M3d4).
+                               (and (equal (plist-get request :method) "DELETE")
+                                    (string-search "/links/" (plist-get request :url))
+                                    (eql (plist-get answer :status) 204))))
                   (techo-e2e-kills-point
                    at (cdr (assoc "Techo-Request-Id" (plist-get request :headers))))))))
 
@@ -5029,7 +5150,8 @@ gives such a cursor (what this build does, not the guide's promise);
 the other device edits kill.org, once; a poll; the other device edits
 the Task, once, and a poll writes it into its heading (slice M3c5);
 the Task marked DONE, which sends its `done', and a poll (slice M3c6).
-Between the Task file and the plant, a TODO promoted out of
+After the Task file, kill.org relates to its Task, then no longer
+\(slice M3d4, `techo-e2e-kills-links').  Then a TODO promoted out of
 kpromo.org into kcapture.org (slice M3c8b, `techo-e2e-kills-promotion'),
 then a Task the other device makes, appended to karrive.org (slice
 M3c8c, `techo-e2e-kills-arrival')."
@@ -5057,6 +5179,8 @@ M3c8c, `techo-e2e-kills-arrival')."
                                (insert "* pears\n"))))
     (techo-e2e-kills-wait)
     (techo-e2e-kills-tasks)
+    ;; Slice M3d4: kill.org relates to the Task, then no longer.
+    (techo-e2e-kills-links)
     ;; Slice M3c8b: a TODO promoted out of kpromo.org into kcapture.org.
     (techo-e2e-kills-promotion)
     ;; Slice M3c8c: a Task made on the other device, appended to karrive.org.
@@ -5130,6 +5254,66 @@ line is added under it and saved, which replaces it."
                                (insert "Another line.\n")))
                            file)
     (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-links ()
+  "The 0k trip's link (slice M3d4), each step done again unless it is done.
+kill.org lists its Task, ktasks.org's, in TECHO_RELATED and is saved,
+which makes the link; then the line is taken out and saved, which
+removes it.  A file in TECHO_E2E_DIR marks each step done."
+  (let ((task-id (car (techo-e2e-task-ids (techo-e2e-kills-tasks-file))))
+        (linked (expand-file-name "linked" (techo-e2e-getenv "DIR")))
+        (unlinked (expand-file-name "unlinked" (techo-e2e-getenv "DIR"))))
+    (unless (file-exists-p linked)
+      (techo-e2e-kills-visit
+       (lambda () (techo-e2e-set-property "TECHO_RELATED" (format "[\"%s\"]" task-id))))
+      (techo-e2e-kills-wait)
+      (with-temp-file linked (insert "linked\n")))
+    (unless (file-exists-p unlinked)
+      (techo-e2e-kills-visit (lambda () (techo-e2e-set-property "TECHO_RELATED" nil)))
+      (techo-e2e-kills-wait)
+      (with-temp-file unlinked (insert "unlinked\n")))))
+
+(defun techo-e2e-kills-links-log ()
+  "Return the proxy's link log, oldest first: an alist each link PUT or DELETE.
+The harness keeps it in TECHO_E2E_DIR's links.jsonl, across a kill
+\(`test/check-e2e.py', slice M3d4)."
+  (let ((file (expand-file-name "links.jsonl" (techo-e2e-getenv "DIR"))))
+    (techo-e2e-check "kills: the proxy kept a link log" (file-exists-p file) file)
+    (with-temp-buffer
+      (insert-file-contents file)
+      (mapcar (lambda (line)
+                (json-parse-string line :object-type 'alist :null-object nil :false-object nil))
+              (split-string (buffer-string) "\n" t)))))
+
+(defun techo-e2e-kills-links-end (id task-id items)
+  "Check kill.org's link to its Task, ID's to TASK-ID: made once, removed once.
+ITEMS is the feed whole.  The feed shows one `link' and one `unlink'
+of it, in that order, and the server lists no link of ID now; the
+proxy's link log shows every PUT of it under one request ID, every
+DELETE under another, each with the mark and no `If-Match'."
+  (let* ((ops (mapcar (lambda (i) (alist-get 'op i))
+                      (seq-filter (lambda (i) (and (equal (alist-get 'id i) id)
+                                                   (member (alist-get 'op i) '("link" "unlink"))))
+                                  items)))
+         (log (seq-filter (lambda (e) (and (equal (alist-get 'source e) id)
+                                           (equal (alist-get 'target e) task-id)))
+                          (techo-e2e-kills-links-log)))
+         (puts (seq-filter (lambda (e) (equal (alist-get 'method e) "PUT")) log))
+         (deletes (seq-filter (lambda (e) (equal (alist-get 'method e) "DELETE")) log))
+         (rids (lambda (entries) (seq-uniq (mapcar (lambda (e) (alist-get 'rid e)) entries)))))
+    (techo-e2e-check "kills: kill.org's link to its Task made once and removed once, none left"
+      (and (equal ops '("link" "unlink"))
+           (zerop (length (alist-get 'items (techo-http-json
+                                             (techo-e2e-other "GET"
+                                                              (concat "/v1/nodes/" id "/links")))))))
+      ops)
+    (techo-e2e-check "kills: every copy of the link's PUT and of its DELETE under one ID each"
+      (and puts deletes
+           (= 1 (length (funcall rids puts))) (= 1 (length (funcall rids deletes)))
+           (car (funcall rids puts)) (car (funcall rids deletes))
+           (not (equal (funcall rids puts) (funcall rids deletes)))
+           (cl-every (lambda (e) (and (alist-get 'mark e) (not (alist-get 'if_match e)))) log))
+      log)))
 
 (defun techo-e2e-kills-promote-file ()
   "Return the path of the 0k trip's Note a TODO is promoted out of (slice M3c8b)."
@@ -5339,6 +5523,8 @@ the feed's end; and no write of this session met a 412."
          (promoted (techo-e2e-kills-promotion-end items))
          ;; Slice M3c8c: the Task the other device made.
          (arrived (techo-e2e-kills-arrival-end)))
+    ;; Slice M3d4: kill.org's link to its Task.
+    (techo-e2e-kills-links-end id task-id items)
     (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
                   (sort (append (list id task-id arrived) promoted) #'string<))

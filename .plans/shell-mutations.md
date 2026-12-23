@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1495 mutants: 1491 killed, 4 survived.
+1513 mutants: 1509 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1488 met only the tests the previous record names for them, and one of
+1504 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 7 met the whole suite and stopped
+only those that failed. The other 9 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1351 tests.
+Baseline: `shell-ert` 1376 tests.
 
 ## Survivors
 
@@ -1523,13 +1523,31 @@ Baseline: `shell-ert` 1351 tests.
 | `link-set-listing-none-in-the-value` | `techo-note.el` | killed | shell-ert: `note-test-a-folder-file-makes-the-round-trip`, `note-test-a-folder-s-techo-at-is-local`, `note-test-a-heading-is-enrolled` (its recorded tests, run alone) |
 | `link-sets-read-back-from-the-text` | `techo-note.el` | killed | shell-ert: `note-test-a-link-property-is-never-written` (its recorded tests, run alone) |
 | `techo-mentions-the-person-s` | `techo-note.el` | killed | shell-ert: `note-test-techo-mentions-is-the-contracts-own` (its recorded tests, run alone) |
-| `links-guard-open-at-the-seam-s-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-listing-a-link-takes-no-write`, `sync-test-a-head-at-rest-is-not-written-into-a-node-listing-a-link`, `sync-test-a-save-listing-a-link-sends-nothing` (its recorded tests, run alone) |
-| `links-guard-open-at-the-seam-s-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-listing-a-link-takes-no-write`, `sync-test-a-head-at-rest-is-not-written-into-a-node-listing-a-link` (its recorded tests, run alone) |
-| `links-guard-reads-no-line` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-listing-a-link-takes-no-write`, `sync-test-a-head-at-rest-is-not-written-into-a-node-listing-a-link`, `sync-test-a-heading-listing-a-link-is-not-enrolled` (its recorded tests, run alone) |
-| `links-guard-open-for-an-id-held` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-listing-a-link-takes-no-write` (its recorded tests, run alone) |
-| `links-guard-open-for-a-note-s-todo` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-listing-a-link-takes-no-write` (its recorded tests, run alone) |
-| `links-guard-open-for-a-todo-s-own-links` | `techo-sync.el` | killed | shell-ert: `sync-test-a-todo-listing-a-link-is-not-promoted` (its recorded tests, run alone) |
-| `links-guard-open-at-a-promotion-s-recovery` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-listing-a-link-takes-no-write` (its recorded tests, run alone) |
-| `links-guard-open-at-a-heading-s-enrolment` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-listing-a-link-is-not-enrolled` (its recorded tests, run alone) |
-| `links-guard-open-at-a-new-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-listing-a-link-takes-no-write` (its recorded tests, run alone) |
 | `link-set-taken-as-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
+| `link-sent-before-its-commit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match` (its recorded tests, run alone) |
+| `link-sends-if-match` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-member-taken-out-removes-its-link` (its recorded tests, run alone) |
+| `link-sent-again-under-a-new-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again`, `sync-test-a-link-sent-again-carries-its-own-id`, `sync-test-a-link-with-no-answer-stalls-then-goes-again-at-a-retry` (its recorded tests, run alone) |
+| `link-sent-with-no-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again`, `sync-test-a-member-taken-out-removes-its-link` (its recorded tests, run alone) |
+| `link-held-back-sent-before-its-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again` (its recorded tests, run alone) |
+| `restored-file-asks-every-link-to-go` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-file-asks-to-unlink-nothing` (its recorded tests, run alone) |
+| `link-only-save-holds-the-next-feed-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
+| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-forgotten-node-sends-no-link`, `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link` and 25 more |
+| `forget-leaves-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-forgotten-node-sends-no-link` (its recorded tests, run alone) |
+| `hand-off-drops-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it`, `sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go` (its recorded tests, run alone) |
+| `hand-off-drops-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create` (its recorded tests, run alone) |
+| `held-save-moves-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-held-for-a-limit-takes-no-link` (its recorded tests, run alone) |
+| `link-intents-lost-at-enrolment` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it` (its recorded tests, run alone) |
+| `link-never-stalls` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-with-no-answer-stalls-then-goes-again-at-a-retry` (its recorded tests, run alone) |
+| `link-refused-sent-again-without-a-retry` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-answer-no-rule-takes-rests-it-and-the-note-goes-on`, `sync-test-link-words` (its recorded tests, run alone) |
+| `answer-for-a-forgotten-note-makes-a-record` | `techo-sync.el` | killed | shell-ert: `sync-test-a-create-s-answer-after-a-forget-makes-no-record` (its recorded tests, run alone) |
+| `link-due-whatever-holds-the-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-saved-in-a-held-review-goes-once-it-ends`, `sync-test-a-stopped-or-reviewed-note-sends-no-link` (its recorded tests, run alone) |
+| `stopped-save-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-or-reviewed-note-sends-no-link` (its recorded tests, run alone) |
+| `heading-capture-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-listing-a-link-is-enrolled` (its recorded tests, run alone) |
+| `kept-review-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-resolved-takes-the-file-s-links` (its recorded tests, run alone) |
+| `taken-review-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-resolved-takes-the-file-s-links` (its recorded tests, run alone) |
+| `parent-review-kept-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-resolved-takes-the-file-s-links` (its recorded tests, run alone) |
+| `status-review-kept-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-resolved-takes-the-file-s-links` (its recorded tests, run alone) |
+| `restore-keeps-unmet-link-wishes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-drops-unmet-link-wishes` (its recorded tests, run alone) |
+| `restore-hold-ignores-the-links` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-drops-unmet-link-wishes` |
+| `held-review-save-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-saved-in-a-held-review-goes-once-it-ends` (its recorded tests, run alone) |
+| `link-answer-without-its-echo-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-sent-again-carries-its-own-id` (its recorded tests, run alone) |

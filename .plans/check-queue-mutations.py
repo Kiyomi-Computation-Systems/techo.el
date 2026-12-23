@@ -888,6 +888,19 @@ MUTANTS = (
     ('m3d3-landing-in-the-feed-not-taken',
      '     ((and rid out (equal rid (plist-get out :rid)))\n      (unless (eq (plist-get item :op) (plist-get out :op))',
      '     ((and nil rid out (equal rid (plist-get out :rid)))\n      (unless (eq (plist-get item :op) (plist-get out :op))'),
+    # M3d4: a person's retry and cancel of an edge, which the model has none of (A11).
+    ('m3d4-retry-leaves-a-held-edge-held', "    ('held (techo-queue--put edge :phase 'idle :seen nil))",
+     "    ('held edge)"),
+    ('m3d4-retry-reopens-a-moot-edge-to-a-lost-end',
+     "                      (seq-some (lambda (id) (techo-queue--edge-lost-p id context))\n                                (list (plist-get edge :source) (plist-get edge :target))))\n               edge",
+     "                      nil)\n               edge"),
+    ('m3d4-cancel-drops-a-wish-whose-request-is-out',
+     "  (if (and (plist-get edge :want) (null (plist-get edge :out))\n           (not (eq (plist-get edge :want) (plist-get edge :ack))))",
+     "  (if (and (plist-get edge :want)\n           (not (eq (plist-get edge :want) (plist-get edge :ack))))"),
+    # M3d4's first review: an answer no rule takes rests the edge.
+    ('m3d4-refused-link-sent-again',
+     "        (techo-queue--put edge :out nil :kept nil :phase 'moot\n                          :unchanged (append",
+     "        (techo-queue--put edge :out nil :kept nil :phase 'idle\n                          :unchanged (append"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
