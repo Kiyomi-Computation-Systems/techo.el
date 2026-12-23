@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1474 mutants: 1470 killed, 4 survived.
+1479 mutants: 1475 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1467 met only the tests the previous record names for them, and one of
+1471 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 7 met the whole suite and stopped
+only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1297 tests.
+Baseline: `shell-ert` 1337 tests.
 
 ## Survivors
 
@@ -1120,7 +1120,7 @@ Baseline: `shell-ert` 1297 tests.
 | `restore-of-a-dangling-link-not-found` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-never-looks-in-a-remote-directory`, `sync-test-restore-refuses-a-file-that-is-there` (its recorded tests, run alone) |
 | `restore-asked-twice` | `techo-sync.el` | killed | shell-ert: `sync-test-restore-asked-twice-reads-once` (its recorded tests, run alone) |
 | `restore-queued-words-hide-the-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-restore-during-the-wait` (its recorded tests, run alone) |
-| `restore-not-sent-by-the-pump` | `techo-sync.el` | killed | shell-ert: `sync-test-a-buffer-opened-while-the-restore-is-read-holds-it`, `sync-test-a-restore-of-a-node-not-in-org-says-so`, `sync-test-a-restore-of-a-note-forgotten-meanwhile-sends-nothing` (its recorded tests, run alone) |
+| `restore-not-sent-by-the-pump` | `techo-sync.el` | killed | shell-ert: `sync-test-a-buffer-opened-while-the-restore-is-read-holds-it`, `sync-test-a-folder-deleted-here-is-restored-as-its-kind`, `sync-test-a-restore-of-a-node-not-in-org-is-a-block` (its recorded tests, run alone) |
 | `restore-not-counted-busy` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-waiting-out-the-wait-is-busy` (its recorded tests, run alone) |
 | `restore-of-a-forgotten-note-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-of-a-note-forgotten-meanwhile-sends-nothing` (its recorded tests, run alone) |
 | `restore-takes-an-old-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-restore-read-from-a-database-left-behind-writes-nothing` (its recorded tests, run alone) |
@@ -1177,8 +1177,7 @@ Baseline: `shell-ert` 1297 tests.
 | `restore-over-a-held-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-save-is-said-and-kept-by-resume-and-restore` (its recorded tests, run alone) |
 | `resume-says-no-hold` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-save-is-said-and-kept-by-resume-and-restore` (its recorded tests, run alone) |
 | `resolve-keeps-a-file-past-a-limit` | `techo-sync.el` | killed | shell-ert: `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
-| `take-theirs-of-a-version-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-another-content-type-is-reviewed`, `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
-| `keep-mine-agrees-a-version-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-another-content-type-is-reviewed`, `sync-test-keeping-the-file-takes-no-agreement-from-another-type`, `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
+| `keep-of-an-org-file-agrees-a-version-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-another-content-type-is-reviewed`, `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
 | `at-not-held` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-save-then-a-techo-at-change-is-sent`, `sync-test-holds-compares-every-sent-field`, `sync-test-techo-at-is-compared` (its recorded tests, run alone) |
 | `at-not-at-base` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-at-is-compared` (its recorded tests, run alone) |
 | `at-not-pending` | `techo-sync.el` | killed | shell-ert: `sync-test-a-techo-at-change-is-sent`, `sync-test-both-sides-changed-techo-at`, `sync-test-techo-at-is-compared` (its recorded tests, run alone) |
@@ -1235,8 +1234,6 @@ Baseline: `shell-ert` 1297 tests.
 | `enrol-refuses-a-name-a-trash-would-take` | `techo-sync.el` | killed | shell-ert: `sync-test-enrol-refuses-a-local-trash-file` (its recorded tests, run alone) |
 | `restore-link-refusal-as-any-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-restore-that-fails-before-the-file-says-why` (its recorded tests, run alone) |
 | `create-link-refusal-as-a-file-error` | `techo-note.el` | killed | shell-ert: `sync-test-restore-that-fails-before-the-file-says-why` (its recorded tests, run alone) |
-| `restore-writes-a-node-not-in-org` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-of-a-node-not-in-org-says-so`, `sync-test-restore-node-problem-each-cause` (its recorded tests, run alone) |
-| `restore-of-a-base-not-in-org` | `techo-sync.el` | killed | shell-ert: `sync-test-restore-problem-each-cause` (its recorded tests, run alone) |
 | `restore-says-the-refusal-rule` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-of-a-title-org-cannot-hold-says-so` (its recorded tests, run alone) |
 | `unwritable-title-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-of-a-title-org-cannot-hold-says-so`, `sync-test-restore-text-refusals-are-said-plainly` (its recorded tests, run alone) |
 | `unwritable-body-title-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-restore-text-refusals-are-said-plainly` (its recorded tests, run alone) |
@@ -1501,14 +1498,22 @@ Baseline: `shell-ert` 1297 tests.
 | `arrival-marker-taken-back-though-the-file-changed` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-failed-write-on-a-changed-file-keeps-its-marker` (its recorded tests, run alone) |
 | `arrival-recovered-though-it-stands-here` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here` (its recorded tests, run alone) |
 | `arrival-append-swallows-a-lost-lock` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-lost-lock-stops-the-session` (its recorded tests, run alone) |
-| `type-guard-takes-org-variants` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write`, `sync-test-a-head-of-an-org-variant-at-rest-is-not-written`, `sync-test-a-save-of-another-type-sends-nothing` (its recorded tests, run alone) |
-| `type-guard-save-sends-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write`, `sync-test-a-save-of-another-type-sends-nothing` (its recorded tests, run alone) |
-| `type-guard-writes-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-not-org-at-rest-is-not-written`, `sync-test-a-head-of-an-org-variant-at-rest-is-not-written` (its recorded tests, run alone) |
-| `type-guard-writes-over-an-edited-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write` (its recorded tests, run alone) |
-| `type-guard-promotes-from-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write` (its recorded tests, run alone) |
-| `type-guard-recovers-a-promotion-into-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write` (its recorded tests, run alone) |
-| `arrival-of-a-task-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-of-another-type-made-elsewhere-does-not-arrive` (its recorded tests, run alone) |
-| `type-guard-promotes-a-todo-of-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-todo-of-another-type-is-not-promoted` (its recorded tests, run alone) |
-| `type-guard-enrols-a-heading-of-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-of-another-type-is-not-enrolled` (its recorded tests, run alone) |
-| `type-guard-new-id-for-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-in-review-identity-of-another-type-gives-no-new-id` (its recorded tests, run alone) |
+| `replace-sends-the-block` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keep-that-would-hold-is-refused`, `sync-test-a-limit-is-judged-on-the-body-sent`, `sync-test-a-merge-that-takes-another-type-is-said-and-undone` (its recorded tests, run alone) |
+| `replace-sends-text-org-on-a-base-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keep-that-would-hold-is-refused`, `sync-test-a-merge-that-takes-another-type-is-said-and-undone`, `sync-test-a-tag-saved-on-a-markdown-note-sends-its-body-exactly` (its recorded tests, run alone) |
+| `create-sends-the-file-s-org-variant` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-not-org-is-enrolled-and-held`, `sync-test-a-new-note-not-org-is-held`, `sync-test-a-todo-not-org-is-not-promoted` (its recorded tests, run alone) |
+| `feed-writes-over-an-edited-block` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-not-org-is-enrolled-and-held`, `sync-test-a-new-note-not-org-is-held`, `sync-test-a-revert-cut-after-its-write-is-run-again` (its recorded tests, run alone) |
+| `held-node-s-tag-change-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-not-org-is-enrolled-and-held`, `sync-test-a-new-note-not-org-is-held`, `sync-test-a-revert-cut-after-its-write-is-run-again` (its recorded tests, run alone) |
+| `type-line-taken-out-sends-the-block` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edited-type-line-holds-the-note` (its recorded tests, run alone) |
+| `replayed-base-takes-the-value-s-body` | `techo-sync.el` | killed | shell-ert: `sync-test-a-given-up-replace-taken-at-rest-rests-on-the-body-it-sent`, `sync-test-a-replayed-replace-rests-on-the-body-it-sent` (its recorded tests, run alone) |
+| `keep-of-an-edited-block-allowed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keep-of-an-edited-block-is-refused-though-the-head-s-changed`, `sync-test-a-keep-that-would-hold-is-refused` (its recorded tests, run alone) |
+| `keep-block-written-on-the-judgment-before` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keep-never-writes-a-block-over-an-edit-made-since-it-judged` (its recorded tests, run alone) |
+| `keep-block-written-over-a-file-made-org` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keep-never-writes-a-block-over-a-file-made-org-since-it-judged` |
+| `replace-sends-the-base-s-type-bare` | `techo-sync.el` | killed | shell-ert: `sync-test-a-given-up-replace-taken-at-rest-rests-on-the-body-it-sent`, `sync-test-a-replace-sends-the-base-s-type-string-exactly` (its recorded tests, run alone) |
+| `body-not-org-merged` | `techo-sync.el` | killed | shell-ert: `sync-test-another-content-type-is-reviewed`, `sync-test-decide-never-merges-a-body-not-org`, `sync-test-decide-reviews-another-content-type` (its recorded tests, run alone) |
+| `revert-writes-over-a-block-edited-after-its-read` | `techo-sync.el` | killed | shell-ert: `sync-test-revert-body-never-writes-over-a-file-changed-since-its-read` (its recorded tests, run alone) |
+| `protection-not-put-on-at-a-visit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-visited-in-another-mode-is-read-only` (its recorded tests, run alone) |
+| `protection-not-put-on-at-an-org-restart` | `techo-sync.el` | killed | shell-ert: `sync-test-org-mode-restarted-keeps-copies-free-of-the-read-only` (its recorded tests, run alone) |
+| `protection-dropped-on-techo-s-own-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-type-changed-in-an-open-buffer-moves-the-read-only` (its recorded tests, run alone) |
+| `techo-s-write-refused-by-its-own-read-only` | `techo-note.el` | killed | shell-ert: `sync-test-a-type-changed-in-an-open-buffer-moves-the-read-only`, `sync-test-techo-s-writes-keep-a-block-read-only` (its recorded tests, run alone) |
+| `copied-text-keeps-the-read-only` | `techo-note.el` | killed | shell-ert: `sync-test-text-copied-out-of-a-block-is-not-read-only` (its recorded tests, run alone) |
 | `arrival-into-a-file-not-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-tasks-made-elsewhere-wait-for-a-capture-task-file` (its recorded tests, run alone) |

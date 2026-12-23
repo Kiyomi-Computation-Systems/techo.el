@@ -308,7 +308,7 @@ not come back, and the words say so.
 | the directory is not there, read-only, remote or unreadable | |
 | the directory is empty | a prefix argument restores anyway: an unmounted disk shows an empty directory, and a restore there would move the base under a file that comes back older |
 | a buffer visits the name | save it if it holds the Note, else kill it |
-| the Note is gone, purged, in the server's trash, or not Org | |
+| the Note is gone, purged or in the server's trash | |
 | the Note holds an edit, a request, a review, a stop, a merge or a write not finished | what holds it, and a way out that needs no file |
 
 A read that shows the node trashed, archived or moved, another
@@ -435,7 +435,7 @@ that version into the file, as a feed write does, and sends nothing.
 | unsaved edits in a buffer, keeping the file | refused: save first |
 | a request out, a stop, a Note not in review | refused, with the reason |
 | a file past the title, body or request limit, keeping it | refused: bring it within the limit and save ([pre-checks](#pre-checks)) |
-| a version that is not Org, taking it | refused: an Org file holds only `text/org`. Keeping the file sends it as `text/org` |
+| a version that is not Org, taking it | written as a block (M3d2). Keeping an Org file sends it as `text/org` |
 | a review an earlier build kept, with no version | refused: forget and enrol |
 | a hold on the write, taking the server's version | the review stays and the words say why |
 | a newer revision already waiting | it still waits, and the next poll reads it |
@@ -472,7 +472,7 @@ before the lookups, which must be past every request's revision:
 | the title changed on both sides | review `title` |
 | the tags changed on both sides | review `tags`, until M4a |
 | `TECHO_AT` changed on both sides | review `at` (M3a1) |
-| another content type than the base's | review `content-type` (M3a1) |
+| a body not Org on either side, the save's body edited | review `content-type` (M3a1, M3d2); never a line merge |
 
 The merge is by line, from the common base
 (`techo-note-merge-body`, the prototype's; 0.19 s at the bound,
@@ -1407,8 +1407,8 @@ Task arrives when it next changes.
 
 ## A body that is not Org, pure (M3d1)
 
-Pure code in `techo-note.el`. The shell takes no such body until
-M3d2.
+Pure code in `techo-note.el`. The shell takes such a body since
+M3d2 (below).
 
 - **Which types are Org** (`techo-note-org-type-p`): the guide's
   rule. The part before any `;`, spaces trimmed, equals `text/org`
@@ -1429,24 +1429,76 @@ M3d2.
   that is not Org whose text is not exactly one block.
 - **The save check** (`techo-note-save-refusal`, base and value):
   `read-only-body` for an edited block, `content-type-changed`
-  for an edited type, an Org variant included. Nothing calls it
-  yet.
-- **The shell's guard, until M3d2**
-  (`techo-sync--type-outside-slice-p`): every type but exactly
-  `text/org`, the Org variants too, is refused as before M3d1.
-  Nothing is written, sent or agreed. Guarded: the seam's read and
-  write, an ID held by two files, promotion's cut (the Note and
-  the TODO) and its recovery, a heading's enrolment, the new ID
-  at forget. Arrivals are kept out by their own check.
-- **Known:** where such a node also breaks another rule, the
-  refusal may name that rule and not the type's. The guard reads
-  the text once more at each write (a 600-heading Note: 184 to
-  240 ms); it goes with M3d2.
-- **For M3d2:** Org's own `C-c '` indents the block's lines and
-  `delete-trailing-whitespace` strips Markdown's line-break
-  spaces; either would read as an edit. A replace on a base that
-  is not Org sends the base's body and type. A body that is not
-  Org is never merged.
+  for an edited type. Two spellings of the Org type are one type
+  (M3d2).
+
+## A body that is not Org, in the shell (M3d2)
+
+M3d1's guards are gone. A Note or Task whose type is not Org
+syncs: its body is a read-only block, and its title, tags,
+parent, keyword and dates sync as any node's.
+
+- **The replace rule** (`techo-sync--request-content`). On a
+  base that is not Org the request carries the base's `body` and
+  `content_type` byte for byte, never the block read back (which
+  has a final newline). On an Org variant's base: the file's body
+  with bare `text/org`. A new node: `text/org` only.
+- **A replayed or given-up answer** rests the base on the body
+  and type that went on the wire (`techo-sync--answer-content`),
+  not on the value. It relies on the agreement not moving while
+  the request is out.
+- **The hold.** A save whose block or type line differs from
+  the agreement (`techo-note-save-refusal`, judged against
+  `:agreed`) holds the whole node through the pre-check's
+  machinery: no replace, move or command goes, and the feed
+  writes nothing over it. Judged at a save only. A new node or
+  an enrolled heading of a type that is not Org is a held
+  record; nothing is sent. A type line taken out reads under
+  the agreed type (`techo-note-typed`).
+- **`M-x techo-sync-revert-body`** puts the agreed block back by
+  the guarded write and takes the file as a save. No intent: cut
+  after its write, running it again writes nothing. The text it
+  replaces goes to the kill ring. Refused for an Org body,
+  unsaved edits, a broken fence, a pending intent.
+- **Never merged.** With a body not Org on either side, a save
+  whose body is the base's takes the head's body and type and
+  merges the fields; an edited body is the review `content-type`.
+- **A type changed elsewhere** is taken at rest, both ways, and
+  said with the revision that holds the old text. When the
+  file's body was not the agreed one, the words say the text is
+  not on the server and is gone from the file. Said at recovery
+  too.
+- **Keep, when the file and the version are both blocks:** the
+  version's block is written first (`techo-sync--keep-takes-block`),
+  then the person's fields go with the server's exact body. The
+  block is judged again on the read the write is made from; a
+  block that is neither the agreed one nor the version's, or a
+  file made Org since, refuses the keep. Never written when the
+  review `status` opens instead.
+- **Restore, undo, arrivals, heading enrolment and the new ID at
+  forget** take such a node. A TODO inside a block is not a
+  heading and is not promoted; a TODO whose own type is not Org
+  is refused.
+- **The protection** (`techo-note-protect`): a `read-only` text
+  property from the `#+begin_src` line to the `#+end_src` line.
+  Put on at a visit, a revert, an Org mode start (indirect
+  buffers by their base), the session's open, each save and each
+  of Techo's own writes. A copy filter keeps it out of killed
+  text; Org's export copy has it stripped. Techo's writes yield
+  only to its own property, never to a read-only buffer.
+  - `delete-trailing-whitespace` at a save skips the block
+    (Emacs 30): the save goes and nothing is held.
+  - `C-c '` opens; its exit is refused with Techo's words and
+    what was typed there is lost. With Org's default
+    indentation an unedited exit is refused too.
+- **Known:** a subtree holding a block cannot be cut, refiled or
+  archived; typing at the very start of the `#+begin_src` line
+  is allowed and breaks the fence (the save says so, nothing is
+  sent); `ws-butler` is not tested; no kill trip runs the revert
+  or an arrival of such a Task.
+- **Cost:** a feed write of a 1 MiB Markdown head 178 ms; the
+  protection pass on a 1 MiB Org buffer 2.9 ms; M3d1's extra
+  read at each write is gone.
 
 ## Pre-checks
 

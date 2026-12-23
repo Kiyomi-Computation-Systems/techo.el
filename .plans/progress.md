@@ -134,7 +134,8 @@ close-out under **Close-outs**, newest first.
   [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
   M3d0 (2026-12-22): the contract re-cut. The server pin is
   `99b1b40` since 2026-12-22. M3d1 (2026-12-22): a body that is
-  not Org, pure. **Next:** M3d2, the same in the shell.
+  not Org, pure. M3d2 (2026-12-22): the same in the shell.
+  **Next:** M3d3, edges, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -266,6 +267,38 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d2: a body that is not Org, in the shell (2026-12-22)
+
+- **Delivers:** a Note or Task whose body is not Org syncs
+  ([one-note.md](one-note.md#a-body-that-is-not-org-in-the-shell-m3d2)):
+  a read-only block, never changed on the server, its fields
+  syncing; `M-x techo-sync-revert-body`. **The done-when's
+  Markdown half runs** against a real server, byte for byte, no
+  final newline and trailing spaces kept. M3d1's guards are
+  gone. No model, table or trace changed.
+- **Three reviews, four rounds. The first found a replayed answer resting on the block read back, so the next save added a newline to the other app's body; the second and third found the keep's new block write resting on an earlier read, over an edited block and then over a file made Org. Each is fixed with a spec and a mutant. No other path sent anything but the server's exact body.**
+- **The protection was settled by running:** a `read-only` text
+  property. `delete-trailing-whitespace` skips it, so a save with
+  it on the hook is not held. `C-c '` cannot write back.
+- **Decided on the way** (told to the owner): the save is judged
+  against `:agreed`, not `:base`; two spellings of the Org type
+  are one; taking the server's version over an unsent edit
+  discards it, as for Org, and says so; the revert keeps what it
+  replaces on the kill ring.
+- **A test deleted the builder's worktree** part way; restored
+  from the branch, the macros fixed ([traps.md](traps.md)).
+- **Four guide gaps** went to the owner: a body sent back unread
+  may keep its stored type string; the type is kept character
+  for character; the reading rule for any two types; a replayed
+  answer has no body.
+- **The gate:** `make check-slice` 925 s; the round trip 157 s
+  (639 checks); the kill trips, the merge trip sampled,
+  1160 s.
+- **Under the gate:** build 130 minutes, its gate runs in them;
+  fixes about 60, 43 and 7; reviews 24, 17 and 13.
+- **Evidence:** 1,561 ERT tests; nineteen new shell mutants, each
+  killed by name; M3d1's nine guard mutants removed.
 
 ### M3 slice M3d1: a body that is not Org, pure (2026-12-22)
 
