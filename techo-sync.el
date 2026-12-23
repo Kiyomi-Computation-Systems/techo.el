@@ -310,6 +310,15 @@ not found or revoked by a later session."
   :type 'natnum
   :group 'techo)
 
+(defcustom techo-sync-replay-limit 100
+  "How many feed items a page of the replay asks for (slice M3d5).
+The replay reads the account's changes from its first, to fill the
+store's links: the most a page holds, 100, makes the fewest requests.
+Nil holds the replay back, still owed: it goes once this is a number
+again.  Notes sync either way."
+  :type '(choice natnum (const :tag "Hold the replay back" nil))
+  :group 'techo)
+
 (defcustom techo-sync-attempt-budget 4
   "Requests for one frozen write between resumes, as the models count them.
 A create's reads count too, as its sends do."
@@ -462,7 +471,16 @@ is told once a session (`techo-sync--arrival-wait', slice M3c8c).")
   "The feed: a plist of :wanted, :stop, :page, :items, :again, :generation.
 And :catch-up, the Notes behind to read before the next page; :fresh,
 the cursor `latest' gave when the feed started again, till a page is
-applied.")
+applied; :reads, the reads of links the page asks for, made so far
+\(`techo-sync--links-owed', slice M3d5).")
+
+(defvar techo-sync--replay nil
+  "The replay in memory (slice M3d5): a plist, or nil.
+:page, the page being applied while the reads of links it asks for go,
+with :items, its items up to the replay's end, :asked, the cursor it
+was asked after, and :reads, as the feed's; :held, words, when a page
+of it was not answered, till the next poll.  What it has applied is in
+the store (`techo-store-replay'): a restart carries it on.")
 
 (defvar techo-sync--timer nil
   "The poll timer, while one is armed (`techo-sync--arm-poll').")
@@ -544,6 +562,7 @@ restores asked for go from memory; the save hook goes.  The logs stay."
     (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
           techo-sync--key nil techo-sync--key-server nil
           techo-sync--hold nil techo-sync--out nil techo-sync--feed nil
+          techo-sync--replay nil
           techo-sync--said nil techo-sync--pending nil
           techo-sync--pending-timer nil techo-sync--moves-tried nil
           techo-sync--restoring nil techo-sync--arrivals-told nil)
@@ -5361,7 +5380,10 @@ text merged into the file, and the move goes on it"
 ;; present, `204' or a `DELETE''s `404' absent, a `PUT''s `404' moot,
 ;; `409' `wrong_state' held.  A restore learnt while one is out holds it
 ;; back (rule 5) till its lookup settles it (`techo-queue-edge-looked').
-;; Feed `link' and `unlink' items are still passed over (slice M3d5's).
+;; Since slice M3d5 the feed's `link' and `unlink' items are events on
+;; these records too (`techo-sync--edges-taken'), and one met while a
+;; request is out has its source's links read before anything more is
+;; frozen (`techo-sync--edge-read').
 
 (defconst techo-sync--link-keys '(:mentions :related :blocks)
   "The keys of a value's link sets, each a link property's (slice M3d4).
@@ -5384,24 +5406,32 @@ Its link sets, each only when it lists a node, as the projection reads them
 `:records', the queue views (`techo-sync--node-view') of node ID, the
 source, and of each target of EDGES and of SETS, a value's link sets,
 held here: a target with no record here is in none, and is taken as
-made (A6).  `:sync', the client's sync record.  SOURCE and SYNC, when
-given, are the source's view and the sync record, read once by a
-caller that judges many edges.  Reads the store."
+made (A6).  A node the store holds purged, the feed having shown it
+deleted (`techo-store-purged-p', slice M3d5), is lost, its view's state
+`purged', held here or not: no link to or from it is made again (rule
+4).  `:sync', the client's sync record.  SOURCE and SYNC, when given,
+are the source's view and the sync record, read once by a caller that
+judges many edges.  Reads the store."
   (let ((ids (delete-dups
               (cons id (append (mapcar (lambda (edge) (plist-get edge :target)) edges)
                                (apply #'append (cl-loop for (_key set) on sets by #'cddr
                                                         collect set)))))))
     (list :records (delq nil (mapcar (lambda (each)
-                                       (if (and source (equal each id)) source
-                                         (techo-sync--node-view each)))
+                                       (let ((view (if (and source (equal each id)) source
+                                                     (techo-sync--node-view each))))
+                                         (if (and each (techo-store-purged-p techo-sync--store each))
+                                             (plist-put (copy-sequence (or view (list :id each)))
+                                                        :state 'purged)
+                                           view)))
                                      ids))
           :sync (or sync (techo-store-sync techo-sync--store)))))
 
 (defun techo-sync--edge-open-p (edge)
   "Return non-nil when EDGE may have a link step to take, or words to say.
-Its request out, or a wish not met; or stalled.  An edge whose wish
-the server is known to hold has neither.  Pure."
-  (or (plist-get edge :out) (plist-get edge :stalled)
+Its request out, or a wish not met; or stalled; or its source's links
+to read (`:read-due', slice M3d5).  An edge whose wish the server is
+known to hold has none of them.  Pure."
+  (or (plist-get edge :out) (plist-get edge :stalled) (plist-get edge :read-due)
       (and (plist-get edge :want) (not (eq (plist-get edge :want) (plist-get edge :ack))))))
 
 (defun techo-sync--edge-of (record type target)
@@ -5579,15 +5609,19 @@ store."
 (defun techo-sync--edge-due (edge context)
   "Return EDGE's link step to take now, CONTEXT the edges': a symbol, or nil.
 `look', its request held back after a restore, to look up (rule 5);
-`send', its frozen request, to send again; `freeze', a request to
-freeze and send (`techo-queue-edge-next'); `moot', a wish not met
-whose end is lost here (`techo-queue-edge-moot').  Nil for an edge
-stalled, with nothing to do, or that waits.  Pure."
+`send', its frozen request, to send again; `read', its source's links
+to read, a feed item having met its request out
+\(`techo-queue-edge-read-due-p', slice M3d5): nothing is frozen for it
+till then; `freeze', a request to freeze and send
+\(`techo-queue-edge-next'); `moot', a wish not met whose end is lost
+here (`techo-queue-edge-moot').  Nil for an edge stalled, with nothing
+to do, or that waits.  Pure."
   (let ((want (plist-get edge :want)))
     (cond ((plist-get edge :stalled) nil)
           ((plist-get edge :out)
            (cond ((plist-get edge :kept) 'look)
                  ((techo-queue-edge-request edge context) 'send)))
+          ((techo-queue-edge-read-due-p edge context) 'read)
           ((techo-queue-edge-next edge context) 'freeze)
           ((and want (not (eq want (plist-get edge :ack)))
                 (not (eq (plist-get edge :phase) 'moot))
@@ -5642,12 +5676,84 @@ the wire only once the event commits (`techo-sync--event')."
                                                             context))
                       :sends 0)
         context))
-      ((and (or 'send 'look) (guard (>= (or (plist-get edge :sends) 0) techo-queue-attempt-budget)))
+      ((and (or 'send 'look 'read)
+            (guard (>= (or (plist-get edge :sends) 0) techo-queue-attempt-budget)))
        (let ((stalled (plist-put (copy-sequence edge) :stalled t)))
          (techo-sync--edge-put id stalled)
          (techo-sync--log 'refused "%s" (techo-sync--edge-words record stalled context))))
       ('send (techo-sync--edge-send id edge context))
-      ('look (techo-sync--edge-look id edge)))))
+      ('look (techo-sync--edge-look id edge))
+      ;; Slice M3d5: its source's links, before anything more goes for it.
+      ('read (techo-sync--edge-read id edge nil)))))
+
+(defun techo-sync--edge-read (id edge after &optional seen)
+  "Read node ID's links of EDGE's type, after AFTER: its read due (slice M3d5).
+In the event open: a read more counted (`:sends') for its first page,
+then `GET /v1/nodes/ID/links', EDGE's type, a page of them; its answer
+is an event of its own (`techo-sync--edge-read-answer').  SEEN holds
+the `next's this read asked after already."
+  (let ((record (techo-sync-record id)))
+    (unless after
+      (techo-sync--edge-put id (plist-put (copy-sequence edge) :sends
+                                          (1+ (or (plist-get edge :sends) 0)))))
+    (techo-sync--send (techo-sync-links-request id after (symbol-name (plist-get edge :type)))
+                      (format "links of %s" (techo-sync--edge-name record edge))
+                      (lambda (answer _token)
+                        (techo-sync--event
+                         (lambda ()
+                           (techo-sync--edge-read-answer id (plist-get edge :type)
+                                                         (plist-get edge :target) after answer
+                                                         seen))))
+                      nil nil id)))
+
+(defun techo-sync--edge-read-answer (id type target after answer &optional seen)
+  "Take ANSWER to the read of node ID's links of TYPE, after AFTER, for TARGET.
+In its own event, through the client's sync first.  The guide's
+\"compare the node's links with what you expect\" (\"What you may rely
+on\", 4): a page listing TARGET, or the last page, decides what the
+server holds (`techo-queue-edge-links-read'), Techo's 404, its code
+`not_found', that it holds none, the node being gone; a page with more
+after it reads the next, in the same turn.  A read set aside for its
+mark changes nothing, and is made again; so is one with no answer, a
+401, a 429, a 5xx, a 404 that is not Techo's or another status, a 200
+whose `next' is neither text nor null, and one whose `next' names a
+page it asked for already (AFTER or one of SEEN), which would read for
+ever: each within the edge's budget of
+requests (`techo-sync--link-turn').  An answer for a node forgotten
+meanwhile, or an edge with no read due, is passed over."
+  (when (techo-sync-record id)
+    (let* ((record (techo-sync-record id))
+           (edge (techo-sync--edge-of record type target))
+           (sync (techo-store-sync techo-sync--store))
+           (status (plist-get answer :status))
+           (json (techo-sync--json answer))
+           (next (techo-sync--null (alist-get 'next json)))
+           (gone (and (eql status 404) (equal (alist-get 'code json) "not_found")))
+           (page (and (eql status 200) (vectorp (alist-get 'items json))
+                      (or (null next) (stringp next))))
+           (listed (and page
+                        (seq-some (lambda (item)
+                                    (and (equal (alist-get 'type item) (symbol-name type))
+                                         (equal (alist-get 'id (alist-get 'node item)) target)))
+                                  (alist-get 'items json))))
+           (again (and page (not listed) (stringp next) (member next (cons after seen)))))
+      (when (plist-get answer :status) (techo-sync--sync-answer answer nil))
+      (when (and edge (plist-get edge :read-due))
+        (cond
+         ((or again (not (or gone page)))
+          (techo-sync--log 'step "%s: the read of its links got %s; it is read again"
+                           (techo-sync--edge-name record edge)
+                           (if again (format "a page it read already, %s" next)
+                             (or status (plist-get answer :error)))))
+         ((and (not listed) (stringp next))
+          (techo-sync--edge-read id edge next (cons next seen)))
+         (t
+          (let ((after (techo-queue-edge-links-read
+                        edge listed (list :mark-facts (techo-sync--note-mark-facts sync answer nil)))))
+            (techo-sync--edge-put id (if (plist-get after :read-due) after
+                                       (plist-put (copy-sequence after) :sends 0)))
+            (techo-sync--log 'step "%s: the server holds it %s, by a read of its links"
+                             (techo-sync--edge-name record edge) (plist-get after :ack)))))))))
 
 (defun techo-sync-link-request (request)
   "Return REQUEST, the edge core's (`techo-queue-edge-request'), to send.
@@ -5721,7 +5827,9 @@ One no rule of the core takes, a 400 or a 409 not `wrong_state', rests
 the link moot with nothing out, said (`techo-queue-edge-refused'): the
 Note is not stopped, its content syncs on, and nothing more goes for
 the link till a retry, a cancel or a save that takes the member out
-\(slice M3d4's first review)."
+\(slice M3d4's first review).  An answer that leaves nothing out ends
+the count of copies sent (`:sends'): a read of the links it owes counts
+its own (slice M3d5's review)."
   (when (techo-sync-record id)
     (let* ((record (techo-sync-record id))
            (edge (techo-sync--edge-of record type target))
@@ -5761,7 +5869,10 @@ not known here: nothing more is sent for it" (techo-sync--edge-name record edge)
                                                       (or (plist-get (cdr decoded) :code) "")))
                          nil))))
           (when after
-            (techo-sync--edge-put id after)
+            ;; Nothing out, the count of its copies ends: a read it owes, or a
+            ;; request it makes next, counts afresh (slice M3d5's review).
+            (techo-sync--edge-put id (if (plist-get after :out) after
+                                       (plist-put (copy-sequence after) :sends 0)))
             (techo-sync--link-said record after context))))))))
 
 (defun techo-sync--link-said (record edge context)
@@ -6208,7 +6319,8 @@ it or made it wait, leaves the wire to the next: each Note takes one
 turn, until a request is out.  A waiting Note whose facts changed
 takes the event it waits on again first, then its turn, if it is due
 one.  The feed's is a behind Note's read, or a page
-\(`techo-sync--feed-ask')."
+\(`techo-sync--feed-ask').  Last, with nothing else to send, a page of
+the replay (`techo-sync--replay-due-p', slice M3d5)."
   (let ((taken nil) (id nil))
     (techo-sync--send-restore)
     (while (and (not techo-sync--out)
@@ -6229,7 +6341,10 @@ one.  The feed's is a behind Note's read, or a page
                (plist-get techo-sync--feed :wanted)
                (not (plist-get techo-sync--feed :stop))
                (not (plist-get techo-sync--feed :page)))
-      (techo-sync--feed-ask))))
+      (techo-sync--feed-ask))
+    ;; A page of the replay, once nothing else is due (slice M3d5).
+    (when (and (not techo-sync--out) (techo-sync--replay-due-p))
+      (techo-sync--replay-ask))))
 
 (defun techo-sync--next-work (taken)
   "Return the next Note to take a turn on the wire, none of TAKEN; or nil.
@@ -6594,7 +6709,8 @@ it goes once the probe is answered.  So does a restore's read the
 person asked for (`techo-sync--restoring', slice M2d2).  A stalled sync
 waits for the person, and the work behind it with it.  So does a link
 step due (`techo-sync--link-due', slice M3d4); a link held, moot,
-waiting or stalled does not.
+waiting or stalled does not.  So does a page of the replay that may
+go (`techo-sync--replay-due-p', slice M3d5).
 A waiting Note does not count: it waits for its facts to change, or
 for the person.  With no store open, only a request out counts: no
 store is opened."
@@ -6612,7 +6728,8 @@ store is opened."
                                     (techo-sync--link-due record))))
                             (techo-store-ids techo-sync--store))
                    (and (plist-get techo-sync--feed :wanted)
-                        (not (plist-get techo-sync--feed :stop)))))))))
+                        (not (plist-get techo-sync--feed :stop)))
+                   (techo-sync--replay-due-p)))))))
 
 (defun techo-sync--asking (record)
   "Return the request ID RECORD's next lookup asks about.
@@ -12341,7 +12458,11 @@ its key was made (`techo-sync--leave-new-key'), is left no more."
             (techo-sync--event
              (lambda ()
                (techo-store-set-field techo-sync--store :cursor (car position))
-               (techo-store-set-field techo-sync--store :seq (cdr position))))
+               (techo-store-set-field techo-sync--store :seq (cdr position))
+               ;; A new store starts at `latest': the replay fills its links
+               ;; up to there (slice M3d5, D6).
+               (techo-store-put-replay techo-sync--store
+                                       (techo-store-replay-from-start (cdr position)))))
           (setq outcome 'lost))))
     (when (eq outcome 'signed-in)
       (techo-sync--revoke-left key)
@@ -13123,7 +13244,10 @@ SEQ nil is unknown.  The cursor must be text of 1 to
 `techo-sync-cursor-bound' bytes; the items' seqs follow SEQ with none
 skipped, up to `latest.seq', and a page of none is at it; an item's
 node is an object, which agrees with the item and with itself
-\(`techo-sync--node-problem'), or null."
+\(`techo-sync--node-problem'), or null.  A `link' or `unlink' item's
+`link' names its type and target as text, or is null (slice M3d5): no
+link item is skipped (the guide's rule 2), so one that cannot be
+applied stops the feed."
   (let ((cursor (alist-get 'cursor page)) (items (alist-get 'items page))
         (latest (alist-get 'seq (alist-get 'latest page))))
     (cond ((not (and (stringp cursor)
@@ -13147,10 +13271,25 @@ node is an object, which agrees with the item and with itself
                                    (eq (alist-get 'node item) :null)))
                           (setq problem (format "item %s carries no node object, nor \
 null" at)))
+                         ((techo-sync--link-problem item)
+                          (setq problem (format "item %s %s" at
+                                                (techo-sync--link-problem item))))
                          ((consp (alist-get 'node item))
                           (setq problem (techo-sync--node-problem item))))
                    (setq next (and (natnump at) (1+ at)))))
                problem)))))
+
+(defun techo-sync--link-problem (item)
+  "Return why ITEM's `link' cannot be applied, or nil (slice M3d5).
+On a `link' or `unlink' item it is an object naming the edge's type
+and target as text, or null; missing, it is taken as null, and the
+node's links are read (`techo-sync-item-link').  Pure."
+  (let ((link (alist-get 'link item)))
+    (cond ((not (member (alist-get 'op item) '("link" "unlink"))) nil)
+          ((or (null link) (eq link :null)) nil)
+          ((not (consp link)) "carries a link that is no object, nor null")
+          ((not (and (stringp (alist-get 'type link)) (stringp (alist-get 'target link))))
+           "carries a link that names no type or no target"))))
 
 (defun techo-sync--node-problem (item)
   "Return the problem with the node ITEM carries, or nil.
@@ -13342,7 +13481,9 @@ shows its node alive again, to take the item afresh once it is no
 longer gone; or (apply . FETCH), FETCH non-nil when the body changed
 past the base, or the node shows no snapshot to tell, so the node
 must be read.  A Note gone takes no item that shows no node, and a
-`link' or `unlink' item is passed over.  An op the guide does not
+`link' or `unlink' item changes nothing of the Note's text: its link
+is applied to the store's links once the page is in
+\(`techo-sync--page-links', slice M3d5).  An op the guide does not
 list is taken as \"this node changed\", as the guide says.  A Note
 read again since the feed started again (`:settle') is behind for any
 item with a node, its base's revision no longer the server's to
@@ -13376,7 +13517,7 @@ out of it."
           ((null node)
            (cons 'gone (format "its node was deleted on the server (%s)" op)))
           ((member op '("link" "unlink"))
-           '(skip . "a link changed; links are not in this slice"))
+           '(skip . "a link changed, kept with the server's links"))
           ((and base (>= (plist-get base :revision) (plist-get node :revision)))
            '(skip . "held"))
           ;; An edit held for the server's trash (slice M3a4): its base
@@ -14477,7 +14618,8 @@ server is judged again (`techo-sync--judge-behind').  What the polls
 told once of a Note's cause that has cleared is forgotten
 \(`techo-sync--said-sweep').  Then each file that is owed a move to or
 from its local trash moves, or is told why it waits
-\(`techo-sync--owed-moves', slice M2d1)."
+\(`techo-sync--owed-moves', slice M2d1).  A replay held since a page of
+it went unanswered goes again (slice M3d5)."
   (techo-sync--open)
   (techo-sync--recover-intents)
   (techo-sync--said-sweep)
@@ -14485,6 +14627,7 @@ from its local trash moves, or is told why it waits
   (if (plist-get techo-sync--feed :page)
       (setq techo-sync--feed (plist-put techo-sync--feed :again t))
     (setq techo-sync--feed (list :wanted t :fresh (plist-get techo-sync--feed :fresh))))
+  (when (plist-get techo-sync--replay :held) (setq techo-sync--replay nil))
   (techo-sync--judge-behind)
   (techo-sync--pump))
 
@@ -14672,11 +14815,18 @@ In the event open, the cursor and its seq go, and each Note at rest
 is to be read again (`techo-sync--settle-due-p'): it gets `:settle'
 and loses `:behind', whose revision is no longer the server's to
 compare.  A mark of a node gone, or of a stop, stays till the Note's
-read decides it.  All in the event's one commit.  In memory the feed
-keeps only whether it is wanted.  The feed then asks `latest' first,
-then reads each Note, then the page (`techo-sync--feed-ask')."
+read decides it.  The store's links and heads are forgotten, and the
+replay is owed again, from the account's first change up to the
+position `latest' gives (`techo-store-replay-from-start', slice
+M3d5): the guide's \"replace your copy with what you read\".  All in
+the event's one commit.  In memory the feed keeps only whether it is
+wanted.  The feed then asks `latest' first, then reads each Note, then
+the page (`techo-sync--feed-ask')."
   (techo-store-set-field techo-sync--store :cursor nil)
   (techo-store-set-field techo-sync--store :seq nil)
+  (techo-store-clear-edges techo-sync--store)
+  (techo-store-put-replay techo-sync--store (techo-store-replay-from-start nil))
+  (setq techo-sync--replay nil)
   (dolist (id (techo-store-ids techo-sync--store))
     (let ((record (techo-sync-record id)))
       (when (techo-sync--settle-due-p record)
@@ -14733,7 +14883,9 @@ is judged (`techo-sync--judge-behind'), and read before the page.  The
 feed remembers the cursor (`:fresh') till a page is applied, so a 410
 to it, the mark unchanged, stops the feed rather than start again.  An
 answer with no cursor ends the feed's turn (`techo-sync--feed-paused'):
-the next poll asks again, or the probe's answer, the server failing."
+the next poll asks again, or the probe's answer, the server failing.
+The replay owed since the start again ends at that cursor's seq, in
+the same event (`techo-sync--replay-end-at', slice M3d5)."
   (when (techo-sync--feed-marked-p answer)
     (let ((position (techo-sync-latest-position answer)))
       (if (null position)
@@ -14743,7 +14895,9 @@ the next poll asks again, or the probe's answer, the server failing."
                    (or (alist-get 'code (techo-sync--json answer)) "")
                    (techo-sync--again-words)))
         (techo-sync--event
-         (lambda () (techo-store-set-field techo-sync--store :cursor (car position))))
+         (lambda ()
+           (techo-store-set-field techo-sync--store :cursor (car position))
+           (techo-sync--replay-end-at (cdr position))))
         (setq techo-sync--feed (plist-put techo-sync--feed :fresh (car position)))
         (techo-sync--judge-behind)))))
 
@@ -15100,7 +15254,8 @@ is old" (or (alist-get 'code json) ""))))))
                    (list :wanted t :page json
                          :again (plist-get techo-sync--feed :again)
                          :items (append (alist-get 'items json) nil)))
-             (techo-sync--feed-next)))))
+             ;; The reads of links its items ask for first (slice M3d5).
+             (techo-sync--links-next)))))
 
 (defun techo-sync--feed-next ()
   "Apply the page's items in order, until one needs the wire or the page ends.
@@ -17755,7 +17910,10 @@ it once it is back" (abbreviate-file-name dir))))))))
   "Keep the page's cursor, its items applied; ask again if not caught up.
 An empty page keeps the stored cursor, which it gives back.  The
 cursor and the seq commit together, once every item of the page is
-applied, each in a commit of its own: a kill before leaves the page
+applied, each in a commit of its own; in the same commit, the page's
+links and heads, every link item's event on a held edge, and the
+reads of links the page asked for, all made before
+\(`techo-sync--page-links', slice M3d5): a kill before leaves the page
 to be read again, and an item applied already is then skipped, held,
 and a Note behind already is kept so.  A poll kept during the page
 asks again, its Notes to catch up first.  The feed works: what its
@@ -17768,6 +17926,9 @@ M3b5)."
          (items (alist-get 'items page))
          (position (techo-sync-page-position page (techo-sync-field :cursor)
                                              (techo-sync-field :seq))))
+    ;; Its links, heads and held edges, in this commit, before the cursor
+    ;; (slice M3d5).
+    (techo-sync--page-links page (plist-get techo-sync--feed :reads))
     (unless (equal (car position) (techo-sync-field :cursor))
       (techo-store-set-field techo-sync--store :cursor (car position)))
     (unless (equal (cdr position) (techo-sync-field :seq))
@@ -17783,6 +17944,500 @@ M3b5)."
     ;; Every change of a parent or a state on the server is an item, so
     ;; an empty page changes no folder (slice M3b5).
     (when (> (length items) 0) (techo-sync--say-trashed-above))))
+
+;;;; The server's links from the feed (slice M3d5)
+
+;; Every `link' and `unlink' item is applied, for every source, held
+;; here or not (the guide, "Keeping a copy", rule 2): the store's
+;; `edges' keep the links the server holds as the feed showed them, and
+;; `heads' what it last said of each node, so an end never held here can
+;; be named (A1).  Each edge keeps the seq of the item that set it, and
+;; only a later one changes it (`techo-store-edge-put'); a node the feed
+;; showed deleted keeps no edge, ever (`techo-store-purge', rule 4).  So
+;; a page is applied twice to no effect, and the replay can run beside
+;; the live feed.
+;;
+;; The live feed applies a page's links in the commit that keeps its
+;; cursor (`techo-sync--page-done'), after every read of links its
+;; items ask for: a link item whose `link' is null, written before the
+;; feed was added, has its source's links read, every page, before the
+;; page's items (`techo-sync--links-next').  There, too, each link item
+;; of a source held here is an event on that record's edge, if it has
+;; one (`techo-queue-edge-item'): the frozen request's landing, a late
+;; copy of an earlier one, or a peer's change, judged against the edge
+;; as the store holds it once the page is in.  The person's property
+;; line is never written: a peer's undo of a wish the server held drops
+;; the wish (D4).  A held edge to or from a node deleted is moot.
+;;
+;; The replay (D6) fills the store once from the feed's first change,
+;; up to the item the live cursor was at when it began, the store's
+;; `:end': the items the live feed consumed while links were passed
+;; over.  It applies them to `edges' and `heads' alone: no file, no
+;; step, no record.  It goes a page at a time, only while the live feed
+;; wants nothing and no Note's request is due (`techo-sync--pump-work');
+;; a page holds the wire, as a live page does, till the reads of links
+;; it asks for are made, and a Note's request waits till then.  Its
+;; position is in the store (`techo-store-replay'), committed with each
+;; page's links: a restart carries it on.  It begins after
+;; the upgrade to schema 2 (`techo-store--upgrade'), at a new store's
+;; first `latest' (`techo-sync--signed-in-1'), and again at each start
+;; again, a 410 or a restore learnt (`techo-sync--start-again'), which
+;; first forgets the store's links.  Its items are older than any the
+;; live feed applies, and the order of seqs, not of arrival, decides:
+;; an old item undoes no newer one, nor brings back an edge to a node
+;; deleted.
+
+(defun techo-sync-item-link (item)
+  "Return the link ITEM, a feed item, names: (OP TYPE TARGET), `read' or nil.
+OP is \"link\" or \"unlink\"; TYPE and TARGET are its `link' member's,
+the one edge from ITEM's node it made or removed.  `read' for such an
+item whose `link' is null, a change written before the feed was added,
+or missing: the node's links are read (the guide, \"Changes\").  Nil
+for an item of another op, and for one whose node is null: a node
+deleted drops every link to and from it, and that item's link is not
+applied (rule 4).  Pure."
+  (let ((link (alist-get 'link item)))
+    (when (and (member (alist-get 'op item) '("link" "unlink")) (consp (alist-get 'node item)))
+      (if (consp link)
+          (list (alist-get 'op item) (alist-get 'type link) (alist-get 'target link))
+        'read))))
+
+(defun techo-sync--item-head (node)
+  "Return NODE, a node object of an item or a read of links, as a head; or nil.
+\(:kind KIND :title TITLE :state STATE :revision REVISION), what the
+store keeps to name a node (`techo-store-head-put').  Nil for a node
+that shows no whole revision.  Pure."
+  (let ((revision (alist-get 'revision node)))
+    (and (consp node) (natnump revision)
+         (list :kind (techo-sync--null (alist-get 'kind node))
+               :title (techo-sync--null (alist-get 'title node))
+               :state (techo-sync--null (alist-get 'state node))
+               :revision revision))))
+
+(defun techo-sync--edges-apply (items reads latest)
+  "Apply ITEMS, a page's, to the store's links and heads, in order.
+In the event open.  An item that shows its node keeps its head
+\(`techo-store-head-put'); one whose node is null drops that node and
+every link to and from it for good (`techo-store-purge', rule 4).  A
+link item keeps its edge as it says, at its seq (`techo-store-edge-put'):
+never one older than the store's, nor to or from a node deleted.  One
+whose link is null takes the read of its source's links READS holds,
+made after the page whose latest seq is LATEST
+\(`techo-store-edges-read'), and the heads of the nodes it named; a read
+that answered 404 drops the source as a null node does.  READS is an
+alist of (SOURCE . READ), READ `gone' or (:links ((TYPE . TARGET) ...)
+:heads ((ID . HEAD) ...)).  A link item with no read signals: the page's
+cursor is never kept without it."
+  (dolist (item items)
+    (let ((id (alist-get 'id item)) (node (alist-get 'node item)))
+      (if (not (consp node))
+          (techo-store-purge techo-sync--store id)
+        (let ((head (techo-sync--item-head node)))
+          (when head (techo-store-head-put techo-sync--store id head)))
+        (pcase (techo-sync-item-link item)
+          (`(,op ,type ,target)
+           (techo-store-edge-put techo-sync--store id type target (equal op "link")
+                                 (alist-get 'seq item)))
+          ('read
+           (let ((read (assoc id reads)))
+             (cond ((null read)
+                    (error "Techo: item %s asks for a read of %s's links, which was not made"
+                           (alist-get 'seq item) id))
+                   ((eq (cdr read) 'gone) (techo-store-purge techo-sync--store id))
+                   (t (pcase-dolist (`(,other . ,head) (plist-get (cdr read) :heads))
+                        (techo-store-head-put techo-sync--store other head))
+                      (techo-store-edges-read techo-sync--store id (plist-get (cdr read) :links)
+                                              latest))))))))))
+
+(defun techo-sync--with-edge (record edge)
+  "Return RECORD with EDGE in place of its record of the same type and target.
+RECORD is not changed.  Pure."
+  (plist-put (copy-sequence record) :edges
+             (mapcar (lambda (held)
+                       (if (and (eq (plist-get held :type) (plist-get edge :type))
+                                (equal (plist-get held :target) (plist-get edge :target)))
+                           edge
+                         held))
+                     (plist-get record :edges))))
+
+(defun techo-sync--edge-type (type)
+  "Return TYPE, a link's type as the feed names it, as an edge record's; or nil.
+One of `techo-queue-edge-types': a type Techo adds later has no record here."
+  (seq-find (lambda (known) (equal (symbol-name known) type)) techo-queue-edge-types))
+
+(defun techo-sync--edges-taken (items)
+  "Each held edge takes the link items among ITEMS that are its: the live feed's.
+In the event open, once the page's links are applied
+\(`techo-sync--edges-apply'): an item of a source held here whose
+record has that edge is an event on it (`techo-queue-edge-item'), in
+the page's order, with its `request' and the edge as the store holds it
+once the page is in.  The frozen request's ID is its landing; an ID it
+answered with no change, a late copy, the edge taking the server's
+state and going again if that undoes the wish; a peer's item takes
+the server's state, and drops a wish the server already held that it
+undoes (D4).  The person's property line is never written.  An edge
+the record has none of is not made: no wish was asked for it.  An item
+the core takes by no rule leaves the edge as it was, logged.  Each
+record changed is kept once."
+  (let ((changed nil))
+    (dolist (item items)
+      (pcase (techo-sync-item-link item)
+        (`(,op ,type ,target)
+         (let* ((id (alist-get 'id item))
+                (record (or (cdr (assoc id changed)) (techo-sync-record id)))
+                (kind (techo-sync--edge-type type))
+                (edge (and record kind (techo-sync--edge-of record kind target))))
+           (when edge
+             (let* ((rid (alist-get 'request item))
+                    (state (if (car (techo-store-edge techo-sync--store id type target))
+                               'present 'absent))
+                    (after (condition-case problem
+                               (techo-queue-edge-item edge (list :op (intern op)
+                                                                 :rid (and (stringp rid) rid))
+                                                      state)
+                             (techo-queue-no-rule
+                              (techo-sync--log 'step "%s: item %s takes no rule (%S): kept as it was"
+                                               (techo-sync--edge-name record edge)
+                                               (alist-get 'seq item) (cdr problem))
+                              edge))))
+               ;; A request the feed settled is out no more: no stall, no count.
+               (when (and (plist-get edge :out) (null (plist-get after :out)))
+                 (setq after (thread-first (copy-sequence after)
+                                           (plist-put :stalled nil) (plist-put :sends 0))))
+               (unless (equal after edge)
+                 (setf (alist-get id changed nil nil #'equal) (techo-sync--with-edge record after))
+                 (techo-sync--log 'step "%s: the feed's %s of it (item %s, %s) makes it %s%s"
+                                  (techo-sync--edge-name record edge) op (alist-get 'seq item)
+                                  (cond ((null rid) "a peer's")
+                                        ((equal rid (plist-get (plist-get edge :out) :rid))
+                                         "its landing")
+                                        ((member rid (plist-get edge :unchanged)) "a late copy")
+                                        ((member rid (plist-get edge :rids)) "its own")
+                                        (t "a peer's"))
+                                  (plist-get after :ack)
+                                  (cond ((and (plist-get edge :want) (null (plist-get after :want)))
+                                         ", and its wish is dropped: removed or made elsewhere, it \
+is not undone here, and the line in the file stays as written")
+                                        ((plist-get after :read-due)
+                                         ", and its links are read once its request is answered")
+                                        (t ""))))))))))
+    (pcase-dolist (`(,id . ,record) changed)
+      (techo-store-put-record techo-sync--store id record))))
+
+(defun techo-sync--edges-moot (ids)
+  "Make moot each held edge to or from a node of IDS: the feed showed them deleted.
+In the event open.  Rule 4: every link to and from a node deleted is
+gone, and none is made again, so an edge of a record held here whose
+source or target is among IDS is moot (`techo-queue-edge-moot'), its
+end lost (`techo-sync--edge-context' takes a node the store holds
+purged as lost); one with a request out is judged by its answer.  A
+wish not met is told, as a link turn tells it (`techo-sync--edge-words').
+Reads every record when IDS is not empty."
+  (when ids
+    (dolist (id (techo-store-ids techo-sync--store))
+      (let* ((record (techo-sync-record id))
+             (edges (plist-get record :edges))
+             (touched (seq-filter (lambda (edge) (or (member id ids)
+                                                     (member (plist-get edge :target) ids)))
+                                  edges)))
+        (when touched
+          (let* ((context (techo-sync--edge-context id touched))
+                 (new (mapcar (lambda (edge)
+                                (if (memq edge touched) (techo-queue-edge-moot edge context) edge))
+                              edges)))
+            (unless (equal new edges)
+              (techo-store-put-record techo-sync--store id (plist-put record :edges new))
+              (cl-mapc (lambda (old edge)
+                         (unless (equal old edge)
+                           (let ((words (techo-sync--edge-words record edge context)))
+                             (when (and words (not (member id ids)))
+                               (techo-sync--log 'refused "%s" words)))))
+                       edges new))))))))
+
+(defun techo-sync--page-links (page reads)
+  "Apply PAGE's links, heads and held edges' events: the live feed's page.
+In page-done's event, before the cursor is kept: READS are the reads of
+links its items asked for, all made (`techo-sync--links-next').  Its
+items are applied to the store (`techo-sync--edges-apply'), then each
+held edge takes its link items (`techo-sync--edges-taken'), and each
+held edge to or from a node it shows deleted is moot
+\(`techo-sync--edges-moot').  A replay whose end was not known yet ends
+at the item before this page's first, the cursor it was asked after
+\(`techo-sync--replay-end-at')."
+  (let ((items (append (alist-get 'items page) nil))
+        (latest (alist-get 'seq (alist-get 'latest page))))
+    (techo-sync--edges-apply items reads latest)
+    (techo-sync--edges-taken items)
+    (techo-sync--edges-moot (delete-dups (cl-loop for item in items
+                                                  unless (consp (alist-get 'node item))
+                                                  collect (alist-get 'id item))))
+    (techo-sync--replay-end-at (if items (1- (alist-get 'seq (car items))) latest))))
+
+;;;; Reads of a node's links the feed asks for (slice M3d5)
+
+(defun techo-sync-links-request (id after &optional type)
+  "Return the read of node ID's links out, after AFTER, of TYPE when given.
+AFTER is a page's `next', nil for the first page; 100 a page, the most
+the guide pages."
+  (techo-http-make-request
+   "GET" (techo-sync--url (format "/v1/nodes/%s/links" id)
+                          (append (and type `((type ,type))) (and after `((after ,after)))
+                                  '((limit 100))))
+   nil nil))
+
+(defun techo-sync-links-page (json read)
+  "Return READ, the links read so far, with the page JSON's: (:links L :heads H).
+L is ((TYPE . TARGET) ...), H ((ID . HEAD) ...) for each node a link
+names (`techo-sync--item-head').  An item that names no type or node ID
+is passed over.  READ's `:seen', the pages' `next's read so far, is
+kept.  Pure."
+  (let ((links (plist-get read :links)) (heads (plist-get read :heads)))
+    (seq-doseq (item (alist-get 'items json))
+      (let ((type (alist-get 'type item)) (node (alist-get 'node item)))
+        (when (and (stringp type) (consp node) (stringp (alist-get 'id node)))
+          (push (cons type (alist-get 'id node)) links)
+          (let ((head (techo-sync--item-head node)))
+            (when head (push (cons (alist-get 'id node) head) heads))))))
+    (list :links links :heads heads :seen (plist-get read :seen))))
+
+(defun techo-sync--links-owed (items done)
+  "Return the first source among ITEMS whose links are to be read, not in DONE.
+A link item whose `link' is null (`techo-sync-item-link'); or nil.
+DONE is an alist of the reads made, by source."
+  (cl-loop for item in items
+           when (and (eq (techo-sync-item-link item) 'read)
+                     (not (assoc (alist-get 'id item) done)))
+           return (alist-get 'id item)))
+
+(defun techo-sync--links-next ()
+  "Read the next source's links the live page asks for; or apply its items.
+Each source once, every page of its links, before any item is applied
+\(`techo-sync--feed-next'): the page's cursor is kept only once they
+are read (the guide, \"Keeping a copy\")."
+  (let ((source (techo-sync--links-owed (append (alist-get 'items (plist-get techo-sync--feed :page))
+                                                nil)
+                                        (plist-get techo-sync--feed :reads))))
+    (if source
+        (techo-sync--send-links-read 'feed source nil nil)
+      (techo-sync--feed-next))))
+
+(defun techo-sync--send-links-read (for source after read)
+  "Ask for a page of SOURCE's links, after AFTER, for FOR: `feed' or `replay'.
+READ holds what earlier pages of it gave (`techo-sync-links-page')."
+  (techo-sync--send (techo-sync-links-request source after)
+                    (format "links of %s" source)
+                    (lambda (answer _token)
+                      (techo-sync--feed-guarded
+                        (techo-sync--links-answer for source after read answer)))))
+
+(defun techo-sync--links-answer (for source after read answer)
+  "Take ANSWER to the read of SOURCE's links after AFTER, for FOR's page.
+READ is what earlier pages gave.  Judged by its mark first
+\(`techo-sync--feed-marked-p'): one set aside drops the page, read again
+once the sync decides.  No answer, a 401, a 429 or a 5xx: the page's
+turn ends, nothing kept (`techo-sync--links-unanswered'), and so does a
+404 that is not Techo's, its code not `not_found': a proxy's.  Techo's
+404: the source is gone, as a null node is (rule 4).  A 200 with its
+items: the next page of them, or, at the last, the next source.
+Anything else, or a `next' naming a page this read asked for already
+\(AFTER, or one of READ's `:seen'), which would read for ever, is
+refused (`techo-sync--links-refused')."
+  (let* ((json (techo-sync--json answer)) (status (plist-get answer :status))
+         (next (techo-sync--null (alist-get 'next json))))
+    (cond ((not (techo-sync--feed-marked-p answer))
+           (when (eq for 'replay) (setq techo-sync--replay nil)))
+          ((and (eql status 404) (equal (alist-get 'code json) "not_found"))
+           (techo-sync--links-read for source 'gone))
+          ((or (plist-get answer :error) (techo-sync-failure answer) (memql status '(401 404)))
+           (techo-sync--links-unanswered for source answer))
+          ((not (and (eql status 200) (vectorp (alist-get 'items json))
+                     (or (null next)
+                         (and (stringp next)
+                              (not (member next (cons after (plist-get read :seen))))))))
+           (techo-sync--links-refused for source answer))
+          (next (techo-sync--send-links-read
+                 for source next
+                 (plist-put (techo-sync-links-page json read) :seen
+                            (cons next (plist-get read :seen)))))
+          (t (techo-sync--links-read for source (techo-sync-links-page json read))))))
+
+(defun techo-sync--links-read (for source read)
+  "Keep READ, SOURCE's links read whole, for FOR's page; then go on with it."
+  (if (eq for 'replay)
+      (progn (setq techo-sync--replay
+                   (plist-put techo-sync--replay :reads
+                              (cons (cons source read) (plist-get techo-sync--replay :reads))))
+             (techo-sync--replay-next))
+    (setq techo-sync--feed (plist-put techo-sync--feed :reads
+                                      (cons (cons source read)
+                                            (plist-get techo-sync--feed :reads))))
+    (techo-sync--links-next)))
+
+(defun techo-sync--links-unanswered (for source answer)
+  "End FOR's page: the read of SOURCE's links got ANSWER, not one to take.
+Nothing of the page is kept.  The live feed pauses
+\(`techo-sync--feed-paused'): its cursor stays and the next poll asks
+the page again; the replay holds till the next poll
+\(`techo-sync--replay-hold')."
+  (let ((words (format "the read of %s's links got no answer the feed can take (%s%s): %s"
+                       source (or (plist-get answer :status) (plist-get answer :error))
+                       (let ((code (alist-get 'code (techo-sync--json answer))))
+                         (if code (concat " " code) ""))
+                       (techo-sync--again-words))))
+    (if (eq for 'replay) (techo-sync--replay-hold words) (techo-sync--feed-paused words))))
+
+(defun techo-sync--links-refused (for source answer)
+  "End FOR's page: the read of SOURCE's links was refused with ANSWER.
+Nothing of the page is kept.  The live feed stops, its cursor kept
+\(`techo-sync--feed-stop'); the replay holds till the next poll."
+  (let ((words (format "the read of %s's links was refused: %s %s" source
+                       (plist-get answer :status)
+                       (or (alist-get 'code (techo-sync--json answer)) ""))))
+    (if (eq for 'replay) (techo-sync--replay-hold words) (techo-sync--feed-stop words))))
+
+;;;; The replay (slice M3d5, D6)
+
+(defun techo-sync-replay-request (after limit)
+  "Return the replay's page after AFTER, LIMIT items at most.
+AFTER nil asks from the account's first change: no `after' at all (the
+guide, \"Keeping a copy\")."
+  (techo-http-make-request
+   "GET" (techo-sync--url "/v1/changes" (append (and after `((after ,after))) `((limit ,limit))))
+   nil nil))
+
+(defun techo-sync-replay-items (page end)
+  "Return the items of PAGE the replay takes: those up to END, in order.
+END is the seq the live cursor was at when the replay began: the live
+feed applies every item after it.  Pure."
+  (seq-take-while (lambda (item) (<= (alist-get 'seq item) end))
+                  (append (alist-get 'items page) nil)))
+
+(defun techo-sync--replay-end-at (seq)
+  "Fix the end of a replay owed whose end is not known yet at SEQ.
+SEQ is the position of the live cursor before the feed applies links,
+whole: the item before a live page's first, or a `latest''s seq.  At 0
+nothing is to replay, and none is owed.  In the event open."
+  (let ((replay (techo-store-replay techo-sync--store)))
+    (when (and replay (null (plist-get replay :end)) (natnump seq))
+      (techo-store-put-replay techo-sync--store (techo-store-replay-from-start seq)))))
+
+(defun techo-sync--replay-due-p ()
+  "Return non-nil when a page of the replay may go now.
+A replay owed whose end is known (`techo-store-replay'), the feed's
+cursor kept, and the live feed wanting nothing, stopped never, no page
+of its own being applied; no page of the replay being applied, nor the
+replay held since its last page went unanswered, nor held back by the
+person (`techo-sync-replay-limit' nil).  Between its pages Notes and
+the live feed go first (`techo-sync--pump-work'); a page of it holds the
+wire till the reads of links it asks for are made, as a live page does,
+and a Note's request due meanwhile waits for them."
+  (and techo-sync--store (natnump techo-sync-replay-limit) (> techo-sync-replay-limit 0)
+       (not (plist-get techo-sync--feed :wanted)) (not (plist-get techo-sync--feed :page))
+       (not (plist-get techo-sync--feed :stop))
+       (not (plist-get techo-sync--replay :page)) (not (plist-get techo-sync--replay :held))
+       (techo-sync-field :cursor)
+       (natnump (plist-get (techo-store-replay techo-sync--store) :end))))
+
+(defun techo-sync--replay-ask ()
+  "Ask for the replay's next page, after the position kept in the store."
+  (let ((after (plist-get (techo-store-replay techo-sync--store) :after)))
+    (setq techo-sync--replay (list :asked after))
+    (techo-sync--send (techo-sync-replay-request after techo-sync-replay-limit) "replay"
+                      (lambda (answer _token)
+                        (techo-sync--feed-guarded (techo-sync--replay-answer answer))))))
+
+(defun techo-sync--replay-hold (words)
+  "Hold the replay till the next poll, for WORDS: nothing of its page is kept.
+Told once (`techo-sync--say-once'), in the log."
+  (setq techo-sync--replay (list :held words))
+  (techo-sync--say-once 'replay 'step (concat "the replay waits: " words)))
+
+(defun techo-sync--replay-answer (answer)
+  "Check ANSWER, a page of the replay; read the links it asks for; apply it.
+Judged by its mark first (`techo-sync--feed-marked-p'): one set aside
+is dropped, and a restore the sync learns starts the replay again.  A
+410 to a page asked after a cursor of the replay's own: that cursor
+expired, so the replay begins again from the account's first change,
+to the same end, applying again to no effect what it applied (slice
+M3d5's review), at the next poll: held till then, so a server that
+expires every cursor of it costs one cycle a poll.  Were every cursor
+expired, the live feed's next page starts the feed again.  No answer,
+a 401, a 429, a 5xx, another refusal, or a malformed page
+\(`techo-sync-page-problem'), hold the replay till the next poll,
+nothing kept.  A replay begun again since it was asked is dropped.
+Else its items up to the replay's end (`techo-sync-replay-items') are
+applied, once the reads of links they ask for are made
+\(`techo-sync--replay-next')."
+  (let* ((json (techo-sync--json answer)) (status (plist-get answer :status))
+         (replay (techo-store-replay techo-sync--store))
+         (code (alist-get 'code json)))
+    (cond ((not (techo-sync--feed-marked-p answer)) (setq techo-sync--replay nil))
+          ((or (plist-get answer :error) (techo-sync-failure answer) (eql status 401))
+           (techo-sync--replay-hold
+            (format "a page of it got no answer it can take (%s%s): %s"
+                    (or status (plist-get answer :error)) (if code (concat " " code) "")
+                    (techo-sync--again-words))))
+          ((and (eql status 410) replay (plist-get replay :after)
+                (natnump (plist-get replay :end)) (plist-member techo-sync--replay :asked)
+                (equal (plist-get replay :after) (plist-get techo-sync--replay :asked)))
+           (techo-sync--event
+            (lambda () (techo-store-put-replay techo-sync--store
+                                               (techo-store-replay-from-start
+                                                (plist-get replay :end)))))
+           ;; At the next poll: a server that expires each cursor of the
+           ;; replay costs one cycle a poll, not a loop (the second review).
+           (techo-sync--replay-hold (format "its cursor expired (410 %s): it begins again from \
+the feed's first change, up to item %s, at the next poll" (or code "") (plist-get replay :end))))
+          ((not (eql status 200))
+           (techo-sync--replay-hold (format "a page of it was refused: %s %s; it is asked again \
+at the next poll" status (or code ""))))
+          ((not (and replay (natnump (plist-get replay :end))
+                     (plist-member techo-sync--replay :asked)
+                     (equal (plist-get replay :after) (plist-get techo-sync--replay :asked))))
+           (setq techo-sync--replay nil))
+          ((techo-sync-page-problem json (plist-get replay :at))
+           (techo-sync--replay-hold (concat "a malformed page: "
+                                            (techo-sync-page-problem json (plist-get replay :at)))))
+          (t (setq techo-sync--replay
+                   (list :page json :asked (plist-get replay :after)
+                         :items (techo-sync-replay-items json (plist-get replay :end))))
+             (techo-sync--replay-next)))))
+
+(defun techo-sync--replay-next ()
+  "Read the next source's links the replay's page asks for; or apply the page."
+  (let ((source (techo-sync--links-owed (plist-get techo-sync--replay :items)
+                                        (plist-get techo-sync--replay :reads))))
+    (if source
+        (techo-sync--send-links-read 'replay source nil nil)
+      (techo-sync--event #'techo-sync--replay-commit))))
+
+(defun techo-sync--replay-commit ()
+  "Apply the replay's page to the store's links and heads, and keep how far it got.
+In the event open: the links, the heads and the replay's position
+commit together, so a kill replays the page again, to no effect.  Only
+`edges' and `heads' change (`techo-sync--edges-apply'): no record, no
+file, no step.  The replay is done once the page holds an item past
+its end, reaches it, or is the feed's last; then none is owed.  A
+replay begun again since its page was asked keeps nothing of it."
+  (let* ((memory techo-sync--replay)
+         (replay (techo-store-replay techo-sync--store))
+         (page (plist-get memory :page)) (items (plist-get memory :items))
+         (end (plist-get replay :end))
+         (last (and items (alist-get 'seq (car (last items))))))
+    (setq techo-sync--replay nil)
+    (when (and replay (natnump end) (plist-member memory :asked)
+               (equal (plist-get replay :after) (plist-get memory :asked)))
+      (let ((done (or (< (length items) (length (alist-get 'items page)))
+                      (and last (>= last end))
+                      (techo-sync-caught-up-p page))))
+        (techo-sync--edges-apply items (plist-get memory :reads)
+                                 (alist-get 'seq (alist-get 'latest page)))
+        (techo-store-put-replay techo-sync--store
+                                (and (not done)
+                                     (list :after (alist-get 'cursor page) :end end :at last)))
+        (techo-sync--log 'step "the replay applied %d items%s" (length items)
+                         (if done (format ": done, up to item %s, where the live feed began" end)
+                           (format ", up to item %s of %s" last end)))))))
 
 ;;;; The missing list and restore (slice M2d2)
 

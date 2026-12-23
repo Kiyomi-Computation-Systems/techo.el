@@ -618,6 +618,9 @@ kind.
   pure. The shell is guarded until M3d4.
 - **M3d4, done 2026-12-23:** links made and removed at a save; the
   done-when's "here to there" half runs.
+- **M3d5, done 2026-12-23:** links from the feed kept in the store,
+  filled by one replay; store schema 2. The done-when's "there to
+  here" half runs.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

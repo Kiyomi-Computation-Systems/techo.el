@@ -319,11 +319,9 @@ name, retired and said; the bytes meant, acknowledged once the
 buffers allow; anything else, the file kept, the intent dropped and
 said.
 
-**Passed over:** a `link` or `unlink` item, and the read of a Note
-forgotten while it was out. The guide's rule 2 says never to skip a
-link item; this client keeps no links until M3d, which fills its cache
-by one replay from the start
-([milestones.md](milestones.md#m2a-the-incoming-core)).
+**Passed over:** the read of a Note forgotten while it was out. A
+`link` or `unlink` item is kept since M3d5
+([below](#edges-from-the-feed-and-the-replay-m3d5)).
 
 **A page item's read the server did not answer pauses the feed:** no
 answer, a `401`, a `429` or a `5xx` ends the feed's turn. The Note is
@@ -1599,15 +1597,72 @@ taken out removes it; offline too.
   made a ghost record before (older than this slice).
 - **Production differs from the model:** retry and cancel
   (`techo-queue-edge-retry`, `-cancel`), the refusal, the budget.
-- **Known, until M3d5:** feed `link` and `unlink` items are passed
-  over. A link removed elsewhere still reads as present here; a
-  late copy is not seen; an edge settles only by its answer.
-  Cancel also drops a wish that only waited its turn. A member
-  listed at a create and taken out before its `201` sends one
-  `DELETE` that finds nothing.
+- **Known:** cancel also drops a wish that only waited its turn. A
+  member listed at a create and taken out before its `201` sends
+  one `DELETE` that finds nothing. Links made or removed elsewhere
+  are seen since M3d5 (below).
 - **Cost:** a save of a Note listing 500 links 186 ms; each link
   step then about 39 ms, for every event rewrites the record
   that holds every edge (10 links: 4 ms and 2 ms).
+
+## Edges from the feed, and the replay (M3d5)
+
+Links made anywhere are kept in the store
+([store.md](store.md#what-is-kept-and-where)): `edges` and
+`heads`. Nothing shows them until `techo-links` (M3d6).
+
+- **A page's links commit with its cursor,** in page-done's one
+  transaction: every `link` and `unlink` item, every item's head,
+  every purge. A malformed `link` stops the feed.
+- **A held source's item goes to the edge core too**
+  (`techo-queue-edge-item`): the landing of our request, a late
+  copy, a peer's item (D4). An item for an edge with no record
+  here makes none. A link line in a file is never written.
+- **`link: null`, or none:** the source's links are read, every
+  page, before the page's items are applied and the cursor kept.
+  The read is stamped with the page's `latest.seq`.
+- **Order by seq, not by arrival.** An edge keeps the seq that
+  last set it and changes only for a later one; a removal keeps
+  its row. A read of a source's links outranks every older item
+  of that source (`heads.read`). A purged node leaves a tombstone:
+  no edge to or from it is kept again until a start again.
+- **`node: null`** drops the node and its edges; held edges to it
+  go moot.
+- **`:read-due`:** a step of the node's link turn reads its links
+  (`GET …/links?type=`, paged) and calls
+  `techo-queue-edge-links-read`. A read counts one request of the
+  edge's budget; the count starts again when a request settles.
+- **Only Techo's `not_found` `404` drops a node.** Any other `404`
+  is no answer: the feed pauses with its cursor kept. A read whose
+  `next` comes round again is refused. A read's answer is judged
+  by its mark. A `next` that is neither text nor null is no page.
+- **The replay** (D6) reads the feed from no `after`, 100 items a
+  page, up to where the live cursor stood, and applies edges and
+  heads only: no record, no file, no step, not even an edge's
+  `:ack`. Owed after the schema-1 upgrade, at a new store's first
+  `latest`, and at every start again, which first forgets edges,
+  heads and tombstones. Its place commits with each page; a kill
+  re-reads one page. A `410` to one of its own cursors begins it
+  again at the next poll, one cycle a poll at most.
+- **Beside the live feed:** the pump sends Notes' requests, then
+  the live feed, then one replay page. A replay page holds the
+  wire through its reads of links; a save waits behind them.
+- **`techo-sync-replay-limit`:** the page size; `nil` holds the
+  replay back, still owed. The unit specs bind it `nil`.
+- **Known:**
+  - During a replay the store's links are partial.
+  - Removed edges keep a row each until a start again.
+  - A record's `:ack` can be stale where only the replay learnt of
+    a peer's change; M3d6's view compares the wish with `edges`.
+  - No server at the pin writes `link: null`: unit specs only.
+- **The guide is silent** (sent to the owner): `link` is on every
+  link item; a read made after an answer sees every change up to
+  its `latest.seq`; `link: null` items against later ones;
+  following `next` ends. The client is safe either way on the
+  last two.
+- **Cost:** a replay of 10,000 items 0.79 s; a live page of 500
+  peers' unlinks on one Note 0.16 s; the upgrade of 10,000
+  records 0.8 ms.
 
 ## Pre-checks
 

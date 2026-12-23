@@ -20,10 +20,13 @@
 ;; (`.plans/restore-mark.md').  Slice M1a keeps them in SQLite, so a
 ;; restart of Emacs, or a crash, loses none of it (`.plans/store.md').
 ;;
-;; Three tables: `meta' (the schema's version and the sync record),
-;; `fields' and `records'.  A value is Lisp, printed with every print
-;; variable bound and read back with `read', never evaluated.  A store
-;; of another schema version is refused, never migrated.
+;; Five tables: `meta' (the schema's version, the sync record and the
+;; replay owed), `fields', `records', and since schema 2 (slice M3d5)
+;; `edges' and `heads': the links the server holds and what the feed
+;; last said of each node, as the feed showed them.  A value is Lisp,
+;; printed with every print variable bound and read back with `read',
+;; never evaluated.  A store of schema 1 is upgraded in place, in one
+;; transaction; one of any other version is refused, never migrated.
 ;;
 ;; The rules of the local boundary (`.plans/local-boundary.md', L1 and
 ;; L2) hold here: one transaction wrapper, which refuses to nest and
@@ -56,8 +59,16 @@ Synced to none, it reads `GET /v1/changes/latest' before its first
 write, and takes the mark that read shows (the guide, rule 2).  No mark
 was shown to bring the sync, so its suspect is `:unshown'.")
 
-(defconst techo-store-schema 1
-  "The schema version this Techo makes and reads.")
+(defconst techo-store-schema 2
+  "The schema version this Techo makes and reads.
+Version 1, slice M1a's, has no `edges' and no `heads' (slice M3d5): it
+is upgraded in place (`techo-store--upgrade').")
+
+(defconst techo-store--tables-1 '("fields" "meta" "records")
+  "The tables of a store of schema 1, sorted.")
+
+(defconst techo-store--tables '("edges" "fields" "heads" "meta" "records")
+  "The tables of a store of this schema, sorted.")
 
 (defconst techo-store-busy-ms 100
   "How long a statement waits for a busy store, in milliseconds.
@@ -275,34 +286,75 @@ Text after the value signals `techo-store-unprintable'."
 
 ;;;; Opening
 
+(defun techo-store--make-edge-tables (store)
+  "Make STORE's tables `edges' and `heads', empty, in the open transaction.
+`edges': one row per source, type and target the feed showed, PRESENT
+1 or 0, and SEQ, the feed's item (or the page's latest, for a read of
+links) that last set it (`techo-store-edge-put').  `heads': one row per
+node the feed showed, PURGED 1 once it showed none (a tombstone), its
+REVISION and HEAD, printed (`techo-store-head'), and READ, the latest
+seq of the page after which its links were last read whole
+\(`techo-store-edges-read')."
+  (techo-store--exec store "CREATE TABLE edges (source TEXT NOT NULL, type TEXT NOT NULL, \
+target TEXT NOT NULL, present INTEGER NOT NULL, seq INTEGER NOT NULL, \
+PRIMARY KEY (source, type, target))")
+  (techo-store--exec store "CREATE INDEX edges_target ON edges (target)")
+  (techo-store--exec store "CREATE TABLE heads (id TEXT PRIMARY KEY, purged INTEGER NOT NULL, \
+revision INTEGER, head TEXT, read INTEGER)"))
+
+(defun techo-store--upgrade (store)
+  "Make STORE, of schema version 1, a store of this schema.
+In the open transaction: the tables `edges' and `heads', empty
+\(`techo-store--make-edge-tables'), and the replay that fills them
+\(`techo-store-replay-from-start'): up to the feed's position its
+stored seq names, none at 0, or a position unknown yet when it has no
+seq.  The records, the fields and the sync record are not touched.  A
+kill before the transaction's commit leaves the store at version 1, as
+it was, and the next open upgrades it."
+  (techo-store--make-edge-tables store)
+  (techo-store--exec store "UPDATE meta SET value = ? WHERE name = 'schema'"
+                     (list techo-store-schema))
+  (techo-store--put-replay store
+                           (techo-store-replay-from-start (techo-store-field store :seq))))
+
 (defun techo-store--schema (store)
   "Make STORE's tables when it has none; refuse it if they are not ours.
 SQLite's own tables (`sqlite_stat1', which `ANALYZE' makes) are not
-judged.  A store of another schema version is refused by name, never
-migrated."
+judged.  A store of schema 1 is upgraded in place, in this one
+transaction (`techo-store--upgrade'); one of any other version, or with
+tables that are not one schema's, is refused by name, never migrated."
   (techo-store-transaction store
     (let ((tables (mapcar #'car (techo-store--rows
                                  store "SELECT name FROM sqlite_master WHERE type = 'table' \
 AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name")))
-          (file (or (techo-store--file store) ":memory:")))
+          (file (or (techo-store--file store) ":memory:"))
+          (version (lambda ()
+                     (caar (techo-store--rows
+                            store "SELECT value FROM meta WHERE name = 'schema'")))))
       (cond
        ((null tables)
         (techo-store--exec store "CREATE TABLE meta (name TEXT PRIMARY KEY, value)")
         (techo-store--exec store "CREATE TABLE fields (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         (techo-store--exec store "CREATE TABLE records (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
+        (techo-store--make-edge-tables store)
         (techo-store--exec store "INSERT INTO meta VALUES ('schema', ?)"
                            (list techo-store-schema)))
-       ((not (equal tables '("fields" "meta" "records")))
+       ((not (or (equal tables techo-store--tables) (equal tables techo-store--tables-1)))
         (signal 'techo-store-schema
                 (list (format "%s holds tables this Techo did not make: %s" file
-                              (string-join (seq-difference tables '("fields" "meta" "records"))
+                              (string-join (seq-difference tables techo-store--tables)
                                            ", ")))))
-       (t (let ((version (caar (techo-store--rows
-                                store "SELECT value FROM meta WHERE name = 'schema'"))))
-            (unless (eql version techo-store-schema)
-              (signal 'techo-store-schema
-                      (list (format "%s has schema version %s; this Techo reads version %s only"
-                                    file version techo-store-schema))))))))))
+       ((and (equal tables techo-store--tables-1) (eql (funcall version) 1))
+        (techo-store--upgrade store))
+       ((not (and (equal tables techo-store--tables) (eql (funcall version) techo-store-schema)))
+        (signal 'techo-store-schema
+                (list (format "%s has schema version %s%s; this Techo reads version %s, and \
+version 1 by upgrading it" file (funcall version)
+                              (if (equal tables techo-store--tables) ""
+                                (format " without its tables %s"
+                                        (string-join (seq-difference techo-store--tables tables)
+                                                     " and ")))
+                              techo-store-schema))))))))
 
 (defun techo-store-open (file)
   "Open the store in FILE and return it; with FILE nil, in memory.
@@ -602,6 +654,169 @@ ON CONFLICT (id) DO UPDATE SET record = excluded.record" (list id text))))))
 (defun techo-store-ids (store)
   "Return the node IDs of every record in STORE, sorted."
   (mapcar #'car (techo-store--rows store "SELECT id FROM records ORDER BY id")))
+
+;;;; The server's links and heads (slice M3d5)
+
+;; What the feed showed of the server's links and of each node
+;; (`.plans/incoming.md', "Links", "The durable record"), never of a
+;; person's wish, which is on its source's record.  Every write is
+;; ordered by the feed: an edge keeps the seq of the item that last set
+;; it (or of the page's latest, for a read of the source's links), and
+;; only a later one changes it, so a page applied twice, or an old item
+;; of the replay applied after a newer one, changes nothing.  A node
+;; the feed showed purged keeps its head as a tombstone: no edge to or
+;; from it is kept again, and no head of it taken, till the store's
+;; copy starts again (`techo-store-clear-edges').
+
+(defun techo-store-edge-put (store source type target present seq)
+  "Keep the edge from SOURCE, of TYPE, to TARGET as PRESENT, item SEQ's.
+TYPE is the link's type as the feed names it, a string; PRESENT nil
+for removed.  Kept only when STORE holds the edge from no item at or
+after SEQ, no read of SOURCE's links made at or after SEQ
+\(`techo-store-edges-read'), and neither end is purged
+\(`techo-store-purge'): an old item undoes no newer one, nor a newer
+read of the source's whole links, and brings back no edge to a node
+deleted for good.  Return non-nil when kept."
+  (techo-store--in
+   store
+   (lambda ()
+     (> (techo-store--exec store "INSERT INTO edges (source, type, target, present, seq) \
+SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM heads WHERE purged = 1 AND id IN (?, ?)) \
+AND NOT EXISTS (SELECT 1 FROM heads WHERE id = ? AND read >= ?) \
+ON CONFLICT (source, type, target) DO UPDATE SET present = excluded.present, seq = excluded.seq \
+WHERE edges.seq < excluded.seq"
+                           (list source type target (if present 1 0) seq source target source seq))
+        0))))
+
+(defun techo-store-edges-read (store source edges seq)
+  "Make STORE's edges out of SOURCE what a read of its links showed: EDGES.
+EDGES is ((TYPE . TARGET) ...), every link the read listed, of every
+type.  The read was made after the page whose latest seq is SEQ, so it
+holds every change up to SEQ: each edge out of SOURCE kept from SEQ or
+before is absent unless EDGES lists it, and each one EDGES lists is
+present, from SEQ; an edge kept from a later item, and one to or from
+a node purged, is as it was.  SOURCE keeps SEQ as its read's stamp:
+no item of it at or before SEQ is kept after (`techo-store-edge-put'),
+for one linking it to a node the read did not list has no row here to
+be judged by (slice M3d5's review)."
+  (techo-store--in
+   store
+   (lambda ()
+     (techo-store--exec store "INSERT INTO heads (id, purged, read) VALUES (?, 0, ?) \
+ON CONFLICT (id) DO UPDATE SET read = max(coalesce(heads.read, 0), excluded.read)"
+                        (list source seq))
+     (techo-store--exec store "UPDATE edges SET present = 0, seq = ? WHERE source = ? AND seq <= ?"
+                        (list seq source seq))
+     (pcase-dolist (`(,type . ,target) edges)
+       (techo-store--exec store "INSERT INTO edges (source, type, target, present, seq) \
+SELECT ?, ?, ?, 1, ? WHERE NOT EXISTS (SELECT 1 FROM heads WHERE purged = 1 AND id IN (?, ?)) \
+ON CONFLICT (source, type, target) DO UPDATE SET present = 1, seq = excluded.seq \
+WHERE edges.seq <= excluded.seq"
+                          (list source type target seq source target))))))
+
+(defun techo-store-purge (store id)
+  "Drop node ID from STORE's links for good: the feed showed it deleted.
+Every edge to and from it goes, and its head stays as a tombstone, its
+last title kept for naming it: no later edge to or from it is kept
+\(`techo-store-edge-put'), and no head of it taken (rule 4)."
+  (techo-store--in
+   store
+   (lambda ()
+     (techo-store--exec store "INSERT INTO heads (id, purged) VALUES (?, 1) \
+ON CONFLICT (id) DO UPDATE SET purged = 1" (list id))
+     (techo-store--exec store "DELETE FROM edges WHERE source = ? OR target = ?" (list id id)))))
+
+(defun techo-store-head-put (store id head)
+  "Keep HEAD as what the feed last said of node ID, unless STORE has a newer one.
+HEAD is (:kind KIND :title TITLE :state STATE :revision REVISION), the
+node as an item or a read of links showed it, REVISION a whole number.
+Kept when STORE holds no head of ID at a later revision, and ID is not
+purged.  Return non-nil when kept."
+  (techo-store--in
+   store
+   (lambda ()
+     (> (techo-store--exec store "INSERT INTO heads (id, purged, revision, head) VALUES (?, 0, ?, ?) \
+ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, head = excluded.head \
+WHERE heads.purged = 0 AND (heads.revision IS NULL OR heads.revision <= excluded.revision)"
+                           (list id (plist-get head :revision) (techo-store--print head)))
+        0))))
+
+(defun techo-store-clear-edges (store)
+  "Forget every edge and head in STORE: its copy of the server begins anew.
+After a 410 or a restore learnt (the guide, \"Keeping a copy\", rule
+7), tombstones too: a restored database may hold a node purged since."
+  (techo-store--in store (lambda ()
+                           (techo-store--exec store "DELETE FROM edges")
+                           (techo-store--exec store "DELETE FROM heads"))))
+
+(defun techo-store-links-out (store id)
+  "Return the links in STORE out of node ID: ((TYPE . TARGET) ...).
+By type, then by target, as the guide orders a node's links."
+  (mapcar (lambda (row) (cons (nth 0 row) (nth 1 row)))
+          (techo-store--rows store (concat "SELECT type, target FROM edges WHERE present = 1 \
+AND source = " (techo-store--literal id) " ORDER BY type, target"))))
+
+(defun techo-store-links-in (store id)
+  "Return the links in STORE into node ID, its backlinks: ((TYPE . SOURCE) ...).
+By type, then by source."
+  (mapcar (lambda (row) (cons (nth 0 row) (nth 1 row)))
+          (techo-store--rows store (concat "SELECT type, source FROM edges WHERE present = 1 \
+AND target = " (techo-store--literal id) " ORDER BY type, source"))))
+
+(defun techo-store-edge (store source type target)
+  "Return the edge SOURCE, TYPE, TARGET as in STORE: (PRESENT . SEQ), or nil.
+PRESENT is non-nil for a link the server holds, nil for one removed."
+  (let ((row (car (techo-store--rows
+                   store (concat "SELECT present, seq FROM edges WHERE source = "
+                                 (techo-store--literal source) " AND type = "
+                                 (techo-store--literal type) " AND target = "
+                                 (techo-store--literal target))))))
+    (and row (cons (eql (car row) 1) (cadr row)))))
+
+(defun techo-store-head (store id)
+  "Return what the feed last said of node ID in STORE, or nil when nothing.
+\(:id ID :kind KIND :title TITLE :state STATE :revision REVISION), with
+`:purged' t once the feed showed it deleted: its last head kept, if
+one was, for naming it.  A node of which only its links were read has
+no head: nil."
+  (let ((row (car (techo-store--rows
+                   store (concat "SELECT purged, head FROM heads WHERE id = "
+                                 (techo-store--literal id))))))
+    (and row (or (eql (nth 0 row) 1) (stringp (nth 1 row)))
+         (append (list :id id)
+                 (and (stringp (nth 1 row)) (techo-store--read (nth 1 row)))
+                 (and (eql (nth 0 row) 1) (list :purged t))))))
+
+(defun techo-store-purged-p (store id)
+  "Return non-nil when node ID is purged in STORE: the feed showed it deleted."
+  (and (techo-store--rows store (concat "SELECT 1 FROM heads WHERE purged = 1 AND id = "
+                                        (techo-store--literal id)))
+       t))
+
+;;;; The replay (slice M3d5)
+
+(defun techo-store-replay-from-start (seq)
+  "Return the replay owed from the feed's start up to the position SEQ.
+\(:after nil :end SEQ :at 0): no page read yet, up to the item SEQ,
+none applied.  SEQ nil is a position not known yet; at 0 the feed holds
+nothing to replay, and none is owed: nil."
+  (unless (eql seq 0) (list :after nil :end seq :at 0)))
+
+(defun techo-store-replay (store)
+  "Return the replay STORE owes, a plist (`techo-store-replay-from-start'); or nil."
+  (let ((text (caar (techo-store--rows store "SELECT value FROM meta WHERE name = 'replay'"))))
+    (and text (techo-store--read text))))
+
+(defun techo-store--put-replay (store replay)
+  "Keep REPLAY as the replay STORE owes, in the open transaction; nil for none."
+  (if replay
+      (techo-store--exec store "INSERT INTO meta VALUES ('replay', ?) \
+ON CONFLICT (name) DO UPDATE SET value = excluded.value" (list (techo-store--print replay)))
+    (techo-store--exec store "DELETE FROM meta WHERE name = 'replay'")))
+
+(defun techo-store-put-replay (store replay)
+  "Keep REPLAY as the replay STORE owes; nil for none."
+  (techo-store--in store (lambda () (techo-store--put-replay store replay))))
 
 (provide 'techo-store)
 

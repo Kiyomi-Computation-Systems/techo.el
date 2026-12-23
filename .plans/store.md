@@ -16,7 +16,9 @@ the store in memory, for the unit specs only (M1b3b).
 
 | Table | Rows |
 |---|---|
-| `meta` | `schema`, the schema's version (1); `sync`, the client's one sync record of the restore mark |
+| `meta` | `schema`, the schema's version (2); `sync`, the client's one sync record of the restore mark; `replay`, the replay owed: its end and its place (M3d5) |
+| `edges` | M3d5: `(source, type, target)`, `present`, and `seq`, the feed item or read that last set it. A removal keeps its row |
+| `heads` | M3d5: by node ID, the highest revision's head; `purged`, a tombstone; `read`, the seq of the last read of the node's whole links, which outranks every older item |
 | `fields` | the server's fields, by name: the cursor and `:seq`, `:account`, `:key-id`, the enrolled files, `:task-files` (those of them that are Task files, M3c4), `:trashed-above` (what was told of nodes under a trashed folder). A Task's record adds `:shape heading`, `:context` (the file's context it was last projected under) and the marks `:missing`, `:id-changed`, `:held-context` |
 | `records` | each Note's record, by node ID: base, agreement, frozen request, request ID, given-up IDs, tag acknowledgment, the hold, what is owed |
 
@@ -40,6 +42,10 @@ wire, the feed's page, the counter that hands out callback tokens, the logs.
 A record does keep the tokens it last took (`:live`, `:in-flight`); a restart
 clears `:in-flight`, and a new session's token is never taken for an old one,
 since every send sets `:live` anew.
+
+**A schema-1 store is upgraded in place** (M3d5): the two tables, the
+version and the replay owed, in one transaction; a kill mid-way leaves
+schema 1.
 
 **Another schema is refused, by name.** A file of a newer or unknown version,
 or one holding a table the store did not make, beside ours or not, is refused
@@ -225,7 +231,7 @@ file. A store an earlier session left takes the restart first:
 
 ## Verification
 
-- `make test`: 41 store ERT specifications
+- `make test`: 48 store ERT specifications
   ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
   settings, the wrapper, the write path, the cursor, every kind of value a
   record holds, a sync record with no mark read as due, the schema, SQLite
@@ -246,7 +252,7 @@ file. A store an earlier session left takes the restart first:
   moves, and at each answer to an applied write before the client takes
   it (28, 56 and 67 points), with url.el and with curl; a new Emacs on
   the same files finishes each ([one-note.md](one-note.md#verification)).
-- [store-mutations.md](store-mutations.md): 70 mutants: 70 killed, 0 survived.
+- [store-mutations.md](store-mutations.md): 75 mutants: 75 killed, 0 survived.
   `make check-e2e-breakages` adds fifteen the kill sweep must fail, nine of
   them the merge trip's.
 

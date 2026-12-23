@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1513 mutants: 1509 killed, 4 survived.
+1527 mutants: 1523 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1504 met only the tests the previous record names for them, and one of
+1519 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 9 met the whole suite and stopped
+only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1376 tests.
+Baseline: `shell-ert` 1404 tests.
 
 ## Survivors
 
@@ -323,7 +323,7 @@ Baseline: `shell-ert` 1376 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 69 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 70 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -1531,7 +1531,7 @@ Baseline: `shell-ert` 1376 tests.
 | `link-held-back-sent-before-its-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again` (its recorded tests, run alone) |
 | `restored-file-asks-every-link-to-go` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-file-asks-to-unlink-nothing` (its recorded tests, run alone) |
 | `link-only-save-holds-the-next-feed-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
-| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-forgotten-node-sends-no-link`, `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link` and 25 more |
+| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-forgotten-node-sends-no-link` and 39 more |
 | `forget-leaves-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-forgotten-node-sends-no-link` (its recorded tests, run alone) |
 | `hand-off-drops-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it`, `sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go` (its recorded tests, run alone) |
 | `hand-off-drops-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create` (its recorded tests, run alone) |
@@ -1548,6 +1548,20 @@ Baseline: `shell-ert` 1376 tests.
 | `parent-review-kept-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-resolved-takes-the-file-s-links` (its recorded tests, run alone) |
 | `status-review-kept-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-resolved-takes-the-file-s-links` (its recorded tests, run alone) |
 | `restore-keeps-unmet-link-wishes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-drops-unmet-link-wishes` (its recorded tests, run alone) |
-| `restore-hold-ignores-the-links` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-drops-unmet-link-wishes` |
+| `restore-hold-ignores-the-links` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-drops-unmet-link-wishes` (its recorded tests, run alone) |
 | `held-review-save-takes-no-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-saved-in-a-held-review-goes-once-it-ends` (its recorded tests, run alone) |
 | `link-answer-without-its-echo-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-sent-again-carries-its-own-id` (its recorded tests, run alone) |
+| `link-item-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-late-copy-of-a-link-goes-again-as-the-person-asked`, `sync-test-a-link-item-keeps-its-edge-whatever-its-source`, `sync-test-a-replay-cut-off-goes-on-from-its-last-page` (its recorded tests, run alone) |
+| `cursor-kept-before-the-links-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-null-link-reads-the-source-s-links-before-the-cursor` (its recorded tests, run alone) |
+| `replay-ends-one-item-early` | `techo-sync.el` | killed | shell-ert: `sync-test-a-replay-cut-off-goes-on-from-its-last-page`, `sync-test-the-replay-applies-links-and-heads-up-to-its-end-alone` (its recorded tests, run alone) |
+| `replay-ends-one-item-late` | `techo-sync.el` | killed | shell-ert: `sync-test-the-replay-applies-links-and-heads-up-to-its-end-alone` (its recorded tests, run alone) |
+| `landing-settles-nothing` | `techo-sync.el` | killed | shell-ert: `sync-test-a-late-copy-of-a-link-goes-again-as-the-person-asked`, `sync-test-an-item-carrying-the-link-s-request-is-its-landing` (its recorded tests, run alone) |
+| `replay-takes-held-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-the-replay-applies-links-and-heads-up-to-its-end-alone` (its recorded tests, run alone) |
+| `replay-applied-as-a-live-page` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-and-the-live-feed-go-before-the-replay`, `sync-test-a-replay-cut-off-goes-on-from-its-last-page`, `sync-test-an-old-replayed-item-undoes-no-newer-live-one` (its recorded tests, run alone) |
+| `replay-position-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-and-the-live-feed-go-before-the-replay`, `sync-test-a-replay-cut-off-goes-on-from-its-last-page`, `sync-test-the-replay-applies-links-and-heads-up-to-its-end-alone` (its recorded tests, run alone) |
+| `peer-undo-sent-again` | `techo-sync.el` | killed | shell-ert: `sync-test-a-peer-s-unlink-drops-a-wish-the-server-held`, `sync-test-an-item-carrying-the-link-s-request-is-its-landing`, `sync-test-an-item-met-while-a-link-is-out-reads-the-links-first` (its recorded tests, run alone) |
+| `start-again-keeps-the-links` | `techo-sync.el` | killed | shell-ert: `sync-test-the-replay-ends-where-the-live-cursor-was` (its recorded tests, run alone) |
+| `read-due-never-read` | `techo-sync.el` | killed | shell-ert: `sync-test-an-item-met-while-a-link-is-out-reads-the-links-first` (its recorded tests, run alone) |
+| `links-read-404-taken-as-gone` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone` (its recorded tests, run alone) |
+| `replay-reads-no-links` | `techo-sync.el` | killed | shell-ert: `sync-test-a-links-read-of-another-mark-keeps-nothing`, `sync-test-the-replay-reads-a-null-link-s-links-before-it-keeps-its-place` (its recorded tests, run alone) |
+| `edge-read-from-a-replaced-database-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edge-s-read-from-a-replaced-database-settles-nothing` (its recorded tests, run alone) |

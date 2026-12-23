@@ -1994,23 +1994,62 @@ That 410 is what this build does, not the guide's promise
 The feed asks `latest', reads each Note at rest once, a Note made for
 it here, and asks the page; the Note is confirmed, its file
 unchanged, and the cursor is a new one of 64 characters.  The Note
-made here is then forgotten."
+made here is then forgotten.
+
+The replay (slice M3d5, D6): before the poll that starts the feed
+again, the other device links rb.org, held here, and A2, a Note it
+made and never held here, to rest.org.  The start again forgets the
+store's links, and the live feed starts at `latest', past both: only
+the replay, from the account's first change, brings them back.  After
+it the store holds both, names A2, and agrees with the server."
   (let* ((id (techo-e2e-new-note "rest.org" (concat "#+title: Rest " techo-e2e-scripts
                                                     "\n* one\n")))
          (file (techo-e2e-file "rest.org")) (bytes (techo-e2e-bytes file))
+         (b (techo-e2e-new-note "rb.org" (techo-e2e-plain-text "Rest linked")))
+         (a2-title (concat "Never held " techo-e2e-scripts))
+         (a2 (techo-e2e-other-note a2-title))
          (synced (techo-e2e-sync :synced)) (mark nil))
     (techo-sync-poll)
     (techo-e2e-wait)
     (techo-store-set-field techo-sync--store :cursor techo-e2e-old-cursor)
+    (techo-e2e-check "replay: the other device links rb.org and A2 to rest.org"
+      (equal (list (techo-e2e-other-link "PUT" b "related" id)
+                   (techo-e2e-other-link "PUT" a2 "mentions" id))
+             '(201 201)))
     (setq mark (techo-e2e-mark))
-    (techo-sync-poll)
-    (techo-e2e-wait)
+    (let ((start (float-time)))
+      (techo-sync-poll)
+      (techo-e2e-wait 120)
+      (techo-e2e-measure 'start-again-and-replay-s (- (float-time) start)))
     (techo-e2e-check "410 (what this build does to a 48-character cursor, not the guide's \
-promise): the feed starts again: latest, the Note at rest read once, the page"
-      (equal (techo-e2e-since mark)
+promise): the feed starts again: latest, each Note at rest read once, the page"
+      (equal (techo-e2e-live-since mark)
              '(("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
-               ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)))
-      (techo-e2e-since mark) (techo-sync-feed-stop))
+               ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)))
+      (techo-e2e-live-since mark) (techo-sync-feed-stop))
+    (let* ((replayed (seq-filter (lambda (r) (equal (plist-get r :label) "replay"))
+                                 (seq-take techo-sync-requests (- (techo-e2e-mark) mark))))
+           (first (car (last replayed))))
+      (techo-e2e-measure 'replay-pages (length replayed))
+      (techo-e2e-check "replay: after the live page, from no `after', a page at a time, to the end; \
+it wrote nothing"
+        (and replayed
+             (equal (plist-get first :path) (format "/v1/changes?limit=%d" techo-sync-replay-limit))
+             (cl-every (lambda (r) (eql (plist-get r :status) 200)) replayed)
+             (equal (car (last (techo-e2e-labelled-since mark))) (list "replay" "GET" "/v1/changes" 200))
+             (null (techo-store-replay techo-sync--store))
+             (equal (techo-e2e-bytes file) bytes))
+        (mapcar (lambda (r) (plist-get r :path)) replayed) (techo-store-replay techo-sync--store)))
+    (techo-e2e-check "replay: the store holds both links into rest.org, made there before the feed \
+started again, and names A2, never held here; it agrees with the server"
+      (and (equal (techo-e2e-sorted-links (techo-store-links-in techo-sync--store id))
+                  (techo-e2e-sorted-links (list (cons "mentions" a2) (cons "related" b))))
+           (equal (plist-get (techo-store-head techo-sync--store a2) :title) a2-title)
+           (null (techo-sync-record a2))
+           (null (techo-e2e-edges-agree (list id b a2))))
+      (techo-store-links-in techo-sync--store id) (techo-store-head techo-sync--store a2)
+      (techo-e2e-edges-agree (list id b a2)))
+    (techo-sync-forget (techo-e2e-file "rb.org"))
     (techo-e2e-check "410: the feed is not stopped, and its cursor is a new one of 64 characters"
       (and (null (techo-sync-feed-stop))
            (stringp (techo-sync-field :cursor)) (= 64 (length (techo-sync-field :cursor)))
@@ -3995,6 +4034,49 @@ Each (METHOD MARK RID IF), IF its `If-Match' or nil."
           (seq-filter (lambda (s) (string-search "/links/" (nth 2 s)))
                       (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) count))))))
 
+(defun techo-e2e-sorted-links (links)
+  "Return LINKS, each (TYPE . ID), sorted by type then ID."
+  (sort (copy-sequence links) (lambda (x y) (string< (format "%s" x) (format "%s" y)))))
+
+(defun techo-e2e-server-links (id)
+  "Return node ID's links out as the other device lists them, every page.
+Each (TYPE . TARGET), sorted; nil for a node the server answers 404."
+  (let ((links nil) (after nil) (more t))
+    (while more
+      (let* ((answer (techo-e2e-other "GET" (concat "/v1/nodes/" id "/links?limit=100"
+                                                    (if after (concat "&after=" after) ""))))
+             (json (techo-http-json answer)))
+        (if (not (eql (plist-get answer :status) 200))
+            (setq more nil)
+          (dolist (item (append (alist-get 'items json) nil))
+            (push (cons (alist-get 'type item) (alist-get 'id (alist-get 'node item))) links))
+          (setq after (let ((next (alist-get 'next json))) (and (stringp next) next))
+                more after))))
+    (techo-e2e-sorted-links links)))
+
+(defun techo-e2e-edges-agree (ids)
+  "Return the nodes among IDS whose links out the store and the server differ on.
+Each (ID SERVER STORE): the other device's list of ID's links, every
+type and every page, a 404 as none (`techo-e2e-server-links'), against
+`techo-store-links-out' (slice M3d5)."
+  (delq nil (mapcar (lambda (id)
+                      (let ((server (techo-e2e-server-links id))
+                            (store (techo-e2e-sorted-links (techo-store-links-out techo-sync--store id))))
+                        (unless (equal server store) (list id server store))))
+                    ids)))
+
+(defun techo-e2e-other-link (method source type target)
+  "As the other device, METHOD, PUT or DELETE, SOURCE's link of TYPE to TARGET.
+Return the status."
+  (plist-get (techo-e2e-other method (format "/v1/nodes/%s/links/%s/%s" source type target)) :status))
+
+(defun techo-e2e-live-since (mark)
+  "Return the shell's requests since MARK but the replay's, as `techo-e2e-since'.
+The replay (slice M3d5) reads the feed from its start after a start
+again, a page at a time, once nothing else is due."
+  (mapcar #'cdr (seq-remove (lambda (entry) (equal (car entry) "replay"))
+                            (techo-e2e-labelled-since mark))))
+
 (defun techo-e2e-links ()
   "Links made and removed here, and one held for the trash (slice M3d4).
 la.org lists lb.org, held here, in TECHO_RELATED, and a Note the other
@@ -4030,15 +4112,51 @@ forgotten."
       (equal (techo-e2e-links-of a) (sort (list (cons "mentions" c) (cons "related" b))
                                           (lambda (x y) (string< (format "%s" x) (format "%s" y)))))
       (techo-e2e-links-of a))
+    ;; Slice M3d5: links from the feed, each way.
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "edges: the feed's items of the two links made here are in the store, one page read"
+      (and (equal (techo-e2e-sorted-links (techo-store-links-out techo-sync--store a))
+                  (techo-e2e-sorted-links (list (cons "mentions" c) (cons "related" b))))
+           (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200))))
+      (techo-store-links-out techo-sync--store a) (techo-e2e-since mark))
+    (techo-e2e-check "edges: the other device links lb.org to la.org, and removes la.org's mention of C"
+      (equal (list (techo-e2e-other-link "PUT" b "blocks" a) (techo-e2e-other-link "DELETE" a "mentions" c))
+             '(201 204)))
+    (let ((bytes (techo-e2e-bytes file)) (sent (length techo-e2e-sent)))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "edges: a link made there into la.org is in the store; the mention removed there is not"
+        (and (equal (techo-store-links-in techo-sync--store a) (list (cons "blocks" b)))
+             (equal (techo-store-links-out techo-sync--store a) (list (cons "related" b))))
+        (techo-store-links-in techo-sync--store a) (techo-store-links-out techo-sync--store a))
+      (techo-e2e-check "edges: a link made here and removed there is not made again: its wish dropped, the \
+file's line kept, nothing sent but the page"
+        (and (null (plist-get (techo-sync--edge-of (techo-sync-record a) 'mentions c) :want))
+             (equal (techo-e2e-bytes file) bytes)
+             (null (techo-e2e-links-sent sent))
+             (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
+             (null (techo-sync-behind file)))
+        (techo-sync--edge-of (techo-sync-record a) 'mentions c) (techo-e2e-since mark)))
     (setq mark (techo-e2e-mark))
     (techo-e2e-link-lines file '(("TECHO_RELATED") ("TECHO_MENTIONS")))
-    (techo-e2e-check "links: both lines taken out, two DELETEs, each 204"
-      (equal (techo-e2e-since mark) '(("DELETE" "/v1/nodes/ID/links/mentions/ID" 204)
-                                      ("DELETE" "/v1/nodes/ID/links/related/ID" 204)))
+    (techo-e2e-check "links: both lines taken out, one DELETE, 204: the mention is gone already"
+      (equal (techo-e2e-since mark) '(("DELETE" "/v1/nodes/ID/links/related/ID" 204)))
       (techo-e2e-since mark))
     (techo-e2e-check "links: the other device sees them gone"
       (null (techo-e2e-links-of a))
       (techo-e2e-links-of a))
+    (techo-e2e-check "edges: the other device removes its link into la.org"
+      (eql 204 (techo-e2e-other-link "DELETE" b "blocks" a)))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "edges: a link removed there, into la.org, is gone from the store; the store agrees \
+with the server"
+      (and (null (techo-store-links-in techo-sync--store a))
+           (null (techo-e2e-edges-agree (list a b c))))
+      (techo-store-links-in techo-sync--store a) (techo-e2e-edges-agree (list a b c)))
     (let ((trashed (techo-e2e-other-note (concat "Trashed " techo-e2e-scripts))))
       (techo-e2e-check "links: the other device trashes the target" (eql 200 (techo-e2e-put-away
                                                                                trashed "trash")))
@@ -4065,7 +4183,27 @@ server refused it (409 wrong_state)"))
         (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID/links/related/ID" 201)))
              (equal (techo-e2e-links-of a) (list (cons "related" trashed)))
              (null (techo-sync-behind file)))
-        (techo-e2e-since mark) (techo-e2e-links-of a)))
+        (techo-e2e-since mark) (techo-e2e-links-of a))
+      ;; Slice M3d5: a purge there drops its edges here.
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "edges: the link to the node untrashed there is in the store"
+        (equal (techo-store-links-out techo-sync--store a) (list (cons "related" trashed)))
+        (techo-store-links-out techo-sync--store a))
+      (techo-e2e-check "edges: the other device trashes the target and deletes it"
+        (equal (list (techo-e2e-put-away trashed "trash") (techo-e2e-put-away trashed "delete"))
+               '(200 204)))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "edges: a node deleted there takes every link to it from the store, for good; \
+la.org's link to it is moot, and nothing is sent"
+        (and (null (techo-store-links-out techo-sync--store a))
+             (techo-store-purged-p techo-sync--store trashed)
+             (eq (plist-get (techo-sync--edge-of (techo-sync-record a) 'related trashed) :phase) 'moot)
+             (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200))))
+        (techo-store-links-out techo-sync--store a) (techo-e2e-since mark)
+        (techo-sync--edge-of (techo-sync-record a) 'related trashed)))
     ;; Forgotten, as the phases before leave their Notes: a later phase
     ;; counts the Notes at rest a start again reads.
     (techo-sync-forget file)
@@ -4320,7 +4458,8 @@ probe is answered, then it is read again, then the lookup"
       (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
       (techo-sync-poll)
       (techo-e2e-wait)
-      (let ((since (techo-e2e-since mark)))
+      ;; Then the replay, from the feed's first change (slice M3d5).
+      (let ((since (techo-e2e-live-since mark)))
         ;; In the store's order: keep.org read (review), same.org read
         ;; (confirmed) and its edit sent, late.org read (404: gone); then
         ;; late.org's edit, from its base before the restore, is refused
@@ -4573,7 +4712,8 @@ stopped."
     (setq mark (techo-e2e-mark))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (let ((m4 (techo-e2e-sync :synced)) (since (techo-e2e-since mark)))
+    ;; Then the replay, from the feed's first change (slice M3d5).
+    (let ((m4 (techo-e2e-sync :synced)) (since (techo-e2e-live-since mark)))
       (techo-e2e-check "polled restore: the page's 410, one sync, latest, the reads, the page"
         (and (equal (seq-take since 3) '(("GET" "/v1/changes" 410)
                                          ("GET" "/v1/changes/latest" 200)
@@ -5154,7 +5294,11 @@ After the Task file, kill.org relates to its Task, then no longer
 \(slice M3d4, `techo-e2e-kills-links').  Then a TODO promoted out of
 kpromo.org into kcapture.org (slice M3c8b, `techo-e2e-kills-promotion'),
 then a Task the other device makes, appended to karrive.org (slice
-M3c8c, `techo-e2e-kills-arrival')."
+M3c8c, `techo-e2e-kills-arrival'), which it then links to kill.org
+\(slice M3d5, `techo-e2e-kills-their-link').  The replay after the
+start again reads four items a page, so a kill lands between its
+pages (slice M3d5)."
+  (setq techo-sync-replay-limit 4)
   (let ((file (techo-e2e-file "kill.org")) (id nil)
         (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
@@ -5185,6 +5329,9 @@ M3c8c, `techo-e2e-kills-arrival')."
     (techo-e2e-kills-promotion)
     ;; Slice M3c8c: a Task made on the other device, appended to karrive.org.
     (techo-e2e-kills-arrival)
+    ;; Slice M3d5: the other device links its Task to kill.org, once: a link
+    ;; the feed brings, then the replay after the start again.
+    (techo-e2e-kills-their-link)
     ;; Once: a kill right after the plant's commit plants it again.  Its
     ;; 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -5471,6 +5618,42 @@ appends it."
                              '((status . "TODO")))))
     (techo-sync-poll)
     (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-their-link ()
+  "As the other device, link karrive.org's Task to kill.org, once (slice M3d5).
+Then a poll brings the link item.  The link survives to the trip's end,
+so the store's edges have one to agree on (`techo-e2e-kills-edges-end')."
+  (let ((task (techo-e2e-kills-arrival-id)) (id (techo-e2e-kills-id)))
+    (unless (equal (techo-e2e-links-of task) (list (cons "mentions" id)))
+      (techo-e2e-check "kills: the other device links its Task to kill.org"
+        (memql (techo-e2e-other-link "PUT" task "mentions" id) '(200 201))))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-feed-ids ()
+  "Return the ID of every node in the feed, as the other device pages it whole."
+  (let ((ids nil) (cursor nil) (more t))
+    (while more
+      (let* ((json (techo-http-json
+                    (techo-e2e-other "GET" (concat "/v1/changes?limit=100"
+                                                   (if cursor (concat "&after=" cursor) "")))))
+             (items (append (alist-get 'items json) nil)))
+        (dolist (item items) (push (alist-get 'id item) ids))
+        (setq cursor (alist-get 'cursor json)
+              more (and items (< (alist-get 'seq (car (last items)))
+                                 (alist-get 'seq (alist-get 'latest json)))))))
+    (seq-uniq (nreverse ids))))
+
+(defun techo-e2e-kills-edges-end ()
+  "Check the store's links are the server's, for every node of the feed.
+Slice M3d5.  The feed is paged whole (`techo-e2e-feed-ids'), and each
+node's links too.  And no replay is owed: it finished, killed or not.
+Return the nodes' IDs."
+  (let ((ids (techo-e2e-feed-ids)))
+    (techo-e2e-check "kills: the store's links are the server's, for every node, the replay done"
+      (and (null (techo-e2e-edges-agree ids)) (null (techo-store-replay techo-sync--store)))
+      (techo-e2e-edges-agree ids) (techo-store-replay techo-sync--store))
+    ids))
 
 (defun techo-e2e-kills-arrival-end ()
   "Check the end of the 0k trip's arrival (slice M3c8c); return the Task's ID.
@@ -6528,8 +6711,9 @@ been shown, in order"
       replay)
     (unless (file-exists-p (expand-file-name "killed" (techo-e2e-getenv "DIR")))
       (techo-e2e-check "kills: the trip, run whole, crosses the three merges, the move's 412, \
-the Task's merge, the settle read and the restore"
-        (equal (seq-drop-while (lambda (r) (not (equal (car r) "PUT"))) (techo-e2e-since 0))
+the Task's merge, the settle read and the restore; the replay's pages, after each start \
+again, left out (slice M3d5)"
+        (equal (seq-drop-while (lambda (r) (not (equal (car r) "PUT"))) (techo-e2e-live-since 0))
                '(("PUT" "/v1/nodes/ID" 201)
                  ;; A merge after a final 412.
                  ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
@@ -6601,6 +6785,8 @@ with the kill points passed and exit 0, or the failure and exit 1."
            (techo-e2e-kills-restore-end))
           ("merge" (techo-e2e-kills-merge-trip) (techo-e2e-kills-merge-end))
           (_ (techo-e2e-kills-trip) (techo-e2e-kills-end)))
+        ;; Slice M3d5: whatever the trip, the store's links are the server's.
+        (techo-e2e-kills-edges-end)
         (princ (format "TECHO_E2E_KILLS %s\n"
                        (json-encode `((ok . t) (points . ,techo-e2e-kills-points)
                                       (checks . ,techo-e2e-checks)))))

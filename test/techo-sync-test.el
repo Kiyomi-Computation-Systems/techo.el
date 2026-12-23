@@ -136,8 +136,11 @@ client-wide wait (`techo-sync-backoff-most' nil), so a spec's wire is
 each Note's own; the specs of that wait turn it on
 \(`techo-sync-test-down').  No poll timer (`techo-sync-poll-interval'
 nil), so the specs poll by hand and a login arms none; the specs of the
-poll arm it (`techo-sync-test-poll-every').  The directory removed is the
-one made, whatever buffer is current when BODY ends (slice M3d2)."
+poll arm it (`techo-sync-test-poll-every').  No replay
+\(`techo-sync-replay-limit' nil), so a start again or a login sends no
+page of it; the replay's specs turn it on (slice M3d5).  The directory
+removed is the one made, whatever buffer is current when BODY ends
+\(slice M3d2)."
   (declare (indent 0) (debug t))
   `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
           (default-directory techo-sync-test--dir)
@@ -151,6 +154,8 @@ one made, whatever buffer is current when BODY ends (slice M3d2)."
           (techo-sync-backoff 0)
           (techo-sync-backoff-most nil)
           (techo-sync-poll-interval nil)
+          ;; No replay (slice M3d5): its specs turn it on.
+          (techo-sync-replay-limit nil)
           (techo-http-timeout 1)
           (techo-sync-test-wire nil)
           (techo-sync-test-script nil)
@@ -7789,6 +7794,19 @@ FIELDS :null makes the node null."
                  (dolist (field fields node)
                    (setf (alist-get (car field) node) (cdr field))))))))
 
+(defun techo-sync-test-link-item (seq id revision op &optional type target rid fields)
+  "Return the feed item SEQ, a `link' or `unlink' (OP) of node ID at REVISION.
+Its one edge from ID, of TYPE, `related' by default, to TARGET, the
+link target by default; RID its `request', null when nil; FIELDS as
+`techo-sync-test-item' takes them.  TYPE `null' makes the `link' null,
+a change written before the feed was added (slice M3d5)."
+  (let ((item (techo-sync-test-item seq id revision op fields)))
+    (append item
+            `((link . ,(if (eq type 'null) :null
+                         `((type . ,(or type "related"))
+                           (target . ,(or target "019ae000-0000-7000-8000-000000000007")))))
+              (request . ,(or rid :null))))))
+
 (defun techo-sync-test-items (&rest items)
   "Return a page of ITEMS; its cursor is \"c\" and its last seq, its latest that seq."
   (let ((last (alist-get 'seq (car (last items)))))
@@ -9470,13 +9488,14 @@ Gone and purged no more, its file moves back."
                    '(t nil nil)))))
 
 (ert-deftest techo-sync-test-link-items-are-passed-over ()
-  "A `link' or `unlink' item is passed over: no read, no hold, and the feed goes on."
+  "A `link' or `unlink' item changes no Note's text: no read, no hold.
+The feed goes on; its edge is the store's (slice M3d5)."
   (techo-sync-test-session
     (techo-sync-test-two-notes)
     (techo-sync-poll)
     (techo-sync-test-reply
-     (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2 "link")
-                            (techo-sync-test-item 2 techo-sync-test-id 3 "unlink")
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "link")
+                            (techo-sync-test-link-item 2 techo-sync-test-id 3 "unlink")
                             (techo-sync-test-item 3 techo-sync-test-other-id 2)))
     (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
     (techo-sync-test-reply (techo-sync-test-other-read))
@@ -9982,7 +10001,7 @@ asked."
 It comes back, and the item is taken as for a Note not gone: held, or
 passed over."
   (dolist (item (list (techo-sync-test-item 1 techo-sync-test-id 1)
-                      (techo-sync-test-item 1 techo-sync-test-id 2 "link")))
+                      (techo-sync-test-link-item 1 techo-sync-test-id 2 "link")))
     (techo-sync-test-session
       (techo-sync-test-two-notes)
       (techo-store-put-record techo-sync--store techo-sync-test-id
@@ -11109,6 +11128,8 @@ removed after, by name (slice M3d2)."
           (techo-data-directory (expand-file-name "data/"))
           (techo-sync-backoff 0)
           (techo-sync-backoff-most nil)
+          ;; No replay (slice M3d5): its specs turn it on.
+          (techo-sync-replay-limit nil)
           (techo-http-timeout 1)
           (auth-sources (list (expand-file-name "authinfo")))
           (auth-source-save-behavior t)
@@ -18289,7 +18310,9 @@ resume sends nothing, and says nothing goes."
                                                               `((body . ,techo-sync-test-fruit)))))))))
     (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
                          (plist-get (techo-sync-test-record) :untrashed)
-                         (nth 3 (assoc techo-sync-test-id (techo-missing))))
+                         (nth 3 (assoc techo-sync-test-id
+                                       (prog1 (techo-missing)
+                                         (kill-buffer techo-missing-buffer)))))
                    '(4 nil trashed))))
   (techo-sync-test-session
     (techo-sync-test-trash-held)
@@ -32711,6 +32734,812 @@ save, then the link."
                     (t (techo-sync-test-empty-page 0))))))))
       (should (equal links (list (techo-sync-test-link-url "related" techo-sync-test-link-target))))
       (should (eq (plist-get (techo-sync-test-edge) :ack) 'present)))))
+
+;;;; Edges from the feed, and the replay (slice M3d5)
+
+(defconst techo-sync-test-a2 "019ae000-0000-7000-8000-0000000000a2"
+  "A node the other device made, never held here (slice M3d5).")
+
+(defconst techo-sync-test-deleted "019ae000-0000-7000-8000-0000000000d1"
+  "A node the other device deletes (slice M3d5).")
+
+(defun techo-sync-test-page-of (latest &rest items)
+  "Return a page of ITEMS whose latest seq is LATEST.
+Its cursor is \"c\" and its last item's seq, or LATEST's when empty."
+  (techo-sync-test-answer 200 `((items . ,(vconcat items))
+                                (cursor . ,(format "c%d" (if items (alist-get 'seq (car (last items)))
+                                                           latest)))
+                                (latest . ((seq . ,latest))))))
+
+(defun techo-sync-test-replay-url (after limit)
+  "Return the URL of the replay's page after AFTER, nil for none; LIMIT items."
+  (format "http://techo.test/v1/changes?%slimit=%d" (if after (format "after=%s&" after) "")
+          limit))
+
+(defun techo-sync-test-links-url (id &optional after type)
+  "Return the URL of the read of node ID's links: of TYPE, after AFTER, when given.
+A `next' of the guide's, TYPE:ID, goes as it came: a colon needs no
+escape in a query."
+  (format "http://techo.test/v1/nodes/%s/links?%s%slimit=100" id
+          (if type (format "type=%s&" type) "")
+          (if after (format "after=%s&" after) "")))
+
+(defun techo-sync-test-links-page (next &rest links)
+  "Return a page of a node's links: LINKS, each (TYPE ID TITLE); NEXT its `next'."
+  (techo-sync-test-answer
+   200 `((items . ,(vconcat (mapcar (lambda (link)
+                                      `((type . ,(nth 0 link)) (created . 1)
+                                        (node . ((id . ,(nth 1 link)) (kind . "note")
+                                                 (state . "active") (title . ,(nth 2 link))
+                                                 (revision . 2)))))
+                                    links)))
+         (next . ,(or next :null)))))
+
+(defun techo-sync-test-replaying (end)
+  "Put the session's live cursor at END, \"cEND\", and a replay owed up to it."
+  (techo-store-set-field techo-sync--store :cursor (format "c%d" end))
+  (techo-store-set-field techo-sync--store :seq end)
+  (techo-store-put-replay techo-sync--store (techo-store-replay-from-start end)))
+
+(ert-deftest techo-sync-test-a-link-item-keeps-its-edge-whatever-its-source ()
+  "Every `link' and `unlink' item is applied, its source held here or not.
+The guide's rule 2: none is skipped.  The store keeps the server's
+links as the items say, and what each item last said of its node, so a
+node never held here is named; no node is read, and the cursor moves
+on.  A Note that holds no edge record of a link gets none: no wish was
+asked."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items
+      (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "mentions" techo-sync-test-id nil
+                                 '((title . "Pantry")))
+      (techo-sync-test-link-item 2 techo-sync-test-id 1 "link" "blocks" techo-sync-test-a2)
+      (techo-sync-test-link-item 3 techo-sync-test-a2 1 "unlink" "mentions" techo-sync-test-id nil
+                                 '((title . "Pantry")))
+      (techo-sync-test-link-item 4 techo-sync-test-a2 1 "link" "related" techo-sync-test-other-id
+                                 nil '((title . "Pantry")))))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)
+                         (techo-store-links-out techo-sync--store techo-sync-test-a2)
+                         (techo-store-links-out techo-sync--store techo-sync-test-id)
+                         (techo-store-links-in techo-sync--store techo-sync-test-id)
+                         (techo-store-links-in techo-sync--store techo-sync-test-other-id)
+                         (techo-store-head techo-sync--store techo-sync-test-a2)
+                         (plist-get (techo-sync-test-record) :edges))
+                   (list nil "c4" `(("related" . ,techo-sync-test-other-id))
+                         `(("blocks" . ,techo-sync-test-a2)) nil
+                         `(("related" . ,techo-sync-test-a2))
+                         `(:id ,techo-sync-test-a2 :kind "note" :title "Pantry" :state "active"
+                               :revision 1)
+                         nil)))))
+
+(ert-deftest techo-sync-test-a-null-link-reads-the-source-s-links-before-the-cursor ()
+  "A link item whose `link' is null has its source's links read, every page.
+Before the page's items, and the cursor kept only after the last page
+of them (the guide, \"Keeping a copy\"): they replace what the store
+held of the source, and name each node at their other end.  A read
+with no answer pauses the feed, nothing kept: the next poll asks the
+page again."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-store-edge-put techo-sync--store techo-sync-test-id "mentions" techo-sync-test-deleted t 0)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" 'null)
+                            (techo-sync-test-item 2 techo-sync-test-other-id 2)))
+    (should (equal (list (techo-sync-test-urls) (techo-sync-field :cursor))
+                   (list (list (techo-sync-test-links-url techo-sync-test-id)) "c0")))
+    (techo-sync-test-reply (techo-sync-test-links-page (concat "related:" techo-sync-test-a2)
+                                                       (list "related" techo-sync-test-a2 "Pantry")))
+    (should (equal (list (techo-sync-test-urls) (techo-sync-field :cursor))
+                   (list (list (techo-sync-test-links-url techo-sync-test-id
+                                                          (concat "related:" techo-sync-test-a2)))
+                         "c0")))
+    (techo-sync-test-reply (techo-sync-test-links-page nil (list "related" techo-sync-test-other-id
+                                                                 "Shopping")))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)
+                         (techo-store-links-out techo-sync--store techo-sync-test-id)
+                         (plist-get (techo-store-head techo-sync--store techo-sync-test-a2) :title))
+                   (list nil "c2" (sort (list (cons "related" techo-sync-test-a2)
+                                              (cons "related" techo-sync-test-other-id))
+                                        (lambda (a b) (string< (cdr a) (cdr b))))
+                         "Pantry"))))
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" 'null)))
+    (techo-sync-test-reply '(:error timeout))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)
+                         (techo-store-links-out techo-sync--store techo-sync-test-id))
+                   '(nil "c0" nil)))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))))
+
+(ert-deftest techo-sync-test-a-node-deleted-drops-every-link-to-and-from-it ()
+  "An item whose node is null drops every link to and from that node, for good.
+Rule 4: the store keeps it as deleted, so no later item, nor an old
+one of the replay, makes a link to it again; a held edge to it is
+moot, and one whose wish is not met is told why: the node is gone."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-stand-in-stop)
+    (techo-store-edge-put techo-sync--store techo-sync-test-deleted "related" techo-sync-test-id t 0)
+    (techo-store-edge-put techo-sync--store techo-sync-test-other-id "mentions" techo-sync-test-deleted
+                          t 0)
+    (techo-store-put-record
+     techo-sync--store techo-sync-test-id
+     (plist-put (techo-sync-test-record) :edges
+                (list (plist-put (techo-queue-edge techo-sync-test-id 'related techo-sync-test-deleted)
+                                 :want 'present))))
+    (setq techo-sync-log nil)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-deleted 3 "purge" :null)
+                            (techo-sync-test-link-item 2 techo-sync-test-other-id 2 "link" "blocks"
+                                                       techo-sync-test-deleted)))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)
+                         (techo-store-links-out techo-sync--store techo-sync-test-other-id)
+                         (techo-store-links-out techo-sync--store techo-sync-test-deleted)
+                         (techo-store-purged-p techo-sync--store techo-sync-test-deleted)
+                         (plist-get (techo-sync-test-edge 'related techo-sync-test-deleted) :phase))
+                   '(nil "c2" nil nil t moot)))
+    (should (techo-sync-test-logged "is no node of this account on the server, or is gone from \
+it"))))
+
+(ert-deftest techo-sync-test-an-item-carrying-the-link-s-request-is-its-landing ()
+  "An item carrying the request ID out on an edge is its landing: it settles it.
+The link's answers were lost and it stalled; the feed shows it made,
+under its ID: the edge is present, nothing is out or stalled, and
+nothing more goes for it."
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-header (techo-sync-test-related-out) "Techo-Request-Id")))
+      (dotimes (_ techo-queue-attempt-budget) (techo-sync-test-reply '(:error timeout)))
+      (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :stalled)) '(nil t)))
+      (techo-sync-poll)
+      (techo-sync-test-reply
+       (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" "related"
+                                                         techo-sync-test-link-target rid)))
+      (let ((edge (techo-sync-test-edge)))
+        (should (equal (list techo-sync-test-wire (plist-get edge :out) (plist-get edge :ack)
+                             (plist-get edge :stalled) (techo-sync-field :cursor)
+                             (techo-sync-behind "n.org"))
+                       '(nil nil present nil "c1" nil)))))))
+
+(ert-deftest techo-sync-test-a-peer-s-unlink-drops-a-wish-the-server-held ()
+  "A link made here and removed by another device is not made again (D4).
+Its wish is dropped, the edge absent as the server holds it, nothing
+is sent, and the file's line stays as the person wrote it: a save of
+it as it is asks for nothing."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (let ((bytes (techo-sync-test-bytes "n.org")) (sent (length techo-sync-test-sent)))
+      (techo-sync-poll)
+      (techo-sync-test-reply
+       (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "unlink" "related"
+                                                         techo-sync-test-link-target)))
+      (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :want)
+                           (plist-get (techo-sync-test-edge) :ack) (techo-sync-test-bytes "n.org")
+                           (techo-store-links-out techo-sync--store techo-sync-test-id)
+                           (techo-sync-test-sent-since sent))
+                     (list nil nil 'absent bytes nil
+                           (list (list "GET" (techo-sync-test-page-url "c0"))))))
+      (techo-sync-test-save (techo-sync-test-related))
+      (should-not techo-sync-test-wire))))
+
+(ert-deftest techo-sync-test-a-late-copy-of-a-link-goes-again-as-the-person-asked ()
+  "An item carrying an ID the server answered with no change is a late copy.
+The link was there (200), so the server kept no ID; then the person
+took it out, and it was removed (204).  A copy of the first PUT lands
+later, under its ID, and makes the link again: the edge takes the
+server's state, and the removal the person asked for goes again, a new
+request with a new ID (the guide, \"What you may rely on\", 4)."
+  (techo-sync-test-session
+    (let ((made (techo-sync-test-header (techo-sync-test-related-out) "Techo-Request-Id")))
+      (techo-sync-test-reply (techo-sync-test-link-answer 200))
+      (techo-sync-test-save (techo-sync-test-text))
+      (let ((removed (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id")))
+        (techo-sync-test-reply (techo-sync-test-link-answer 204))
+        (techo-sync-poll)
+        (techo-sync-test-reply
+         (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" "related"
+                                                           techo-sync-test-link-target made)))
+        (let ((request (techo-sync-test-request)))
+          (should (equal (list (plist-get request :method) (plist-get request :url)
+                               (member (techo-sync-test-header request "Techo-Request-Id")
+                                       (list made removed)))
+                         (list "DELETE" (techo-sync-test-link-url "related" techo-sync-test-link-target)
+                               nil))))))))
+
+(ert-deftest techo-sync-test-an-item-met-while-a-link-is-out-reads-the-links-first ()
+  "A peer's item for an edge whose request is out leaves the links to read.
+Nothing more goes for it till its request is answered and the source's
+links of its type are read, every page: they say what the server
+holds (`techo-queue-edge-links-read')."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (dotimes (_ techo-queue-attempt-budget) (techo-sync-test-reply '(:error timeout)))
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "unlink" "related"
+                                                       techo-sync-test-link-target)))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :read-due)
+                         (and (plist-get (techo-sync-test-edge) :out) t))
+                   '(nil t t)))
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-links-url techo-sync-test-id nil "related"))))
+    (techo-sync-test-reply (techo-sync-test-links-page "related:x" (list "related" techo-sync-test-a2
+                                                                         "Pantry")))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-links-url techo-sync-test-id "related:x" "related"))))
+    (techo-sync-test-reply (techo-sync-test-links-page nil (list "related" techo-sync-test-link-target
+                                                                 "Target")))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :read-due)
+                         (plist-get (techo-sync-test-edge) :ack))
+                   '(nil nil present)))))
+
+(ert-deftest techo-sync-test-the-replay-applies-links-and-heads-up-to-its-end-alone ()
+  "The replay applies the feed's first items to the store's links and heads alone.
+From no `after', a page at a time, up to the item the live cursor was
+at (D6): the live feed applies every one after it.  No record changes,
+no file is written, no node is read and no step goes: an old update of
+a Note held here, and a peer's undo of its link, which the live feed
+would take, change nothing here.  The live cursor stays where it was,
+and the replay is done."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 3))
+      (techo-sync-test-related-out)
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (techo-sync-test-replaying 5)
+      (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org"))
+            (sent (length techo-sync-test-sent)))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-empty-page 5))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 3))))
+        (techo-sync-test-reply
+         (techo-sync-test-page-of
+          6 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "mentions" techo-sync-test-id
+                                       nil '((title . "Pantry")))
+          (techo-sync-test-item 2 techo-sync-test-id 3)
+          (techo-sync-test-link-item 3 techo-sync-test-id 3 "unlink" "related"
+                                     techo-sync-test-link-target)))
+        (should (equal (list (techo-store-replay techo-sync--store) (techo-sync-test-urls))
+                       (list '(:after "c3" :end 5 :at 3) (list (techo-sync-test-replay-url "c3" 3)))))
+        (techo-sync-test-reply
+         (techo-sync-test-page-of
+          6 (techo-sync-test-link-item 4 techo-sync-test-a2 1 "link" "blocks"
+                                       techo-sync-test-link-target)
+          (techo-sync-test-link-item 5 techo-sync-test-a2 2 "link" "related" techo-sync-test-id
+                                     nil '((title . "Pantry")))
+          (techo-sync-test-link-item 6 techo-sync-test-a2 2 "link" "mentions"
+                                     techo-sync-test-link-target)))
+        (should (equal (list techo-sync-test-wire (techo-store-replay techo-sync--store)
+                             (techo-store-links-out techo-sync--store techo-sync-test-a2)
+                             (techo-store-links-out techo-sync--store techo-sync-test-id)
+                             (techo-store-head techo-sync--store techo-sync-test-a2))
+                       (list nil nil
+                             `(("blocks" . ,techo-sync-test-link-target)
+                               ("mentions" . ,techo-sync-test-id) ("related" . ,techo-sync-test-id))
+                             nil
+                             `(:id ,techo-sync-test-a2 :kind "note" :title "Pantry"
+                                   :state "active" :revision 2))))
+        (should (equal (list (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                             (techo-sync-field :cursor) (techo-sync-field :seq)
+                             (techo-sync-test-sent-since sent))
+                       (list record bytes "c5" 5
+                             (list (list "GET" (techo-sync-test-page-url "c5"))
+                                   (list "GET" (techo-sync-test-replay-url nil 3))
+                                   (list "GET" (techo-sync-test-replay-url "c3" 3))))))))))
+
+(ert-deftest techo-sync-test-an-old-replayed-item-undoes-no-newer-live-one ()
+  "The replay and the live feed apply items in the feed's order, not by arrival.
+The live feed went first: A2's link to the Note removed, at item 6, and
+a node deleted, at 7.  The replay's items are older: A2's link made at
+1 stays removed, and its link to the node deleted at 2 is not made
+again.  An edge neither touched is the replay's to fill."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 100))
+      (techo-sync-test-two-notes)
+      (techo-sync-test-replaying 5)
+      (techo-sync-poll)
+      (techo-sync-test-reply
+       (techo-sync-test-page-of
+        7 (techo-sync-test-link-item 6 techo-sync-test-a2 2 "unlink" "related" techo-sync-test-id)
+        (techo-sync-test-item 7 techo-sync-test-deleted 2 "purge" :null)))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 100))))
+      (techo-sync-test-reply
+       (techo-sync-test-page-of
+        7 (techo-sync-test-link-item 1 techo-sync-test-a2 2 "link" "related" techo-sync-test-id)
+        (techo-sync-test-link-item 2 techo-sync-test-a2 2 "link" "mentions" techo-sync-test-deleted)
+        (techo-sync-test-link-item 3 techo-sync-test-a2 2 "link" "blocks" techo-sync-test-other-id)
+        (techo-sync-test-item 4 techo-sync-test-other-id 1)
+        (techo-sync-test-item 5 techo-sync-test-id 1)))
+      (should (equal (list techo-sync-test-wire (techo-store-replay techo-sync--store)
+                           (techo-store-links-out techo-sync--store techo-sync-test-a2)
+                           (techo-store-purged-p techo-sync--store techo-sync-test-deleted))
+                     (list nil nil `(("blocks" . ,techo-sync-test-other-id)) t))))))
+
+(ert-deftest techo-sync-test-a-replay-cut-off-goes-on-from-its-last-page ()
+  "A replay cut by a kill goes on from the last page it kept, applied once.
+Killed with its first page on the wire, it asks that page again; killed
+with its second out, it asks after the first's cursor, which it kept
+with the first page's links.  The store ends as one run would leave it."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 2))
+      (techo-sync-test-replaying 4)
+      (techo-sync-push)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 2))))
+      (setq techo-sync--replay nil)
+      (techo-sync-test-lost-wire)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 2))))
+      (techo-sync-test-reply
+       (techo-sync-test-page-of
+        4 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "related" techo-sync-test-id)
+        (techo-sync-test-link-item 2 techo-sync-test-a2 1 "link" "mentions" techo-sync-test-id)))
+      (should (equal (list (techo-store-replay techo-sync--store) (techo-sync-test-urls))
+                     (list '(:after "c2" :end 4 :at 2) (list (techo-sync-test-replay-url "c2" 2)))))
+      (setq techo-sync--replay nil)
+      (techo-sync-test-lost-wire)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url "c2" 2))))
+      (techo-sync-test-reply
+       (techo-sync-test-page-of
+        4 (techo-sync-test-link-item 3 techo-sync-test-a2 1 "unlink" "related" techo-sync-test-id)
+        (techo-sync-test-link-item 4 techo-sync-test-a2 1 "link" "blocks" techo-sync-test-id)))
+      (should (equal (list techo-sync-test-wire (techo-store-replay techo-sync--store)
+                           (techo-store-links-out techo-sync--store techo-sync-test-a2))
+                     (list nil nil `(("blocks" . ,techo-sync-test-id)
+                                     ("mentions" . ,techo-sync-test-id))))))))
+
+(ert-deftest techo-sync-test-the-replay-ends-where-the-live-cursor-was ()
+  "The replay ends at the live cursor's position when links began to be applied.
+A store upgraded with no seq kept: the item before the first live
+page's, or an empty page's latest.  A start again forgets the store's
+links and owes the replay again, up to the seq its `latest' gives; a
+new store's login, up to its first `latest'.  At 0 none is owed."
+  (techo-sync-test-session
+    (techo-store-set-field techo-sync--store :seq nil)
+    (techo-store-put-replay techo-sync--store (techo-store-replay-from-start nil))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page-of 9 (techo-sync-test-item 8 techo-sync-test-a2 1)
+                                                    (techo-sync-test-item 9 techo-sync-test-a2 2)))
+    (should (equal (techo-store-replay techo-sync--store) '(:after nil :end 7 :at 0))))
+  (dolist (latest '(4 0))
+    (techo-sync-test-session
+      (techo-store-set-field techo-sync--store :seq nil)
+      (techo-store-put-replay techo-sync--store (techo-store-replay-from-start nil))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page latest))
+      (should (equal (list latest (techo-store-replay techo-sync--store))
+                     (list latest (and (> latest 0) (list :after nil :end latest :at 0)))))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-edge-put techo-sync--store techo-sync-test-a2 "related" techo-sync-test-id t 3)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (should (equal (list (techo-store-links-in techo-sync--store techo-sync-test-id)
+                         (techo-store-replay techo-sync--store))
+                   '(nil (:after nil :end nil :at 0))))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m0
+                                                   (techo-sync-test-latest-answer "c6" 6)))
+    (should (equal (techo-store-replay techo-sync--store) '(:after nil :end 6 :at 0))))
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (techo-store-set-field techo-sync--store :cursor nil)
+    (let ((auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t)
+          (techo-sync-test-script (techo-sync-test-login-script
+                                   "0193a5c0-8000-7000-8000-000000000001" techo-sync-test-key)))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+      (should (equal (techo-store-replay techo-sync--store) '(:after nil :end 9 :at 0))))))
+
+(ert-deftest techo-sync-test-a-note-and-the-live-feed-go-before-the-replay ()
+  "Between the replay's pages a Note's request goes first, then the live feed.
+A save made while a page of it is out sends its PUT before the
+replay's next page; a poll's live page goes first too."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 1))
+      (techo-sync-test-created)
+      (techo-sync-test-replaying 3)
+      (techo-sync-push)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 1))))
+      (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+      (techo-sync-test-reply (techo-sync-test-page-of 3 (techo-sync-test-item 1 techo-sync-test-a2 1)))
+      (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2)))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url "c1" 1))))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page-of 3 (techo-sync-test-item 2 techo-sync-test-a2 1)))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c3"))))
+      (techo-sync-test-reply (techo-sync-test-empty-page 3))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url "c2" 1)))))))
+
+(ert-deftest techo-sync-test-a-replay-page-not-taken-waits-for-the-next-poll ()
+  "A page of the replay with no answer holds the replay till the next poll.
+Nothing of it is kept, and nothing is sent meanwhile; the poll's live
+page goes first, then the replay's page again.  A page showing another
+restore mark is set aside for the sync: none of its links is kept."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 100))
+      (techo-sync-test-replaying 3)
+      (techo-sync-push)
+      (techo-sync-test-reply '(:error timeout))
+      (techo-sync-push)
+      (should (equal (list techo-sync-test-wire (techo-sync-busy-p) (techo-store-replay techo-sync--store))
+                     '(nil nil (:after nil :end 3 :at 0))))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c3"))))
+      (techo-sync-test-reply (techo-sync-test-empty-page 3))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 100))))
+      (techo-sync-test-reply
+       (techo-sync-test-marked
+        techo-sync-test-m1
+        (techo-sync-test-page-of 3 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "related"
+                                                              techo-sync-test-id))))
+      (should (equal (list (techo-sync-test-urls) (techo-store-links-out techo-sync--store techo-sync-test-a2)
+                           (techo-store-replay techo-sync--store))
+                     (list (list techo-sync-test-latest) nil '(:after nil :end 3 :at 0)))))))
+
+;;;; Edges from the feed: the review's findings (slice M3d5)
+
+(defun techo-sync-test-bare-404 ()
+  "Return a 404 with no problem body: a proxy's, not Techo's word."
+  (list :status 404 :headers nil :body ""))
+
+(defun techo-sync-test-read-due ()
+  "Make the Note's related link out, stalled, met by a peer's unlink in the feed.
+Its source's links are then to be read once its request is answered."
+  (techo-sync-test-related-out)
+  (dotimes (_ techo-queue-attempt-budget) (techo-sync-test-reply '(:error timeout)))
+  (techo-sync-poll)
+  (techo-sync-test-reply
+   (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "unlink" "related"
+                                                     techo-sync-test-link-target)))
+  (should (plist-get (techo-sync-test-edge) :read-due)))
+
+(ert-deftest techo-sync-test-a-404-without-techo-s-not-found-is-no-node-gone ()
+  "Only Techo's 404, its code `not_found', says a node is gone (rule 4).
+Another 404 is a proxy's, no word of the server's: the feed's read of
+the source's links ends the page's turn, nothing dropped, the cursor
+kept, the page asked again at the next poll; an edge's own read is made
+again, a try counted.  Techo's 404 drops the node from the store's
+links, and settles the edge's read as none held: the wish, a link,
+goes again."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 1 "link" 'null)))
+    (techo-sync-test-reply (techo-sync-test-bare-404))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)
+                         (techo-store-purged-p techo-sync--store techo-sync-test-id)
+                         (techo-sync-feed-stop))
+                   '(nil "c0" nil nil)))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 1 "link" 'null)))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)
+                         (techo-store-purged-p techo-sync--store techo-sync-test-id))
+                   '(nil "c1" t))))
+  (techo-sync-test-session
+    (techo-sync-test-read-due)
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-links-url techo-sync-test-id nil "related"))))
+    (techo-sync-test-reply (techo-sync-test-bare-404))
+    (should (equal (list (techo-sync-test-urls) (plist-get (techo-sync-test-edge) :read-due)
+                         (plist-get (techo-sync-test-edge) :sends))
+                   (list (list (techo-sync-test-links-url techo-sync-test-id nil "related")) t 2)))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (should (equal (list (plist-get (techo-sync-test-request) :method)
+                         (plist-get (techo-sync-test-edge) :read-due)
+                         (plist-get (techo-sync-test-edge) :ack))
+                   '("PUT" nil absent)))))
+
+(ert-deftest techo-sync-test-a-410-to-a-replay-page-begins-the-replay-again ()
+  "A 410 to a page of the replay, the live cursor good, begins it again.
+Its cursor expired (the guide, \"What a 410 means\"), so the replay goes
+again from the account's first change, to the same end, at the next
+poll, after its live page: what it applied already is applied again to
+no effect, and it is done once it reaches the end, not asked after that
+cursor at every poll."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 2))
+      (techo-sync-test-replaying 4)
+      (techo-sync-push)
+      (techo-sync-test-reply
+       (techo-sync-test-page-of
+        4 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "related" techo-sync-test-id)
+        (techo-sync-test-link-item 2 techo-sync-test-a2 1 "link" "mentions" techo-sync-test-id)))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url "c2" 2))))
+      (techo-sync-test-reply (techo-sync-test-answer 410 '((code . "cursor_expired"))))
+      (should (equal (list (techo-store-replay techo-sync--store) techo-sync-test-wire)
+                     '((:after nil :end 4 :at 0) nil)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 4))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 2))))
+      (techo-sync-test-reply
+       (techo-sync-test-page-of
+        4 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "related" techo-sync-test-id)
+        (techo-sync-test-link-item 2 techo-sync-test-a2 1 "link" "mentions" techo-sync-test-id)))
+      (techo-sync-test-reply
+       (techo-sync-test-page-of
+        4 (techo-sync-test-link-item 3 techo-sync-test-a2 1 "unlink" "related" techo-sync-test-id)
+        (techo-sync-test-link-item 4 techo-sync-test-a2 1 "link" "blocks" techo-sync-test-id)))
+      (should (equal (list techo-sync-test-wire (techo-store-replay techo-sync--store)
+                           (techo-store-links-out techo-sync--store techo-sync-test-a2))
+                     (list nil nil `(("blocks" . ,techo-sync-test-id)
+                                     ("mentions" . ,techo-sync-test-id))))))))
+
+(ert-deftest techo-sync-test-a-read-owed-after-a-slow-answer-is-made ()
+  "The read a feed item owed is made once the link's request is answered, late.
+Its request took several copies to answer; the answer that settles it
+leaves nothing out, so the read starts a count of its own: it is made,
+not stalled unread."
+  (techo-sync-test-session
+    (techo-sync-test-read-due)
+    (techo-sync-retry "n.org")
+    (dotimes (_ 3) (techo-sync-test-reply '(:error timeout)))
+    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (list (techo-sync-test-urls) (plist-get (techo-sync-test-edge) :stalled))
+                   (list (list (techo-sync-test-links-url techo-sync-test-id nil "related")) nil)))))
+
+(ert-deftest techo-sync-test-a-read-refused-every-time-stalls-within-the-budget ()
+  "A read of the source's links counts against the edge's budget of requests.
+Answered 400 each time, it is made four times, then the edge stalls,
+told; nothing more is read for it till a retry."
+  (techo-sync-test-session
+    (techo-sync-test-read-due)
+    (techo-sync-retry "n.org")
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (setq techo-sync-log nil)
+      (dotimes (_ techo-queue-attempt-budget)
+        (should (equal (techo-sync-test-urls)
+                       (list (techo-sync-test-links-url techo-sync-test-id nil "related"))))
+        (techo-sync-test-reply (techo-sync-test-answer 400 '((code . "invalid_request")))))
+      (should (equal (list techo-sync-test-wire (length (techo-sync-test-sent-since sent))
+                           (plist-get (techo-sync-test-edge) :stalled))
+                     (list nil techo-queue-attempt-budget t)))
+      (should (techo-sync-test-logged "related link to .* got no answer after 4 requests")))))
+
+(ert-deftest techo-sync-test-the-replay-reads-a-null-link-s-links-before-it-keeps-its-place ()
+  "A replay page's link item whose `link' is null has its source's links read.
+Every page of them, before anything of the page is kept: the replay's
+place moves only once they are read, and the edges they list carry the
+page's latest seq, the read being made after it."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 100))
+      (techo-sync-test-replaying 2)
+      (techo-sync-push)
+      (techo-sync-test-reply
+       (techo-sync-test-page-of 3 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" 'null)
+                                (techo-sync-test-item 2 techo-sync-test-a2 2)))
+      (should (equal (list (techo-sync-test-urls) (techo-store-replay techo-sync--store))
+                     (list (list (techo-sync-test-links-url techo-sync-test-a2))
+                           '(:after nil :end 2 :at 0))))
+      (techo-sync-test-reply (techo-sync-test-links-page "related:x"
+                                                         (list "related" techo-sync-test-id "Shopping")))
+      (should (equal (list (techo-sync-test-urls) (techo-store-replay techo-sync--store))
+                     (list (list (techo-sync-test-links-url techo-sync-test-a2 "related:x"))
+                           '(:after nil :end 2 :at 0))))
+      (techo-sync-test-reply (techo-sync-test-links-page nil (list "blocks" techo-sync-test-other-id
+                                                                   "Pantry")))
+      (should (equal (list techo-sync-test-wire (techo-store-replay techo-sync--store)
+                           (techo-store-links-out techo-sync--store techo-sync-test-a2)
+                           (techo-store-edge techo-sync--store techo-sync-test-a2 "related"
+                                             techo-sync-test-id)
+                           (techo-store-edge techo-sync--store techo-sync-test-a2 "blocks"
+                                             techo-sync-test-other-id))
+                     (list nil nil `(("blocks" . ,techo-sync-test-other-id)
+                                     ("related" . ,techo-sync-test-id))
+                           '(t . 3) '(t . 3)))))))
+
+(ert-deftest techo-sync-test-a-links-read-whose-next-comes-round-again-is-refused ()
+  "A read of links whose `next' names a page it read already is refused.
+Else it reads for ever.  The feed's read stops the feed, the cursor
+kept; an edge's own read ends that try, counted, and goes again from
+its first page."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 1 "link" 'null)))
+    (dolist (next '("related:a" "related:b" "related:a"))
+      (techo-sync-test-reply (techo-sync-test-links-page next (list "related" techo-sync-test-a2 "P"))))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)
+                         (and (techo-sync-test-said "links was refused" (techo-sync-feed-stop)) t))
+                   '(nil "c0" t))))
+  (techo-sync-test-session
+    (techo-sync-test-read-due)
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (dolist (next '("related:a" "related:b" "related:a"))
+      (techo-sync-test-reply (techo-sync-test-links-page next (list "related" techo-sync-test-a2 "P"))))
+    (should (equal (list (techo-sync-test-urls) (plist-get (techo-sync-test-edge) :read-due)
+                         (plist-get (techo-sync-test-edge) :sends))
+                   (list (list (techo-sync-test-links-url techo-sync-test-id nil "related")) t 2)))))
+
+(ert-deftest techo-sync-test-a-links-read-of-another-mark-keeps-nothing ()
+  "A read of links whose answer shows another restore mark keeps nothing of it.
+The sync goes first, its own read on the wire.  The live feed's cursor
+stays, and no link is kept; the replay's place stays, and no link is
+kept either."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 1 "link" 'null)))
+    (techo-sync-test-reply
+     (techo-sync-test-marked techo-sync-test-m1
+                             (techo-sync-test-links-page nil (list "related" techo-sync-test-a2 "P"))))
+    (should (equal (list (techo-sync-test-urls) (techo-sync-field :cursor)
+                         (techo-store-links-out techo-sync--store techo-sync-test-id))
+                   (list (list techo-sync-test-latest) "c0" nil))))
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 100))
+      (techo-sync-test-replaying 1)
+      (techo-sync-push)
+      (techo-sync-test-reply
+       (techo-sync-test-page-of 1 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" 'null)))
+      (techo-sync-test-reply
+       (techo-sync-test-marked techo-sync-test-m1
+                               (techo-sync-test-links-page nil (list "related" techo-sync-test-id "P"))))
+      (should (equal (list (techo-sync-test-urls) (techo-store-replay techo-sync--store)
+                           (techo-store-links-out techo-sync--store techo-sync-test-a2))
+                     (list (list techo-sync-test-latest) '(:after nil :end 1 :at 0) nil))))))
+
+(ert-deftest techo-sync-test-an-edge-s-read-from-a-replaced-database-settles-nothing ()
+  "An edge's read whose answer shows a mark left behind is set aside.
+It comes from the database a restore replaced, late: what it lists is
+not what the server holds, so the edge keeps its state and its read due."
+  (techo-sync-test-session
+    (techo-sync-test-read-due)
+    (techo-sync-test-synced techo-sync-test-m0 (list "00000000000000ff"))
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-links-url techo-sync-test-id nil "related"))))
+    (let ((ack (plist-get (techo-sync-test-edge) :ack)))
+      (techo-sync-test-reply
+       (techo-sync-test-marked "00000000000000ff"
+                               (techo-sync-test-links-page nil (list "related" techo-sync-test-a2 "P"))))
+      (should (equal (list (plist-get (techo-sync-test-edge) :read-due)
+                           (plist-get (techo-sync-test-edge) :ack))
+                     (list t ack))))))
+
+(ert-deftest techo-sync-test-a-malformed-link-stops-the-feed ()
+  "A link item whose `link' names no edge stops the feed, its cursor kept.
+Rule 2 forbids skipping it, and it cannot be applied: a malformed page.
+A `link' that is no object, and one naming no target, each say so."
+  (dolist (case '(("x" . "carries a link that is no object, nor null")
+                  (((type . "related")) . "carries a link that names no type or no target")))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-poll)
+      (techo-sync-test-reply
+       (techo-sync-test-items (append (techo-sync-test-item 1 techo-sync-test-id 1 "link")
+                                      `((link . ,(car case)) (request . :null)))))
+      (should (equal (list (techo-sync-field :cursor) techo-sync-test-wire
+                           (and (string-search (cdr case) (or (techo-sync-feed-stop) "")) t))
+                     '("c0" nil t))))))
+
+(ert-deftest techo-sync-test-a-link-item-of-a-node-deleted-is-no-edge-event ()
+  "A link item whose node is null applies no link: rule 4, not a landing.
+The edge's request out stays out, its state as it was; the node is
+dropped from the store's links."
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-header (techo-sync-test-related-out) "Techo-Request-Id")))
+      (dotimes (_ techo-queue-attempt-budget) (techo-sync-test-reply '(:error timeout)))
+      (techo-sync-poll)
+      (techo-sync-test-reply
+       (techo-sync-test-items (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" "related"
+                                                         techo-sync-test-link-target rid :null)))
+      (let ((edge (techo-sync-test-edge)))
+        (should (equal (list (plist-get (plist-get edge :out) :rid) (plist-get edge :ack)
+                             (techo-store-purged-p techo-sync--store techo-sync-test-id)
+                             (techo-store-links-out techo-sync--store techo-sync-test-id))
+                       (list rid nil t nil)))))))
+
+(ert-deftest techo-sync-test-the-replay-waits-for-its-end-to-be-known ()
+  "A replay owed whose end is not known yet sends nothing, and is not busy.
+The first live page fixes the end; the replay goes after it."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 100))
+      (techo-store-set-field techo-sync--store :seq nil)
+      (techo-store-put-replay techo-sync--store (techo-store-replay-from-start nil))
+      (techo-sync-push)
+      (should (equal (list techo-sync-test-wire (techo-sync-busy-p)) '(nil nil)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page-of 9 (techo-sync-test-item 8 techo-sync-test-a2 1)
+                                                      (techo-sync-test-item 9 techo-sync-test-a2 2)))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 100)))))))
+
+(ert-deftest techo-sync-test-a-replay-whose-every-cursor-expires-begins-again-once-a-poll ()
+  "A server answering 410 to every cursor of the replay costs a cycle a poll.
+Each 410 begins the replay again at the next poll, not at once: between
+polls nothing is sent, and nothing is busy (the second review)."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 2))
+      (techo-sync-test-replaying 4)
+      (techo-sync-push)
+      (dotimes (_ 3)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 2))))
+        (techo-sync-test-reply
+         (techo-sync-test-page-of
+          4 (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "related" techo-sync-test-id)
+          (techo-sync-test-link-item 2 techo-sync-test-a2 1 "link" "mentions" techo-sync-test-id)))
+        (techo-sync-test-reply (techo-sync-test-answer 410 '((code . "cursor_expired"))))
+        (techo-sync-push)
+        (should (equal (list techo-sync-test-wire (techo-sync-busy-p)) '(nil nil)))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-empty-page 4))))))
+
+(ert-deftest techo-sync-test-a-410-to-the-replay-s-first-page-holds-it ()
+  "A 410 to the replay's page asked from no `after' holds it till the next poll.
+No cursor of its own expired, so it does not begin again: the replay
+keeps its place, sends nothing, says the page was refused, and the poll
+asks that page again after the live one."
+  (techo-sync-test-session
+    (let ((techo-sync-replay-limit 2))
+      (techo-sync-test-replaying 4)
+      (techo-sync-push)
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 410 '((code . "cursor_expired"))))
+      (techo-sync-push)
+      (should (equal (list techo-sync-test-wire (techo-store-replay techo-sync--store)
+                           (and (techo-sync-test-logged "replay waits: a page of it was refused: 410")
+                                t)
+                           (techo-sync-test-logged "begins again"))
+                     '(nil (:after nil :end 4 :at 0) t nil)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 4))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-replay-url nil 2)))))))
+
+(ert-deftest techo-sync-test-a-link-answered-each-time-by-a-replaced-database-stalls ()
+  "A link's request answered each time under an old mark stalls at the budget.
+Each answer is set aside, the request still out, and goes again after
+the backoff: its copies are counted, so the fourth with no answer it
+can take stalls it, told (the second review)."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-synced techo-sync-test-m0 (list "00000000000000ff"))
+    (setq techo-sync-log nil)
+    (let ((answers 0))
+      (while (and techo-sync-test-wire (< answers 10))
+        (techo-sync-test-reply (techo-sync-test-marked "00000000000000ff"
+                                                       (techo-sync-test-link-answer 201)))
+        (cl-incf answers)
+        (techo-store-put-record techo-sync--store techo-sync-test-id
+                                (plist-put (techo-sync-test-record) :retry-at nil))
+        (techo-sync-push))
+      (should (equal (list answers (plist-get (techo-sync-test-edge) :stalled)
+                           (and (plist-get (techo-sync-test-edge) :out) t))
+                     (list techo-queue-attempt-budget t t)))
+      (should (techo-sync-test-logged "related link to .* got no answer after 4 requests")))))
+
+(ert-deftest techo-sync-test-an-edge-s-read-with-a-malformed-next-settles-nothing ()
+  "An edge's read answered 200 with a `next' neither text nor null is refused.
+It is no page to take: nothing is settled, the try counted, and the
+read goes again from its first page, as the feed's read refuses one."
+  (techo-sync-test-session
+    (techo-sync-test-read-due)
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (let ((ack (plist-get (techo-sync-test-edge) :ack)))
+      (techo-sync-test-reply (techo-sync-test-links-page 7 (list "related" techo-sync-test-a2 "P")))
+      (should (equal (list (techo-sync-test-urls) (plist-get (techo-sync-test-edge) :read-due)
+                           (plist-get (techo-sync-test-edge) :ack) (plist-get (techo-sync-test-edge) :sends))
+                     (list (list (techo-sync-test-links-url techo-sync-test-id nil "related")) t ack 2))))))
 
 (provide 'techo-sync-test)
 
