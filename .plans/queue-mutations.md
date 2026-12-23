@@ -10,10 +10,10 @@ traces, and the events a step raises on other nodes).
 Each breaks one guard or one value; none touches the table, which
 [machine-mutations.md](machine-mutations.md) mutates.
 
-390 mutants: 389 killed, 1 survived.
+421 mutants: 420 killed, 1 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-389 met only the tests the previous record names for them, and one of
+420 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 1 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -21,7 +21,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `queue-ert` 125 tests.
+Baseline: `queue-ert` 155 tests.
 
 ## Survivors
 
@@ -422,3 +422,34 @@ Baseline: `queue-ert` 125 tests.
 | `m3-recheck-frozen` | `techo-queue.el` | killed | queue-ert: `test-a-recheck-step-is-never-frozen` (its recorded tests, run alone) |
 | `m3b1-orphan-that-sent-dropped-not-watched` | `techo-queue.el` | killed | queue-ert: `test-an-orphaned-create-that-sent-is-watched-or-dropped`, `trace-test-outcomes`, `trace-test-states` (its recorded tests, run alone) |
 | `m3b1-save-in-watch-sent` | `techo-queue.el` | killed | queue-ert: `test-a-watched-create-keeps-a-save-and-refuses-a-command`, `trace-test-outcomes`, `trace-test-states` (its recorded tests, run alone) |
+| `m3d3-link-frozen-before-an-end-s-create-is-answered` | `techo-queue.el` | killed | queue-ert: `test-twin-a-link-waits-for-both-ends` (its recorded tests, run alone) |
+| `m3d3-an-end-with-no-record-waits` | `techo-queue.el` | killed | queue-ert: `test-twin-a-link-waits-for-both-ends` (its recorded tests, run alone) |
+| `m3d3-new-link-sent-to-a-trashed-base` | `techo-queue.el` | killed | queue-ert: `test-twin-a-new-link-to-a-trashed-base-is-held` (its recorded tests, run alone) |
+| `m3d3-opposite-request-frozen-while-one-is-out` | `techo-queue.el` | killed | queue-ert: `test-twin-a-held-edge-is-looked-up-then-sent-again`, `test-twin-the-opposite-request-waits-for-the-answer` (its recorded tests, run alone) |
+| `m3d3-held-edge-sent-with-its-ends-as-they-were` | `techo-queue.el` | killed | queue-ert: `test-twin-a-link-refused-wrong-state-is-held-until-an-end-changes`, `test-twin-a-link-to-a-trashed-end-is-held-or-present-whichever-is-judged-first` (its recorded tests, run alone) |
+| `m3d3-edge-sent-while-a-sync-is-due` | `techo-queue.el` | killed | queue-ert: `test-edge-nothing-is-frozen-while-a-sync-is-due` (its recorded tests, run alone) |
+| `m3d3-resend-takes-a-new-id` | `techo-queue.el` | killed | queue-ert: `test-edge-a-resend-carries-the-same-id`, `test-twin-a-held-edge-is-looked-up-then-sent-again` (its recorded tests, run alone) |
+| `m3d3-freeze-takes-an-id-sent-already` | `techo-queue.el` | killed | queue-ert: `test-edge-a-resend-carries-the-same-id` (its recorded tests, run alone) |
+| `m3d3-held-request-sent-before-its-lookup` | `techo-queue.el` | killed | queue-ert: `test-twin-a-held-edge-is-looked-up-then-sent-again` (its recorded tests, run alone) |
+| `m3d3-intent-for-a-member-that-did-not-change` | `techo-queue.el` | killed | queue-ert: `test-edge-intents-are-the-saves-difference`, `test-twin-a-head-adopted-from-another-client-gives-no-intents` (its recorded tests, run alone) |
+| `m3d3-self-link-intent-made` | `techo-queue.el` | killed | queue-ert: `test-twin-related-is-born-at-the-save-and-a-self-link-is-refused` (its recorded tests, run alone) |
+| `m3d3-link-404-taken-as-present` | `techo-queue.el` | killed | queue-ert: `test-twin-a-link-404-makes-the-edge-moot` (its recorded tests, run alone) |
+| `m3d3-answer-to-another-request-taken` | `techo-queue.el` | killed | queue-ert: `test-edge-an-answer-set-aside-changes-nothing` (its recorded tests, run alone) |
+| `m3d3-answer-set-aside-for-its-mark-taken` | `techo-queue.el` | killed | queue-ert: `test-edge-an-answer-set-aside-changes-nothing` (its recorded tests, run alone) |
+| `m3d3-lookup-found-sent-again` | `techo-queue.el` | killed | queue-ert: `test-twin-a-held-edge-is-looked-up-then-sent-again` (its recorded tests, run alone) |
+| `m3d3-moot-never-made` | `techo-queue.el` | killed | queue-ert: `test-twin-an-edge-to-a-lost-end-is-moot` (its recorded tests, run alone) |
+| `m3d3-late-copy-not-queued-again` | `techo-queue.el` | killed | queue-ert: `test-twin-a-late-copy-can-undo-a-later-request-and-its-id-is-recorded` (its recorded tests, run alone) |
+| `m3d3-peer-change-undone` | `techo-queue.el` | killed | queue-ert: `test-edge-a-peers-item-is-the-servers-word`, `test-twin-a-head-adopted-from-another-client-gives-no-intents` (its recorded tests, run alone) |
+| `m3d3-own-change-in-the-feed-taken-as-a-late-copy` | `techo-queue.el` | killed | queue-ert: `test-edge-our-own-change-in-the-feed-is-no-news` (its recorded tests, run alone) |
+| `m3d3-own-change-judged-by-the-ack` | `techo-queue.el` | killed | queue-ert: `test-edge-an-item-while-a-request-is-out-asks-for-a-read`, `test-edge-our-own-change-in-the-feed-is-no-news` (its recorded tests, run alone) |
+| `m3d3-unchanged-answer-not-recorded` | `techo-queue.el` | killed | queue-ert: `test-edge-an-item-while-a-request-is-out-asks-for-a-read`, `test-twin-a-late-copy-can-undo-a-later-request-and-its-id-is-recorded` (its recorded tests, run alone) |
+| `m3d3-applied-answer-leaves-the-hold` | `techo-queue.el` | killed | queue-ert: `test-edge-an-answer-ends-rule-5-s-hold` (its recorded tests, run alone) |
+| `m3d3-moot-answer-leaves-the-hold` | `techo-queue.el` | killed | queue-ert: `test-edge-an-answer-ends-rule-5-s-hold` (its recorded tests, run alone) |
+| `m3d3-held-answer-leaves-the-hold` | `techo-queue.el` | killed | queue-ert: `test-edge-an-answer-ends-rule-5-s-hold` (its recorded tests, run alone) |
+| `m3d3-lookup-found-always-present` | `techo-queue.el` | killed | queue-ert: `test-edge-a-lookup-found-of-an-unlink-is-absent` (its recorded tests, run alone) |
+| `m3d3-edge-of-another-type-taken` | `techo-queue.el` | killed | queue-ert: `test-edge-one-target-of-two-types-is-two-edges` (its recorded tests, run alone) |
+| `m3d3-moot-link-never-asked-again` | `techo-queue.el` | killed | queue-ert: `test-edge-a-moot-link-asked-for-again-goes`, `test-edge-an-answer-ends-rule-5-s-hold` (its recorded tests, run alone) |
+| `m3d3-moot-reopened-with-an-end-lost` | `techo-queue.el` | killed | queue-ert: `test-edge-an-edge-to-a-lost-end-stays-moot` (its recorded tests, run alone) |
+| `m3d3-item-while-out-asks-no-read` | `techo-queue.el` | killed | queue-ert: `test-edge-an-item-while-a-request-is-out-asks-for-a-read` (its recorded tests, run alone) |
+| `m3d3-sent-before-the-read` | `techo-queue.el` | killed | queue-ert: `test-edge-an-item-while-a-request-is-out-asks-for-a-read` (its recorded tests, run alone) |
+| `m3d3-landing-in-the-feed-not-taken` | `techo-queue.el` | killed | queue-ert: `test-edge-its-landing-in-the-feed-settles-it` (its recorded tests, run alone) |

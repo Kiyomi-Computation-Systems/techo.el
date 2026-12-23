@@ -6541,6 +6541,79 @@ from before or not.  Pure."
         (plist-put (copy-sequence value) :props (append props (list (cons 'closed time))))
       value)))
 
+;; Links the shell does not send yet (slice M3d3's guard; slice M3d4
+;; removes this guard and each use of it).  Since M3d3 the pure core
+;; reads TECHO_MENTIONS, TECHO_RELATED and TECHO_BLOCKS into a node's
+;; value (`techo-note--links'), where before it refused TECHO_RELATED or
+;; TECHO_BLOCKS listing a node, `outside-slice', and kept TECHO_MENTIONS
+;; as a property of the person's.  The shell sends no link before M3d4:
+;; taken as it is, a save listing one would make no link and say
+;; nothing.  So a node whose value lists one is refused, `outside-slice'
+;; naming its property, as the core refused it before, where the core
+;; did: at the seam, which every save, feed write, agreement, merge,
+;; resolve, undo and restore goes through (`techo-sync--node-project',
+;; `techo-sync--node-inject'); and where the shell asks the core
+;; directly: an ID held by a file (`techo-sync--file-holds-p'), a
+;; promotion's cut, of a Note or of a TODO whose own drawer lists one
+;; (`techo-sync--promote-cut'), a promotion's recovery
+;; (`techo-sync--promote-decide'), a heading's enrolment
+;; (`techo-sync--heading-enrol-text') and a new ID at forget
+;; (`techo-sync--node-new-id').  TECHO_MENTIONS listing a node is
+;; refused the same way, though before M3d3 it synced as local text:
+;; the contract owns it since M3d0, and its line is kept as written.
+;; An arrival needs none: it writes the server's value, which lists no
+;; link, and an injection writes no link property
+;; (`techo-note--without-links').
+
+(defconst techo-sync--link-guard
+  '((:related . "TECHO_RELATED") (:blocks . "TECHO_BLOCKS") (:mentions . "TECHO_MENTIONS"))
+  "The link sets the shell refuses till slice M3d4, each with its property.
+In the order the core named them before slice M3d3, TECHO_MENTIONS,
+new, last.  Slice M3d4 removes it.")
+
+(defun techo-sync--link-listed (value)
+  "Return the property of the first link set VALUE lists a node in, or nil.
+VALUE is a node's text projected; the sets as `techo-sync--link-guard'
+orders them.  Slice M3d4 removes it.  Pure."
+  (cdr (seq-find (lambda (link) (plist-get value (car link))) techo-sync--link-guard)))
+
+(defun techo-sync--links-refusal (projected)
+  "Return PROJECTED, a node's text projected, refused when it lists a link.
+\(:refused outside-slice :detail PROPERTY), PROPERTY the first link
+property listing a node (`techo-sync--link-listed'), as the core
+refused TECHO_RELATED and TECHO_BLOCKS before slice M3d3.  Any other
+PROJECTED, a refusal among them, is given back.  Slice M3d4 removes
+it.  Pure."
+  (let ((listed (techo-sync--link-listed (plist-get projected :value))))
+    (if listed (list :refused 'outside-slice :detail listed) projected)))
+
+(defun techo-sync--links-in-text-p (text)
+  "Return non-nil when TEXT may hold a link property that lists a node.
+A line of TECHO_MENTIONS, TECHO_RELATED or TECHO_BLOCKS, in any case,
+whose value is neither empty nor `[]': a text with none costs one
+search and projects no link.  Slice M3d4 removes it.  Pure."
+  (let ((case-fold-search t) (start 0) (found nil))
+    (while (and (not found)
+                (string-match
+                 "^[ \t]*:TECHO_\\(?:MENTIONS\\|RELATED\\|BLOCKS\\)\\+?:[ \t]*\\(.*?\\)[ \t]*$"
+                 text start))
+      (unless (member (match-string 1 text) '("" "[]")) (setq found t))
+      (setq start (match-end 0)))
+    found))
+
+(defun techo-sync--links-in-node (record text)
+  "Return RECORD's node in TEXT refused for a link it lists, or nil.
+As its projection is refused (`techo-sync--node-project'), with no
+projection made when TEXT holds no link line listing a node
+\(`techo-sync--links-in-text-p').  Nil too for a node refused for
+another rule, or not found, which the core refuses on its own.  Slice
+M3d4 removes it.  Pure."
+  (and (techo-sync--links-in-text-p text)
+       (let ((projected (techo-sync--node-project record text)))
+         (and (eq (plist-get projected :refused) 'outside-slice)
+              (rassoc (plist-get projected :detail) techo-sync--link-guard)
+              projected))))
+
 (defun techo-sync--node-project (record text &optional facts closed)
   "Return RECORD's node in TEXT, its file's text, as a value.
 \(:value VALUE), or (:refused RULE :detail DETAIL), as
@@ -6554,21 +6627,23 @@ too.  A body that is not Org is its one source block's, unescaped
 \(`techo-note-project', slice M3d1); with no type line in the text, it
 reads under the type RECORD's agreement holds (`techo-note-typed',
 slice M3d2), so a type line taken out sends no block's text as Org.
-Pure."
+A node that lists a link is refused, as before slice M3d3
+\(`techo-sync--links-refusal'; M3d4 lifts it).  Pure."
   (let ((projected
-         (pcase-exhaustive (techo-sync--node-shape record)
-           ('file (techo-note-project text))
-           ('heading
-            (let* ((facts (or facts (techo-sync--task-file-facts text)))
-                   (found (techo-sync--heading-of record (plist-get facts :nodes))))
-              (if (plist-get found :refused) found
-                (let* ((node (plist-get found :node))
-                       (projected (techo-note-heading-project text (plist-get node :start)
-                                                              (plist-get node :end)
-                                                              (plist-get facts :context))))
-                  (if (plist-get projected :refused) projected
-                    (list :value (techo-sync--with-closed (plist-get projected :value) text node
-                                                          closed))))))))))
+         (techo-sync--links-refusal
+          (pcase-exhaustive (techo-sync--node-shape record)
+            ('file (techo-note-project text))
+            ('heading
+             (let* ((facts (or facts (techo-sync--task-file-facts text)))
+                    (found (techo-sync--heading-of record (plist-get facts :nodes))))
+               (if (plist-get found :refused) found
+                 (let* ((node (plist-get found :node))
+                        (projected (techo-note-heading-project text (plist-get node :start)
+                                                               (plist-get node :end)
+                                                               (plist-get facts :context))))
+                   (if (plist-get projected :refused) projected
+                     (list :value (techo-sync--with-closed (plist-get projected :value) text node
+                                                           closed)))))))))))
     (if (plist-get projected :value)
         (list :value (techo-note-typed (plist-get projected :value)
                                        (plist-get (plist-get record :agreed) :content-type)))
@@ -6602,11 +6677,16 @@ is its subtree, found by its ID: VALUE goes into it alone
 the bytes it was made from, every other byte of TEXT kept
 \(`techo-sync--heading-splice', slice M3c5).  VALUE's body that is not
 Org goes in as one escaped source block (`techo-note-inject', slice
-M3d1).  Pure."
-  (pcase-exhaustive (techo-sync--node-shape record)
-    ('file (techo-note-inject text value parent-title))
-    ('heading (techo-sync--heading-splice
-               record text (techo-sync--heading-inject record text value parent-title)))))
+M3d1).  Nothing is written into a node that lists a link, which is
+refused as its projection is, as the core refused it before slice
+M3d3 (`techo-sync--links-in-node'; M3d4 lifts it).  Pure."
+  (let ((injected (pcase-exhaustive (techo-sync--node-shape record)
+                    ('file (techo-note-inject text value parent-title))
+                    ('heading (techo-sync--heading-splice
+                               record text
+                               (techo-sync--heading-inject record text value parent-title))))))
+    (or (and (not (plist-get injected :refused)) (techo-sync--links-in-node record text))
+        injected)))
 
 (defun techo-sync--heading-inject (record text value &optional parent-title)
   "Write VALUE into RECORD's heading in TEXT, a Task file's: its new subtree.
@@ -6832,8 +6912,18 @@ refusal.  Pure but for the ID."
 \(:text NEW :id ID), as `techo-note-heading-enrol-text' gives it, a new
 version 7 ID offered; or its refusal.  A heading whose drawer names a
 content type that is not Org is enrolled, and its save held as a new
-node's (`techo-sync--body-held', slice M3d2).  Pure but for the ID."
-  (techo-note-heading-enrol-text text start (techo-sync--new-uuid)))
+node's (`techo-sync--body-held', slice M3d2).  One whose drawer lists a
+link is refused as its projection is, as before slice M3d3
+\(`techo-sync--links-refusal'; M3d4 lifts it).  Pure but for the ID."
+  (let* ((enrolled (techo-note-heading-enrol-text text start (techo-sync--new-uuid)))
+         (new (plist-get enrolled :text))
+         (node (and new (techo-sync--links-in-text-p new)
+                    (seq-find (lambda (node) (= (plist-get node :start) start))
+                              (techo-note-file-nodes new))))
+         (listed (and node (techo-sync--link-listed
+                            (plist-get (techo-note-heading-project new start (plist-get node :end))
+                                       :value)))))
+    (if listed (list :refused 'outside-slice :detail listed) enrolled)))
 
 (defun techo-sync--forget-heading-text (record text)
   "Return TEXT, RECORD's Task file's, with RECORD's heading no longer managed.
@@ -6868,13 +6958,19 @@ A file node's drawer takes it (`techo-note-new-id', slice M3b1); a
 heading's ID line, found by RECORD's ID, its subtree and every other
 byte kept (`techo-note-heading-new-id'): a Task's create can meet the
 review `identity' too, its 412 not stopped (slice M3c4's review).
-Whatever its content type (slice M3d2).  Pure."
-  (pcase-exhaustive (techo-sync--node-shape record)
-    ('file (techo-note-new-id text id))
-    ('heading
-     (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
-       (if (plist-get found :refused) found
-         (techo-note-heading-new-id text (plist-get (plist-get found :node) :start) id))))))
+Whatever its content type (slice M3d2).  A node that lists a link is
+`unrepresentable', as before slice M3d3 (`techo-sync--links-in-node';
+M3d4 lifts it).  Pure."
+  (let ((new (pcase-exhaustive (techo-sync--node-shape record)
+               ('file (techo-note-new-id text id))
+               ('heading
+                (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
+                  (if (plist-get found :refused) found
+                    (techo-note-heading-new-id text (plist-get (plist-get found :node) :start)
+                                               id)))))))
+    (if (and (plist-get new :text) (techo-sync--links-in-node record text))
+        (list :refused 'unrepresentable :detail :changed)
+      new)))
 
 (defun techo-sync--local-text-p (text)
   "Return non-nil when there is local-only text in TEXT, a file node's.
@@ -6908,13 +7004,17 @@ refused first, so it signals.  Writes the disk."
 TASKS non-nil: FILE is a Task file, which holds it when a managed
 heading of it has the ID (`techo-note-file-nodes'), once or more.  Else
 a file node's file, which holds it when its projection's ID is ID,
-whatever its content type (slice M3d2).  Reads the disk."
+whatever its content type (slice M3d2); a file that lists a link holds
+none, as before slice M3d3 (`techo-sync--links-refusal'; M3d4 lifts
+it).  Reads the disk."
   (let ((text (or (plist-get (techo-note-read file) :text) "")))
     (if tasks
         (and (seq-find (lambda (node) (equal (plist-get node :id) id))
                        (techo-sync--file-nodes text))
              t)
-      (equal (plist-get (plist-get (techo-note-project text) :value) :id) id))))
+      (equal (plist-get (plist-get (techo-sync--links-refusal (techo-note-project text)) :value)
+                        :id)
+             id))))
 
 (defun techo-sync--promote-cut (note start capture task-id)
   "Cut the TODO at START of NOTE, a Note's text, for CAPTURE, a Task file's.
@@ -6925,11 +7025,18 @@ whose own drawer names a content type that is not Org is refused
 `content-type-changed', as a new node of that type's save is
 \(`techo-note-save-refusal'): Emacs makes no such node, and neither
 file is written.  A TODO in a body that is not Org is in no heading:
-the core refuses it (slice M3d2).  Pure."
+the core refuses it (slice M3d2).  As before slice M3d3, a Note that
+lists a link is `not-a-note', and a TODO whose own drawer lists one is
+refused as its projection is (`techo-sync--links-refusal'; M3d4 lifts
+it).  Pure."
   (let ((cut (techo-note-promote-cut note start (or capture "") task-id)))
-    (or (and (not (plist-get cut :refused))
-             (techo-note-save-refusal nil (plist-get cut :value)))
-        cut)))
+    (cond ((plist-get cut :refused) cut)
+          ((and (techo-sync--links-in-text-p note)
+                (techo-sync--link-listed (plist-get (techo-note-project note) :value)))
+           (list :refused 'not-a-note :detail 'outside-slice))
+          ((techo-sync--link-listed (plist-get cut :value))
+           (techo-sync--links-refusal (list :value (plist-get cut :value))))
+          (t (or (techo-note-save-refusal nil (plist-get cut :value)) cut)))))
 
 (defun techo-sync--promote-intent (cut capture)
   "Return the intent of the promotion CUT into CAPTURE, its Task file's truename.
@@ -6940,8 +7047,18 @@ As `techo-note-promote-intent' makes it.  Pure."
   "Return what the promotion INTENT does next, NOTE and CAPTURE its files' texts.
 Each nil for a file that is missing.  As `techo-note-promote-recover'
 decides it (slice M3c8a): `write-target', `write-source',
-`finalise', `retire' or `review'.  Pure."
-  (techo-note-promote-recover intent note capture))
+`finalise', `retire' or `review'.  A NOTE neither as it was before
+the cut nor after it that lists a link reads as no Note of INTENT's,
+as before slice M3d3: `source-diverged', unless a review of the
+Task's comes first (`techo-sync--link-listed'; M3d4 lifts it).  Pure."
+  (let ((decided (techo-note-promote-recover intent note capture)))
+    (if (and note (techo-sync--links-in-text-p note)
+             (not (member (techo-note-node-hash note 0 (length note))
+                          (list (plist-get intent :before) (plist-get intent :after))))
+             (techo-sync--link-listed (plist-get (techo-note-project note) :value))
+             (not (memq (plist-get decided :reason) '(target-twice target-differs target-unmarked))))
+        (list :step 'review :reason 'source-diverged :detail nil)
+      decided)))
 
 (defun techo-sync--promote-found (intent note capture)
   "Return where the promotion INTENT's text stands in NOTE and CAPTURE, exactly.

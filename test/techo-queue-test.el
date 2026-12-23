@@ -2076,6 +2076,625 @@ trash.  A create at the top level waits on nothing."
                                   t))
                        (list machine state t)))))))
 
+;;;; Edges (slice M3d3): the twins of the model's named link specs
+
+;; Each twin is named for the model's spec in
+;; `.plans/check-operations-specs.py' it follows, `test_' left out.  The
+;; three the model builds on a body's `id:' links, which are superseded
+;; (operations.md G), take their intents from a link property here.
+
+(defun techo-queue-test-edge (&rest fields)
+  "Return the edge A related B, with FIELDS, a plist, and the rest new."
+  (let ((edge (techo-queue-edge "A" 'related "B")))
+    (while fields
+      (setq edge (plist-put edge (pop fields) (pop fields))))
+    edge))
+
+(defun techo-queue-test-ends (&rest records)
+  "Return an edge's context: RECORDS, the nodes held here; the sync at rest on m0."
+  (list :records records :sync '(:synced "m0" :left nil :suspect nil)))
+
+(defun techo-queue-test-end (id &rest fields)
+  "Return node ID's record held here, with FIELDS: known, active, at revision 3."
+  (apply #'techo-queue-test-record :id id fields))
+
+(defconst techo-queue-test-a-b
+  (techo-queue-test-ends (techo-queue-test-end "A") (techo-queue-test-end "B"))
+  "The context of A and B, both held here and known, active at revision 3.")
+
+(defun techo-queue-test-edge-sent (edge rid &optional context)
+  "Return EDGE with its request frozen as RID, CONTEXT as `techo-queue-test-a-b'."
+  (techo-queue-edge-freeze edge (append (list :rid-new rid) (or context techo-queue-test-a-b))))
+
+(defun techo-queue-test-edge-answer (rid status &rest fields)
+  "Return a decoded answer to the edge request RID, STATUS, with FIELDS, a plist."
+  (append (list :rid rid :status status) fields))
+
+(defun techo-queue-test-edge-fields (edge)
+  "Return EDGE's wish, ack, request out, phase and IDs, in that order."
+  (mapcar (lambda (key) (plist-get edge key)) '(:want :ack :out :phase :rids)))
+
+(ert-deftest techo-queue-test-twin-a-link-waits-for-both-ends ()
+  "The twin of Dependencies.test_a_link_waits_for_both_ends.
+A's save lists B in TECHO_MENTIONS (the model's body link, superseded),
+B made here and its create not answered: the intent waits on B, and on
+A while A's is not; once B's is answered, the link goes.  An end with
+no record here is taken as made (A6): it waits on nothing."
+  (let* ((edges (techo-queue-edge-born nil "A" nil '(:mentions ("B")) techo-queue-test-a-b))
+         (edge (car edges))
+         (a (techo-queue-test-end "A"))
+         (b (techo-queue-test-end "B" :base nil :freezes 0
+                                  :queue (list (techo-queue-test-step 'create)))))
+    (should (equal (mapcar (lambda (e) (list (plist-get e :type) (plist-get e :target)
+                                             (plist-get e :want)))
+                           edges)
+                   '((mentions "B" present))))
+    (should (equal (techo-queue-edge-condition edge (techo-queue-test-ends a b)) "B"))
+    (should-not (techo-queue-edge-next edge (techo-queue-test-ends a b)))
+    (should (equal (techo-queue-edge-end edge (techo-queue-test-ends a b)) '(waiting "B")))
+    (should (equal (techo-queue-edge-condition
+                    edge (techo-queue-test-ends (techo-queue-test-end "A" :base nil) b))
+                   "A"))
+    (let ((b (techo-queue-test-end "B" :base (techo-queue-test-node :revision 1))))
+      (should (eq (techo-queue-edge-next edge (techo-queue-test-ends a b)) 'link))
+      (should (eq (techo-queue-edge-end edge (techo-queue-test-ends a b)) 'due)))
+    (should (eq (techo-queue-edge-next edge (techo-queue-test-ends a)) 'link))))
+
+(ert-deftest techo-queue-test-twin-a-link-to-a-trashed-end-is-held-or-present-whichever-is-judged-first ()
+  "The twin of the model's spec of this name, in its class Silent.
+The link is there and B is in the trash on the server, not here: the
+link goes; this build keeps it, 200, present; a server that judges the
+trash first refuses it, 409 `wrong_state', held.  Either is an end,
+and nothing is sent again on its own."
+  (let ((sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+    (should (equal (plist-get sent :out) '(:op link :rid "N1")))
+    (let ((present (techo-queue-edge-answered sent (techo-queue-test-edge-answer "N1" 200)
+                                              techo-queue-test-a-b))
+          (held (techo-queue-edge-answered sent (techo-queue-test-edge-answer "N1" 409
+                                                                              :code "wrong_state")
+                                           techo-queue-test-a-b)))
+      (should (equal (list (techo-queue-test-edge-fields present)
+                           (techo-queue-test-edge-fields held))
+                     '((present present nil idle ("N1")) (present nil nil held ("N1")))))
+      (should (equal (list (techo-queue-edge-next present techo-queue-test-a-b)
+                           (techo-queue-edge-next held techo-queue-test-a-b)
+                           (techo-queue-edge-end present techo-queue-test-a-b)
+                           (techo-queue-edge-end held techo-queue-test-a-b))
+                     '(nil nil done held))))))
+
+(ert-deftest techo-queue-test-twin-a-link-replay-revision-is-not-read ()
+  "The twin of Silent.test_a_link_replay_revision_is_not_read.
+A link's replay names some revision; only that it was replayed is read."
+  (let ((sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+    (dolist (revision '(1 999))
+      (should (equal (list revision
+                           (plist-get (techo-queue-edge-answered
+                                       sent (techo-queue-test-edge-answer "N1" 200 :replayed t
+                                                                          :revision revision)
+                                       techo-queue-test-a-b)
+                                      :ack))
+                     (list revision 'present))))))
+
+(ert-deftest techo-queue-test-twin-mentions-are-born-from-our-create ()
+  "The twin of Links.test_mentions_are_born_from_our_create.
+The model's mentions are born from a create's body; here at enrolment,
+from the link property, every member new: each is a link to make, and
+its 201 makes it present."
+  (let* ((edges (techo-queue-edge-born nil "A" nil '(:mentions ("B") :blocks ("C"))
+                                       techo-queue-test-a-b))
+         (edge (car edges)))
+    (should (equal (mapcar (lambda (e) (list (plist-get e :type) (plist-get e :target)
+                                             (plist-get e :want)))
+                           edges)
+                   '((mentions "B" present) (blocks "C" present))))
+    (let ((sent (techo-queue-test-edge-sent edge "N1")))
+      (should (equal (plist-get sent :out) '(:op link :rid "N1")))
+      (should (equal (techo-queue-test-edge-fields
+                      (techo-queue-edge-answered sent (techo-queue-test-edge-answer "N1" 201)
+                                                 techo-queue-test-a-b))
+                     '(present present nil idle ("N1")))))))
+
+(ert-deftest techo-queue-test-twin-a-replace-that-drops-a-link-queues-the-unlink ()
+  "The twin of Links.test_a_replace_that_drops_a_link_queues_the_unlink.
+A save that takes a member out of a link property, here the whole line,
+asks for the unlink, and its 204 makes the edge absent.  A link change
+is no content: the replace is the shell's, which sends none for it."
+  (let* ((made (techo-queue-test-edge :type 'mentions :want 'present :ack 'present :rids '("N1")))
+         (edges (techo-queue-edge-born (list made) "A" '(:mentions ("B")) nil techo-queue-test-a-b))
+         (edge (car edges)))
+    (should (equal (list (length edges) (plist-get edge :want)) '(1 absent)))
+    (should (eq (techo-queue-edge-next edge techo-queue-test-a-b) 'unlink))
+    (should (equal (techo-queue-test-edge-fields
+                    (techo-queue-edge-answered (techo-queue-test-edge-sent edge "N2")
+                                               (techo-queue-test-edge-answer "N2" 204)
+                                               techo-queue-test-a-b))
+                   '(absent absent nil idle ("N1" "N2"))))))
+
+(ert-deftest techo-queue-test-twin-a-head-adopted-from-another-client-gives-no-intents ()
+  "The twin of Links.test_a_head_adopted_from_another_client_gives_no_intents.
+Intents come from a save's difference from the last save whose steps
+were taken (A5), never from what the server holds.  Here the two
+differ: A made the link to B, and a peer took it out (the feed's
+item); A's next save still lists B, unchanged, so it asks for nothing,
+and nothing undoes the peer's removal (D4)."
+  (let* ((made (techo-queue-test-edge :want 'present :ack 'present :rids '("N1")))
+         (removed (techo-queue-edge-item made '(:op unlink :rid nil) 'absent))
+         (saved (techo-queue-edge-born (list removed) "A" '(:related ("B")) '(:related ("B"))
+                                       techo-queue-test-a-b)))
+    (should (equal (techo-queue-test-edge-fields removed) '(nil absent nil idle ("N1"))))
+    (should (equal saved (list removed)))
+    (should-not (techo-queue-edge-next (car saved) techo-queue-test-a-b))
+    (should (eq (techo-queue-edge-end (car saved) techo-queue-test-a-b) 'done))))
+
+(ert-deftest techo-queue-test-twin-a-link-already-there-is-present-and-an-unlink-404-is-absent ()
+  "The twin of the model's spec of this name, in its class Links.
+A link's 200, the link there already, is present; a peer took it out,
+so the unlink the person then asks for, under a new ID, answers 404:
+absent."
+  (let* ((present (techo-queue-edge-answered
+                   (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")
+                   (techo-queue-test-edge-answer "N1" 200) techo-queue-test-a-b))
+         (wish (car (techo-queue-edge-born (list present) "A" '(:related ("B")) nil techo-queue-test-a-b)))
+         (sent (techo-queue-test-edge-sent wish "N2")))
+    (should (eq (plist-get present :ack) 'present))
+    (should (equal (plist-get sent :out) '(:op unlink :rid "N2")))
+    (should (equal (techo-queue-test-edge-fields
+                    (techo-queue-edge-answered sent (techo-queue-test-edge-answer "N2" 404)
+                                               techo-queue-test-a-b))
+                   '(absent absent nil idle ("N1" "N2"))))))
+
+(ert-deftest techo-queue-test-twin-a-link-refused-wrong-state-is-held-until-an-end-changes ()
+  "The twin of Links.test_a_link_refused_wrong_state_is_held_until_an_end_changes.
+A peer trashed B: the link's 409 `wrong_state' holds it, and it is not
+sent while its ends are as they were here; once B's revision moves
+here, it goes again."
+  (let ((held (techo-queue-edge-answered
+               (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")
+               (techo-queue-test-edge-answer "N1" 409 :code "wrong_state") techo-queue-test-a-b)))
+    (should (equal (list (plist-get held :phase) (plist-get held :seen))
+                   '(held (("active" 3) ("active" 3)))))
+    (should-not (techo-queue-edge-next held techo-queue-test-a-b))
+    (should (eq (techo-queue-edge-next
+                 held (techo-queue-test-ends (techo-queue-test-end "A")
+                                             (techo-queue-test-end "B" :base (techo-queue-test-node
+                                                                              :revision 4))))
+                'link))))
+
+(ert-deftest techo-queue-test-twin-a-new-link-to-a-trashed-base-is-held ()
+  "The twin of Links.test_a_new_link_to_a_trashed_base_is_held.
+B in the trash in its base here: a new link to it is held, not sent;
+from A in the trash, too.  An unlink of an edge to it goes: a link
+made before can be removed."
+  (let ((trashed (techo-queue-test-end "B" :base (techo-queue-test-node :state "trashed"))))
+    (dolist (context (list (techo-queue-test-ends (techo-queue-test-end "A") trashed)
+                           (techo-queue-test-ends
+                            (techo-queue-test-end "A" :base (techo-queue-test-node :state "trashed"))
+                            (techo-queue-test-end "B"))))
+      (should (equal (list (techo-queue-edge-condition (techo-queue-test-edge :want 'present) context)
+                           (techo-queue-edge-next (techo-queue-test-edge :want 'present) context)
+                           (techo-queue-edge-end (techo-queue-test-edge :want 'present) context)
+                           (techo-queue-edge-next (techo-queue-test-edge :want 'absent :ack 'present)
+                                                  context))
+                     '(held nil held unlink))))))
+
+(ert-deftest techo-queue-test-twin-an-edge-to-a-lost-end-is-moot ()
+  "The twin of Links.test_an_edge_to_a_lost_end_is_moot.
+B's create cancelled and watched, or B dead or purged here: an edge to
+it is moot, never waiting for ever, and sends nothing.  An end with no
+record here is never lost (A6), and a request out is answered first."
+  (dolist (state '(watch dead purged))
+    (let ((context (techo-queue-test-ends (techo-queue-test-end "A")
+                                          (techo-queue-test-end "B" :state state
+                                                                :base (and (not (eq state 'watch))
+                                                                           (techo-queue-test-node))))))
+      (let ((moot (techo-queue-edge-moot (techo-queue-test-edge :want 'present) context)))
+        (should (equal (list state (plist-get moot :phase) (techo-queue-edge-next moot context)
+                             (techo-queue-edge-end moot context))
+                       (list state 'moot nil 'moot))))
+      (should (equal (techo-queue-edge-moot (techo-queue-test-edge :want 'present
+                                                                   :out '(:op link :rid "N1"))
+                                            context)
+                     (techo-queue-test-edge :want 'present :out '(:op link :rid "N1"))))))
+  (should (eq (plist-get (techo-queue-edge-moot (techo-queue-test-edge :want 'present)
+                                                (techo-queue-test-ends (techo-queue-test-end "A")))
+                         :phase)
+              'idle)))
+
+(ert-deftest techo-queue-test-twin-a-link-404-makes-the-edge-moot ()
+  "The twin of Links.test_a_link_404_makes_the_edge_moot.
+A peer purged B: the link's 404 says an end is gone, and the edge is
+moot, not present; nothing goes again."
+  (let ((moot (techo-queue-edge-answered
+               (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")
+               (techo-queue-test-edge-answer "N1" 404 :code "not_found") techo-queue-test-a-b)))
+    (should (equal (techo-queue-test-edge-fields moot) '(present nil nil moot ("N1"))))
+    (should-not (techo-queue-edge-next moot techo-queue-test-a-b))))
+
+(ert-deftest techo-queue-test-twin-the-opposite-request-waits-for-the-answer ()
+  "The twin of Links.test_the_opposite_request_waits_for_the_answer.
+The link is out when the person takes B out of the line: the unlink
+is not frozen till the link's answer, then goes under a new ID."
+  (let* ((sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1"))
+         (wish (car (techo-queue-edge-born (list sent) "A" '(:related ("B")) nil techo-queue-test-a-b))))
+    (should (equal (list (plist-get wish :want) (plist-get wish :out))
+                   '(absent (:op link :rid "N1"))))
+    (should-not (techo-queue-edge-next wish techo-queue-test-a-b))
+    (should-error (techo-queue-test-edge-sent wish "N2") :type 'techo-queue-no-rule)
+    (let ((answered (techo-queue-edge-answered wish (techo-queue-test-edge-answer "N1" 201)
+                                               techo-queue-test-a-b)))
+      (should (eq (techo-queue-edge-next answered techo-queue-test-a-b) 'unlink))
+      (should (equal (techo-queue-test-edge-fields (techo-queue-test-edge-sent answered "N2"))
+                     '(absent present (:op unlink :rid "N2") idle ("N1" "N2")))))))
+
+(ert-deftest techo-queue-test-twin-a-late-copy-can-undo-a-later-request-and-its-id-is-recorded ()
+  "The twin of the model's spec of this name, in its class Links.
+A copy of the link N1 still on its way lands after the unlink N2 took
+the edge out: the record keeps both IDs, so the feed's item for N1
+is told for ours, a late copy, and the unlink the person wished for is
+queued again (the guide, \"What you may rely on\", 4)."
+  (let* ((present (techo-queue-edge-answered
+                   (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")
+                   (techo-queue-test-edge-answer "N1" 200) techo-queue-test-a-b))
+         (wish (car (techo-queue-edge-born (list present) "A" '(:related ("B")) nil techo-queue-test-a-b)))
+         (absent (techo-queue-edge-answered (techo-queue-test-edge-sent wish "N2")
+                                            (techo-queue-test-edge-answer "N2" 204)
+                                            techo-queue-test-a-b))
+         (late (techo-queue-edge-item absent '(:op link :rid "N1") 'present)))
+    (should (equal (techo-queue-test-edge-fields absent) '(absent absent nil idle ("N1" "N2"))))
+    (should (equal (techo-queue-test-edge-fields late) '(absent present nil idle ("N1" "N2"))))
+    (should (eq (techo-queue-edge-next late techo-queue-test-a-b) 'unlink))
+    (should (equal (plist-get (techo-queue-test-edge-sent late "N3") :rids) '("N1" "N2" "N3")))
+    ;; Its item read in a page that holds the unlink's too finds the edge as wished.
+    (should-not (techo-queue-edge-next (techo-queue-edge-item absent '(:op link :rid "N1") 'absent)
+                                       techo-queue-test-a-b))))
+
+(ert-deftest techo-queue-test-twin-related-is-born-at-the-save-and-a-self-link-is-refused ()
+  "The twin of Links.test_related_is_born_at_the_save_and_a_self_link_is_refused.
+A related intent is born at the save; one naming the node itself asks
+for nothing (the projection refuses it first, `links-invalid')."
+  (should (equal (techo-queue-edge-born nil "A" nil '(:related ("A")) techo-queue-test-a-b) nil))
+  (should (equal (techo-queue-edge-intents "A" '(:blocks ("A")) nil) nil))
+  (should (equal (mapcar (lambda (e) (plist-get e :target))
+                         (techo-queue-edge-born nil "A" nil '(:related ("A" "B")) techo-queue-test-a-b))
+                 '("B"))))
+
+(ert-deftest techo-queue-test-twin-a-write-carries-its-base-mark-and-a-link-the-mark-of-the-last-sync ()
+  "The twin of the model's spec of this name, in its class RestoreMark.
+A link names no revision: each copy carries the mark of the last sync,
+as it is when the copy goes (rule 2)."
+  (let ((sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+    (should (equal (techo-queue-edge-request sent techo-queue-test-a-b)
+                   '(:op link :source "A" :type related :target "B" :rid "N1" :mark "m0")))
+    (should (equal (plist-get (techo-queue-edge-request
+                               sent (list :sync '(:synced "m1" :left ("m0") :suspect nil)))
+                              :mark)
+                   "m1"))))
+
+(ert-deftest techo-queue-test-twin-a-held-edge-is-looked-up-then-sent-again ()
+  "The twin of RestoreMark.test_a_held_edge_is_looked_up_then_sent_again.
+A restore while the link N1 is out: rule 5 holds it back, unsent,
+till its lookup settles it.  `unknown_request': it goes again as it
+is, its own ID and the new mark.  Found: it landed, present."
+  (let* ((synced (list :sync '(:synced "m1" :left ("m0") :suspect nil) :rid-new "N9"))
+         (kept (techo-queue-edge-restore-learned
+                (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1"))))
+    (should (equal (list (plist-get kept :kept) (plist-get kept :out)) '(t (:op link :rid "N1"))))
+    (should-not (techo-queue-edge-request kept synced))
+    (should-not (techo-queue-edge-next kept synced))
+    (let ((again (techo-queue-edge-looked kept (append '(:found (("N1"))) synced))))
+      (should (equal (techo-queue-edge-request again synced)
+                     '(:op link :source "A" :type related :target "B" :rid "N1" :mark "m1")))
+      (should (equal (plist-get again :rids) '("N1"))))
+    (should (equal (techo-queue-test-edge-fields
+                    (techo-queue-edge-looked kept (append '(:found (("N1" 3))) synced)))
+                   '(present present nil idle ("N1"))))
+    (should-error (techo-queue-edge-looked kept synced) :type 'techo-queue-not-given)))
+
+;;;; Edges (slice M3d3): the rules no named spec reaches
+
+(ert-deftest techo-queue-test-edge-a-resend-carries-the-same-id ()
+  "Every copy of an edge's request carries the ID it was frozen with.
+After a timeout, a crash or anything else, the request sent again is
+the frozen one, whatever new ID the context holds; an ID sent for the
+edge is never frozen again."
+  (let ((sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+    (dolist (rid '("N2" nil))
+      (should (equal (list rid (plist-get (techo-queue-edge-request
+                                           sent (append (list :rid-new rid) techo-queue-test-a-b))
+                                          :rid)
+                           (plist-get sent :rids))
+                     (list rid "N1" '("N1")))))
+    (should-error (techo-queue-test-edge-sent
+                   (techo-queue-test-edge :want 'absent :ack 'present :rids '("N1")) "N1")
+                  :type 'techo-queue-no-rule)))
+
+(ert-deftest techo-queue-test-edge-intents-are-the-saves-difference ()
+  "A save asks for an edge only for each member added or taken out.
+By type, then target; a member that did not change asks for nothing,
+and its record, whatever it holds, is left as it is, here one whose
+wish a peer's item dropped.  A property line taken out takes out every
+member it listed."
+  (should (equal (techo-queue-edge-intents
+                  "A" '(:related ("B" "C") :blocks ("E")) '(:mentions ("D") :related ("C" "D")))
+                 '((mentions "D" present) (related "D" present) (related "B" absent)
+                   (blocks "E" absent))))
+  (let* ((dropped (techo-queue-test-edge :target "C" :want nil :ack 'absent :rids '("N1")))
+         (edges (techo-queue-edge-born (list dropped) "A" '(:related ("C")) '(:related ("C" "D"))
+                                       techo-queue-test-a-b)))
+    (should (equal (car edges) dropped))
+    (should (equal (mapcar (lambda (e) (list (plist-get e :target) (plist-get e :want))) edges)
+                   '(("C" nil) ("D" present))))))
+
+(ert-deftest techo-queue-test-edge-a-peers-item-is-the-servers-word ()
+  "A peer's item tells what the server holds, and the wish is the person's.
+A wish the server held, nothing out, that a peer undid is dropped, and
+nothing undoes the peer's change (D4).  A wish not met yet stands: a
+peer's link to an edge waiting makes it present, and sends nothing; a
+peer's unlink of it leaves the link to make."
+  (let ((undone (techo-queue-edge-item (techo-queue-test-edge :want 'absent :ack 'absent)
+                                       '(:op link :rid "P7") 'present)))
+    (should (equal (techo-queue-test-edge-fields undone) '(nil present nil idle nil)))
+    (should-not (techo-queue-edge-next undone techo-queue-test-a-b)))
+  (let ((made (techo-queue-edge-item (techo-queue-test-edge :want 'present)
+                                     '(:op link :rid nil) 'present))
+        (taken (techo-queue-edge-item (techo-queue-test-edge :want 'present)
+                                      '(:op unlink :rid nil) 'absent)))
+    (should (equal (list (techo-queue-test-edge-fields made)
+                         (techo-queue-edge-next made techo-queue-test-a-b))
+                   '((present present nil idle nil) nil)))
+    (should (equal (list (techo-queue-test-edge-fields taken)
+                         (techo-queue-edge-next taken techo-queue-test-a-b))
+                   '((present absent nil idle nil) link))))
+  (let ((out (techo-queue-test-edge-sent (techo-queue-test-edge :want 'absent :ack 'present) "N1")))
+    (should (equal (techo-queue-test-edge-fields (techo-queue-edge-item out '(:op link :rid nil)
+                                                                        'present))
+                   '(absent present (:op unlink :rid "N1") idle ("N1"))))))
+
+(ert-deftest techo-queue-test-edge-its-landing-in-the-feed-settles-it ()
+  "An item carrying the frozen request's ID is its landing, and settles it.
+The edge is as the request made it.
+Rule 5's hold ends with it.  An item of that ID for the other op is no
+rule's."
+  (let ((sent (techo-queue-edge-restore-learned
+               (techo-queue-test-edge-sent (techo-queue-test-edge :want 'absent :ack 'present) "N1"))))
+    (should (equal (techo-queue-edge-item sent '(:op unlink :rid "N1") 'absent)
+                   (techo-queue-test-edge :want 'absent :ack 'absent :rids '("N1"))))
+    (should-error (techo-queue-edge-item sent '(:op link :rid "N1") 'present)
+                  :type 'techo-queue-no-rule)))
+
+(ert-deftest techo-queue-test-edge-an-answer-set-aside-changes-nothing ()
+  "An answer set aside, to another request, or a 412 `restored', changes nothing.
+An answer no rule names stops: 409 `request_id_reused', a 400."
+  (let ((sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+    (dolist (case (list (list (techo-queue-test-edge-answer "N0" 201) techo-queue-test-a-b)
+                        (list (techo-queue-test-edge-answer "N1" 201)
+                              (append '(:mark-facts (mark-old)) techo-queue-test-a-b))
+                        (list (techo-queue-test-edge-answer "N1" 412 :code "restored")
+                              techo-queue-test-a-b)))
+      (should (equal (list case (apply #'techo-queue-edge-answered sent case))
+                     (list case sent))))
+    (should-not (equal (techo-queue-edge-answered sent (techo-queue-test-edge-answer "N1" 201)
+                                                  techo-queue-test-a-b)
+                       sent))
+    (dolist (answer (list (techo-queue-test-edge-answer "N1" 409 :code "request_id_reused")
+                          (techo-queue-test-edge-answer "N1" 400 :code "invalid_request")))
+      (should-error (techo-queue-edge-answered sent answer techo-queue-test-a-b)
+                    :type 'techo-queue-no-rule))))
+
+(ert-deftest techo-queue-test-edge-nothing-is-frozen-while-a-sync-is-due ()
+  "While a sync is due an edge freezes nothing and sends nothing (round 4)."
+  (let ((syncing (list :records (plist-get techo-queue-test-a-b :records)
+                       :sync '(:synced "m0" :left nil :suspect "m1")))
+        (sent (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+    (should (eq (techo-queue-edge-next (techo-queue-test-edge :want 'present) techo-queue-test-a-b)
+                'link))
+    (should-not (techo-queue-edge-next (techo-queue-test-edge :want 'present) syncing))
+    (should-not (techo-queue-edge-request sent syncing))))
+
+;;;; Edges (slice M3d3's review, round 1)
+
+(defun techo-queue-test-edge-page (edge items state)
+  "Return EDGE once each of ITEMS, (OP RID), of one page is taken, in order.
+STATE is the edge as the page leaves it."
+  (seq-reduce (lambda (edge item)
+                (techo-queue-edge-item edge (list :op (car item) :rid (cadr item)) state))
+              items edge))
+
+(defun techo-queue-test-edge-answered (edge rid status &rest fields)
+  "Return EDGE frozen as RID and answered STATUS, FIELDS more of the answer."
+  (techo-queue-edge-answered (techo-queue-test-edge-sent edge rid)
+                             (apply #'techo-queue-test-edge-answer rid status fields)
+                             techo-queue-test-a-b))
+
+(ert-deftest techo-queue-test-edge-our-own-change-in-the-feed-is-no-news ()
+  "Our request's own item, its answer taken first as usual, changes nothing.
+Its change is the one the answer told.  So a peer's undo after it in
+the same page is seen, and the wish it undid is dropped, not sent
+again (D4): a link N1 answered 201, then a page [N1, a peer's unlink];
+an unlink N2 answered 204, then [N2, a peer's link].  Judged by the
+IDs answered with no change, not by what the ack holds: a link N1
+then an unlink N2, both made, then [N1, N2, a peer's link], the ack
+of the earlier item no longer its op's."
+  (let* ((made (techo-queue-test-edge-answered (techo-queue-test-edge :want 'present) "N1" 201))
+         (page (techo-queue-test-edge-page made '((link "N1") (unlink nil)) 'absent)))
+    (should (equal (techo-queue-edge-item made '(:op link :rid "N1") 'absent) made))
+    (should (equal (list (techo-queue-test-edge-fields page)
+                         (techo-queue-edge-next page techo-queue-test-a-b))
+                   '((nil absent nil idle ("N1")) nil))))
+  (let* ((taken (techo-queue-test-edge-answered
+                 (techo-queue-test-edge :want 'absent :ack 'present :rids '("N1")) "N2" 204))
+         (page (techo-queue-test-edge-page taken '((unlink "N2") (link nil)) 'present)))
+    (should (equal (list (techo-queue-test-edge-fields page)
+                         (techo-queue-edge-next page techo-queue-test-a-b))
+                   '((nil present nil idle ("N1" "N2")) nil))))
+  (let* ((made (techo-queue-test-edge-answered (techo-queue-test-edge :want 'present) "N1" 201))
+         (wish (car (techo-queue-edge-born (list made) "A" '(:related ("B")) nil
+                                           techo-queue-test-a-b)))
+         (taken (techo-queue-test-edge-answered wish "N2" 204))
+         (page (techo-queue-test-edge-page taken '((link "N1") (unlink "N2") (link nil)) 'present)))
+    (should (equal (list (techo-queue-test-edge-fields page)
+                         (techo-queue-edge-next page techo-queue-test-a-b))
+                   '((nil present nil idle ("N1" "N2")) nil)))))
+
+(ert-deftest techo-queue-test-edge-an-answer-ends-rule-5-s-hold ()
+  "An answer to a request rule 5 holds back ends the hold.
+It shows the mark synced to.  Each way it settles: present, moot,
+held.  So the edge's next request goes, under a new ID: an unlink
+asked for after the link, the link asked for again after its moot,
+the link once an end moved after its hold."
+  (let* ((kept (techo-queue-edge-restore-learned
+                (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")))
+         (answer (lambda (status &rest fields)
+                   (techo-queue-edge-answered kept (apply #'techo-queue-test-edge-answer "N1" status
+                                                          fields)
+                                              techo-queue-test-a-b)))
+         (moved (techo-queue-test-ends (techo-queue-test-end "A")
+                                       (techo-queue-test-end "B" :base (techo-queue-test-node
+                                                                        :revision 4)))))
+    (dolist (case (list (list (funcall answer 201) '(:related ("B")) nil techo-queue-test-a-b)
+                        (list (funcall answer 404 :code "not_found") nil '(:related ("B"))
+                              techo-queue-test-a-b)
+                        (list (funcall answer 409 :code "wrong_state") nil nil moved)))
+      (pcase-let* ((`(,answered ,before ,after ,context) case)
+                   (wished (car (techo-queue-edge-born (list answered) "A" before after context))))
+        (should (equal (list (plist-get answered :phase) (plist-get answered :kept)
+                             (and (techo-queue-edge-next wished context) t))
+                       (list (plist-get answered :phase) nil t)))
+        (should (equal (plist-get (techo-queue-edge-request
+                                   (techo-queue-edge-freeze wished (append '(:rid-new "N2") context))
+                                   context)
+                                  :rid)
+                       "N2"))))))
+
+(ert-deftest techo-queue-test-edge-a-lookup-found-of-an-unlink-is-absent ()
+  "Rule 5's lookup found an unlink landed: the edge is absent, and nothing goes again."
+  (let ((found (techo-queue-edge-looked
+                (techo-queue-edge-restore-learned
+                 (techo-queue-test-edge-sent (techo-queue-test-edge :want 'absent :ack 'present)
+                                             "N1"))
+                '(:found (("N1" 3)) :sync (:synced "m1" :left ("m0") :suspect nil)))))
+    (should (equal (techo-queue-test-edge-fields found) '(absent absent nil idle ("N1"))))
+    (should-not (techo-queue-edge-next found techo-queue-test-a-b))))
+
+(ert-deftest techo-queue-test-edge-one-target-of-two-types-is-two-edges ()
+  "A target listed by two link properties is two edges, each made and kept apart.
+The guide: the same pair with another type is another link."
+  (let ((edges (techo-queue-edge-born nil "A" nil '(:related ("B") :blocks ("B"))
+                                      techo-queue-test-a-b)))
+    (should (equal (mapcar (lambda (e) (list (plist-get e :type) (plist-get e :want))) edges)
+                   '((related present) (blocks present))))
+    (should (equal (mapcar (lambda (e) (techo-queue-edge-next e techo-queue-test-a-b)) edges)
+                   '(link link)))
+    (let ((taken (techo-queue-edge-born edges "A" '(:related ("B") :blocks ("B"))
+                                        '(:related ("B")) techo-queue-test-a-b)))
+      (should (equal (mapcar (lambda (e) (list (plist-get e :type) (plist-get e :want))) taken)
+                     '((related present) (blocks absent)))))))
+
+(ert-deftest techo-queue-test-edge-a-moot-link-asked-for-again-goes ()
+  "A link moot by its 404, its ends not lost here, goes again when asked for again.
+An end with no record here answered 404, no node yet (A6, D5); the
+person takes the member out and puts it back: the link is sent again,
+under a new ID.  Taken out alone, it sends nothing."
+  (let* ((moot (techo-queue-test-edge-answered (techo-queue-test-edge :want 'present) "N1" 404
+                                               :code "not_found"))
+         (context (techo-queue-test-ends (techo-queue-test-end "A")))
+         (off (techo-queue-edge-born (list moot) "A" '(:related ("B")) nil context))
+         (on (car (techo-queue-edge-born off "A" nil '(:related ("B")) context))))
+    (should (equal (list (plist-get (car off) :phase) (techo-queue-edge-next (car off) context))
+                   '(moot nil)))
+    (should (equal (list (plist-get on :phase) (techo-queue-edge-next on context))
+                   '(idle link)))
+    (should (equal (plist-get (techo-queue-edge-freeze on (append '(:rid-new "N2") context)) :rids)
+                   '("N1" "N2")))))
+
+(ert-deftest techo-queue-test-edge-an-edge-to-a-lost-end-stays-moot ()
+  "An edge moot because an end is lost here stays moot when asked for again.
+B dead, purged or watched here: no link is sent to it, and the edge
+says moot, not waiting."
+  (dolist (state '(dead purged watch))
+    (let* ((context (techo-queue-test-ends
+                     (techo-queue-test-end "A")
+                     (techo-queue-test-end "B" :state state
+                                           :base (and (not (eq state 'watch)) (techo-queue-test-node)))))
+           (moot (techo-queue-edge-moot (techo-queue-test-edge :want 'present) context))
+           (off (techo-queue-edge-born (list moot) "A" '(:related ("B")) nil context))
+           (on (car (techo-queue-edge-born off "A" nil '(:related ("B")) context))))
+      (should (equal (list state (plist-get on :phase) (techo-queue-edge-next on context)
+                           (techo-queue-edge-end on context))
+                     (list state 'moot nil 'moot))))))
+
+(ert-deftest techo-queue-test-edge-an-item-while-a-request-is-out-asks-for-a-read ()
+  "A feed item that comes while a request is out leaves the server's links to read.
+Rule 4: compare the node's links.  A link N1 answered 200 made no
+change, so a late copy of it can land; it lands, its item read while
+the unlink N2 is out, and N2's 404 cannot say whether it came before
+or after.  Nothing goes till the source's links are read; they hold
+the link, and the unlink goes again under a new ID.  A peer's item
+while a request is out asks for the read too; a read not due, or with
+a request out, stops."
+  (let* ((there (techo-queue-test-edge-answered (techo-queue-test-edge :want 'present) "N1" 200))
+         (wish (car (techo-queue-edge-born (list there) "A" '(:related ("B")) nil
+                                           techo-queue-test-a-b)))
+         (sent (techo-queue-test-edge-sent wish "N2"))
+         (late (techo-queue-edge-item sent '(:op link :rid "N1") 'present))
+         (answered (techo-queue-edge-answered late (techo-queue-test-edge-answer "N2" 404)
+                                              techo-queue-test-a-b)))
+    (should (equal (plist-get there :unchanged) '("N1")))
+    (should (equal (list (plist-get late :read-due)
+                         (techo-queue-edge-read-due-p late techo-queue-test-a-b))
+                   '(t nil)))
+    (should-error (techo-queue-edge-links-read late t techo-queue-test-a-b)
+                  :type 'techo-queue-no-rule)
+    (should (equal (list (plist-get answered :ack) (techo-queue-edge-next answered techo-queue-test-a-b)
+                         (techo-queue-edge-read-due-p answered techo-queue-test-a-b)
+                         (techo-queue-edge-end answered techo-queue-test-a-b))
+                   '(absent nil t read)))
+    (let ((read (techo-queue-edge-links-read answered t techo-queue-test-a-b)))
+      (should (equal (list (plist-get read :ack) (plist-get read :read-due)
+                           (techo-queue-edge-next read techo-queue-test-a-b))
+                     '(present nil unlink)))
+      (should (equal (plist-get (techo-queue-test-edge-sent read "N3") :out) '(:op unlink :rid "N3")))
+      (should-error (techo-queue-edge-links-read read nil techo-queue-test-a-b)
+                    :type 'techo-queue-no-rule))
+    (should (eq (techo-queue-edge-end (techo-queue-edge-links-read answered nil techo-queue-test-a-b)
+                                      techo-queue-test-a-b)
+                'done)))
+  ;; A peer's item while the link N1 is out, the wish then taken back:
+  ;; N1's 201 leaves the wish unmet, and still nothing goes before the read.
+  (let* ((peer (techo-queue-edge-item
+                (techo-queue-test-edge-sent (techo-queue-test-edge :want 'present) "N1")
+                '(:op unlink :rid nil) 'absent))
+         (wish (car (techo-queue-edge-born (list peer) "A" '(:related ("B")) nil
+                                           techo-queue-test-a-b)))
+         (answered (techo-queue-edge-answered wish (techo-queue-test-edge-answer "N1" 201)
+                                              techo-queue-test-a-b)))
+    (should (plist-get peer :read-due))
+    (should (equal (list (plist-get answered :want) (plist-get answered :ack)
+                         (techo-queue-edge-next answered techo-queue-test-a-b))
+                   '(absent present nil)))
+    (should (eq (techo-queue-edge-next (techo-queue-edge-links-read answered t techo-queue-test-a-b)
+                                       techo-queue-test-a-b)
+                'unlink))))
+
+(ert-deftest techo-queue-test-edge-its-source-must-be-given ()
+  "An edge's source is always held here: a context without its record stops.
+An end with no record is taken as made (A6), so a source left out
+would send a link before its create is answered.  The target may
+have none."
+  (let ((target-only (techo-queue-test-ends (techo-queue-test-end "B"))))
+    (dolist (call (list (lambda () (techo-queue-edge-condition (techo-queue-test-edge :want 'present)
+                                                               target-only))
+                        (lambda () (techo-queue-edge-next (techo-queue-test-edge :want 'present)
+                                                          target-only))
+                        (lambda () (techo-queue-edge-ends (techo-queue-test-edge) target-only))
+                        (lambda () (techo-queue-edge-born
+                                    (list (techo-queue-test-edge :want 'absent :phase 'moot))
+                                    "A" nil '(:related ("B")) target-only))))
+      (should-error (funcall call) :type 'techo-queue-not-given))
+    (should (eq (techo-queue-edge-next (techo-queue-test-edge :want 'present)
+                                       (techo-queue-test-ends (techo-queue-test-end "A")))
+                'link))))
+
 ;;;; Effects
 
 (ert-deftest techo-queue-test-drop-record-leaves-none ()

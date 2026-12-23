@@ -614,6 +614,8 @@ kind.
   match. The shell is guarded until M3d2.
 - **M3d2, done 2026-12-22:** a body that is not Org, in the shell;
   the done-when's Markdown half runs.
+- **M3d3, done 2026-12-23:** the link sets and the edge core,
+  pure. The shell is guarded until M3d4.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

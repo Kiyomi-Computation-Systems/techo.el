@@ -537,8 +537,10 @@ or remove `mentions`, `related` or `blocks` from what a body says").
   save, and an unlink for each one removed, once each however often it
   is listed; at enrolment every member is new. The base for these steps
   is the last save whose steps were taken, not the agreed value: a save
-  refused locally does not become it (pinned by a spec in M3d3 where the
-  agreed value and the last save differ). A change to one is no content:
+  refused locally does not become it (pinned in M3d3 by
+  `techo-queue-test-twin-a-head-adopted-from-another-client-gives-no-intents`
+  and `techo-queue-test-edge-intents-are-the-saves-difference`).
+  Production reads a member in either case, in lower case. A change to one is no content:
   it sends no replace. Missing or empty is no edge; the property is
   written only when the set is not empty (F6). A member that is not a v7
   ID, or that is the node's own ID (a node cannot link to itself), is

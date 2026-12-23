@@ -135,7 +135,8 @@ close-out under **Close-outs**, newest first.
   M3d0 (2026-12-22): the contract re-cut. The server pin is
   `99b1b40` since 2026-12-22. M3d1 (2026-12-22): a body that is
   not Org, pure. M3d2 (2026-12-22): the same in the shell.
-  **Next:** M3d3, edges, pure.
+  M3d3 (2026-12-23): edges, pure. **Next:** M3d4, link steps in
+  the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -267,6 +268,32 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d3: edges, pure (2026-12-23)
+
+- **Delivers:** the three link properties read as sets, and the
+  edge core, a hand port of the model's edge record
+  ([one-note.md](one-note.md#edges-pure-m3d3)). Nothing a person
+  can use yet: a guard keeps the shell refusing a node that lists
+  a link. No model, table or trace changed.
+- **One review, two rounds.** The guard held on every path, old
+  against new over 484 cases. In the core, not yet called: our
+  own change seen in the feed after its answer was taken for a
+  late copy, so a peer's undo in the same page would have been
+  undone; a moot link was never asked for again; three guards
+  had no spec (an unlink sent twice survived). Fixed, each with a
+  spec and a mutant. The fix round touched the core only and was
+  not reviewed again: M3d4's review reads it in use.
+- **Decided on the way** (told to the owner): the guard, as in
+  M3d1; upper-case members folded; the core asks for a read of
+  the node's links when an item meets a request that is out.
+- **Five guide gaps for links** went to the owner.
+- **The gate:** `make check-slice` 903 s; the round trip 158 s
+  (639 checks); the two shorter kill trips 731 s.
+- **Under the gate:** build 62 minutes, its gate run in them;
+  review 22; fixes 24.
+- **Evidence:** 1,605 ERT tests; thirty-one new queue mutants
+  and sixteen new shell mutants, each killed by name.
 
 ### M3 slice M3d2: a body that is not Org, in the shell (2026-12-22)
 
