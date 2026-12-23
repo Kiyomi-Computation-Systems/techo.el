@@ -112,7 +112,20 @@
    ;; Local-only text, in the slice since M3c1.
    (concat
     (techo-note-test-drawer)
-    "#+title: t\n* Log\n:LOGBOOK:\n- Note taken on [2026-12-01 Tue 10:00]\n:END:\n"))
+    "#+title: t\n* Log\n:LOGBOOK:\n- Note taken on [2026-12-01 Tue 10:00]\n:END:\n")
+   ;; Links, read since slice M3d3: a member listed twice is one.
+   (concat
+    (techo-note-test-drawer
+     (concat ":TECHO_MENTIONS: [\"019ae000-0000-7000-8000-000000000009\", "
+             "\"019ae000-0000-7000-8000-000000000008\", \"019ae000-0000-7000-8000-000000000009\"]"))
+    "x\n")
+   (concat
+    (techo-note-test-drawer
+     ":TECHO_BLOCKS: [\"019ae000-0000-7000-8000-000000000005\"]"
+     ":TECHO_MENTIONS: []"
+     ":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000006\"]"
+     ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]")
+    "x\n"))
   "Note texts the port and the prototype both read.")
 
 (defun techo-note-test-folder (kind &rest lines)
@@ -134,10 +147,16 @@ FIELDS is a plist.  No props: a Project and a Journal have none."
 
 (defun techo-note-test-pick (value)
   "Return the shared fields of VALUE, as a plist.
-Its parent last, when it has one, as the port's value has it (slice
-M3b3)."
+Then its link sets, each that lists a node, a sorted list, as the
+port's value has them (slice M3d3): the prototype's are vectors, each
+there empty or not.  Its parent last, when it has one, as the port's
+value has it (slice M3b3)."
   (append (cl-loop for key in techo-note-test-fields append
                    (list key (plist-get value key)))
+          (cl-loop for key in '(:mentions :related :blocks)
+                   for set = (plist-get value key)
+                   when (> (length set) 0)
+                   append (list key (sort (delete-dups (append set nil)) #'string<)))
           (and (plist-get value :parent) (list :parent (plist-get value :parent)))))
 
 (ert-deftest techo-note-test-projects-a-note ()
@@ -168,11 +187,17 @@ M3b3)."
 
 (ert-deftest techo-note-test-names-each-slice-limit ()
   "A text the slice cannot write back is refused, naming what it holds.
-A body that is not Org is in the slice since M3d1."
+A body that is not Org is in the slice since M3d1, and links since
+M3d3: read into the value, for the shell to refuse till M3d4."
   (should (equal (mapcar (lambda (text)
                            (plist-get (techo-note-project text) :detail))
-                         (seq-subseq techo-note-test-texts 13 17))
-                 '(title-not-first "TECHO_ID" "TECHO_RELATED" nil)))
+                         (seq-subseq techo-note-test-texts 13 15))
+                 '(title-not-first "TECHO_ID")))
+  (should (equal (techo-note-project (nth 15 techo-note-test-texts))
+                 (list :value (list :id "019ae000-0000-7000-8000-000000000002" :kind "note"
+                                    :title "" :body "x\n" :content-type :keep
+                                    :tags :keep :props nil
+                                    :related '("019ae000-0000-7000-8000-000000000007")))))
   (should (equal (techo-note-project (nth 16 techo-note-test-texts))
                  (list :value (list :id "019ae000-0000-7000-8000-000000000002" :kind "note"
                                     :title "" :body "# Hi\n" :content-type "text/markdown"
@@ -1315,7 +1340,8 @@ same way, and its local text is the same runs under the same headings."
           "- Note taken on [2026-11-30 Mon 08:00] \\\\\n  outside the drawer\n"
           "Body prose.\n*** Shop list\n- [ ] milk\n")
   "The prototype's level-2 Task, `techo-bc-task', but its TECHO_BLOCKS.
-Links are outside the slice.")
+Links were outside the slice when it was written; the specs of slice
+M3d3 read them.")
 
 (defconst techo-note-test-task-value
   (list :id (techo-note-test-id "4") :kind "task" :title "Buy milk"
@@ -2165,7 +2191,8 @@ the subtree's end: projected, written into or spliced, nothing is."
 A Note, a Project or a Journal is a file, never a heading, and a Task
 never a file (`kind-misplaced').  An Org ID that is no v7 UUID is
 `id-not-v7' (A1), one with none `no-id', listed all the same.  An
-enrolled Org ID (TECHO_ID), links and a Contact are outside the slice.
+enrolled Org ID (TECHO_ID) and a Contact are outside the slice; a link
+to the heading itself is `links-invalid' (slice M3d3).
 A heading whose drawer Org does not read is no managed heading."
   (let ((with (lambda (drawer &optional heading)
                 (techo-note-test-tasks (or heading "* TODO T") "\n:PROPERTIES:\n" drawer ":END:\nx\n"))))
@@ -2177,7 +2204,7 @@ A heading whose drawer Org does not read is no managed heading."
                                  (funcall with (concat ":ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n:TECHO_ID: "
                                                        (techo-note-test-id "1") "\n:TECHO_KIND: task\n"))
                                  (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
-                                                       ":TECHO_RELATED: [\"" (techo-note-test-id "2") "\"]\n"))
+                                                       ":TECHO_MENTIONS: [\"" (techo-note-test-id "1") "\"]\n"))
                                  (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: contact\n")
                                           "* Maya")
                                  (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
@@ -2186,7 +2213,7 @@ A heading whose drawer Org does not read is no managed heading."
                                                        ":TECHO_TAGS: [1]\n"))
                                  (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
                                                        ":TECHO_PARENT: winter\n"))))
-                   '(kind-misplaced kind-unknown id-not-v7 no-id outside-slice outside-slice outside-slice
+                   '(kind-misplaced kind-unknown id-not-v7 no-id outside-slice links-invalid outside-slice
                                     property-invalid tags-invalid parent-invalid)))
     (should (equal (techo-note-test-rule (techo-note-test-projected
                                           (techo-note-test-tasks (techo-note-test-task-at 1 "#+title: In a task\n"))))
@@ -5144,6 +5171,155 @@ property line cannot hold."
     (should (equal (techo-note-inject techo-note-test-markdown
                                       (techo-note-test-change value :content-type "text/org "))
                    '(:refused unrepresentable :detail :changed)))))
+
+;;;; Links, read (slice M3d3)
+
+(defun techo-note-test-linked (&rest lines)
+  "Return a Note with LINES in its drawer and a parent, and a body.
+The Note of `techo-note-test-drawer', its parent node ...0005."
+  (concat (apply #'techo-note-test-drawer
+                 (append lines (list ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]")))
+          "#+title: Linked\nWords.\n"))
+
+(defun techo-note-test-linked-value (&rest links)
+  "Return what `techo-note-test-linked' projects to, with LINKS, a plist.
+LINKS go after the props and before the parent, as the port puts them."
+  (append (list :id "019ae000-0000-7000-8000-000000000002" :kind "note" :title "Linked"
+                :body "Words.\n" :content-type :keep :tags :keep :props nil)
+          links
+          (list :parent "019ae000-0000-7000-8000-000000000005")))
+
+(ert-deftest techo-note-test-the-link-properties-are-read-as-sets ()
+  "TECHO_MENTIONS, TECHO_RELATED and TECHO_BLOCKS are each read as a set.
+Node IDs, in lower case as Techo answers them, each once, sorted: an
+ID in upper case names the node its lower case does (the guide,
+\"Nodes\"), so the two are one member.  The sets go after the props and
+before the parent, in the order mentions, related, blocks, whatever
+the drawer's.  The prototype refuses an upper-case member."
+  (let ((a "019ae000-0000-7000-8000-00000000000a") (b "019ae000-0000-7000-8000-00000000000b"))
+    (dolist (property '("TECHO_MENTIONS" "TECHO_RELATED" "TECHO_BLOCKS"))
+      (let ((key (intern (concat ":" (downcase (substring property 6))))))
+        (should (equal (list property
+                             (techo-note-project
+                              (techo-note-test-linked
+                               (format ":%s: [\"%s\",\"%s\",\"%s\"]" property b a (upcase b)))))
+                       (list property (list :value (techo-note-test-linked-value key (list a b))))))))
+    (should (equal (techo-note-project
+                    (techo-note-test-linked (format ":TECHO_BLOCKS: [\"%s\"]" a)
+                                            (format ":TECHO_RELATED: [\"%s\"]" b)
+                                            (format ":TECHO_MENTIONS: [\"%s\"]" a)))
+                   (list :value (techo-note-test-linked-value :mentions (list a) :related (list b)
+                                                              :blocks (list a)))))
+    (should (equal (plist-get (techo-body-project
+                               (techo-note-test-linked (format ":TECHO_RELATED: [\"%s\"]" (upcase b))))
+                              :refused)
+                   'links-invalid))))
+
+(ert-deftest techo-note-test-a-link-property-listing-none-is-no-set ()
+  "A link property absent, empty or `[]' lists no node: the value has no set.
+So a node that lists none has the value it had before slice M3d3,
+field for field."
+  (dolist (line '(nil ":TECHO_MENTIONS:" ":TECHO_RELATED: []" ":TECHO_BLOCKS:   []"))
+    (should (equal (list line (techo-note-project (apply #'techo-note-test-linked
+                                                         (and line (list line)))))
+                   (list line (list :value (techo-note-test-linked-value)))))))
+
+(ert-deftest techo-note-test-a-link-property-that-is-no-list-of-ids-is-refused ()
+  "A link property that is no JSON array of node IDs is `links-invalid'.
+The detail is the property's value as written: not JSON, no array, a
+member that is no string, or a string that is no version 7 UUID in
+either case.  The first property of mentions, related and blocks
+that is refused is named."
+  (dolist (value '("nope" "\"019ae000-0000-7000-8000-00000000000a\"" "[1]" "[null]" "null"
+                   "{\"a\": \"019ae000-0000-7000-8000-00000000000a\"}" "[\"winter\"]"
+                   "[\"019ae000-0000-6000-8000-00000000000a\"]"
+                   "[\"019ae000-0000-7000-8000-00000000000a\""))
+    (dolist (property '("TECHO_MENTIONS" "TECHO_RELATED" "TECHO_BLOCKS"))
+      (should (equal (list property value
+                           (techo-note-project (techo-note-test-linked
+                                                (format ":%s: %s" property value))))
+                     (list property value (list :refused 'links-invalid :detail value))))))
+  (should (equal (techo-note-project (techo-note-test-linked ":TECHO_BLOCKS: nope"
+                                                             ":TECHO_MENTIONS: [1]"))
+                 '(:refused links-invalid :detail "[1]"))))
+
+(ert-deftest techo-note-test-a-link-to-the-node-itself-is-refused ()
+  "A link property naming the node itself is `links-invalid', in either case.
+The guide: \"A node cannot link to itself\".  A Note's and a Task's alike."
+  (let ((own "019ae000-0000-7000-8000-000000000002")
+        (other "019ae000-0000-7000-8000-00000000000a"))
+    (dolist (property '("TECHO_MENTIONS" "TECHO_RELATED" "TECHO_BLOCKS"))
+      (dolist (member (list own (upcase own)))
+        (let ((line (format ":%s: [\"%s\", \"%s\"]" property other member)))
+          (should (equal (list line (techo-note-project (techo-note-test-linked line)))
+                         (list line (list :refused 'links-invalid
+                                          :detail (substring line (+ 3 (length property)))))))))
+      (let ((task (techo-note-test-tasks
+                   (techo-note-test-task-at 1 "x\n" (format ":%s: [\"%s\"]\n" property
+                                                            (techo-note-test-id "c"))))))
+        (should (equal (list property (techo-note-test-projected task))
+                       (list property 'links-invalid)))))))
+
+(ert-deftest techo-note-test-techo-mentions-is-the-contracts-own ()
+  "TECHO_MENTIONS is a key the contract owns since slice M3d3.
+Given twice, in any case, or continued with `+', it is
+`property-invalid', as TECHO_RELATED is; before, it was a property of
+the person's, kept as local text.  The prototype refuses the same."
+  (dolist (lines '((":TECHO_MENTIONS: []" ":techo_mentions: []")
+                   (":TECHO_MENTIONS: []" ":TECHO_MENTIONS+: []")))
+    (let ((text (apply #'techo-note-test-linked lines)))
+      (should (equal (list lines (plist-get (techo-note-project text) :refused)
+                           (plist-get (techo-body-project text) :refused))
+                     (list lines 'property-invalid 'property-invalid))))))
+
+(ert-deftest techo-note-test-a-tasks-links-are-read-as-a-notes ()
+  "A Task heading's link properties are read as a Note's, before its parent."
+  (let ((task (techo-note-test-tasks
+               (techo-note-test-task-at 1 "x\n" (concat ":TECHO_BLOCKS: [\"" (techo-note-test-id "e")
+                                                         "\", \"" (techo-note-test-id "d") "\"]\n"
+                                                         ":TECHO_PARENT: " (techo-note-test-id "5")
+                                                         "\n")))))
+    (should (equal (techo-note-test-projected task)
+                   (list :id (techo-note-test-id "c") :kind "task" :title "Task" :body "x\n"
+                         :content-type "text/org" :tags [] :props '((status . "TODO"))
+                         :blocks (list (techo-note-test-id "d") (techo-note-test-id "e"))
+                         :parent (techo-note-test-id "5"))))))
+
+(ert-deftest techo-note-test-a-link-property-is-never-written ()
+  "An injection never writes a link property: the line is the person's.
+A value's sets, whatever they hold, write no line and change none, and
+the text is not refused for reading back the sets it already holds:
+a Note's line keeps its bytes, spacing and case included, and a
+missing one stays missing.  A Task's alike.  The prototype writes the
+sets a value carries (body-contract.md, \"Links and the parent\")."
+  (let* ((a "019ae000-0000-7000-8000-00000000000a") (b "019ae000-0000-7000-8000-00000000000b")
+         (line (format ":TECHO_RELATED:  [ \"%s\" ,\"%s\" ]" (upcase a) b))
+         (with (techo-note-test-linked line))
+         (without (techo-note-test-linked)))
+    (dolist (sets (list nil (list :related (list b)) (list :mentions (list a) :blocks (list b))))
+      (let ((value (append (list :id "019ae000-0000-7000-8000-000000000002" :kind "note"
+                                 :title "Renamed" :body "Words.\n" :content-type :keep :tags :keep
+                                 :props nil)
+                           sets (list :parent "019ae000-0000-7000-8000-000000000005"))))
+        (should (equal (list sets (techo-note-inject with value))
+                       (list sets (list :text (string-replace "#+title: Linked" "#+title: Renamed"
+                                                              with)))))
+        (should (equal (list sets (techo-note-inject without value))
+                       (list sets (list :text (string-replace "#+title: Linked" "#+title: Renamed"
+                                                              without)))))))
+    (let* ((task (techo-note-test-tasks
+                  (techo-note-test-task-at 1 "x\n" (format ":TECHO_MENTIONS: [\"%s\"]\n" a))))
+           (value (techo-note-test-projected task)))
+      (should (equal (techo-note-test-injected
+                      task (techo-note-test-change value :title "Renamed" :mentions (list b)))
+                     (string-replace "* TODO Task" "* TODO Renamed" task)))
+      ;; A new heading, as an arrival writes one, has no link line.
+      (let ((new (plist-get (techo-note-heading-new (techo-note-test-change value :related (list b))
+                                                    1 (techo-note-file-context task))
+                            :text)))
+        (should (equal (list (string-match-p "TECHO_\\(MENTIONS\\|RELATED\\|BLOCKS\\)" new)
+                             (techo-note-test-projected (techo-note-test-tasks new)))
+                       (list nil (techo-note--without-links value))))))))
 
 (provide 'techo-note-test)
 

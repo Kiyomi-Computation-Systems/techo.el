@@ -31768,6 +31768,214 @@ second review)."
 revision 2, not Org: its body is now a source block Emacs keeps read-only\\.  Its Org text is \
 revision 1 on the server\\'")))
 
+;;;; Links the shell does not send yet (slice M3d3's guard; M3d4 lifts it)
+
+(defconst techo-sync-test-link-lines
+  '(":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000007\"]"
+    ":TECHO_BLOCKS: [\"019ae000-0000-7000-8000-000000000007\"]"
+    ":TECHO_MENTIONS: [\"019ae000-0000-7000-8000-000000000007\"]")
+  "A drawer line of each link property, listing one node.")
+
+(defun techo-sync-test-linked (line text)
+  "Return TEXT, a Note file's or a Task's, with LINE after its TECHO_KIND line."
+  (replace-regexp-in-string "^\\(:TECHO_KIND: [a-z]+\n\\)" (concat "\\1" line "\n") text t))
+
+(defun techo-sync-test-link-property (line)
+  "Return the property LINE, one of `techo-sync-test-link-lines', names."
+  (substring line 1 (string-search ":" line 1)))
+
+(ert-deftest techo-sync-test-a-save-listing-a-link-sends-nothing ()
+  "A save whose node lists a link in any link property sends nothing.
+As before slice M3d3 for TECHO_RELATED and TECHO_BLOCKS: the core
+reads them since, the shell sends none till M3d4.  TECHO_MENTIONS
+listing a node, which synced before as a property of the person's, is
+held the same way.  For a Note sent and a new one; the person is told
+it was not sent, and why.  A property listing none syncs as before."
+  (dolist (line techo-sync-test-link-lines)
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (let ((record (techo-sync-test-record)) (sent (length techo-sync-test-sent)))
+        (setq techo-sync-log nil)
+        (techo-sync-test-save (techo-sync-test-linked line (techo-sync-test-text "Groceries")))
+        (should (equal (list line (nthcdr sent techo-sync-test-sent) (techo-sync-test-record))
+                       (list line nil record)))
+        (techo-sync-test-told-once (concat "\\`n\\.org was not sent: outside-slice "
+                                           (techo-sync-test-link-property line)))))
+    (techo-sync-test-session
+      (techo-sync-test-save (techo-sync-test-linked line (techo-sync-test-text)))
+      (should (equal (list line techo-sync-test-sent (techo-sync-record techo-sync-test-id))
+                     (list line nil nil)))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-linked ":TECHO_MENTIONS: []"
+                                                  (techo-sync-test-text "Groceries")))
+    (should (equal (alist-get 'title (techo-sync-test-body (techo-sync-test-request))) "Groceries"))))
+
+(ert-deftest techo-sync-test-a-head-at-rest-is-not-written-into-a-node-listing-a-link ()
+  "A newer revision is not written into a file whose node lists a link.
+As the core refused TECHO_RELATED and TECHO_BLOCKS before slice M3d3:
+the seam refuses the write as it refuses the node's projection, so the
+file keeps its bytes, nothing is sent, and the Note waits behind,
+saying why.  A save listing one is never agreed, so the node is at
+rest with it only when it was agreed before the upgrade, as a
+TECHO_MENTIONS synced till M3d3 as the person's own text was: here
+its agreement is made by hand."
+  (dolist (line techo-sync-test-link-lines)
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (let* ((text (techo-sync-test-linked line (techo-sync-test-text)))
+             (record (techo-sync-test-record))
+             (hash (techo-sync--node-hash record text)))
+        (let ((coding-system-for-write 'utf-8-unix))
+          (write-region text nil "n.org" nil 'silent))
+        (techo-store-put-record techo-sync--store techo-sync-test-id
+                                (thread-first (copy-sequence record)
+                                              (plist-put :hash hash)
+                                              (plist-put :agreed-hash hash)))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2)))
+        (techo-sync-test-reply (techo-sync-test-answer
+                                200 (techo-sync-test-node techo-sync-test-id 2
+                                                          '((title . "Errands")))))
+        (should (equal (list line (techo-sync-test-bytes "n.org") (techo-sync-test-puts))
+                       (list line text nil)))
+        (should (string-match-p (concat "outside-slice " (techo-sync-test-link-property line))
+                                (plist-get (plist-get (techo-sync-test-record) :behind) :why)))))))
+
+(ert-deftest techo-sync-test-a-file-listing-a-link-takes-no-write ()
+  "A file whose node lists a link takes no write, holds no ID and gives up no TODO.
+As before slice M3d3, for each link property: the seam refuses what is
+written into it, `outside-slice' naming the property; it holds its ID
+for no one; its TODO is not promoted, `not-a-note'; edited to list
+one, it reads as no Note a promotion's recovery cut
+\(`source-diverged'); and a heading listing one is not given a new ID
+at forget, `unrepresentable'.  The same file listing none takes each."
+  (let* ((value (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* plums\n"
+                      :content-type "text/org" :tags [] :props nil))
+         (org (techo-sync-test-text nil "* TODO Call\n" "[]"))
+         (start (string-search "* TODO" org))
+         (task "019ae000-0000-7000-8000-0000000000aa"))
+    (should (plist-get (techo-sync--node-inject nil org value) :text))
+    (should-not (plist-get (techo-sync--promote-cut org start nil task) :refused))
+    (dolist (line techo-sync-test-link-lines)
+      (let ((linked (techo-sync-test-linked line org))
+            (property (techo-sync-test-link-property line)))
+        (should (equal (list line (techo-sync--node-inject nil linked value))
+                       (list line (list :refused 'outside-slice :detail property))))
+        (should (equal (list line (techo-sync--promote-cut linked (string-search "* TODO" linked)
+                                                           nil task))
+                       (list line '(:refused not-a-note :detail outside-slice))))
+        (should (equal (list line (techo-sync--node-new-id nil linked task))
+                       (list line '(:refused unrepresentable :detail :changed))))
+        (let ((intent (techo-sync--promote-intent (techo-sync--promote-cut org start nil task)
+                                                  "/c.org"))
+              (edited (string-replace "#+title: Shopping" "#+title: Other" org)))
+          (should (eq (plist-get (techo-sync--promote-decide intent edited nil) :step) 'write-target))
+          (should (equal (list line (techo-sync--promote-decide
+                                     intent (techo-sync-test-linked line edited) nil))
+                         (list line '(:step review :reason source-diverged :detail nil)))))
+        (techo-sync-test-session
+          (let ((coding-system-for-write 'utf-8-unix))
+            (write-region linked nil "l.org" nil 'silent)
+            (write-region org nil "o.org" nil 'silent))
+          (should (equal (list line (techo-sync--file-holds-p "o.org" techo-sync-test-id nil)
+                               (techo-sync--file-holds-p "l.org" techo-sync-test-id nil))
+                         (list line t nil))))))
+    (let* ((milk (techo-sync-test-task techo-sync-test-task-a "Milk"))
+           (record (list :id techo-sync-test-task-a :shape 'heading)))
+      (should (plist-get (techo-sync--node-new-id record (concat "#+TODO: TODO | DONE\n" milk)
+                                                  task)
+                         :text))
+      (should (equal (techo-sync--node-new-id record
+                                              (concat "#+TODO: TODO | DONE\n"
+                                                      (techo-sync-test-linked
+                                                       (car techo-sync-test-link-lines) milk))
+                                              task)
+                     '(:refused unrepresentable :detail :changed))))))
+
+(ert-deftest techo-sync-test-a-todo-listing-a-link-is-not-promoted ()
+  "A TODO whose own drawer lists a link is not promoted.
+As before slice M3d3: the promotion is refused, saying so, and
+neither the Note nor the capture file is written; no promotion is
+kept.  Its cut is refused as its projection is."
+  (dolist (line techo-sync-test-link-lines)
+    (let ((todo (concat "* TODO Call the plumber\n:PROPERTIES:\n" line "\n:END:\nAbout the sink.\n")))
+      (should (equal (techo-sync--promote-cut
+                      (techo-sync-test-text nil (techo-sync-test-plumber-body todo))
+                      (string-search "* TODO" (techo-sync-test-text nil (techo-sync-test-plumber-body todo)))
+                      nil "019ae000-0000-7000-8000-0000000000aa")
+                     (list :refused 'outside-slice :detail (techo-sync-test-link-property line))))
+      (techo-sync-test-promoting
+        (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-plumber-body todo)))
+        (techo-sync-test-serve-nodes)
+        (let ((note (techo-sync-test-bytes "n.org")) (capture (techo-sync-test-bytes "t.org")))
+          (should (string-match-p "\\`Techo: the TODO was not promoted: "
+                                  (cadr (should-error (techo-sync-test-promote) :type 'user-error))))
+          (techo-sync-test-serve-nodes)
+          (should (equal (list line (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
+                               (plist-get (techo-sync-test-record) :promotion))
+                         (list line note capture nil))))))))
+
+(ert-deftest techo-sync-test-a-heading-listing-a-link-is-not-enrolled ()
+  "A heading whose drawer lists a link is not enrolled.
+As before slice M3d3: refused as its projection is, `outside-slice'
+naming the property, the buffer left as it was.  One whose drawer
+lists none is."
+  (let ((todo "* TODO Call the plumber\n:PROPERTIES:\n%s\n:END:\nAbout the sink.\n"))
+    (dolist (line techo-sync-test-link-lines)
+      (should (equal (list line (techo-sync--heading-enrol-text
+                                 (concat "#+TODO: TODO | DONE\n" (format todo line)) 20))
+                     (list line (list :refused 'outside-slice
+                                      :detail (techo-sync-test-link-property line))))))
+    (should (plist-get (techo-sync--heading-enrol-text
+                        (concat "#+TODO: TODO | DONE\n" (format todo ":TECHO_RELATED: []")) 20)
+                       :text))
+    (techo-sync-test-session
+      (techo-sync-test-task-file)
+      (let ((text (concat "#+TODO: TODO | DONE\n" (format todo (car techo-sync-test-link-lines)))))
+        (let ((coding-system-for-write 'utf-8-unix))
+          (write-region text nil "t.org" nil 'silent))
+        (techo-sync-test-at-task "Call the plumber"
+                                 (lambda (at)
+                                   (should (string-match-p
+                                            "cannot be a Task this build syncs: outside-slice"
+                                            (cadr (should-error (techo-sync-enrol nil at)
+                                                                :type 'user-error))))))
+        (should (equal (techo-sync-test-bytes "t.org") text))))))
+
+(ert-deftest techo-sync-test-a-task-save-listing-a-link-sends-nothing ()
+  "A Task listing a link is not sent at its file's save; its sibling is.
+As before slice M3d3: the Task is refused, `outside-slice' naming the
+property, and said so; Bread, beside it, is sent."
+  (dolist (line techo-sync-test-link-lines)
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (setq techo-sync-log nil)
+      (let ((sent (length techo-sync-test-sent)))
+        (techo-sync-test-save
+         (techo-sync-test-two-tasks
+          (techo-sync-test-linked line (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                             :body "Three litres.\n"))
+          (techo-sync-test-task techo-sync-test-task-b "Loaf"))
+         "t.org")
+        (should (equal (list line (mapcar (lambda (request) (plist-get request :url))
+                                          (nthcdr sent techo-sync-test-sent)))
+                       (list line (list (concat "http://techo.test/v1/nodes/"
+                                                techo-sync-test-task-b)))))
+        (should (techo-sync-test-logged (concat "Milk was not sent: outside-slice "
+                                                (techo-sync-test-link-property line))))))))
+
+(ert-deftest techo-sync-test-a-link-change-is-no-edit ()
+  "A change of a link set alone is no local edit: it sends no replace (A3).
+`techo-sync-pending-p' compares what a write sends, which holds no
+link set; the shell sends links from slice M3d4."
+  (let* ((agreed (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* apples\n"
+                       :content-type "text/org" :tags [] :props nil))
+         (save (append agreed (list :related '("019ae000-0000-7000-8000-000000000007")))))
+    (should-not (techo-sync-pending-p (list :save save :agreed agreed)))
+    (should (techo-sync-pending-p (list :save (plist-put (copy-sequence save) :title "Errands")
+                                        :agreed agreed)))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

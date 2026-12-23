@@ -24,8 +24,10 @@
 ;;   is (:refused RULE :detail DETAIL), RULE named as the contract
 ;;   names it.  What the slice cannot write back without the parts it
 ;;   left in the prototype is refused as `outside-slice': a title
-;;   keyword after body text, links and an enrolled Org ID.  A parent
-;;   is read and written since slice M3b3.  Since slice M3d1 a body
+;;   keyword after body text and an enrolled Org ID.  A parent is read
+;;   and written since slice M3b3.  Since slice M3d3 the three link
+;;   properties are read into the value as sets of node IDs
+;;   (`techo-note--links'), and never written.  Since slice M3d1 a body
 ;;   that is not Org (`techo-note-org-type-p', the guide's reading
 ;;   rule) is one source block, escaped, and a save that edits it, or
 ;;   its content type, is refused (`techo-note-save-refusal').
@@ -92,10 +94,19 @@
   "A version 7 UUID with the RFC 9562 variant, in lower case.")
 
 (defconst techo-note--managed-keys
-  '("ID" "TECHO_ID" "TECHO_KIND" "TECHO_TAGS" "TECHO_PARENT" "TECHO_RELATED"
-    "TECHO_BLOCKS" "TECHO_AT" "TECHO_CONTENT_TYPE" "TECHO_DEADLINE"
+  '("ID" "TECHO_ID" "TECHO_KIND" "TECHO_TAGS" "TECHO_PARENT" "TECHO_MENTIONS"
+    "TECHO_RELATED" "TECHO_BLOCKS" "TECHO_AT" "TECHO_CONTENT_TYPE" "TECHO_DEADLINE"
     "TECHO_SCHEDULED")
-  "Property keys the contract owns.  Any other key is local text.")
+  "Property keys the contract owns.  Any other key is local text.
+TECHO_MENTIONS since slice M3d3: before, it was the person's own.")
+
+(defconst techo-note--link-properties
+  '((:mentions . "TECHO_MENTIONS") (:related . "TECHO_RELATED") (:blocks . "TECHO_BLOCKS"))
+  "The link properties, each (KEY . PROPERTY): KEY names its set in a value.
+The person's lists of the nodes this one links to, by type
+\(body-contract.md, \"Links and the parent\"): no content, so no
+replace carries one, and the projection reads them while an injection
+never writes them (A3, slice M3d3).")
 
 (defconst techo-note--inline-level 15
   "The heading level at which Org reads an inline task.")
@@ -677,11 +688,56 @@ one (slice M3b3b); the prototype `techo-body--parent' refuses it."
       (concat "[[id:" id "][" title "]]")
     (concat "[[id:" id "]]")))
 
-(defun techo-note--links-p (value)
-  "Return non-nil when VALUE is a JSON array of node IDs.
-From `techo-body--json-ids'."
-  (let ((ids (condition-case nil (json-parse-string value) (json-error nil))))
-    (and (vectorp ids) (cl-every #'techo-note-v7-p ids))))
+(defun techo-note--link-set (value id)
+  "Return the node IDs the link property VALUE lists, a sorted list, or refuse.
+VALUE is the property as written, a JSON array of node IDs; absent,
+empty or `[]' lists none, nil.  An ID in upper case, or in both, names
+the node its lower case does (the guide, \"Nodes\": also as a link's
+target), so each is read in lower case, as Techo answers one; each
+once, sorted, for the order says nothing.  A member that is no
+version 7 UUID in either case, or that is ID, the node's own (\"A node
+cannot link to itself\"), is `links-invalid', the detail VALUE.  From
+`techo-body--json-ids', which refuses an upper-case member; slice
+M3d3."
+  (unless (member value '(nil ""))
+    (let* ((ids (condition-case nil (json-parse-string value) (json-error nil)))
+           (strings (and (vectorp ids) (cl-every #'stringp ids)))
+           (set (and strings
+                     (sort (delete-dups
+                            (mapcar (lambda (member)
+                                      ;; ASCII hex digits and hyphens only, so
+                                      ;; `downcase' changes nothing but A to F.
+                                      (if (techo-note--match "\\`[-0-9A-Fa-f]+\\'" member)
+                                          (downcase member)
+                                        member))
+                                    ids))
+                           #'string<))))
+      (unless (and strings (cl-every #'techo-note-v7-p set))
+        (techo-note--refuse 'links-invalid value))
+      (when (member id set)
+        (techo-note--refuse 'links-invalid value))
+      set)))
+
+(defun techo-note--links (get id)
+  "Return the link properties in a node's drawer, read by GET, as a plist.
+Or refuse.  GET returns a property's value by its key; ID is the node's own.
+\(:mentions IDS :related IDS :blocks IDS), in that order, each only when
+it lists a node (`techo-note--link-set'): a node with none has none, so
+its value is as it was before slice M3d3."
+  (cl-loop for (key . property) in techo-note--link-properties
+           for set = (techo-note--link-set (funcall get property) id)
+           when set append (list key set)))
+
+(defun techo-note--without-links (value)
+  "Return VALUE with no link set in it, VALUE not changed.
+An injection never writes a link property: the property is the
+person's list (decision D4), so what a value carries of one is no
+field to write or read back (A3, slice M3d3)."
+  (let ((out nil))
+    (cl-loop for (key field) on value by #'cddr
+             unless (assq key techo-note--link-properties)
+             do (setq out (nconc out (list key field))))
+    out))
 
 (defun techo-note--value (doc)
   "Return the value of the file node in DOC, or refuse.
@@ -689,12 +745,13 @@ A Note, a Project or a Journal, of the kind its drawer says.  From
 `techo-body--value', for a file, checking in its order.  A Note's
 props are its TECHO_AT; a Project and a Journal have none, so their
 TECHO_AT is never read: a local property (slice M3b2).  Then the
-slice's own limits: no `TECHO_ID', links, or title keyword after body
-text.  A body that is not Org is its one source block's, unescaped
-\(`techo-note--block-body', slice M3d1).  TECHO_PARENT is `:parent', last, the
-node ID it names, when it names one (slice M3b3).  Local-only text is
-in no value, and no limit since slice M3c1: it stays in the file
-\(`techo-note--rebody')."
+slice's own limits: no `TECHO_ID', or title keyword after body text.
+A body that is not Org is its one source block's, unescaped
+\(`techo-note--block-body', slice M3d1).  The link sets, each when it
+lists a node, come before the parent (`techo-note--links', slice
+M3d3).  TECHO_PARENT is `:parent', last, the node ID it names, when it
+names one (slice M3b3).  Local-only text is in no value, and no limit
+since slice M3c1: it stays in the file \(`techo-note--rebody')."
   (let* ((drawer (plist-get doc :drawer))
          (elements (plist-get doc :elements))
          (get (lambda (key) (techo-note--drawer-get drawer key)))
@@ -711,8 +768,8 @@ in no value, and no limit since slice M3c1: it stays in the file
     (unless (or (techo-note--org-body-p type)
                 (techo-note--source-block-p lines))
       (techo-note--refuse 'foreign-body-malformed))
-    (let* ((fields (techo-note--fields get))
-           (tags (car fields)) (parent (cdr fields)))
+    (let* ((fields (techo-note--fields get id))
+           (tags (nth 0 fields)) (parent (nth 1 fields)))
       (unless (or (null at) (equal at "") (techo-note--when-p at))
         (techo-note--refuse 'when-invalid at))
       ;; The slice's own limits, after every contract rule.
@@ -737,36 +794,36 @@ in no value, and no limit since slice M3c1: it stays in the file
              :content-type type
              :tags tags
              :props (and at (not (equal at "")) (list (cons 'at at))))
+       (nth 2 fields)
        (techo-note--parent-field parent)))))
 
-(defun techo-note--fields (get)
-  "Return (TAGS . PARENT) from a node's drawer, read by GET, or refuse.
-GET returns a property's value by its key.  A TECHO_PARENT naming no
-node ID is `parent-invalid', a TECHO_TAGS that is no list of tags
-`tags-invalid', and a TECHO_RELATED or TECHO_BLOCKS that is no list
-of node IDs `links-invalid', in that order.  TAGS is as
-`techo-note--tags' reads it; PARENT is TECHO_PARENT as written, nil
-when absent.  A file node's and a heading's alike (slice M3c2)."
+(defun techo-note--fields (get id)
+  "Return (TAGS PARENT LINKS) from a node's drawer, read by GET, or refuse.
+GET returns a property's value by its key; ID is the node's own.  A
+TECHO_PARENT naming no node ID is `parent-invalid', a TECHO_TAGS that
+is no list of tags `tags-invalid', and a TECHO_MENTIONS, TECHO_RELATED
+or TECHO_BLOCKS that is no list of node IDs, or that names the node
+itself, `links-invalid', in that order.  TAGS is as `techo-note--tags'
+reads it; PARENT is TECHO_PARENT as written, nil when absent; LINKS
+the link sets as `techo-note--links' reads them.  A file node's and a
+heading's alike (slice M3c2)."
   (let ((parent (funcall get "TECHO_PARENT")))
     (unless (or (null parent) (equal parent "") (techo-note--parent-id parent))
       (techo-note--refuse 'parent-invalid parent))
     (let ((tags (techo-note--tags (funcall get "TECHO_TAGS"))))
-      (dolist (key '("TECHO_RELATED" "TECHO_BLOCKS"))
-        (let ((links (funcall get key)))
-          (unless (or (null links) (equal links "") (techo-note--links-p links))
-            (techo-note--refuse 'links-invalid links))))
-      (cons tags parent))))
+      (list tags parent (techo-note--links get id)))))
 
 (defun techo-note--limits (get)
   "Refuse what the slice cannot write back in a node's drawer, read by GET.
-An enrolled Org ID (TECHO_ID) and links (TECHO_RELATED, TECHO_BLOCKS)
-are `outside-slice', named in the detail.  Checked after every
-contract rule.  A file node's and a heading's alike (slice M3c2).  A
-content type that is not Org is in the slice since M3d1: its body is
-one source block (`techo-note--block-body')."
-  (dolist (key '("TECHO_ID" "TECHO_RELATED" "TECHO_BLOCKS"))
-    (unless (member (funcall get key) '(nil "" "[]"))
-      (techo-note--refuse 'outside-slice key))))
+An enrolled Org ID (TECHO_ID) is `outside-slice', named in the detail.
+Checked after every contract rule.  A file node's and a heading's
+alike (slice M3c2).  A content type that is not Org is in the slice
+since M3d1: its body is one source block (`techo-note--block-body').
+Links are since M3d3: read into the value (`techo-note--links'); the
+shell keeps refusing a node that lists one till it sends them."
+  (let ((techo-id (funcall get "TECHO_ID")))
+    (unless (member techo-id '(nil "" "[]"))
+      (techo-note--refuse 'outside-slice "TECHO_ID"))))
 
 (defun techo-note--parent-field (parent)
   "Return (:parent ID) for PARENT, a TECHO_PARENT value, or nil for none.
@@ -785,7 +842,10 @@ the file has no TECHO_TAGS, and :content-type :keep when it has no
 TECHO_CONTENT_TYPE, else the type as written: a body that is not Org
 is its one source block's, unescaped (slice M3d1).  :props is a Note's
 TECHO_AT, and nil for a
-Project or a Journal, which have none.  :parent, last, is the node ID
+Project or a Journal, which have none.  :mentions, :related and
+:blocks, each when it lists a node, are the link sets the
+TECHO_MENTIONS, TECHO_RELATED and TECHO_BLOCKS properties hold
+\(`techo-note--links', slice M3d3).  :parent, last, is the node ID
 TECHO_PARENT names; a value at the top level has none (slice M3b3).
 From `techo-body-project'."
   (catch 'techo-note-refused
@@ -943,15 +1003,18 @@ body that holds local-only syntax itself is refused,
 last line has no newline is read as if it had one, so no run of local
 text there joins the line put after it.  A body that is not Org goes
 in as one source block, escaped as Org escapes one, so that no line in
-it is read as a heading or ends it (slice M3d1).  From
-`techo-body-inject', for a Note."
+it is read as a heading or ends it (slice M3d1).  A link property is
+never written: its line is the person's, kept as it is, and what
+VALUE carries of one is not written or read back
+\(`techo-note--without-links', slice M3d3).  From `techo-body-inject',
+for a Note, which writes the link properties a value carries."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
            (techo-note--refuse 'unrepresentable :title))
           ((or (string-search "\0" (plist-get value :title))
                (string-search "\0" (plist-get value :body)))
            (techo-note--refuse 'unrepresentable :nul)))
-    (let* ((want (techo-note-normal value))
+    (let* ((want (techo-note--without-links (techo-note-normal value)))
            (changed (techo-note--apply (techo-note--parse (techo-note--normal-body text))
                                        want parent-title))
            (new (techo-note--render changed))
@@ -1941,7 +2004,7 @@ From `techo-body--value', for a heading."
     (unless (or (techo-note--org-body-p type)
                 (techo-note--source-block-p lines))
       (techo-note--refuse 'foreign-body-malformed))
-    (let* ((fields (techo-note--fields get))
+    (let* ((fields (techo-note--fields get id))
            (deadline (techo-note--when-at doc "DEADLINE"))
            (scheduled (techo-note--when-at doc "SCHEDULED")))
       (techo-note--limits get)
@@ -1952,13 +2015,14 @@ From `techo-body--value', for a heading."
                                                 (apply #'concat lines)
                                               (techo-note--block-body lines)))
              :content-type type
-             :tags (car fields)
+             :tags (nth 0 fields)
              :props (append (list (cons 'status (techo-note--status
                                                  (plist-get head :keyword)
                                                  (plist-get doc :context))))
                             (and deadline (list (cons 'deadline deadline)))
                             (and scheduled (list (cons 'scheduled scheduled)))))
-       (techo-note--parent-field (cdr fields))))))
+       (nth 2 fields)
+       (techo-note--parent-field (nth 1 fields))))))
 
 (defun techo-note--subtree-level (text start end)
   "Return the stars of the heading at START when START to END is its subtree.
@@ -1990,10 +2054,11 @@ any other bounds are `not-a-subtree'.  CONTEXT is the file's
 plist of :id :kind :title :body :content-type :tags :props, as a file
 node's, and :parent last when TECHO_PARENT names one.  :kind is
 \"task\"; :props is ((status . STATUS)), then (deadline . WHEN) and
-\(scheduled . WHEN) when the planning line has them.  Nothing local is
-in it: the keyword, the priority cookie, native tags, `CLOSED:', a
-timestamp's repeater, warning and range end, other properties, and
-local-only text.  From `techo-body-project', for a heading."
+\(scheduled . WHEN) when the planning line has them; the link sets as
+a file node's (slice M3d3).  Nothing local is in it: the keyword, the
+priority cookie, native tags, `CLOSED:', a timestamp's repeater,
+warning and range end, other properties, and local-only text.  From
+`techo-body-project', for a heading."
   (catch 'techo-note-refused
     (unless (techo-note--subtree-level text start end)
       (techo-note--refuse 'not-a-subtree))
@@ -2175,8 +2240,9 @@ heading, never beside it, and its local-only text kept in place by its
 anchors, as a Note's (`techo-note-inject').  `CLOSED:' is never added,
 changed or removed.  SUBTREE projects back to VALUE, normalised, or it
 is refused, `unrepresentable'; so is one that changes the file's
-context (`techo-note--context-kept').  From `techo-body-inject', for a
-heading."
+context (`techo-note--context-kept').  A link property is never
+written, as in a Note (`techo-note--without-links', slice M3d3).
+From `techo-body-inject', for a heading."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
            (techo-note--refuse 'unrepresentable :title))
@@ -2186,7 +2252,7 @@ heading."
     (unless (techo-note--subtree-level text start end)
       (techo-note--refuse 'not-a-subtree))
     (let* ((context (or context (techo-note-file-context text)))
-           (want (techo-note-normal value))
+           (want (techo-note--without-links (techo-note-normal value)))
            (changed (techo-note--heading-apply
                      (techo-note--parse-heading
                       (techo-note--normal-body (substring text start end)) context)

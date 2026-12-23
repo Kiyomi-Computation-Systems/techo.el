@@ -1500,6 +1500,63 @@ parent, keyword and dates sync as any node's.
   protection pass on a 1 MiB Org buffer 2.9 ms; M3d1's extra
   read at each write is gone.
 
+## Edges, pure (M3d3)
+
+Pure code; the shell does not call the edge core until M3d4.
+
+- **The sets** (`techo-note.el`). `TECHO_MENTIONS`,
+  `TECHO_RELATED` and `TECHO_BLOCKS` are owned keys, each read
+  into the value as a sorted set of node IDs, present only when
+  it lists one. A member that is no node ID, or the node itself:
+  `links-invalid`. **Production differs from the prototype:** an
+  upper-case member is read in lower case, not refused.
+- **Never written.** An injection takes the sets out of what it
+  writes and reads back (`techo-note--without-links`): a
+  person's line stays byte for byte, in place (138 cases run by
+  the review). A set is no content: `techo-sync-pending-p`
+  ignores it.
+- **The edge core** (`techo-queue.el`, "Edges"): a hand port of
+  the operations model's edge record
+  ([operations.md](operations.md#links-g)), one record per
+  source, type and target. Intents from a save's difference
+  (`techo-queue-edge-intents`, `-born`), when a link may go
+  (`-condition`, `-next`), the freeze, the answers, rule 5's
+  lookup, moot, a feed item (`-item`). Its twins of the model's
+  sixteen named link specs are `techo-queue-test-twin-…`.
+- **Production differs from the model:**
+  - An end with no record here is taken as made (A6). The
+    source must be given, or the core stops.
+  - A moot link asked for again goes again, unless an end is
+    lost here. The model's moot never ends.
+  - Feed items, which the model does not cover. An item with the
+    ID out is its landing. An ID whose answer made no change
+    (`:unchanged`: a `200`, a `404`, a `409`) is a late copy and
+    takes the page's end state. Any other ID of ours is no news.
+    A peer's item that undoes a wish the server held drops the
+    wish; a wish not yet met stands.
+  - An item for an edge whose request is out marks it
+    `:read-due`: nothing more is frozen until the node's links
+    are read (`techo-queue-edge-read-due-p`, `-links-read`), the
+    guide's rule 4. M3d5 calls it.
+- **The shell's guard, until M3d4** (`techo-sync--link-guard`):
+  a node whose value lists a link is refused `outside-slice` on
+  every path, as before this slice: the seam's read and write,
+  an ID held by a file, promotion's cut and recovery, a
+  heading's enrolment, the new ID at forget.
+- **A person can see:** `TECHO_MENTIONS` listing a node is now
+  refused like the other two, and a malformed one is
+  `links-invalid`; `TECHO_RELATED: [ ]` is no longer refused; a
+  few refusals name another rule first.
+- **Known:** a new wish on a held edge does not end the hold;
+  M3d4's retry does.
+- **For M3d4:** `techo-sync--same-save-p` compares whole values,
+  so a save changing only a link line would hold the next feed
+  write; a file restored from the server has no link line, and
+  must set the baseline for intents, making none; a page is
+  applied to edges only at the mark synced to; promotion's words
+  for `outside-slice` always name `TECHO_PARENT`.
+- **Cost:** the guard's line search, 1.5 ms per MiB.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and

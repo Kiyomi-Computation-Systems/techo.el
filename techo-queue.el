@@ -29,8 +29,10 @@
 ;; on the table: since slice M3a4 the shell sees each Note through a
 ;; seam (`techo-queue-note-view'), and asks the core whether its step
 ;; may go (`techo-queue-eligible') and what a 412's head does to its
-;; state and parent (`techo-queue-rebase').  Edge records and the bulk
-;; tag command are not here: their machines are not tabled.
+;; state and parent (`techo-queue-rebase').  The bulk tag command is
+;; not here.  Since slice M3d3 an edge record's machine is (section
+;; "Edges"): pure functions over the record, a hand port of the model's,
+;; untabled as the model leaves it, which no shell calls yet.
 ;;
 ;; A record is the node's own, `:machine' `queue':
 ;;
@@ -2445,6 +2447,414 @@ then queues a step on it, through the table (`command').  Pure."
     (list :id (plist-get record :id) :kind (plist-get base :kind) :base base
           :save (techo-queue--content base) :queue nil :state 'idle :attempt nil :sends 0
           :given-up nil :reason nil :base-mark (plist-get record :base-mark) :freezes 0)))
+
+;;;; Edges (operations.md G, slice M3d3)
+
+;; The edge record's machine: a hand port of the operations model's
+;; `Edge' (`.plans/check-operations.py', decision D10), untabled, as the
+;; model leaves it.  Each function names the model's function it
+;; follows.  No shell calls it yet: slice M3d4 keeps the records on the
+;; source's record and sends their requests.
+;;
+;; An edge record is a plist, one per source, type and target:
+;;
+;;   :source :type :target  the edge: its source's ID, its type
+;;                          (`techo-queue-edge-types') and its target's ID
+;;   :want    what the person asked for: `present', `absent', or nil for
+;;            no wish
+;;   :ack     what the server is known to hold: `present', `absent' or nil
+;;   :out     the frozen request, (:op OP :rid RID), OP `link' or `unlink';
+;;            nil for none
+;;   :phase   `idle'; `held', a new link refused `wrong_state'; `moot', an
+;;            end gone
+;;   :rids    every request ID sent for the edge, oldest first, for the
+;;            feed to tell ours (incoming.md, "Applying a node")
+;;   :seen    the ends as they were when it was held (`techo-queue-edge-ends')
+;;   :kept    non-nil while rule 5 holds its request back after a restore
+;;   :unchanged  the IDs among `:rids' answered with no change (a link's
+;;            200 or 404, its 409, an unlink's 404): the server kept none,
+;;            so a feed item can carry one only as a late copy (the guide,
+;;            "What you may rely on", 4)
+;;   :read-due  non-nil once a feed item for the edge came while a
+;;            request was out: the answer may be older or newer than the
+;;            item, so the server's links are read before anything more
+;;            is sent (rule 4: "compare the node's links")
+;;
+;; Its context is a plist, as a node's event's: `:records', the queue
+;; records of the nodes held here (a Note's through
+;; `techo-queue-note-view'), and `:sync', the client's sync record.  An
+;; end with no record here is taken as made already (A6): the link goes,
+;; and the server judges it (D5).  The model holds every node, so it
+;; has no such end.
+;;
+;; Intents are born from the difference between a save's link sets and
+;; those of the last save whose steps were taken (A5), never from the
+;; server's edges, which the model's body `mentions' were (superseded
+;; since M3d0): `techo-queue-edge-born'.  An item of the feed for an
+;; edge, a peer's or a late copy of ours (the guide, "What you may rely
+;; on", 4), is an event on it: `techo-queue-edge-item'; so is the read of
+;; the source's links it may ask for: `techo-queue-edge-links-read'.
+
+(defconst techo-queue-edge-types '(mentions related blocks)
+  "The types of a link, each a link property's: TECHO_MENTIONS and so on.
+A value holds the targets of each in its set of the same name,
+`:mentions', `:related' and `:blocks' (`techo-note--links').")
+
+(defun techo-queue-edge (source type target)
+  "Return a new record of the edge from SOURCE, of TYPE, to TARGET.
+No wish, nothing known of the server's, nothing sent, idle.  The
+model's `Edge()'."
+  (list :source source :type type :target target :want nil :ack nil :out nil
+        :phase 'idle :rids nil :seen nil :kept nil :unchanged nil :read-due nil))
+
+(defun techo-queue--edge-is-p (edge source type target)
+  "Return non-nil when EDGE is the record of the edge SOURCE, TYPE, TARGET."
+  (and (equal (plist-get edge :source) source) (eq (plist-get edge :type) type)
+       (equal (plist-get edge :target) target)))
+
+(defun techo-queue--edge-state-of (op)
+  "Return the state of the edge after a request OP, `link' or `unlink'."
+  (if (eq op 'link) 'present 'absent))
+
+(defun techo-queue-edge-intents (source before after)
+  "Return the intents a save of AFTER asks for of SOURCE's edges, over BEFORE.
+A list of (TYPE TARGET WANT): WANT `present' for each target added to
+a link set, `absent' for each one removed, by type in the order of
+`techo-queue-edge-types', then by target.  AFTER is this save's value,
+BEFORE the value of the last save whose steps were taken, nil when
+there is none, as at enrolment: every member is new.  Each holds its
+sets as `:mentions', `:related' and `:blocks', sorted lists, none for
+a set listing no node: so a property line taken out asks for every
+edge it listed to go.  A member that did not change asks for nothing,
+whatever the server holds: a link made or removed elsewhere is not the
+person's to undo (D4).  A target that is SOURCE asks for nothing: a
+node cannot link to itself, and the projection refuses one
+\(`links-invalid').  The model's `born', for the link properties (G)."
+  (let ((out nil))
+    (dolist (type techo-queue-edge-types)
+      (let* ((key (intern (format ":%s" type)))
+             (was (plist-get before key)) (now (plist-get after key)))
+        (dolist (target (sort (seq-difference now was) #'string<))
+          (unless (equal target source) (push (list type target 'present) out)))
+        (dolist (target (sort (seq-difference was now) #'string<))
+          (unless (equal target source) (push (list type target 'absent) out)))))
+    (nreverse out)))
+
+(defun techo-queue-edge-born (edges source before after context)
+  "Return EDGES, SOURCE's edge records, with the intents of a save of AFTER.
+Each intent (`techo-queue-edge-intents', BEFORE and AFTER as it takes
+them) sets its edge's wish, in a record made for it when EDGES holds
+none; no other record, and nothing else of one, changes.  A wish
+changed while a request is out waits for its answer
+\(`techo-queue-edge-next').  A link asked for again on an edge moot is
+sent again, its phase idle, unless an end of it is lost here
+\(`techo-queue--edge-lost-p', CONTEXT's `:records' the nodes held
+here, SOURCE's among them): a link's 404 says an end is no node of
+the account's, which an end with no record here may become (A6, D5);
+one lost here never is.  EDGES is not changed.  The model's `want',
+for each intent `born' makes; the model's moot never ends, for it
+holds every node."
+  (let ((out (copy-sequence edges)))
+    (pcase-dolist (`(,type ,target ,want) (techo-queue-edge-intents source before after))
+      (let ((at (cl-position-if (lambda (edge) (techo-queue--edge-is-p edge source type target))
+                                out)))
+        (if at
+            (let ((edge (techo-queue--put (nth at out) :want want)))
+              (when (and (eq want 'present) (eq (plist-get edge :phase) 'moot)
+                         (progn (techo-queue--edge-source-held edge context)
+                                (not (seq-some (lambda (id) (techo-queue--edge-lost-p id context))
+                                               (list source target)))))
+                (setq edge (techo-queue--put edge :phase 'idle)))
+              (setf (nth at out) edge))
+          (setq out (append out (list (techo-queue--put (techo-queue-edge source type target)
+                                                        :want want)))))))
+    out))
+
+(defun techo-queue--edge-record (id context)
+  "Return the record held here of node ID, from CONTEXT's `:records', or nil."
+  (techo-queue--record-of id nil context))
+
+(defun techo-queue--edge-source-held (edge context)
+  "Signal `techo-queue-not-given' unless CONTEXT has EDGE's source's record.
+The source is the node whose link property lists the target, always
+held here: an end with no record is taken as made (A6), and a source
+left out would send a link before its create is answered.  So a step
+that judges the ends stops when it is not given, as for any read the
+core needs."
+  (unless (techo-queue--edge-record (plist-get edge :source) context)
+    (signal 'techo-queue-not-given (list 'record (plist-get edge :source)))))
+
+(defun techo-queue--edge-waits-p (id context)
+  "Return non-nil when an edge's end ID is held here and not known to exist.
+Its create not answered yet, or the node dead or purged: the model's
+`known' fails.  An end with no record here, among CONTEXT's `:records',
+is taken as made (A6)."
+  (and (techo-queue--edge-record id context)
+       (not (techo-queue--known-p id nil context))))
+
+(defun techo-queue--edge-lost-p (id context)
+  "Return non-nil when an edge's end ID, held here, will never exist for it.
+Purged, dead or watched: the model's `lost'.  An end with no record
+here, among CONTEXT's `:records', is never lost: it is taken as made,
+and the server judges it (A6, D5)."
+  (memq (plist-get (techo-queue--edge-record id context) :state) '(purged dead watch)))
+
+(defun techo-queue--edge-trashed-p (id context)
+  "Return non-nil when an edge's end ID is in the trash in its base here.
+Here is CONTEXT's `:records'."
+  (equal (plist-get (plist-get (techo-queue--edge-record id context) :base) :state) "trashed"))
+
+(defun techo-queue-edge-condition (edge context)
+  "Return whether EDGE's request may go: `go', `held', or the end it waits on.
+An end held here whose create is not answered, or that is gone, is
+waited on: the source first, then the target; an end with no record
+here is taken as made (A6).  A new link, EDGE wanting it `present', is
+held while either end is in the trash in its base here (operations.md
+E).  CONTEXT's `:records' are the nodes held here; one without the
+source's stops (`techo-queue--edge-source-held').  The model's
+`edge_condition'."
+  (techo-queue--edge-source-held edge context)
+  (let ((ends (list (plist-get edge :source) (plist-get edge :target))))
+    (cond ((seq-find (lambda (id) (techo-queue--edge-waits-p id context)) ends))
+          ((and (eq (plist-get edge :want) 'present)
+                (seq-some (lambda (id) (techo-queue--edge-trashed-p id context)) ends))
+           'held)
+          (t 'go))))
+
+(defun techo-queue-edge-ends (edge context)
+  "Return EDGE's ends as they are here: (SOURCE-END TARGET-END).
+Here is CONTEXT's `:records'.
+Each is (STATE REVISION) of the end's base when it is known here, else
+nil, as for an end with no record.  A held edge goes again once they
+change (`techo-queue-edge-next').  CONTEXT without the source's record
+stops (`techo-queue--edge-source-held').  The model's `ends_now'."
+  (techo-queue--edge-source-held edge context)
+  (mapcar (lambda (id)
+            (and (techo-queue--known-p id nil context)
+                 (let ((base (plist-get (techo-queue--edge-record id context) :base)))
+                   (list (plist-get base :state) (plist-get base :revision)))))
+          (list (plist-get edge :source) (plist-get edge :target))))
+
+(defun techo-queue-edge-next (edge context)
+  "Return the request EDGE may freeze now, `link' or `unlink', or nil.
+None while a sync is due (CONTEXT's `:sync'); while a request is out,
+so the opposite one waits for its answer; with no wish, or the wish
+the server is known to hold; for an edge moot; for one held, till
+either end's state or revision changes here; while the server's
+links are to be read (`:read-due', `techo-queue-edge-read-due-p');
+and while the condition says it waits or is held
+\(`techo-queue-edge-condition').  The model's `edge_next'."
+  (let ((want (plist-get edge :want)))
+    (cond ((techo-queue--syncing-p context) nil)
+          ((plist-get edge :read-due) nil)
+          ((or (plist-get edge :out) (null want) (eq want (plist-get edge :ack))
+               (eq (plist-get edge :phase) 'moot))
+           nil)
+          ((and (eq (plist-get edge :phase) 'held)
+                (equal (techo-queue-edge-ends edge context) (plist-get edge :seen)))
+           nil)
+          ((not (eq (techo-queue-edge-condition edge context) 'go)) nil)
+          ((eq want 'present) 'link)
+          (t 'unlink))))
+
+(defun techo-queue-edge-freeze (edge context)
+  "Return EDGE with the request it may send now frozen, its ID a new one.
+The ID is CONTEXT's `:rid-new', recorded among the edge's IDs: a new
+request, a wish made after an answer among them, takes a new ID, and
+one already sent for the edge stops the step (`techo-queue-no-rule'),
+as does an edge with nothing to send (`techo-queue-edge-next').  The
+edge is idle again, its ends forgotten.  The model's `freeze_edge'."
+  (let ((op (techo-queue-edge-next edge context))
+        (rid (plist-get context :rid-new)))
+    (cond ((null op) (signal 'techo-queue-no-rule (list 'edge-freeze 'nothing-to-send)))
+          ((null rid) (signal 'techo-queue-not-given (list 'rid-new)))
+          ((member rid (plist-get edge :rids))
+           (signal 'techo-queue-no-rule (list 'edge-freeze 'request-id-sent))))
+    (techo-queue--put edge :out (list :op op :rid rid) :phase 'idle
+                      :rids (append (plist-get edge :rids) (list rid)) :seen nil)))
+
+(defun techo-queue-edge-request (edge context)
+  "Return the request to send for EDGE's frozen one, or nil to send none.
+\(:op OP :source SOURCE :type TYPE :target TARGET :rid RID :mark MARK):
+every copy the same, its ID the one frozen, after a timeout, a crash
+or rule 5's `unknown_request' alike.  A link names no revision, so it
+carries the mark of the last sync (rule 2), CONTEXT's `:sync''s, as it
+is when the copy goes.  None while nothing is frozen, while rule 5
+holds it back (`:kept'), or while a sync is due.  The model's
+`freeze_edge', for the request, and `resends'."
+  (let ((out (plist-get edge :out)))
+    (and out (not (plist-get edge :kept)) (not (techo-queue--syncing-p context))
+         (list :op (plist-get out :op) :source (plist-get edge :source)
+               :type (plist-get edge :type) :target (plist-get edge :target)
+               :rid (plist-get out :rid) :mark (techo-queue--synced context)))))
+
+(defun techo-queue-edge-answered (edge answer context)
+  "Return EDGE after ANSWER, decoded as `techo-queue-answer-event' takes one.
+An answer set aside for its mark (CONTEXT's `:mark-facts'), a 412
+`restored', or one to a request that is not EDGE's frozen one,
+changes nothing: the record keeps every ID it sent.  To the frozen
+request: a link's 201 or 200, an unlink's 204 or 404, or a replay of
+either, whatever revision it names, settles it, the edge `present' or
+`absent'; a link's 404 makes the edge moot, for an end is gone; its
+409 `wrong_state' holds it, an end in the trash, till an end changes
+here (`techo-queue-edge-ends').  Any other answer is no rule's
+\(`techo-queue-no-rule').  An answer that settles it ends rule 5's
+hold.  One that says the request made no change, any but a 201, a 204
+or a replay, records its ID in `:unchanged': the server kept none, so
+only a late copy of it can come back in the feed
+\(`techo-queue-edge-item').  The model's `judge_mark' and `on_edge'."
+  (let* ((out (plist-get edge :out))
+         (op (plist-get out :op))
+         (status (plist-get answer :status))
+         (code (plist-get answer :code))
+         (unchanged (if (or (plist-get answer :replayed) (memql status '(201 204)))
+                        (plist-get edge :unchanged)
+                      (append (plist-get edge :unchanged) (list (plist-get out :rid))))))
+    (cond
+     ((seq-intersection (plist-get context :mark-facts) '(syncing mark-old mark-new)) edge)
+     ((equal code "restored") edge)
+     ((or (null out) (not (equal (plist-get out :rid) (plist-get answer :rid)))) edge)
+     ((or (techo-queue--applied-p answer) (and (eql status 404) (eq op 'unlink)))
+      (techo-queue--put edge :out nil :kept nil :ack (techo-queue--edge-state-of op)
+                        :unchanged unchanged))
+     ((eql status 404)
+      (techo-queue--put edge :out nil :kept nil :phase 'moot :unchanged unchanged))
+     ((and (eql status 409) (equal code "wrong_state"))
+      (techo-queue--put edge :out nil :kept nil :phase 'held
+                        :seen (techo-queue-edge-ends edge context) :unchanged unchanged))
+     (t (signal 'techo-queue-no-rule (list 'edge-answer status code))))))
+
+(defun techo-queue-edge-restore-learned (edge)
+  "Return EDGE once the sync's read showed a restore (rule 5).
+Its request out, sent with the old mark, is held back (`:kept'): not
+sent again till its lookup settles it (`techo-queue-edge-looked'), or
+an answer showing the mark synced to does.  An edge with none out is
+as it was.  The model's `sync', for an edge."
+  (if (plist-get edge :out) (techo-queue--put edge :kept t) edge))
+
+(defun techo-queue-edge-looked (edge context)
+  "Return EDGE after rule 5's lookup of its request held back.
+CONTEXT's `:found' holds the lookup (as `techo-queue-take' takes one);
+one not given stops it (`techo-queue-not-given'), and so does an edge
+with no request held back (`techo-queue-no-rule').  A lookup set aside
+for its mark (`:mark-facts') changes nothing.  Found: the request
+landed, and the edge is as it made it.  `unknown_request': it never
+lands, for every copy carried the old mark; a link names no node to
+compare, so it goes again as it is, with its own ID and the new mark
+\(the guide, \"What a client does\", 5).  The model's `ask_edge'."
+  (let ((out (plist-get edge :out)))
+    (cond ((seq-intersection (plist-get context :mark-facts) '(syncing mark-old mark-new)) edge)
+          ((not (and out (plist-get edge :kept)))
+           (signal 'techo-queue-no-rule (list 'edge-lookup 'nothing-held)))
+          ((techo-queue--lookup context (plist-get out :rid))
+           (techo-queue--put edge :out nil :kept nil
+                             :ack (techo-queue--edge-state-of (plist-get out :op))))
+          (t (techo-queue--put edge :kept nil)))))
+
+(defun techo-queue-edge-moot (edge context)
+  "Return EDGE moot when an end of it is lost here, and nothing of it is out.
+An end held here and purged, dead or watched never exists for it
+\(`techo-queue--edge-lost-p', CONTEXT's `:records' the nodes held here):
+the edge is moot, never waiting for ever (operations.md E).  A request
+out is answered first.  An end with no
+record here is never lost (A6).  Any other EDGE is as it is.  The
+model's `orphan_waiters', for an edge."
+  (if (and (not (eq (plist-get edge :phase) 'moot)) (null (plist-get edge :out))
+           (seq-some (lambda (id) (techo-queue--edge-lost-p id context))
+                     (list (plist-get edge :source) (plist-get edge :target))))
+      (techo-queue--put edge :phase 'moot)
+    edge))
+
+(defun techo-queue-edge-item (edge item state)
+  "Return EDGE after ITEM, a feed item for it, the edge STATE once its page is in.
+ITEM is (:op OP :rid RID), OP `link' or `unlink', RID its `request' or
+nil.  STATE is the edge as the store holds it once the item's page is
+applied: `present' or `absent' (the guide, \"What you may rely on\", 4:
+compare the node's links with what you expect).
+- RID the frozen request's: its landing, true whenever it comes; the
+  edge is as it made it, as for an applied answer.
+- RID one answered with no change (`:unchanged'): a late copy of an
+  earlier request of ours, for the server kept that ID on no change.
+  The edge is STATE; one that undoes the wish is queued again
+  \(`techo-queue-edge-next').
+- RID another of EDGE's: the change that request made, its answer
+  taken already, as it usually is before the page comes.  No news:
+  the edge is as it was, and an item after it in the page judges it.
+- Else a peer's.  The edge is STATE.  A wish the server held already,
+  with nothing out, that STATE undoes is dropped: a link made or
+  removed elsewhere is never undone here (D4), and the person's line
+  stays as written (\"removed elsewhere, still listed\").  A wish not
+  yet met stands: a later save of the person's.
+A late copy or a peer's item that comes while a request of EDGE's is
+out leaves the server's links to be read (`:read-due'): that answer
+may be older or newer than the item, and the answer to a request
+that made no change cannot say.  The model has no feed; this is 0h's
+rule (incoming.md, \"Applying a node\"), its check (h)'s ends."
+  (let* ((rid (plist-get item :rid))
+         (out (plist-get edge :out))
+         (want (plist-get edge :want))
+         (read (lambda (edge) (if out (techo-queue--put edge :read-due t) edge))))
+    (cond
+     ((and rid out (equal rid (plist-get out :rid)))
+      (unless (eq (plist-get item :op) (plist-get out :op))
+        (signal 'techo-queue-no-rule (list 'edge-item 'op (plist-get item :op))))
+      (techo-queue--put edge :out nil :kept nil
+                        :ack (techo-queue--edge-state-of (plist-get out :op))))
+     ((and rid (member rid (plist-get edge :unchanged)))
+      (funcall read (techo-queue--put edge :ack state)))
+     ((and rid (member rid (plist-get edge :rids))) edge)
+     ((and want (null out) (eq want (plist-get edge :ack)) (not (eq state want)))
+      (techo-queue--put edge :want nil :ack state))
+     (t (funcall read (techo-queue--put edge :ack state))))))
+
+(defun techo-queue-edge-read-due-p (edge context)
+  "Return non-nil when EDGE's source's links are to be read now.
+After a feed item came for it while a request was out (`:read-due',
+`techo-queue-edge-item'): once no request of it is out, and while no
+sync is due (CONTEXT's `:sync').  Nothing of it is sent till then
+\(`techo-queue-edge-next').  The shell reads the source's links of
+EDGE's type and gives what it finds to `techo-queue-edge-links-read'."
+  (and (plist-get edge :read-due) (null (plist-get edge :out))
+       (not (techo-queue--syncing-p context))))
+
+(defun techo-queue-edge-links-read (edge there context)
+  "Return EDGE after the read of its source's links that it asked for.
+THERE is non-nil when they list EDGE's target, of its type: what the
+server holds, the edge's acknowledged state, `present' or `absent'.
+The read is no longer due, and the wish is judged against it
+\(`techo-queue-edge-next'): a request that goes again takes a new ID.
+A read set aside for its mark (CONTEXT's `:mark-facts') changes
+nothing.  One not due, or with a request out, stops
+\(`techo-queue-no-rule').  The guide, \"What you may rely on\", 4; the
+model has no feed."
+  (cond ((seq-intersection (plist-get context :mark-facts) '(syncing mark-old mark-new)) edge)
+        ((not (and (plist-get edge :read-due) (null (plist-get edge :out))))
+         (signal 'techo-queue-no-rule (list 'edge-read 'none-due)))
+        (t (techo-queue--put edge :ack (if there 'present 'absent) :read-due nil))))
+
+(defun techo-queue-edge-end (edge context)
+  "Return where EDGE stands for the person, CONTEXT as its condition takes it.
+`out', a request out; `read', the source's links to read
+\(`techo-queue-edge-read-due-p'); `done', no wish, or the wish the
+server is known to hold; `moot', an end gone; `held', refused
+`wrong_state' with its ends as they were, or a new link to a node in
+the trash here; (waiting ID), the end ID not known to exist yet;
+`due', a request to send (`techo-queue-edge-next' gives it, but while
+a sync is due).
+The model's `edge_end', with its ends named: the model's says `held'
+for an edge held whose ends changed, which goes again."
+  (let ((condition (techo-queue-edge-condition edge context)))
+    (cond ((plist-get edge :out) 'out)
+          ((plist-get edge :read-due) 'read)
+          ((or (null (plist-get edge :want)) (eq (plist-get edge :want) (plist-get edge :ack)))
+           'done)
+          ((eq (plist-get edge :phase) 'moot) 'moot)
+          ((or (and (eq (plist-get edge :phase) 'held)
+                    (equal (techo-queue-edge-ends edge context) (plist-get edge :seen)))
+               (eq condition 'held))
+           'held)
+          ((not (eq condition 'go)) (list 'waiting condition))
+          (t 'due))))
 
 ;;;; A restart
 

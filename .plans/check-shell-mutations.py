@@ -37,8 +37,9 @@ MUTANTS = (
     # The Note file: the Org contract's port, the bytes and the worker's write.
     (NOTE, 'note-at-dropped', "(list (cons 'at at))", 'nil'),
     (NOTE, 'note-title-not-trimmed', r'"[ \t\r]+" "[ \t\r]+"))', r'"[\r]+" "[\r]+"))'),
-    # M3b3: re-pointed; TECHO_PARENT is read since, and left the slice's limits.
-    (NOTE, 'note-techo-id-in-slice', """(dolist (key '("TECHO_ID" "TECHO_RELATED" """, """(dolist (key '("TECHO_RELATED" """),
+    # M3b3: re-pointed; TECHO_PARENT is read since, and left the slice's limits.  M3d3: re-pointed;
+    # the links left them too, so TECHO_ID is the one limit of the drawer.
+    (NOTE, 'note-techo-id-in-slice', """    (unless (member techo-id '(nil "" "[]"))""", """    (unless t"""),
     (NOTE, 'note-title-twice-unchecked', "(when (cdr titles) (techo-note--refuse 'title-twice))",
      "(when nil (techo-note--refuse 'title-twice))"),
     (NOTE, 'note-tags-never-written', '(unless (or (eq tags :keep) (equal tags (plist-get now :tags)))',
@@ -3936,6 +3937,56 @@ MUTANTS = (
     (SYNC, 'arrival-into-a-file-not-a-task-file',
      '(file (and name (techo-sync--task-file-p name) name)))',
      '(file name))'),
+    # M3d3: the three link properties read into the value as sets, never written; a self-link refused.
+    (NOTE, 'link-to-the-node-itself-taken',
+     "      (when (member id set)\n        (techo-note--refuse 'links-invalid value))",
+     "      (when nil\n        (techo-note--refuse 'links-invalid value))"),
+    (NOTE, 'link-member-no-node-id-taken',
+     "      (unless (and strings (cl-every #'techo-note-v7-p set))",
+     '      (unless strings'),
+    (NOTE, 'link-member-upper-case-kept', '                                          (downcase member)',
+     '                                          member'),
+    (NOTE, 'link-set-listing-none-in-the-value', '           when set append (list key set)))',
+     '           append (list key set)))'),
+    (NOTE, 'link-sets-read-back-from-the-text',
+     '    (let* ((want (techo-note--without-links (techo-note-normal value)))',
+     '    (let* ((want (techo-note-normal value))'),
+    (NOTE, 'techo-mentions-the-person-s', '"TECHO_PARENT" "TECHO_MENTIONS"\n', '"TECHO_PARENT"\n'),
+    # M3d3's guard: a node listing a link is refused wherever the core refused one before; M3d4
+    # lifts the guard, and these with it.
+    (SYNC, 'links-guard-open-at-the-seam-s-read',
+     '         (techo-sync--links-refusal\n          (pcase-exhaustive (techo-sync--node-shape record)',
+     '         (identity\n          (pcase-exhaustive (techo-sync--node-shape record)'),
+    (SYNC, 'links-guard-open-at-the-seam-s-write',
+     "    (or (and (not (plist-get injected :refused)) (techo-sync--links-in-node record text))",
+     '    (or nil'),
+    (SYNC, 'links-guard-reads-no-line',
+     """      (unless (member (match-string 1 text) '("" "[]")) (setq found t))""",
+     '      (ignore text)'),
+    (SYNC, 'links-guard-open-for-an-id-held',
+     '      (equal (plist-get (plist-get (techo-sync--links-refusal (techo-note-project text)) :value)',
+     '      (equal (plist-get (plist-get (techo-note-project text) :value)'),
+    (SYNC, 'links-guard-open-for-a-note-s-todo',
+     '          ((and (techo-sync--links-in-text-p note)\n                (techo-sync--link-listed',
+     '          ((and nil (techo-sync--links-in-text-p note)\n                (techo-sync--link-listed'),
+    (SYNC, 'links-guard-open-for-a-todo-s-own-links',
+     '          ((techo-sync--link-listed (plist-get cut :value))',
+     '          ((and nil (techo-sync--link-listed (plist-get cut :value)))'),
+    (SYNC, 'links-guard-open-at-a-promotion-s-recovery',
+     '    (if (and note (techo-sync--links-in-text-p note)',
+     '    (if (and nil note (techo-sync--links-in-text-p note)'),
+    (SYNC, 'links-guard-open-at-a-heading-s-enrolment',
+     "    (if listed (list :refused 'outside-slice :detail listed) enrolled)))",
+     '    (if nil nil enrolled)))'),
+    (SYNC, 'links-guard-open-at-a-new-id',
+     '    (if (and (plist-get new :text) (techo-sync--links-in-node record text))',
+     '    (if (and nil (plist-get new :text) (techo-sync--links-in-node record text))'),
+    # A3: a link set alone is no local edit, so no replace is sent for it.
+    (SYNC, 'link-set-taken-as-an-edit',
+     '              (equal (plist-get save :title) (plist-get agreed :title))\n              (equal (techo-sync--dates save)',
+     '              (equal (plist-get save :title) (plist-get agreed :title))\n'
+     '              (equal (plist-get save :related) (plist-get agreed :related))\n'
+     '              (equal (techo-sync--dates save)'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
