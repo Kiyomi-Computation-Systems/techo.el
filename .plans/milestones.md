@@ -623,6 +623,8 @@ kind.
   here" half runs.
 - **M3d6, done 2026-12-23:** `techo-links` shows links out, links
   in and links from text.
+- **M3d7, done 2026-12-23:** a Contact heading, pure. The shell is
+  guarded until M3d8.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

@@ -1709,6 +1709,60 @@ by itself.
   - The large-body search also matches in comments and source
     blocks.
 
+## A Contact, pure (M3d7)
+
+Pure code (`techo-note.el`); the shell refuses a Contact as
+before, until M3d8.
+
+- **The heading** is the name. A `:TECHO_CONTACT:` drawer at the
+  heading's log position, after any local text there, holds the
+  props as JSON, every member, known to the client or not. Only
+  the Contact's own heading has a block: a child heading's
+  drawer of that name, or a later one, is body.
+- **One value.** `:props` is the parsed object; `:keep` when
+  there is no block. Values are compared as JSON, members in any
+  order (`techo-note--json-equal`). The block's text is rewritten
+  only when the value differs, then on one line; member order or
+  spacing alone keeps every byte.
+- **Exact or refused.** A block Emacs cannot write back as it
+  reads is `contact-invalid`, its text kept, nothing sent: not
+  JSON, not an object, a member named twice, a number form
+  Emacs changes (`1e2`, `-0`, `1.50`, digits past a double),
+  nesting too deep to serialize, or any error reading it
+  (`:unreadable`). So every accepted value serializes to what the
+  text says. Big integers and `1.0` are exact.
+- **Checks** (`techo-note-contact-problems`), the prototype's set
+  (D7), on members whose JSON value differs from the agreed
+  one: `contact-invalid` at the save.
+- **A planning line** is `planning-not-task`; a keyword is local
+  text.
+- **Enrolment text** carries a block of `{}`; a block already
+  there is kept byte for byte.
+- **The shell's guard, until M3d8** (`techo-sync--contact-refusal`):
+  `outside-slice` on the seam's read and write, the new ID, the
+  local-text check and the read-only spans, as before this slice.
+  A Contact last in a capture file still takes a promoted or
+  arriving Task: two refusals of one rule count as equal there.
+  Old against new over 2,800 files by the review.
+- **Production differs from the prototype:** one element per
+  block line; members compared as JSON values; the exactness
+  refusal; a map that is not an object left to the server.
+- **Known:**
+  - A `:TECHO_CONTACT:` with no `:END:` is prose to Org: props
+    `:keep`.
+  - A block of several lines becomes one line when its value
+    changes.
+  - A body write can move the block above a LOGBOOK that sat
+    before it.
+  - `CLOSED:` written by `org-log-done` makes a Contact
+    `planning-not-task`.
+- **For M3d8:** the shell's check base carries no `:props`, so
+  every member would count as changed; the server's props may
+  be a value Emacs cannot write back (too deep, a number form),
+  which must be held, not written; no words yet for
+  `contact-invalid`; the empty list and map check is stricter
+  than the guide (asked of the owner).
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and

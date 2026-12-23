@@ -41,6 +41,8 @@
 ;;   projected and written
 ;;   on its own (`techo-note-heading-project', `techo-note-heading-inject')
 ;;   and put back with every byte outside it kept (`techo-note-splice').
+;;   Since slice M3d7 a Contact is a heading too, its props the JSON
+;;   its `:TECHO_CONTACT:' block holds (`techo-note--contact').
 ;; - The local boundary, `.plans/local-boundary.el' (design
 ;;   `.plans/local-boundary.md'): the file's bytes read raw and decoded
 ;;   as strict UTF-8 (`techo-note-read'), and the worker's write
@@ -199,7 +201,9 @@ newline.  From `techo-body-normal': a Note owns only the prop `at', a
 Project and a Journal none (slice M3b2).  A Task owns `status',
 `deadline' and `scheduled', in that order (slice M3c2); with no
 `status' it is TODO, as the guide's \"A Task\" makes one, for Techo
-keeps no member that only repeats a default (\"Props, by kind\")."
+keeps no member that only repeats a default (\"Props, by kind\").  A
+Contact's props are its block's, all of them, as they are, :keep too
+\(slice M3d7, `techo-body--owned')."
   (let ((copy (copy-sequence value)) (props (plist-get value :props)))
     (plist-put copy :title (techo-note--normal-title (plist-get value :title)))
     (plist-put copy :body (techo-note--normal-body (plist-get value :body)))
@@ -207,6 +211,7 @@ keeps no member that only repeats a default (\"Props, by kind\")."
       (plist-put copy :props
                  (pcase (plist-get value :kind)
                    ((or "project" "journal") nil)
+                   ("contact" props)
                    ("task" (cons (cons 'status (or (alist-get 'status props) "TODO"))
                                  (cl-loop for key in '(deadline scheduled)
                                           when (alist-get key props) collect (assq key props))))
@@ -411,17 +416,20 @@ is none."
                      "\\|")
           "\\)"))
 
-(defun techo-note--org-read (text drawers &optional own)
+(defun techo-note--org-read (text drawers &optional own contact)
   "Return a vector: what Org takes each line of TEXT, a node's, for.
-A line is nil, `local' or `title' (a title keyword).  Local text is a
+A line is nil, `local', `title' (a title keyword) or `contact' (the
+Contact block).  Local text is a
 clock, a drawer Org logs or clocks into, one of DRAWERS, upper case
 \(`techo-note--local-drawers'), a clocktable dynamic block, or a logged
 note at a heading's log position (`techo-note--note-re').  Refuse a
 managed heading inside the node.  OWN non-nil: TEXT is a heading's
 subtree, its first line the node's own heading, whose drawer is the
-node's (slice M3c2).  From `techo-body--org-read', with no Contact
-block; C2's log drawers, clocktable and note headings are slice
-M3c1's."
+node's (slice M3c2).  CONTACT non-nil too: the node is a Contact, and
+the first drawer named TECHO_CONTACT, in any case, at its own
+heading's log position is its block (slice M3d7); one later, or past
+other text, is no block.  From `techo-body--org-read'; C2's log
+drawers, clocktable and note headings are slice M3c1's."
   (with-temp-buffer
     (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
     (insert text)
@@ -464,7 +472,8 @@ M3c1's."
                 (children (and (eq (org-element-type section)
                                    'section)
                                (org-element-contents section)))
-                (open t))
+                (open t)
+                (block (and own contact (eql (org-element-property :begin headline) 1))))
              (dolist (child (and (not (and own (eql (org-element-property :begin headline) 1)))
                                  children))
                (when (eq (org-element-type child)
@@ -482,13 +491,17 @@ M3c1's."
                                        (org-element-property
                                         :raw-value headline)))))))
              ;; The log position: after the planning line and the
-             ;; property drawer, log drawers, clocks and logged notes.
+             ;; property drawer, log drawers, clocks and logged notes,
+             ;; and a Contact's block among them.
              (dolist (child children)
                (when open
                  (pcase (org-element-type child)
                    ((or 'planning 'property-drawer 'clock) nil)
-                   ('drawer (unless (member (name child) drawers)
-                              (setq open nil)))
+                   ('drawer (cond ((member (name child) drawers) nil)
+                                  ((and block (equal (name child) "TECHO_CONTACT"))
+                                   (mark child 'contact)
+                                   (setq block nil))
+                                  (t (setq open nil))))
                    ('plain-list
                     (dolist (item (org-element-contents child))
                       (if (and open (techo-note--match
@@ -506,17 +519,20 @@ M3c1's."
                    (_ (setq open nil)))))))))
       roles)))
 
-(defun techo-note--classify (text skip drawer &optional level context)
+(defun techo-note--classify (text skip drawer &optional level context contact)
   "Sort the lines of TEXT after its first SKIP lines into elements.
-Each is (TYPE . LINE), TYPE being `body', `local' or `title' as Org
-reads the whole TEXT, DRAWER the node's own property drawer, which
+Each is (TYPE . LINE), TYPE being `body', `local', `title' or `contact'
+as Org reads the whole TEXT, DRAWER the node's own property drawer, which
 may name its log and clock drawers, and CONTEXT its file's, whose
 settings may too (`techo-note--local-drawers').  LEVEL is the stars of
 the node's own heading when TEXT is its subtree (slice M3c2), nil for
 a file: a heading with no more stars is `not-a-subtree'.  A heading as
-deep as an inline task is `heading-too-deep'.  From
-`techo-body--classify'."
-  (let ((roles (techo-note--org-read text (techo-note--local-drawers drawer context) level))
+deep as an inline task is `heading-too-deep'.  CONTACT non-nil: the
+node is a Contact, its block's lines each a `contact' element, in
+order (slice M3d7).  From `techo-body--classify', which makes the
+block one element."
+  (let ((roles (techo-note--org-read text (techo-note--local-drawers drawer context) level
+                                     contact))
         (index skip) out)
     (dolist (line (nthcdr skip (techo-note--lines text)))
       (let ((stars (techo-note--heading-level line)))
@@ -944,8 +960,8 @@ local-only text is refused, `body-local-syntax', and one holding a
 title keyword `body-has-title'.  Local-only text stays where it is,
 each run after the image of the line it followed (`techo-note--rebody'),
 EXPECTED each run as that says; with none, the body is every line but
-the title, and EXPECTED nil.  A file node's and a heading's alike
-\(slice M3c2)."
+the title and a Contact's block, which stay first, and EXPECTED nil.
+A file node's and a heading's alike \(slice M3c2)."
   (unless (equal lines (techo-note--body-lines elements))
     (let ((checked (techo-note--classify (concat meta (apply #'concat lines))
                                          (length (techo-note--lines meta))
@@ -956,7 +972,8 @@ the title, and EXPECTED nil.  A file node's and a heading's alike
         (techo-note--refuse 'body-has-title (cdr (assq 'title checked)))))
     (if (assq 'local elements)
         (techo-note--rebody elements lines)
-      (cons (append (and (assq 'title elements) (list (assq 'title elements)))
+      (cons (append (cl-remove-if-not (lambda (element) (memq (car element) '(title contact)))
+                                      elements)
                     (mapcar (lambda (line) (cons 'body line)) lines))
             nil))))
 
@@ -967,16 +984,18 @@ text it should hold (`techo-note--rebody'), or `:same'.  BACK is what
 the written text reads as: (:value VALUE :runs RUNS), or a refusal.
 Any refusal, or a field of WANT that VALUE does not hold, but one WANT
 leaves as `:keep', is `unrepresentable'; RUNS other than the expected
-ones are `local-anchor-lost'.  A file node's and a heading's alike
-\(slice M3c2)."
+ones are `local-anchor-lost'.  A Contact's props are one JSON value,
+held when equal in any member order (`techo-note--json-equal', slice
+M3d7).  A file node's and a heading's alike \(slice M3c2)."
   (cond ((plist-get back :refused)
          (techo-note--refuse 'unrepresentable (plist-get back :refused)))
         ((cl-loop for (key field) on want by #'cddr
+                  for got = (plist-get (plist-get back :value) key)
                   thereis
                   (not (or (eq field :keep)
-                           (equal field
-                                  (plist-get (plist-get back :value)
-                                             key)))))
+                           (if (and (eq key :props) (equal (plist-get want :kind) "contact"))
+                               (and (not (eq got :keep)) (techo-note--json-equal field got))
+                             (equal field got)))))
          (techo-note--refuse 'unrepresentable :changed))
         ;; Each run where it was, under the images of its headings.
         ((not (or (eq (plist-get changed :expected) :same)
@@ -1040,7 +1059,11 @@ content type is the agreed one, Org with no BASE.  A refusal is
   from one that is not Org would send the block's text as the body;
 - `read-only-body', DETAIL the agreed type: under an agreed type that
   is not Org, a body other than BASE's, both normalised, for the
-  block is read-only (decision 7, D2).
+  block is read-only (decision 7, D2);
+- `contact-invalid', DETAIL the problems as
+  `techo-note-contact-problems' lists them: a Contact's props, but
+  :keep, holding what today's guide refuses in a member changed from
+  BASE's props (slice M3d7, decision D7(i)).
 A missing TECHO_CONTENT_TYPE, :keep, is the agreed type, and the body
 read as Org is read again as the block it must be; one that is no
 block is `read-only-body'.  From `techo-body-steps', its local
@@ -1052,7 +1075,10 @@ refusals but `identity-changed', which the shell checks
                    (let ((lines (techo-note--lines (plist-get value :body))))
                      (and (techo-note--source-block-p lines)
                           (techo-note--normal-body (techo-note--block-body lines))))
-                 (techo-note--normal-body (plist-get value :body)))))
+                 (techo-note--normal-body (plist-get value :body))))
+         (props (plist-get value :props))
+         (problems (and (equal (plist-get value :kind) "contact") (not (eq props :keep))
+                        (techo-note-contact-problems props (plist-get base :props)))))
     (cond ((and (not (eq type :keep))
                 (if base
                     (not (or (equal type agreed)
@@ -1061,7 +1087,8 @@ refusals but `identity-changed', which the shell checks
            (list :refused 'content-type-changed :detail type))
           ((and base (not (techo-note-org-type-p agreed))
                 (not (equal body (techo-note--normal-body (plist-get base :body)))))
-           (list :refused 'read-only-body :detail agreed)))))
+           (list :refused 'read-only-body :detail agreed))
+          (problems (list :refused 'contact-invalid :detail problems)))))
 
 ;;;; A body that is not Org, read-only in a buffer (slice M3d2)
 
@@ -1516,7 +1543,8 @@ A run of local text at a heading's log position goes after the image
 of that heading, and after the new planning line and property drawer
 that follow it there, so Org still reads them as the heading's; any
 other run goes right after the image of the body line it followed; a
-run before any body line, and the title, stay first.  A line's image
+run before any body line, the title and a Contact's block stay first.
+A line's image
 is its match in NEW under both alignments, `techo-note--lcs' and
 `techo-note--lcs-late': with none, or two, its local text is
 refused, `local-anchor-lost', never put elsewhere.  Myers' diff makes
@@ -1552,7 +1580,7 @@ bounds the write is refused, `unrepresentable', the detail
           (let* ((before (and (> gap 0) (1- gap)))
                  (owner (and before (aref owners before)))
                  (anchor (and before (funcall image (or owner before))))
-                 (to (cond ((null before) 0)
+                 (to (cond ((or (null before) (eq (car element) 'contact)) 0)
                            ((null anchor)
                             (if (eq (car element) 'local)
                                 (techo-note--refuse 'local-anchor-lost (cdr element))
@@ -1913,7 +1941,25 @@ file's CONTEXT name.
 Org's odd levels change nothing: stars are counted, not levels (C2).
 A heading as deep as an inline task is `heading-too-deep'.  A Note, a
 Project or a Journal is a file, never a heading (`kind-misplaced').  A
-Contact is outside the slice.  From `techo-body--parse-heading'."
+Contact's block is its own elements (slice M3d7; before, a Contact
+was `outside-slice').  From `techo-body--parse-heading'."
+  (let* ((parts (techo-note--heading-parts text context))
+         (kind (plist-get parts :kind)))
+    (append (list :heading (plist-get parts :heading) :planning (plist-get parts :planning)
+                  :drawer (plist-get parts :drawer) :kind kind :level (plist-get parts :level)
+                  :context context)
+            (list :elements (techo-note--classify text (plist-get parts :skip)
+                                                  (plist-get parts :drawer) (plist-get parts :level)
+                                                  context (equal kind "contact"))))))
+
+(defun techo-note--heading-parts (text context)
+  "Read the lines of TEXT, a managed heading's subtree, above its elements.
+Return (:heading HEAD :planning PLANNING :drawer DRAWER :kind KIND
+:level STARS :skip LINES), LINES how many lines they are, or refuse,
+as `techo-note--parse-heading' does before it sorts the elements: by
+CONTEXT, its file's, the heading line, a planning line, which only a
+Task may have (`planning-not-task'), then the property drawer and its
+kind.  Pure; split from `techo-note--parse-heading' in slice M3d7."
   (let* ((lines (techo-note--lines text))
          (head (techo-note--heading (car lines) context))
          (level (plist-get head :level))
@@ -1935,12 +1981,8 @@ Contact is outside the slice.  From `techo-body--parse-heading'."
              (techo-note--refuse 'kind-misplaced kind)))
       (when (and planning (not (equal kind "task")))
         (techo-note--refuse 'planning-not-task))
-      (when (equal kind "contact")
-        (techo-note--refuse 'outside-slice "contact"))
       (list :heading head :planning planning :drawer drawer :kind kind :level level
-            :context context
-            :elements (techo-note--classify text (+ 2 end (if planning 1 0)) drawer level
-                                            context)))))
+            :skip (+ 2 end (if planning 1 0))))))
 
 (defun techo-note--heading-meta (doc)
   "Return the text of the heading DOC above its elements.
@@ -1988,7 +2030,9 @@ subtree with every heading made relative, or, when it is not Org, its
 one source block's, unescaped (slice M3d1).  Its props are `status'
 from the keyword, then `deadline' and `scheduled' from the planning
 line, each when it has one.  `CLOSED:' is local text (decision 6).
-From `techo-body--value', for a heading."
+A Contact's props are its block's, :keep with none, its keyword local
+text as a Task's priority cookie is (`techo-note--contact', slice
+M3d7).  From `techo-body--value', for a heading."
   (let* ((drawer (plist-get doc :drawer))
          (elements (plist-get doc :elements))
          (get (lambda (key) (techo-note--drawer-get drawer key)))
@@ -2005,8 +2049,16 @@ From `techo-body--value', for a heading."
                 (techo-note--source-block-p lines))
       (techo-note--refuse 'foreign-body-malformed))
     (let* ((fields (techo-note--fields get id))
-           (deadline (techo-note--when-at doc "DEADLINE"))
-           (scheduled (techo-note--when-at doc "SCHEDULED")))
+           (contact (equal (plist-get doc :kind) "contact"))
+           (deadline (and (not contact) (techo-note--when-at doc "DEADLINE")))
+           (scheduled (and (not contact) (techo-note--when-at doc "SCHEDULED")))
+           (props (if contact
+                      (techo-note--contact elements)
+                    (append (list (cons 'status (techo-note--status
+                                                 (plist-get head :keyword)
+                                                 (plist-get doc :context))))
+                            (and deadline (list (cons 'deadline deadline)))
+                            (and scheduled (list (cons 'scheduled scheduled)))))))
       (techo-note--limits get)
       (append
        (list :id id :kind (plist-get doc :kind)
@@ -2016,11 +2068,7 @@ From `techo-body--value', for a heading."
                                               (techo-note--block-body lines)))
              :content-type type
              :tags (nth 0 fields)
-             :props (append (list (cons 'status (techo-note--status
-                                                 (plist-get head :keyword)
-                                                 (plist-get doc :context))))
-                            (and deadline (list (cons 'deadline deadline)))
-                            (and scheduled (list (cons 'scheduled scheduled)))))
+             :props props)
        (nth 2 fields)
        (techo-note--parent-field (nth 1 fields))))))
 
@@ -2057,7 +2105,11 @@ node's, and :parent last when TECHO_PARENT names one.  :kind is
 \(scheduled . WHEN) when the planning line has them; the link sets as
 a file node's (slice M3d3).  Nothing local is in it: the keyword, the
 priority cookie, native tags, `CLOSED:', a timestamp's repeater,
-warning and range end, other properties, and local-only text.  From
+warning and range end, other properties, and local-only text.  A
+Contact's heading reads alike, :kind \"contact\": its :props every
+member its `:TECHO_CONTACT:' block holds, an alist, nil for `{}', or
+:keep with no block, and a block Emacs cannot hold exactly as JSON is
+`contact-invalid' (`techo-note--contact', slice M3d7).  From
 `techo-body-project', for a heading."
   (catch 'techo-note-refused
     (unless (techo-note--subtree-level text start end)
@@ -2070,7 +2122,7 @@ warning and range end, other properties, and local-only text.  From
   "Return non-nil when there is local-only text in the Task START to END of TEXT.
 As `techo-note-local-text-p' reads a file node's, for a heading's
 subtree read by its file's CONTEXT, read from TEXT when nil; nil for
-bounds that are no subtree, or a heading that is no Task.  Local text
+bounds that are no subtree, or a heading that is no Task or Contact.  Local text
 elsewhere in TEXT, in a sibling or between Tasks, is not this one's."
   (eq (catch 'techo-note-refused
         (and (techo-note--subtree-level text start end)
@@ -2080,6 +2132,198 @@ elsewhere in TEXT, in a sibling or between Tasks, is not this one's."
                                      :elements))
              'local))
       'local))
+
+;;;; A Contact: a heading whose block holds its props (slice M3d7)
+
+;; A Contact is a heading, as a Task is (decision D7(a)): its title the
+;; full name, its tags, parent and links in its drawer, and its props,
+;; the JSContact members, all of them, in a drawer at its log position,
+;; `:TECHO_CONTACT:', as JSON (body-contract.md, "Contacts").  Its
+;; props are one JSON value: compared with members in any order
+;; (`techo-note--json-equal'), so the block's text is written only when
+;; the value differs.  A block Emacs cannot hold exactly as a value is
+;; refused, so no value read from one loses what it says.
+
+(defconst techo-note--contact-members
+  '((kind) (name) (organizations . map) (titles . map) (emails . map) (phones . map)
+    (addresses . map) (anniversaries . map) (links . map) (onlineServices . map) (speakToAs))
+  "The Contact members the guide lists; a map member holds entries by ID.
+From `techo-body--contact-members'.")
+
+(defconst techo-note--contact-required
+  '((titles name) (emails address) (phones number) (anniversaries kind date) (links uri))
+  "The member each entry of a map must hold, by the guide.
+From `techo-body--contact-required'.")
+
+(defconst techo-note--control-re (concat "[\0-\37\177" (string #x2028 #x2029) "]")
+  "A control character, or a line or paragraph separator.")
+
+(defconst techo-note--control-but-newline-re
+  (concat "[\0-\t\v-\37\177" (string #x2028 #x2029) "]")
+  "A control character but a newline, or a line or paragraph separator.")
+
+(defun techo-note--json-equal (a b)
+  "Return non-nil when the JSON values A and B are equal, members in any order.
+Values as `json-parse-string' reads them into alists: an object's
+members in any order, each once, an array's in order.  From
+`techo-body--json-equal', which does not look for B's members in A."
+  (cond ((and (vectorp a) (vectorp b))
+         (and (= (length a) (length b)) (cl-every #'techo-note--json-equal a b)))
+        ((and (listp a) (listp b))
+         (let ((within (lambda (x y)
+                         (cl-every (lambda (member)
+                                     (let ((other (assq (car member) y)))
+                                       (and other (techo-note--json-equal (cdr member)
+                                                                          (cdr other)))))
+                                   x))))
+           (and (= (length a) (length b)) (funcall within a b) (funcall within b a))))
+        (t (equal a b))))
+
+(defun techo-note--json-duplicate-p (value)
+  "Return non-nil when an object in the JSON VALUE names a member twice."
+  (cond ((vectorp value) (cl-some #'techo-note--json-duplicate-p value))
+        ((consp value)
+         (or (/= (length value) (length (delete-dups (mapcar #'car value))))
+             (cl-some (lambda (member) (techo-note--json-duplicate-p (cdr member))) value)))))
+
+(defun techo-note--json-numbers-exact-p (json)
+  "Return non-nil when each number in the JSON text is as Emacs writes it.
+So `json-serialize' writes back what JSON says: `1', `1.5' and
+`123456789012345678901234567890' are, and `1e2', `1.50', `-0' and a
+number of more digits than a double holds are not."
+  (let ((start 0) (exact t))
+    (while (and exact
+                ;; A string's characters unrolled, so that no long one
+                ;; overflows the matcher's stack.
+                (string-match "\"[^\"\\\\]*\\(?:\\\\.[^\"\\\\]*\\)*\"\\|-?[0-9][-+.eE0-9]*" json start))
+      (let ((token (match-string 0 json)))
+        (setq start (match-end 0))
+        (unless (eq (aref token 0) ?\")
+          (setq exact (equal (concat "[" token "]")
+                             (json-serialize (json-parse-string (concat "[" token "]"))))))))
+    exact))
+
+(defun techo-note--contact-read (json)
+  "Read JSON, a Contact block's text, into its props: an alist, nil for `{}'.
+As `techo-http-json' reads a body, null as :null and false as :false.
+Anything but one JSON object is `contact-invalid'; so is one Emacs
+cannot hold exactly, so that what it writes back would say otherwise:
+one `json-serialize' cannot write, nested past its depth, or any
+other error looking, the detail `:unreadable' (M3d7's review: a block
+past it signalled); a member named twice, the detail
+`:duplicate-member', of which `json-serialize' writes one; a number
+written otherwise than it writes it, the detail `:number-form'
+\(`techo-note--json-numbers-exact-p').  An error only: a quit stops
+the read.  From `techo-body--contact'."
+  (let* ((props (condition-case nil
+                    (json-parse-string json :object-type 'alist :null-object :null
+                                       :false-object :false)
+                  (json-error :invalid)))
+         (problem (and (listp props)
+                       (condition-case nil
+                           (progn
+                             ;; Written first: past its depth it stops, so
+                             ;; the walks below go no deeper than it does.
+                             (cond ((not (json-serialize props)))
+                                   ((techo-note--json-duplicate-p props) :duplicate-member)
+                                   ((not (techo-note--json-numbers-exact-p json)) :number-form)))
+                         (error :unreadable)))))
+    (cond ((not (listp props)) (techo-note--refuse 'contact-invalid))
+          (problem (techo-note--refuse 'contact-invalid problem))
+          (t props))))
+
+(defun techo-note--contact-lines (elements)
+  "Return the Contact block's lines among ELEMENTS, or nil when it has none."
+  (cl-loop for element in elements when (eq (car element) 'contact) collect (cdr element)))
+
+(defun techo-note--contact (elements)
+  "Return the props of the Contact block among ELEMENTS, or :keep with none.
+Its lines but the drawer's first and last, read as one JSON object
+\(`techo-note--contact-read').  No block keeps the props as they are, as
+no TECHO_TAGS keeps the tags.  From `techo-body--contact'."
+  (let ((lines (techo-note--contact-lines elements)))
+    (if lines
+        (techo-note--contact-read (apply #'concat (butlast (cdr lines))))
+      :keep)))
+
+(defun techo-note--contact-block (props)
+  "Return the Contact block for PROPS as elements: three lines.
+`:TECHO_CONTACT:', PROPS as `json-serialize' writes them on one line,
+and `:END:'."
+  (list (cons 'contact ":TECHO_CONTACT:\n")
+        (cons 'contact (concat (decode-coding-string (json-serialize props) 'utf-8) "\n"))
+        (cons 'contact ":END:\n")))
+
+(defun techo-note--contact-apply (elements props now)
+  "Return ELEMENTS, a Contact's, with its block holding PROPS.
+NOW is the props the block holds (`techo-note--contact').  PROPS :keep,
+or equal to NOW in any member order (`techo-note--json-equal'), keep
+ELEMENTS as they are, the block's every byte; other PROPS replace the
+block in place, or, with none, go in after the local text at the log
+position, before the body.  From `techo-body--apply'."
+  (cond ((or (eq props :keep) (and (not (eq now :keep)) (techo-note--json-equal props now)))
+         elements)
+        ((techo-note--contact-lines elements)
+         (let ((block (techo-note--contact-block props)) (out nil) (done nil))
+           (dolist (element elements)
+             (cond ((not (eq (car element) 'contact)) (push element out))
+                   ((not done) (setq out (append (reverse block) out) done t))))
+           (nreverse out)))
+        (t (let ((top (cl-loop for element in elements while (eq (car element) 'local)
+                               collect element)))
+             (append top (techo-note--contact-block props) (nthcdr (length top) elements))))))
+
+(defun techo-note--json-problem (value key)
+  "Return what the guide refuses in the JSON VALUE under KEY, or nil.
+Nothing may be empty, and no string may hold a control character or a
+line or paragraph separator, but a newline in an address's `full'.
+From `techo-body--json-problem'."
+  (cond ((stringp value)
+         (cond ((techo-note--match "\\`[ \t\n]*\\'" value) 'empty)
+               ((techo-note--match (if (eq key 'full) techo-note--control-but-newline-re
+                                     techo-note--control-re)
+                                   value)
+                'control)))
+        ((vectorp value)
+         (if (= (length value) 0) 'empty
+           (cl-loop for x across value thereis (techo-note--json-problem x key))))
+        ((null value) 'empty)
+        ((consp value)
+         (cl-loop for (k . v) in value thereis (techo-note--json-problem v k)))))
+
+(defun techo-note-contact-problems (props base)
+  "List what today's guide refuses in the Contact PROPS, as (MEMBER WHY).
+Only members whose value differs from the agreed BASE, both alists as
+`techo-note--contact' reads them, are checked: what the server sent,
+it took.  A member BASE lacks differs; one BASE holds differs when its
+value is another JSON value (`techo-note--json-equal').  WHY is
+`unknown-member', a member the guide does not list; `empty' or
+`control' (`techo-note--json-problem'); and in a map's
+entries `entry-id', an ID that is not 1 to 255 letters, digits, `-'
+and `_', `missing', an entry without the member it must hold, and
+`pref', one that is no whole number from 1 to 100.  A map, or an
+entry, that is no object is not looked into: the server judges it.
+In PROPS's order.  Pure; from `techo-body-contact-problems', slice
+M3d7."
+  (let (problems)
+    (pcase-dolist (`(,key . ,value) props)
+      (unless (let ((agreed (assq key base)))
+                (and agreed (techo-note--json-equal value (cdr agreed))))
+        (let ((spec (assq key techo-note--contact-members))
+              (problem (techo-note--json-problem value key)))
+          (cond ((null spec) (push (list key 'unknown-member) problems))
+                (problem (push (list key problem) problems))
+                ((and (eq (cdr spec) 'map) (consp value))
+                 (pcase-dolist (`(,entry . ,fields) value)
+                   (unless (techo-note--match "\\`[A-Za-z0-9_-]\\{1,255\\}\\'" (symbol-name entry))
+                     (push (list key 'entry-id) problems))
+                   (when (listp fields)
+                     (dolist (needed (cdr (assq key techo-note--contact-required)))
+                       (unless (assq needed fields) (push (list key 'missing) problems)))
+                     (let ((pref (alist-get 'pref fields)))
+                       (when (and pref (not (and (integerp pref) (<= 1 pref 100))))
+                         (push (list key 'pref) problems))))))))))
+    (nreverse problems)))
 
 ;;;; Writing a value into a Task
 
@@ -2162,34 +2406,43 @@ ZONE, the properties the contract owns (`techo-note--apply-drawer',
 PARENT-TITLE a new parent's description), and the body with its
 headings made absolute (`techo-note--apply-body').  A `deadline' or
 `scheduled' that is no When is `when-invalid'.  An incoming status
-never adds, changes or removes `CLOSED:' (decision 6).  Its `:expected'
-is as `techo-note--apply''s.  From `techo-body--apply', for a Task."
+never adds, changes or removes `CLOSED:' (decision 6).  A Contact has
+no keyword or planning line to write: its props go into its block
+\(`techo-note--contact-apply', slice M3d7).  Its `:expected' is as
+`techo-note--apply''s.  From `techo-body--apply', for a Task and a
+Contact."
   (let* ((context (plist-get doc :context))
          (now (techo-note--heading-value doc))
          (props (plist-get value :props))
+         (task (equal (plist-get value :kind) "task"))
          (level (plist-get doc :level))
          (expected :same))
     (unless (and (equal (plist-get now :id) (plist-get value :id))
                  (equal (plist-get now :kind) (plist-get value :kind)))
       (techo-note--refuse 'identity-mismatch))
     ;; The guide's three forms only: no timestamp shows another.
-    (dolist (key '(deadline scheduled))
-      (let ((when (alist-get key props)))
-        (unless (or (null when) (techo-note--when-form when))
-          (techo-note--refuse 'when-invalid when))))
+    (when task
+      (dolist (key '(deadline scheduled))
+        (let ((when (alist-get key props)))
+          (unless (or (null when) (techo-note--when-form when))
+            (techo-note--refuse 'when-invalid when)))))
     (unless (equal (plist-get now :title) (plist-get value :title))
       (setq doc (plist-put doc :heading (techo-note--heading-set
                                          (plist-get doc :heading) 'title
                                          (plist-get value :title) context))))
-    (let* ((head (plist-get doc :heading))
-           (keyword (techo-note--keyword-for (alist-get 'status props)
-                                             (plist-get head :keyword) context)))
-      (unless (equal keyword (plist-get head :keyword))
-        (setq doc (plist-put doc :heading (techo-note--heading-set head 'keyword keyword context)))))
-    (setq doc (techo-note--set-when doc "DEADLINE" (alist-get 'deadline props) zone))
-    (setq doc (techo-note--set-when doc "SCHEDULED" (alist-get 'scheduled props) zone))
+    (when task
+      (let* ((head (plist-get doc :heading))
+             (keyword (techo-note--keyword-for (alist-get 'status props)
+                                               (plist-get head :keyword) context)))
+        (unless (equal keyword (plist-get head :keyword))
+          (setq doc (plist-put doc :heading (techo-note--heading-set head 'keyword keyword context)))))
+      (setq doc (techo-note--set-when doc "DEADLINE" (alist-get 'deadline props) zone))
+      (setq doc (techo-note--set-when doc "SCHEDULED" (alist-get 'scheduled props) zone)))
     (setq doc (plist-put doc :drawer (techo-note--apply-drawer (plist-get doc :drawer)
                                                                now value parent-title)))
+    (unless task
+      (setq doc (plist-put doc :elements (techo-note--contact-apply (plist-get doc :elements)
+                                                                    props (plist-get now :props)))))
     (let ((rebodied (techo-note--apply-body
                      (plist-get doc :elements)
                      (techo-note--body-text-lines value (plist-get doc :elements) level)
@@ -2241,8 +2494,11 @@ anchors, as a Note's (`techo-note-inject').  `CLOSED:' is never added,
 changed or removed.  SUBTREE projects back to VALUE, normalised, or it
 is refused, `unrepresentable'; so is one that changes the file's
 context (`techo-note--context-kept').  A link property is never
-written, as in a Note (`techo-note--without-links', slice M3d3).
-From `techo-body-inject', for a heading."
+written, as in a Note (`techo-note--without-links', slice M3d3).  A
+Contact VALUE's props go into its block only when they are another
+JSON value than it holds, in any member order; :keep leaves it as it
+is (`techo-note--contact-apply', slice M3d7).  From
+`techo-body-inject', for a heading."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
            (techo-note--refuse 'unrepresentable :title))
@@ -2285,16 +2541,24 @@ takes them.  The heading goes into a file it is not in yet, so a body
 holding a line that would set how the file's other nodes read, as Org
 reads one (`techo-note--context-lines'), is refused, `unrepresentable':
 a TODO keyword line, the detail `:keywords', or a #+PROPERTY: line for
-LOG_INTO_DRAWER or CLOCK_INTO_DRAWER, the detail `:drawers'.  From
-`techo-body--fresh'."
+LOG_INTO_DRAWER or CLOCK_INTO_DRAWER, the detail `:drawers'.  A
+Contact's heading has no keyword, and its block holds VALUE's props,
+`{}' for none (slice M3d7).  From `techo-body--fresh'."
   (catch 'techo-note-refused
-    (let* ((fresh (concat (make-string level ?*) " "
-                          (techo-note--first-keyword
-                           (or (alist-get 'status (plist-get value :props)) "TODO") context)
+    (let* ((fresh (concat (make-string level ?*)
+                          (if (equal (plist-get value :kind) "contact")
+                              ""
+                            (concat " " (techo-note--first-keyword
+                                         (or (alist-get 'status (plist-get value :props)) "TODO")
+                                         context)))
                           " \n:PROPERTIES:\n:ID: " (plist-get value :id)
                           "\n:TECHO_KIND: " (plist-get value :kind) "\n:END:\n"))
-           (new (techo-note-heading-inject fresh 0 (length fresh) value parent-title zone
-                                           context))
+           (new (techo-note-heading-inject fresh 0 (length fresh)
+                                           (if (and (equal (plist-get value :kind) "contact")
+                                                    (memq (plist-get value :props) '(nil :keep)))
+                                               (plist-put (copy-sequence value) :props nil)
+                                             value)
+                                           parent-title zone context))
            (line (and (plist-get new :text)
                       (seq-find #'techo-note--context-line-p
                                 (techo-note--context-lines (plist-get new :text))))))
@@ -2425,7 +2689,10 @@ the detail `managed'; a drawer Org does not read as one,
 `drawer-invalid'; a heading inside a managed one, or holding one,
 `nested-managed' (F5); and any rule the heading, so enrolled, would
 project by (`techo-note-heading-project'): among them an Org ID that is
-no v7 UUID, `id-not-v7', whose enrolment is M4b's (A1).  After
+no v7 UUID, `id-not-v7', whose enrolment is M4b's (A1), and, for a
+Contact, a planning line, `planning-not-task'.  A Contact gets a block
+`{}' after the drawer and the local text at its log position, unless
+it has a block there already, which is kept (slice M3d7).  After
 `techo-note-enrol-text'."
   (catch 'techo-note-refused
     (let ((lines (and (<= 0 start) (< start (length text))
@@ -2459,6 +2726,7 @@ no v7 UUID, `id-not-v7', whose enrolment is M4b's (A1).  After
               (setq drawer (techo-note--drawer-set drawer (car property) (cdr property)))))
           (let* ((new (concat (substring text 0 start) (apply #'concat (reverse meta))
                               (techo-note--drawer-render drawer) (apply #'concat rest)))
+                 (new (if (equal kind "contact") (techo-note--contact-enrolled new start) new))
                  (nodes (techo-note-file-nodes new))
                  (node (seq-find (lambda (node) (= (plist-get node :start) start)) nodes))
                  (read (techo-note-heading-project new start (plist-get node :end))))
@@ -2473,6 +2741,26 @@ no v7 UUID, `id-not-v7', whose enrolment is M4b's (A1).  After
             (when (plist-get read :refused)
               (techo-note--refuse (plist-get read :refused) (plist-get read :detail)))
             (list :text new :id (or own id))))))))
+
+(defun techo-note--contact-enrolled (text start)
+  "Return TEXT with the Contact heading at START given a block `{}'.
+The heading's subtree, a managed one, gets it as an injection puts one
+in (`techo-note--contact-apply'); one with a block already, or that
+does not parse, is TEXT as it is, for its projection to judge."
+  (let* ((node (seq-find (lambda (node) (= (plist-get node :start) start))
+                         (techo-note-file-nodes text)))
+         (end (plist-get node :end))
+         (new (and node
+                   (catch 'techo-note-refused
+                     (let ((doc (techo-note--parse-heading (substring text start end)
+                                                           (techo-note-file-context text))))
+                       (and (not (techo-note--contact-lines (plist-get doc :elements)))
+                            (concat (substring text 0 start) (techo-note--heading-meta doc)
+                                    (mapconcat #'cdr (techo-note--contact-apply
+                                                      (plist-get doc :elements) nil :keep)
+                                               "")
+                                    (substring text end))))))))
+    (if (stringp new) new text)))
 
 (defun techo-note-heading-closed (text start end zone)
   "Return the `closed' of the Task from START to END of TEXT, in milliseconds.
@@ -2897,7 +3185,8 @@ that is local text in NEW's Task, `unrepresentable' (`:local-in-task':
 it would stop syncing), or the reverse (`:local-in-note': it would be
 sent); TASK reading there as anything but VALUE, `unrepresentable'
 \(`:capture'); a Task of CAPTURE that ended at its end reading
-otherwise now, `unrepresentable' (`:sibling')."
+otherwise now, `unrepresentable' (`:sibling'); a Contact refused there
+by the rule it is refused by in CAPTURE reads alike."
   (let* ((capture (or capture ""))
          (context (or context (techo-note-file-context capture)))
          (id (plist-get value :id))
@@ -2933,10 +3222,16 @@ otherwise now, `unrepresentable' (`:sibling')."
       (unless (equal (techo-note-heading-project new at (length new) context) (list :value value))
         (techo-note--refuse 'unrepresentable :capture))
       (dolist (node open)
-        (unless (equal (techo-note-heading-project new (plist-get node :start) at context)
-                       (techo-note-heading-project capture (plist-get node :start) (plist-get node :end)
-                                                   context))
-          (techo-note--refuse 'unrepresentable :sibling))))
+        (let ((now (techo-note-heading-project new (plist-get node :start) at context))
+              (was (techo-note-heading-project capture (plist-get node :start) (plist-get node :end)
+                                               context)))
+          ;; A Contact refused by one rule in both reads no otherwise: a
+          ;; title line's detail may differ by the newline NEW put after
+          ;; it (M3d7's review).  A Task's refusals are compared whole.
+          (unless (or (equal now was)
+                      (and (equal (plist-get node :kind) "contact") (plist-get was :refused)
+                           (eq (plist-get now :refused) (plist-get was :refused))))
+            (techo-note--refuse 'unrepresentable :sibling)))))
     (list :text new :start at)))
 
 (defun techo-note-promote-cut (note start capture task-id &optional note-context capture-context)

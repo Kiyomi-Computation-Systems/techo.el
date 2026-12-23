@@ -1589,3 +1589,19 @@ rule that avoids it.
   Reproduced 2026-12-22 by the second review.
 - **Rule:** a text property Techo puts on is stripped from every
   copy Org or the kill ring makes.
+
+## Emacs's JSON does not write back all it reads
+
+- **Expected:** `json-serialize` of `json-parse-string` gives the
+  same value.
+- **Happened:** `{"a":1,"a":2}` is written `{"a":1}`, silently;
+  `1e2` reads as `100.0`, `-0` as `0`, `1.50` as `1.5`; arrays
+  nested 51 deep parse and then fail "Maximum JSON serialization
+  depth exceeded"; a lone surrogate escape raises
+  `json-invalid-surrogate-error`.
+- **See it again:** Emacs 30.2, `(json-serialize (json-parse-string
+  "{\"a\":1,\"a\":2}" :object-type 'alist))`. Reproduced
+  2026-12-23.
+- **Rule:** JSON a person or another client wrote is sent only
+  when its text round-trips; otherwise it is refused and kept
+  (`techo-note--contact-read`).

@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1527 mutants: 1523 killed, 4 survived.
+1545 mutants: 1541 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1519 met only the tests the previous record names for them, and one of
+1536 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 8 met the whole suite and stopped
+only those that failed. The other 9 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1427 tests.
+Baseline: `shell-ert` 1446 tests.
 
 ## Survivors
 
@@ -1565,3 +1565,21 @@ Baseline: `shell-ert` 1427 tests.
 | `links-read-404-taken-as-gone` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone` (its recorded tests, run alone) |
 | `replay-reads-no-links` | `techo-sync.el` | killed | shell-ert: `sync-test-a-links-read-of-another-mark-keeps-nothing`, `sync-test-the-replay-reads-a-null-link-s-links-before-it-keeps-its-place` (its recorded tests, run alone) |
 | `edge-read-from-a-replaced-database-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edge-s-read-from-a-replaced-database-settles-nothing` (its recorded tests, run alone) |
+| `contact-unknown-member-dropped` | `techo-note.el` | killed | shell-ert: `note-test-contact-block`, `note-test-contact-malformed-block-is-kept`, `note-test-contact-projects-exactly` (its recorded tests, run alone) |
+| `contact-block-rewritten-when-only-member-order-differs` | `techo-note.el` | killed | shell-ert: `note-test-contact-round-trips-byte-for-byte` (its recorded tests, run alone) |
+| `contact-read-back-in-member-order` | `techo-note.el` | killed | shell-ert: `note-test-contact-round-trips-byte-for-byte` (its recorded tests, run alone) |
+| `contact-child-drawer-read-as-the-block` | `techo-note.el` | killed | shell-ert: `note-test-contact-block`, `note-test-contact-reads-as-the-prototype`, `note-test-contact-round-trips-byte-for-byte` and 1 more |
+| `contact-later-drawer-read-as-the-block` | `techo-note.el` | killed | shell-ert: `note-test-contact-block`, `note-test-contact-reads-as-the-prototype`, `note-test-contact-round-trips-byte-for-byte` (its recorded tests, run alone) |
+| `contact-block-dropped-at-a-body-edit` | `techo-note.el` | killed | shell-ert: `note-test-contact-block-kept-through-a-body-edit`, `note-test-contact-enrolled-and-made-with-an-empty-block`, `note-test-contact-written-value-projects-back` (its recorded tests, run alone) |
+| `contact-duplicate-member-taken` | `techo-note.el` | killed | shell-ert: `note-test-contact-malformed-block-is-kept` (its recorded tests, run alone) |
+| `contact-number-form-taken` | `techo-note.el` | killed | shell-ert: `note-test-contact-malformed-block-is-kept` (its recorded tests, run alone) |
+| `contact-problems-not-refused` | `techo-note.el` | killed | shell-ert: `note-test-contact-save-refused-for-its-problems` (its recorded tests, run alone) |
+| `contact-agreed-member-checked-in-member-order` | `techo-note.el` | killed | shell-ert: `note-test-contact-problems` (its recorded tests, run alone) |
+| `contact-enrolled-without-a-block` | `techo-note.el` | killed | shell-ert: `note-test-contact-enrolled-and-made-with-an-empty-block` (its recorded tests, run alone) |
+| `contact-guard-open-at-the-seam-s-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-in-a-task-file-sends-nothing`, `sync-test-a-contact-heading-is-refused-by-the-old-rules`, `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
+| `contact-guard-open-at-the-seam-s-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-by-the-old-rules`, `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
+| `contact-guard-takes-a-title-refused-first-for-the-contact-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-by-the-old-rules` (its recorded tests, run alone) |
+| `contact-guard-open-at-a-new-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
+| `contact-guard-open-for-local-text` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
+| `contact-guard-open-for-read-only-spans` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-in-a-task-file-sends-nothing` (its recorded tests, run alone) |
+| `contact-guard-past-a-refused-drawer` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-by-the-old-rules` (its recorded tests, run alone) |

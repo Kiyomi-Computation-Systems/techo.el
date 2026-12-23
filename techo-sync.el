@@ -7320,6 +7320,61 @@ from before or not.  Pure."
         (plist-put (copy-sequence value) :props (append props (list (cons 'closed time))))
       value)))
 
+;; Contacts the shell does not sync yet (slice M3d7's guard; slice M3d8
+;; removes this guard and each use of it).  Since M3d7 the pure core
+;; reads and writes a Contact heading, its props in its block
+;; (`techo-note--contact'), where before it refused one, `outside-slice'
+;; naming "contact", once its heading, planning line and drawer read
+;; (`techo-note--heading-parts').  The shell sends no Contact before
+;; M3d8, so a Contact heading is refused as the core refused it, where
+;; the core did: at the seam, which every save, feed write, agreement,
+;; merge, resolve, undo and restore goes through
+;; (`techo-sync--node-project', `techo-sync--heading-inject'); at a new
+;; ID at forget (`techo-sync--node-new-id'); in its local text
+;; (`techo-sync--node-local-text-p'); and in the read-only spans of a
+;; buffer (`techo-sync--protect').  None is needed elsewhere: a heading's
+;; enrolment makes a Task, and refuses a heading managed already; a
+;; promotion meets a Contact only as the capture file's last heading,
+;; whose projection there it compares with itself; a file's IDs are
+;; its headings' (`techo-note-file-nodes'), which listed Contacts
+;; before; and only a Task arrives (`techo-sync--arrival-p').
+
+(defun techo-sync--contact-refusal ()
+  "Return how the core refused a Contact heading before slice M3d7, a new list.
+Slice M3d8 removes it.  Pure."
+  (list :refused 'outside-slice :detail "contact"))
+
+(defun techo-sync--contact-held-p (text node &optional context)
+  "Return non-nil when NODE of TEXT is a Contact refused before slice M3d7.
+NODE is a managed heading of TEXT, a Task file's, as
+`techo-note-file-nodes' lists it, of kind \"contact\", whose heading
+line, planning line and drawer the core reads
+\(`techo-note--heading-parts'): what it refused before, by any other
+rule, it still refuses so.  CONTEXT is TEXT's, read from it when nil
+and NODE is a Contact.  Slice M3d8 removes it.  Pure."
+  (and (equal (plist-get node :kind) "contact")
+       (eq t (catch 'techo-note-refused
+               (techo-note--heading-parts
+                (substring text (plist-get node :start) (plist-get node :end))
+                (or context (techo-note-file-context text)))
+               t))))
+
+(defun techo-sync--contact-spans-out (text spans)
+  "Return SPANS, read-only spans of TEXT, a Task file's, but a Contact's own.
+A span whose innermost managed heading is a Contact the core refused
+before slice M3d7 (`techo-sync--contact-held-p') goes: it had none
+then; one of a heading inside it stays.  Slice M3d8 removes it.  Pure."
+  (let ((nodes (and spans (techo-sync--file-nodes text))))
+    (seq-remove (lambda (span)
+                  (let ((inner nil))
+                    (dolist (node nodes)
+                      (when (and (<= (plist-get node :start) (car span))
+                                 (< (car span) (plist-get node :end))
+                                 (or (null inner) (> (plist-get node :start) (plist-get inner :start))))
+                        (setq inner node)))
+                    (and inner (techo-sync--contact-held-p text inner))))
+                spans)))
+
 (defun techo-sync--node-project (record text &optional facts closed)
   "Return RECORD's node in TEXT, its file's text, as a value.
 \(:value VALUE), or (:refused RULE :detail DETAIL), as
@@ -7333,7 +7388,8 @@ too.  A body that is not Org is its one source block's, unescaped
 \(`techo-note-project', slice M3d1); with no type line in the text, it
 reads under the type RECORD's agreement holds (`techo-note-typed',
 slice M3d2), so a type line taken out sends no block's text as Org.
-Pure."
+A Contact heading is refused, as before slice M3d7
+\(`techo-sync--contact-held-p'; M3d8 lifts it).  Pure."
   (let ((projected
          (pcase-exhaustive (techo-sync--node-shape record)
            ('file (techo-note-project text))
@@ -7342,9 +7398,12 @@ Pure."
                    (found (techo-sync--heading-of record (plist-get facts :nodes))))
               (if (plist-get found :refused) found
                 (let* ((node (plist-get found :node))
-                       (projected (techo-note-heading-project text (plist-get node :start)
-                                                              (plist-get node :end)
-                                                              (plist-get facts :context))))
+                       (projected (if (techo-sync--contact-held-p text node
+                                                                  (plist-get facts :context))
+                                      (techo-sync--contact-refusal)
+                                    (techo-note-heading-project text (plist-get node :start)
+                                                               (plist-get node :end)
+                                                               (plist-get facts :context)))))
                   (if (plist-get projected :refused) projected
                     (list :value (techo-sync--with-closed (plist-get projected :value) text node
                                                           closed))))))))))
@@ -7395,12 +7454,20 @@ heading not found once by its ID (`techo-sync--heading-of'), or
 inject's refusal.  Its keyword changes only when it does not show
 VALUE's status; a status no keyword of the file shows is refused
 \(`no-wontdo-keyword' and its siblings).  PARENT-TITLE as
-`techo-sync--node-inject' takes it.  Pure."
+`techo-sync--node-inject' takes it.  Nothing is written into a Contact
+heading, which is refused as before slice M3d7, but for a title or a
+body VALUE's text cannot hold, refused first then too
+\(`techo-sync--contact-held-p'; M3d8 lifts it).  Pure."
   (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
     (if (plist-get found :refused) found
-      (let ((node (plist-get found :node)))
-        (techo-note-heading-inject text (plist-get node :start) (plist-get node :end)
-                                   value parent-title)))))
+      (let* ((node (plist-get found :node))
+             (injected (techo-note-heading-inject text (plist-get node :start) (plist-get node :end)
+                                                  value parent-title)))
+        (if (and (techo-sync--contact-held-p text node)
+                 (not (and (eq (plist-get injected :refused) 'unrepresentable)
+                           (memq (plist-get injected :detail) '(:title :nul)))))
+            (techo-sync--contact-refusal)
+          injected)))))
 
 (defun techo-sync--heading-splice (record text injected)
   "Return TEXT with RECORD's heading made INJECTED's subtree: (:text NEW).
@@ -7647,13 +7714,18 @@ A file node's drawer takes it (`techo-note-new-id', slice M3b1); a
 heading's ID line, found by RECORD's ID, its subtree and every other
 byte kept (`techo-note-heading-new-id'): a Task's create can meet the
 review `identity' too, its 412 not stopped (slice M3c4's review).
-Whatever its content type (slice M3d2).  Pure."
+Whatever its content type (slice M3d2).  A Contact heading is
+`unrepresentable', as before slice M3d7, for its projection was
+refused (`techo-sync--contact-held-p'; M3d8 lifts it).  Pure."
   (pcase-exhaustive (techo-sync--node-shape record)
     ('file (techo-note-new-id text id))
     ('heading
      (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
-       (if (plist-get found :refused) found
-         (techo-note-heading-new-id text (plist-get (plist-get found :node) :start) id))))))
+       (cond ((plist-get found :refused) found)
+             ((techo-sync--contact-held-p text (plist-get found :node))
+              (list :refused 'unrepresentable :detail :changed))
+             (t (techo-note-heading-new-id text (plist-get (plist-get found :node) :start)
+                                           id)))))))
 
 (defun techo-sync--local-text-p (text)
   "Return non-nil when there is local-only text in TEXT, a file node's.
@@ -7665,13 +7737,16 @@ As `techo-note-local-text-p' reads it (slice M3c1).  Pure."
 A file node's is the whole of TEXT (`techo-sync--local-text-p'); a
 heading's, its own subtree, found by its ID
 \(`techo-note-heading-local-text-p', slice M3c5): a sibling's clock is
-no Task's but its own.  Nil for a heading not found once.  Pure."
+no Task's but its own.  Nil for a heading not found once, and for a
+Contact heading, as before slice M3d7 (`techo-sync--contact-held-p';
+M3d8 lifts it).  Pure."
   (pcase-exhaustive (techo-sync--node-shape record)
     ('file (techo-sync--local-text-p text))
     ('heading
      (let ((node (plist-get (techo-sync--heading-of record (techo-sync--file-nodes text)) :node)))
-       (and node (techo-note-heading-local-text-p text (plist-get node :start)
-                                                  (plist-get node :end)))))))
+       (and node (not (techo-sync--contact-held-p text node))
+            (techo-note-heading-local-text-p text (plist-get node :start)
+                                             (plist-get node :end)))))))
 
 (defun techo-sync--node-create (record file text)
   "Make FILE, a new file, of TEXT, RECORD's node restored: the receipt.
@@ -8194,9 +8269,11 @@ call.  No signal leaves it (`techo-sync--take-save')."
   "Keep the bodies that are not Org in BUFFER read-only, or let them go.
 BUFFER visiting an enrolled file, by truename, with a session open:
 each node's source block whose content type is not Org, as its text
-is now (`techo-note-read-only-spans'), a Task file's by its headings.
-Any other buffer that holds Techo's read-only from before, the file
-forgotten since, loses it; one that holds none is not looked at.  A
+is now (`techo-note-read-only-spans'), a Task file's by its headings,
+but a Contact's, as before slice M3d7 (`techo-sync--contact-spans-out';
+M3d8 lifts it).  Any other buffer that holds Techo's read-only from
+before, the file forgotten since, loses it; one that holds none is not
+looked at.  A
 remote buffer never.  An indirect buffer, as `org-capture' makes,
 visits no file but shares its base buffer's text, and Techo's
 read-only with it: it is judged by its base buffer's file, and never
@@ -8209,10 +8286,12 @@ loses that read-only (slice M3d2's second review).  Reads the store."
              (truename (and techo-sync--store name true (not (file-remote-p name))
                             (expand-file-name true))))
         (cond ((and truename (techo-sync--enrolled-p truename))
-               (techo-note-protect
-                (techo-note-read-only-spans
-                 (save-restriction (widen) (buffer-substring-no-properties (point-min) (point-max)))
-                 (techo-sync--task-file-p truename))))
+               (let ((text (save-restriction
+                             (widen) (buffer-substring-no-properties (point-min) (point-max))))
+                     (tasks (techo-sync--task-file-p truename)))
+                 (techo-note-protect
+                  (let ((spans (techo-note-read-only-spans text tasks)))
+                    (if tasks (techo-sync--contact-spans-out text spans) spans)))))
               (base nil)
               ((save-restriction
                  (widen) (text-property-not-all (point-min) (point-max) 'techo-note-read-only nil))
