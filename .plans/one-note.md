@@ -1609,7 +1609,7 @@ taken out removes it; offline too.
 
 Links made anywhere are kept in the store
 ([store.md](store.md#what-is-kept-and-where)): `edges` and
-`heads`. Nothing shows them until `techo-links` (M3d6).
+`heads`. `techo-links` shows them (M3d6, below).
 
 - **A page's links commit with its cursor,** in page-done's one
   transaction: every `link` and `unlink` item, every item's head,
@@ -1653,7 +1653,7 @@ Links made anywhere are kept in the store
   - During a replay the store's links are partial.
   - Removed edges keep a row each until a start again.
   - A record's `:ack` can be stale where only the replay learnt of
-    a peer's change; M3d6's view compares the wish with `edges`.
+    a peer's change; the links view reads `edges` for it (M3d6).
   - No server at the pin writes `link: null`: unit specs only.
 - **The guide is silent** (sent to the owner): `link` is on every
   link item; a read made after an answer sees every change up to
@@ -1663,6 +1663,51 @@ Links made anywhere are kept in the store
 - **Cost:** a replay of 10,000 items 0.79 s; a live page of 500
   peers' unlinks on one Note 0.16 s; the upgrade of 10,000
   records 0.8 ms.
+
+## The links view (M3d6)
+
+`techo-links` shows a read-only buffer for the node at point: a
+synced file's Note, or the Task heading at point. It writes no
+file, changes no record and sends nothing, once a session is open.
+`RET` visits a node held here; `g` draws again. It does not refresh
+by itself.
+
+- **Three parts:** links out, by type, each with a state; links
+  in, from the store, named through `heads`; "linked from the text
+  of", the held `text/org` bodies with an `id:` link to the node
+  (A9), worked out here with no request.
+- **Pure rows:** `techo-sync-links-rows` from the record and the
+  facts `techo-sync--links-facts` reads.
+- **The states of a link out:** `made`, `elsewhere` (the server
+  holds it, the file does not list it), `removed` (listed, removed
+  elsewhere), `unasked` (listed, its wish cancelled), `purged`,
+  `gone` (this node is deleted on the server), and the edge's own
+  `stalled`, `out`, `read`, `due`, `held`, `moot`, `waiting`.
+- **The row or the answer, whichever is newer.** An edge whose
+  `:ack` an answer or a read of links changed is stamped:
+  `:ack-seq`, the store's live `:seq` then, and `:acked`, that
+  `:ack` (`techo-sync--edge-put`). The view takes the store's row
+  unless a stamp still holds (`:ack` is `:acked`) and the row is
+  not after it. No row: the `:ack`. Before this, a link re-made
+  after a peer's removal read "removed, take it out".
+- **A stamp is of one numbering.** A start again drops every
+  stamp, in its one commit; a lookup's "found" takes none and
+  drops an old one. Nothing but the view reads a stamp.
+- **A body Org cannot parse** counts as no link. A body over
+  `techo-sync-links-parse-most` (100,000 characters) is searched
+  for `id:` and the ID, not parsed.
+- **While a replay is owed** the buffer says its links may be
+  incomplete or out of date.
+- **Known:**
+  - A stamp is the live seq at the answer, not the landing's: a
+    peer's change between our last poll and our request can read
+    from its row until the next page.
+  - Links in and text rows do not show the other node trashed.
+  - A node renamed here and not yet sent shows the server's title.
+  - Each view reads every record, twice; about a second at 10,000
+    records.
+  - The large-body search also matches in comments and source
+    blocks.
 
 ## Pre-checks
 

@@ -4077,6 +4077,59 @@ again, a page at a time, once nothing else is due."
   (mapcar #'cdr (seq-remove (lambda (entry) (equal (car entry) "replay"))
                             (techo-e2e-labelled-since mark))))
 
+(defun techo-e2e-view-rows (view part)
+  "Return VIEW's rows in PART, as `techo-links' gives them: (TYPE ID STATE HELD)."
+  (mapcar (lambda (row) (list (plist-get row :type) (plist-get row :id) (plist-get row :state)
+                              (plist-get row :held)))
+          (plist-get view part)))
+
+(defun techo-e2e-links-view (file a b c)
+  "`techo-links' on FILE, node A's: the done-when's \"there to here\" (slice M3d6).
+B blocks A, a link the other device made; A's mention of C, held
+nowhere here, was removed there, and its line stays.  B's body is
+given an Org `id:' link to A, its ID in upper case, and saved.  The
+view shows B's link in, the related link to B made, the mention
+removed elsewhere and still listed, and B as linked from its text;
+neither the shell's log nor the proxy's shows a request for it.  RET
+on B's line visits lb.org."
+  (let ((bfile (techo-e2e-file "lb.org")))
+    (with-current-buffer (find-file-noselect bfile)
+      (goto-char (point-max))
+      (insert (format "See [[id:%s][Linked]].\n" (upcase a)))
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (let* ((mark (techo-e2e-mark)) (wire (techo-e2e-wire))
+           (view (save-window-excursion (save-current-buffer (techo-links file nil t)))))
+      (unwind-protect
+          (progn
+            (techo-e2e-check "view: la.org's links in show lb.org's blocks link, made there"
+              (equal (techo-e2e-view-rows view :in) (list (list "blocks" b nil t)))
+              view)
+            (techo-e2e-check "view: la.org's links out: lb.org made; C's mention removed there, \
+still listed"
+              (equal (techo-e2e-view-rows view :out) (list (list "mentions" c 'removed nil)
+                                                           (list "related" b 'made t)))
+              view)
+            (techo-e2e-check "view: lb.org's body links to la.org: la.org is linked from its text"
+              (equal (techo-e2e-view-rows view :text) (list (list nil b nil t)))
+              view)
+            (techo-e2e-check "view: no request is made for it, in the shell's log or the proxy's"
+              (and (null (techo-e2e-since mark)) (null (techo-e2e-wire-since wire)))
+              (techo-e2e-since mark) (techo-e2e-wire-since wire))
+            (with-current-buffer techo-links-buffer
+              (goto-char (point-min))
+              (search-forward "Linked from the text of")
+              (forward-line 1)
+              (save-window-excursion
+                (save-current-buffer
+                  (techo-links-visit)
+                  (techo-e2e-check "view: RET on lb.org's line visits lb.org"
+                    (equal (buffer-file-name) (file-truename bfile))
+                    (buffer-file-name))
+                  (kill-buffer)))))
+        (kill-buffer techo-links-buffer)))))
+
 (defun techo-e2e-links ()
   "Links made and removed here, and one held for the trash (slice M3d4).
 la.org lists lb.org, held here, in TECHO_RELATED, and a Note the other
@@ -4140,6 +4193,8 @@ file's line kept, nothing sent but the page"
              (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
              (null (techo-sync-behind file)))
         (techo-sync--edge-of (techo-sync-record a) 'mentions c) (techo-e2e-since mark)))
+    ;; Slice M3d6: the view shows them, there to here.
+    (techo-e2e-links-view file a b c)
     (setq mark (techo-e2e-mark))
     (techo-e2e-link-lines file '(("TECHO_RELATED") ("TECHO_MENTIONS")))
     (techo-e2e-check "links: both lines taken out, one DELETE, 204: the mention is gone already"

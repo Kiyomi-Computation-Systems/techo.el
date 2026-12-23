@@ -137,7 +137,8 @@ close-out under **Close-outs**, newest first.
   not Org, pure. M3d2 (2026-12-22): the same in the shell.
   M3d3 (2026-12-23): edges, pure. M3d4 (2026-12-23): link steps
   in the shell. M3d5 (2026-12-23): edges from the feed and the
-  replay. **Next:** M3d6, `techo-links`.
+  replay. M3d6 (2026-12-23): `techo-links`. **Next:** M3d7,
+  Contact, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -269,6 +270,27 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d6: the links view (2026-12-23)
+
+- **Delivers:** `techo-links`, a read-only buffer of a node's
+  links out, links in and links from held text
+  ([one-note.md](one-note.md#the-links-view-m3d6)). The round trip
+  shows a link made on the other device and a body `id:` link,
+  with no request made for either. No model, table, trace or
+  mutant changed.
+- **Two reviews, three rounds. Neither found the view writing or sending. The first: a link re-made after a peer's removal still read "removed, take it out", and taking it out sent its `DELETE`; a node deleted on the server read as linked; a body Org cannot parse failed the command; the no-write spec could not fail. The second, on the fixes: a stamp outlived a restore's new numbering, and a memo in the record reader let a handler write stale records back. The stamp is dropped at a start again; the memo is gone. The last round was read by the lead, not reviewed again.**
+- **Outside the view:** an edge's stamp, set where the shell puts
+  an edge back and dropped at a start again.
+- **Decided on the way** (told to the owner): the stamp, over
+  asking for the feed after each link answer; no memo in
+  `techo-sync-record`, the extra scan accepted.
+- **The gate:** `make check-slice` 956 s; the round trip 158 s
+  (671 checks); the three kill trips, merge sampled, 1258 s.
+- **Under the gate:** build 25 minutes; fixes 21 and 9; reviews 17
+  and 18.
+- **Evidence:** 1690 ERT tests, 23 of them new; no mutants, by
+  the rule: the view guards no text.
 
 ### M3 slice M3d5: edges from the feed, and the replay (2026-12-23)
 

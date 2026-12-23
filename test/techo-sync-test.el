@@ -33541,6 +33541,720 @@ read goes again from its first page, as the feed's read refuses one."
                            (plist-get (techo-sync-test-edge) :ack) (plist-get (techo-sync-test-edge) :sends))
                      (list (list (techo-sync-test-links-url techo-sync-test-id nil "related")) t ack 2))))))
 
+;;;; The links view (slice M3d6): pure
+
+(defun techo-sync-test-v (n)
+  "Return the Nth node ID of the links view's specs, a node held nowhere here."
+  (format "019ae000-0000-7000-8000-000000000c%02d" n))
+
+(defun techo-sync-test-view-edge (target &rest pairs)
+  "Return the Note's `related' edge to TARGET, PAIRS (KEY VALUE ...) put in it."
+  (apply #'techo-queue--put (techo-queue-edge techo-sync-test-id 'related target) pairs))
+
+(defun techo-sync-test-view-record (related &rest edges)
+  "Return the Note's record: its file listed RELATED in TECHO_RELATED; EDGES."
+  (list :id techo-sync-test-id :file "/notes/n.org"
+        :base '(:title "Shopping" :content-type "text/org" :body "* apples\n")
+        :links (and related (list :related (sort (copy-sequence related) #'string<)))
+        :edges edges))
+
+(cl-defun techo-sync-test-view (record &key server in heads records ends partial)
+  "Return RECORD's links view, `techo-sync-links-rows''s, over these facts.
+SERVER, IN, HEADS, RECORDS (RECORD alone by default), ENDS and PARTIAL
+as it takes them; the text that links to the node is RECORDS'
+\(`techo-sync-links-text')."
+  (let ((records (or records (list record))))
+    (techo-sync-links-rows record (list :server server :in in :heads heads :records records
+                                        :text (techo-sync-links-text (plist-get record :id) records)
+                                        :ends ends :partial partial))))
+
+(defun techo-sync-test-view-states (view)
+  "Return VIEW's links out, each (TYPE TARGET STATE)."
+  (mapcar (lambda (row) (list (plist-get row :type) (plist-get row :id) (plist-get row :state)))
+          (plist-get view :out)))
+
+(defun techo-sync-test-view-row (view part id)
+  "Return VIEW's row of node ID in PART, `:out', `:in' or `:text'."
+  (seq-find (lambda (row) (equal (plist-get row :id) id)) (plist-get view part)))
+
+(defun techo-sync-test-stamped (ack seq)
+  "Return the pairs of an edge whose ACK an answer here stamped at SEQ."
+  (list :ack ack :ack-seq seq :acked ack))
+
+(ert-deftest techo-sync-test-links-view-trusts-the-store-for-what-the-server-holds ()
+  "A link out is made when the store holds it, unless an answer here is newer.
+Wished for and in the store: made.  Its answer in, the feed's item not
+read yet, so no row: made, by its `:ack'.  Held by the server, the file
+not listing it: made elsewhere (D4).  Listed, its wish dropped by a
+peer's removal: removed elsewhere.  An `:ack' the replay left stale
+\(slice M3d5), a row newer than it, either way: the row decides.  A row
+no newer than the seq an answer here stamped on its `:ack' (slice
+M3d6's review): the `:ack' decides.  A removal made shows nothing; a
+wish a cancel dropped before anything of it was known, or after its
+removal here was answered, is not asked for."
+  (let* ((v (mapcar #'techo-sync-test-v (number-sequence 1 10)))
+         (record (techo-sync-test-view-record
+                  (list (nth 0 v) (nth 1 v) (nth 3 v) (nth 4 v) (nth 7 v) (nth 8 v) (nth 9 v))
+                  (techo-sync-test-view-edge (nth 0 v) :want 'present :ack 'present)
+                  (techo-sync-test-view-edge (nth 1 v) :want 'present :ack 'present)
+                  (techo-sync-test-view-edge (nth 3 v) :want nil :ack 'absent)
+                  (apply #'techo-sync-test-view-edge (nth 4 v) :want 'present
+                         (techo-sync-test-stamped 'present 5))
+                  (techo-sync-test-view-edge (nth 5 v) :want 'absent :ack 'absent)
+                  (techo-sync-test-view-edge (nth 6 v) :want 'absent :ack 'absent)
+                  (techo-sync-test-view-edge (nth 7 v) :want nil :ack nil)
+                  (apply #'techo-sync-test-view-edge (nth 8 v) :want 'present
+                         (techo-sync-test-stamped 'present 5))
+                  (apply #'techo-sync-test-view-edge (nth 9 v) :want nil
+                         (techo-sync-test-stamped 'absent 5))))
+         (server `((("related" . ,(nth 0 v)) present . 1) (("related" . ,(nth 2 v)) present)
+                   (("related" . ,(nth 3 v)) absent . 2) (("related" . ,(nth 4 v)) absent . 7)
+                   (("related" . ,(nth 5 v)) present . 3) (("related" . ,(nth 6 v)) absent . 4)
+                   (("related" . ,(nth 8 v)) absent . 5) (("related" . ,(nth 9 v)) absent . 4))))
+    (should (equal (techo-sync-test-view-states (techo-sync-test-view record :server server))
+                   `(("related" ,(nth 0 v) made) ("related" ,(nth 1 v) made)
+                     ("related" ,(nth 2 v) elsewhere) ("related" ,(nth 3 v) removed)
+                     ("related" ,(nth 4 v) removed) ("related" ,(nth 5 v) elsewhere)
+                     ("related" ,(nth 7 v) unasked) ("related" ,(nth 8 v) made)
+                     ("related" ,(nth 9 v) unasked))))))
+
+(ert-deftest techo-sync-test-links-view-takes-an-ack-only-while-its-stamp-holds ()
+  "A stamp is for the `:ack' an answer set; a feed item changing it ends it.
+The edge's `:ack' is no longer the one stamped: the row decides, older
+than the stamp or not, and a wish dropped so was removed elsewhere.  A
+removal here stamped, then a re-add and a peer's removal after it, the
+`:ack' the same again: its row is newer, so removed elsewhere, not a
+cancel's (slice M3d6's second review, R5)."
+  (let* ((v (techo-sync-test-v 1))
+         (edge (techo-sync-test-view-edge v :want nil :ack 'absent :ack-seq 5 :acked 'present))
+         (again (techo-sync-test-view-edge v :want nil :ack 'absent :ack-seq 5 :acked 'absent))
+         (states (lambda (edge seq)
+                   (techo-sync-test-view-states
+                    (techo-sync-test-view (techo-sync-test-view-record (list v) edge)
+                                          :server `((("related" . ,v) absent . ,seq)))))))
+    (should (equal (list (techo-sync--ack-stamped-p edge) (funcall states edge 3)
+                         (funcall states again 8) (funcall states again 5))
+                   `(nil (("related" ,v removed)) (("related" ,v removed))
+                         (("related" ,v unasked)))))))
+
+(ert-deftest techo-sync-test-links-view-says-where-a-link-not-made-stands ()
+  "A wish not met shows its edge's end, and its words where it has them.
+Stalled, out, its links to read first, due, waiting on its target
+\(the edge's words) or on the node's own create (the view's), held for
+the trash (D5), moot after a 404 for an end not known here (D5: it was
+sent, and the server judged it); a removal the server still holds,
+due.  The store not holding a link wished for does not make it made."
+  (let* ((v (mapcar #'techo-sync-test-v '(1 2 3 4 5 6 7 8 9)))
+         (link (lambda (n &rest pairs)
+                 (apply #'techo-sync-test-view-edge (nth n v) :want 'present pairs)))
+         (record (techo-sync-test-view-record
+                  (seq-take v 8)
+                  (funcall link 0 :stalled t :out '(:op link :rid "r1"))
+                  (funcall link 1 :out '(:op link :rid "r2"))
+                  (funcall link 2 :read-due t)
+                  (funcall link 3) (funcall link 4) (funcall link 5) (funcall link 6) (funcall link 7)
+                  (techo-sync-test-view-edge (nth 8 v) :want 'absent :ack 'present)))
+         (end (lambda (n end words) (list (cons "related" (nth n v)) end words)))
+         (view (techo-sync-test-view
+                record :server `((("related" . ,(nth 8 v)) present . 1))
+                :ends (list (funcall end 0 'out "W stalled") (funcall end 1 'out nil)
+                            (funcall end 2 'read nil) (funcall end 3 'due nil)
+                            (funcall end 4 `(waiting ,(nth 4 v)) "W waits")
+                            (funcall end 5 `(waiting ,techo-sync-test-id) nil)
+                            (funcall end 6 'held "W held") (funcall end 7 'moot "W moot")
+                            (funcall end 8 'due nil)))))
+    (should (equal (techo-sync-test-view-states view)
+                   (cl-mapcar (lambda (id state) (list "related" id state))
+                              v '(stalled out read due waiting waiting held moot due))))
+    (should (equal (mapcar (lambda (n) (plist-get (techo-sync-test-view-row view :out (nth n v)) :words))
+                           '(0 4 6 7))
+                   '("W stalled" "W waits" "W held" "W moot")))
+    (should-not (equal (plist-get (techo-sync-test-view-row view :out (nth 5 v)) :words)
+                       (plist-get (techo-sync-test-view-row view :out (nth 3 v)) :words)))
+    (should-not (equal (plist-get (techo-sync-test-view-row view :out (nth 8 v)) :words)
+                       (plist-get (techo-sync-test-view-row view :out (nth 3 v)) :words)))))
+
+(ert-deftest techo-sync-test-links-view-says-to-take-out-a-link-to-a-node-purged ()
+  "A link listed or wished for to a node deleted for good says to take it out.
+D5: the store holds no edge to it, its edge is moot, and the member
+stays as the person wrote it.  One neither listed nor wished for, its
+removal moot, shows nothing."
+  (let* ((gone (techo-sync-test-v 1)) (out (techo-sync-test-v 2))
+         (heads `((,gone :id ,gone :title "Old" :purged t) (,out :id ,out :purged t)))
+         (view (techo-sync-test-view
+                (techo-sync-test-view-record
+                 (list gone)
+                 (techo-sync-test-view-edge gone :want 'present :ack 'present :phase 'moot)
+                 (techo-sync-test-view-edge out :want 'absent :ack 'present :phase 'moot))
+                :heads heads
+                :ends `((("related" . ,gone) moot "W moot") (("related" . ,out) moot nil)))))
+    (should (equal (techo-sync-test-view-states view) `(("related" ,gone purged))))
+    (should (string-search "TECHO_RELATED" (plist-get (car (plist-get view :out)) :words)))))
+
+(ert-deftest techo-sync-test-links-view-names-each-node-and-orders-the-parts ()
+  "Each node by the title the feed last showed, else its record's, else its ID.
+A node held here is so marked, with its file's name.  Links out and in
+by type, mentions, related, blocks, then a type Techo adds later; then
+by name.  The node's own name heads the view, and `:partial' is the
+facts'."
+  (let* ((held (list :id techo-sync-test-other-id :file "/notes/o/o.org"
+                     :base '(:title "Errands" :content-type "text/org" :body "")))
+         (a (techo-sync-test-v 1)) (b (techo-sync-test-v 2)) (c (techo-sync-test-v 3))
+         (record (techo-sync-test-view-record nil))
+         (view (techo-sync-test-view
+                record
+                :server `((("blocks" . ,a) present) (("cites" . ,b) present)
+                          (("mentions" . ,c) present) (("related" . ,a) present)
+                          (("related" . ,techo-sync-test-other-id) present))
+                :in `(("blocks" . ,b) ("mentions" . ,techo-sync-test-other-id) ("mentions" . ,a))
+                :heads `((,a :id ,a :title "Pantry") (,c :id ,c :title "")
+                         (,techo-sync-test-id :id ,techo-sync-test-id :title "Shopping list"))
+                :records (list record held) :partial 'yes)))
+    (should (equal (mapcar (lambda (row) (list (plist-get row :type) (plist-get row :name)
+                                               (plist-get row :here) (plist-get row :held)))
+                           (plist-get view :out))
+                   `(("mentions" ,c nil nil) ("related" "Errands" "o.org" t)
+                     ("related" "Pantry" nil nil) ("blocks" "Pantry" nil nil)
+                     ("cites" ,b nil nil))))
+    (should (equal (mapcar (lambda (row) (list (plist-get row :type) (plist-get row :id)
+                                               (plist-get row :held)))
+                           (plist-get view :in))
+                   `(("mentions" ,techo-sync-test-other-id t) ("mentions" ,a nil) ("blocks" ,b nil))))
+    (should (equal (list (plist-get view :id) (plist-get view :name) (plist-get view :here)
+                         (plist-get view :partial) (plist-get view :text))
+                   (list techo-sync-test-id "Shopping list" "n.org" t nil)))))
+
+(ert-deftest techo-sync-test-links-view-finds-the-text-that-links-to-the-node ()
+  "A node held here whose latest saved Org body holds an `id:' link to the node.
+The ID in any case (A9); its save's body before its base's, and a Task's
+as a Note's; `Text/Org; charset=utf-8' is Org.  Not: a body that is
+not Org, by its own type or by the one its agreement keeps; the node's
+own body; an ID in plain text or in a source block, which Org reads
+as no link; a body linking to another node."
+  (let* ((up (upcase techo-sync-test-id))
+         (link (concat "See [[id:" up "][Shopping]].\n"))
+         (note (lambda (id &rest value)
+                 (list :id id :file (format "/notes/%s.org" id) :save value
+                       :base '(:title "Old" :content-type "text/org" :body ""))))
+         (ids (mapcar #'techo-sync-test-v '(1 2 3 4 5 6 7 8)))
+         (records
+          (list (techo-sync-test-view-record nil)
+                (funcall note (nth 0 ids) :title "Org" :content-type "text/org" :body link)
+                (funcall note (nth 1 ids) :title "Variant" :content-type "Text/Org; charset=utf-8"
+                         :body (concat "id:" techo-sync-test-id "\n"))
+                (list :id (nth 2 ids) :file "/notes/t.org" :shape 'heading
+                      :save (list :title "Milk" :content-type :keep :body link))
+                (funcall note (nth 3 ids) :title "Md" :content-type "text/markdown" :body link)
+                (append (funcall note (nth 4 ids) :title "Kept" :content-type :keep :body link)
+                        '(:agreed (:content-type "text/markdown")))
+                (funcall note (nth 5 ids) :title "Plain" :content-type "text/org"
+                         :body (concat techo-sync-test-id "\n"))
+                (funcall note (nth 6 ids) :title "Block" :content-type "text/org"
+                         :body (concat "#+begin_src org\n" link "#+end_src\n"))
+                (funcall note (nth 7 ids) :title "Other" :content-type "text/org"
+                         :body (concat "[[id:" (techo-sync-test-v 9) "]]\n"))))
+         (own (plist-put (copy-sequence (car records)) :save (list :title "Shopping"
+                                                                   :content-type "text/org"
+                                                                   :body link)))
+         (view (techo-sync-test-view own :records (cons own (cdr records)))))
+    (should (equal (mapcar (lambda (row) (list (plist-get row :id) (plist-get row :name)))
+                           (plist-get view :text))
+                   (list (list (nth 2 ids) "Milk") (list (nth 0 ids) "Org")
+                         (list (nth 1 ids) "Variant"))))))
+
+(ert-deftest techo-sync-test-links-view-words ()
+  "The links view's own words for a link out, each state's.
+The one spec of their sentences; the others say why a line is shown."
+  (let ((words (lambda (state &rest edge)
+                 (techo-sync--link-out-words state '(:type "related" :name "Pantry") edge nil))))
+    (should (equal (list (funcall words 'made) (funcall words 'elsewhere)
+                         (funcall words 'removed) (funcall words 'unasked) (funcall words 'purged)
+                         (funcall words 'out :want 'present :out '(:op link))
+                         (funcall words 'out :want 'present :out '(:op unlink))
+                         (funcall words 'read) (funcall words 'due :want 'present)
+                         (funcall words 'due :want 'absent) (funcall words 'waiting))
+                   '("made"
+                     "made elsewhere: the file does not list it"
+                     "removed elsewhere, still listed: the server does not hold it, and nothing is \
+sent for it.  Take it out of TECHO_RELATED and save; or take it out, save, and put it back to make \
+it again"
+                     "not on the server, and not asked for: its request was cancelled.  Take it out \
+of TECHO_RELATED, save, and put it back to ask again"
+                     "Pantry is deleted on the server for good: no link to it is made.  Take it out \
+of TECHO_RELATED and save"
+                     "sent: its answer is awaited"
+                     "its removal is sent: its answer is awaited"
+                     "the server's links of this node are read before anything more is sent for it"
+                     "to be sent"
+                     "its removal is to be sent"
+                     "waits for this node's create to be answered")))
+    (should (equal (techo-sync--link-out-words 'held '(:type "related" :name "P") nil "W") "W"))))
+
+;;;; The links view (slice M3d6): the shell
+
+(defmacro techo-sync-test-with-links-buffer (&rest body)
+  "Run BODY, then kill the links view's buffer, if one was made."
+  (declare (indent 0) (debug t))
+  `(unwind-protect (progn ,@body)
+     (when (get-buffer techo-links-buffer) (kill-buffer techo-links-buffer))))
+
+(defun techo-sync-test-linked-everywhere ()
+  "Make n.org, related to the link target, and o.org, whose body links to n.org.
+The link's PUT is answered 201, and o.org's replace 200; then a page:
+a2, held nowhere here, blocks n.org, its head titled Pantry.  Nothing
+is left on the wire."
+  (techo-sync-test-two-notes)
+  (techo-sync-test-save (techo-sync-test-related))
+  (techo-sync-test-reply (techo-sync-test-link-answer 201))
+  (let ((body (concat "See [[id:" (upcase techo-sync-test-id) "][Shopping]].\n")))
+    (techo-sync-test-save (string-replace "* apples\n" body (techo-sync-test-other-text)) "o/o.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-other-id 2
+                                                                             `((body . ,body))))))
+  (techo-sync-test-polled (techo-sync-test-link-item 1 techo-sync-test-a2 1 "link" "blocks"
+                                                     techo-sync-test-id nil '((title . "Pantry"))))
+  (should-not techo-sync-test-wire))
+
+(ert-deftest techo-sync-test-links-shows-the-three-parts ()
+  "`techo-links' on a Note: its links out, in, and from the text held here.
+Out: the link to the target, made, by its answer, the feed not yet
+showing it.  In: a2's, named by the feed's head, held nowhere here.
+From the text: o.org, whose body links to n.org by its ID in upper
+case.  The view is the command's value; its buffer shows each part,
+a line for each row, and says nothing of a replay none is owed."
+  (techo-sync-test-session
+    (techo-sync-test-linked-everywhere)
+    (techo-sync-test-with-links-buffer
+      (let ((view (techo-links "n.org")))
+        (should (equal (list (techo-sync-test-view-states view)
+                             (mapcar (lambda (row) (list (plist-get row :type) (plist-get row :id)
+                                                         (plist-get row :name) (plist-get row :held)))
+                                     (plist-get view :in))
+                             (mapcar (lambda (row) (plist-get row :id)) (plist-get view :text))
+                             (plist-get view :partial))
+                       (list `(("related" ,techo-sync-test-link-target made))
+                             `(("blocks" ,techo-sync-test-a2 "Pantry" nil))
+                             (list techo-sync-test-other-id) nil)))
+        (with-current-buffer techo-links-buffer
+          (should (eq major-mode 'techo-links-mode))
+          (should (equal (let ((rows nil))
+                           (goto-char (point-min))
+                           (while (not (eobp))
+                             (let ((row (get-text-property (point) 'techo-links-row)))
+                               (when row (push (plist-get row :id) rows)))
+                             (forward-line 1))
+                           (nreverse rows))
+                         (list techo-sync-test-link-target techo-sync-test-a2
+                               techo-sync-test-other-id)))
+          (should-not (string-search "incomplete" (buffer-string))))))))
+
+(defun techo-sync-test-files-now (dir)
+  "Return every file under DIR: (NAME BYTES MODIFIED)."
+  (mapcar (lambda (file) (list file (techo-sync-test-bytes file)
+                               (file-attribute-modification-time (file-attributes file))))
+          (directory-files-recursively dir "" nil)))
+
+(defun techo-sync-test-nothing-done-p (dir before)
+  "Return non-nil when DIR and the session are as BEFORE.
+BEFORE is `techo-sync-test-what-is-kept''s."
+  (equal (techo-sync-test-what-is-kept dir) before))
+
+(defun techo-sync-test-what-is-kept (dir)
+  "Return what a view must leave as it is: DIR's files, records, store, wire.
+Every file's bytes and time, every record, the store's links and heads
+of the nodes the specs name, its fields, sync record and replay, the
+requests sent and the wire."
+  (list (techo-sync-test-files-now dir)
+        (mapcar #'techo-sync-record (techo-store-ids techo-sync--store))
+        (mapcar (lambda (id) (list (techo-store-links-out techo-sync--store id)
+                                   (techo-store-links-in techo-sync--store id)
+                                   (techo-store-head techo-sync--store id)))
+                (list techo-sync-test-id techo-sync-test-other-id techo-sync-test-a2
+                      techo-sync-test-link-target techo-sync-test-task-a techo-sync-test-task-b))
+        (techo-store-fields techo-sync--store) (techo-store-sync techo-sync--store)
+        (techo-store-replay techo-sync--store)
+        (length techo-sync-test-sent) techo-sync-test-wire))
+
+(ert-deftest techo-sync-test-links-writes-no-file-changes-no-record-sends-nothing ()
+  "`techo-links', `g' and RET write no file, change no record, send nothing.
+With a replay page due, which a pump would send.  Every record, every
+file in the directory, its bytes and its time, the store's links,
+heads, fields and replay, the requests sent and the wire are as they
+were, after RET on a node held nowhere here and on one held here."
+  (techo-sync-test-session
+    (techo-sync-test-linked-everywhere)
+    (let ((techo-sync-replay-limit 100))
+      (techo-store-put-replay techo-sync--store (techo-store-replay-from-start 5))
+      (should (techo-sync--replay-due-p))
+      (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+        (sleep-for 0.02)
+        (techo-sync-test-with-links-buffer
+          (save-window-excursion (save-current-buffer (techo-links "n.org" nil t)))
+          (with-current-buffer techo-links-buffer
+            (revert-buffer)
+            (goto-char (point-min))
+            (re-search-forward "Pantry")
+            (techo-links-visit)
+            (search-forward "Linked from the text of")
+            (forward-line 1)
+            (save-window-excursion
+              (save-current-buffer
+                (techo-links-visit)
+                (should (equal (buffer-file-name)
+                               (file-truename (expand-file-name "o/o.org" techo-sync-test--dir))))
+                (kill-buffer)))))
+        (should (techo-sync-test-nothing-done-p techo-sync-test--dir before))))))
+
+(ert-deftest techo-sync-test-links-ret-visits-a-node-held-here ()
+  "RET on a line visits its node when held here: its file, a Task at its heading.
+A node held nowhere here is said to be so, and a line with no node is
+a user error; nothing is written or sent.  `g' works the view out
+again: a link the feed showed since is there."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-tasks-created)
+    (techo-store-edge-put techo-sync--store techo-sync-test-task-b "related" techo-sync-test-id t 1)
+    (techo-store-edge-put techo-sync--store techo-sync-test-a2 "blocks" techo-sync-test-id t 2)
+    (techo-sync-test-with-links-buffer
+      (techo-links "n.org")
+      (let ((visited nil) (before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+        (sleep-for 0.02)
+        (unwind-protect
+            (with-current-buffer techo-links-buffer
+              (goto-char (point-min))
+              (re-search-forward "Bread")
+              (save-window-excursion
+                (save-current-buffer
+                  (funcall (keymap-lookup techo-links-mode-map "RET"))
+                  (setq visited (current-buffer))
+                  (should (equal (list (buffer-file-name) (looking-at-p "\\* TODO Bread$"))
+                                 (list (file-truename "t.org") t)))))
+              (setq techo-sync-log nil)
+              (goto-char (point-min))
+              (re-search-forward (regexp-quote techo-sync-test-a2))
+              (funcall (keymap-lookup techo-links-mode-map "RET"))
+              (should (equal (techo-sync-test-told "is not held here") 1))
+              (goto-char (point-min))
+              (should-error (techo-links-visit) :type 'user-error)
+              (should (techo-sync-test-nothing-done-p techo-sync-test--dir before))
+              (techo-store-edge-put techo-sync--store techo-sync-test-other-id "mentions"
+                                    techo-sync-test-id t 3)
+              (should-not (string-search techo-sync-test-other-id (buffer-string)))
+              (funcall (keymap-lookup techo-links-mode-map "g"))
+              (should (string-search techo-sync-test-other-id (buffer-string))))
+          (when visited (kill-buffer visited)))))))
+
+(ert-deftest techo-sync-test-links-takes-the-task-at-point ()
+  "In a Task file the view is the Task's at point; outside every Task, an error.
+A Task at point not synced yet has no links to show: said, by its
+heading, and no view; so is a file not synced, by its name."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-store-edge-put techo-sync--store techo-sync-test-a2 "blocks" techo-sync-test-task-b t 1)
+    (techo-sync-test-with-links-buffer
+      (let ((buffer (find-file-noselect "t.org")))
+        (unwind-protect
+            (with-current-buffer buffer
+              (goto-char (point-min))
+              (re-search-forward "Bread")
+              (let ((view (techo-links "t.org" (point))))
+                (should (equal (list (plist-get view :id)
+                                     (mapcar (lambda (row) (plist-get row :id)) (plist-get view :in)))
+                               (list techo-sync-test-task-b (list techo-sync-test-a2)))))
+              (should-error (techo-links "t.org" 1) :type 'user-error)
+              (goto-char (point-max))
+              (insert (techo-sync-test-task (techo-sync-test-v 1) "Eggs"))
+              (setq techo-sync-log nil)
+              (should-not (techo-links "t.org" (1- (point-max))))
+              (should (equal (techo-sync-test-told "\\`t\\.org: Eggs is not synced") 1)))
+          (set-buffer-modified-p nil)
+          (kill-buffer buffer)))
+      (write-region "#+title: Loose\n" nil "loose.org" nil 'silent)
+      (setq techo-sync-log nil)
+      (should-not (techo-links "loose.org"))
+      (should (equal (techo-sync-test-told "\\`loose\\.org is not synced") 1)))))
+
+(ert-deftest techo-sync-test-links-says-while-a-replay-is-owed ()
+  "While a replay is owed the view says its links may be incomplete; after, not.
+The store's links are partial till it is done (slice M3d5)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-replaying 5)
+    (techo-sync-test-with-links-buffer
+      (should (plist-get (techo-links "n.org") :partial))
+      (with-current-buffer techo-links-buffer
+        (should (string-search "may be incomplete or out of date" (buffer-string)))
+        (techo-store-put-replay techo-sync--store nil)
+        (revert-buffer)
+        (should-not (string-search "may be incomplete" (buffer-string)))))))
+
+;;;; The links view (slice M3d6): its review's findings
+
+(defun techo-sync-test-links-out-now ()
+  "Return the Note's links out in `techo-links' now: (TYPE TARGET STATE) each."
+  (techo-sync-test-with-links-buffer (techo-sync-test-view-states (techo-links "n.org"))))
+
+(ert-deftest techo-sync-test-links-a-re-add-after-a-removal-elsewhere-is-made ()
+  "A link removed elsewhere, taken out and put back, is made once its PUT lands.
+Its 201 is newer than the store's row of the peer's removal, so the
+view says made, not removed: taking it out again would remove the
+link the person wants (slice M3d6's review, case A)."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (techo-sync-test-polled (techo-sync-test-link-item 1 techo-sync-test-id 2 "unlink" "related"
+                                                       techo-sync-test-link-target))
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target removed))))
+    (techo-sync-test-save (techo-sync-test-text))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-related))
+    (should (equal (plist-get (techo-sync-test-reply (techo-sync-test-link-answer 201)) :method)
+                   "PUT"))
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target made))))))
+
+(ert-deftest techo-sync-test-links-a-removal-here-answered-is-not-made-elsewhere ()
+  "A link taken out here and answered 204 is shown as nothing, not made elsewhere.
+The store's row still shows the link, from before the DELETE: the
+answer is newer (slice M3d6's review, case B)."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (techo-sync-test-polled (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" "related"
+                                                       techo-sync-test-link-target))
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target made))))
+    (techo-sync-test-save (techo-sync-test-text))
+    (should (equal (plist-get (techo-sync-test-reply (techo-sync-test-link-answer 204)) :method)
+                   "DELETE"))
+    (should (car (techo-store-edge techo-sync--store techo-sync-test-id "related"
+                                   techo-sync-test-link-target)))
+    (should-not (techo-sync-test-links-out-now))))
+
+(ert-deftest techo-sync-test-links-a-read-of-links-after-a-peer-s-removal-is-made ()
+  "A read of the source's links that shows the link makes it made in the view.
+A peer's removal came while the PUT was out; the PUT was refused 409
+and held, then the read the item asked for listed the link: the read
+is newer than the store's row of the removal (slice M3d6's review,
+case C)."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (dotimes (_ techo-queue-attempt-budget) (techo-sync-test-reply '(:error timeout)))
+    (techo-sync-test-polled (techo-sync-test-link-item 1 techo-sync-test-id 2 "unlink" "related"
+                                                       techo-sync-test-link-target))
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-link-answer 409 "wrong_state"))
+    (should (eq (plist-get (techo-sync-test-edge) :ack) 'absent))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-links-url techo-sync-test-id nil "related"))))
+    (techo-sync-test-reply (techo-sync-test-links-page nil (list "related" techo-sync-test-link-target
+                                                                 "Target")))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-edge) :ack)
+                         (techo-store-edge techo-sync--store techo-sync-test-id "related"
+                                           techo-sync-test-link-target))
+                   '(nil present (nil . 1))))
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target made))))))
+
+(ert-deftest techo-sync-test-links-a-replay-row-older-than-an-answer-is-not-trusted ()
+  "A replay's row older than an answer here does not undo it; a newer one does.
+In one numbering, no start again between: the replay applies an old
+removal, from before the 201, which was stamped at a later seq: made
+\(slice M3d6's review, case D).  A removal the replay alone saw, after
+the 201, is the server's word (M3d5's stale `:ack')."
+  (techo-sync-test-session
+    (techo-store-set-field techo-sync--store :seq 5)
+    (techo-store-set-field techo-sync--store :cursor "c5")
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (mapcar (lambda (key) (plist-get (techo-sync-test-edge) key)) '(:ack :ack-seq :acked))
+                   '(present 5 present)))
+    (techo-sync-test-replaying 10)
+    (techo-store-edge-put techo-sync--store techo-sync-test-id "related" techo-sync-test-link-target
+                          nil 3)
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target made))))
+    (techo-store-edge-put techo-sync--store techo-sync-test-id "related" techo-sync-test-link-target
+                          nil 7)
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target removed))))))
+
+(defun techo-sync-test-stamp ()
+  "Return the Note's edge to the link target's stamp: (ACK ACK-SEQ ACKED HAS-KEYS).
+HAS-KEYS is non-nil when it holds `:ack-seq' or `:acked' at all."
+  (let ((edge (techo-sync-test-edge)))
+    (list (plist-get edge :ack) (plist-get edge :ack-seq) (plist-get edge :acked)
+          (and (or (plist-member edge :ack-seq) (plist-member edge :acked)) t))))
+
+(defun techo-sync-test-started-again-at (seq)
+  "Start the feed again, as a restore learnt does; then the restored copy's SEQ.
+Its cursor \"cSEQ\" and its seq, the replay owed none: the specs put
+the replay's rows by hand."
+  (techo-sync--event (lambda () (techo-sync--start-again "a restore, in the spec")))
+  (techo-store-set-field techo-sync--store :cursor (format "c%d" seq))
+  (techo-store-set-field techo-sync--store :seq seq)
+  (techo-store-put-replay techo-sync--store nil))
+
+(ert-deftest techo-sync-test-links-a-start-again-drops-every-stamp ()
+  "A start again drops every edge's stamp: its seq is of the copy forgotten.
+A restore from a backup older than the 201: the backup's removal, at
+a seq below the stamp, is the server's word, removed.  A removal here
+answered, then a restore whose backup holds the link: the server holds
+it again, the file not listing it, made elsewhere; the stamp would
+have hidden it (slice M3d6's second review, R1 and R2).  Nothing else
+of the edge changes."
+  (techo-sync-test-session
+    (techo-store-set-field techo-sync--store :seq 30)
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (techo-sync-test-stamp) '(present 30 present t)))
+    (let ((edge (techo-sync-test-edge)))
+      (techo-sync-test-started-again-at 25)
+      (should (equal (techo-sync-test-edge) (techo-sync--edge-unstamped edge))))
+    (should (equal (techo-sync-test-stamp) '(present nil nil nil)))
+    (techo-store-edge-put techo-sync--store techo-sync-test-id "related" techo-sync-test-link-target
+                          nil 20)
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target removed)))))
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (techo-sync-test-polled (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" "related"
+                                                       techo-sync-test-link-target))
+    (techo-store-set-field techo-sync--store :seq 30)
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-reply (techo-sync-test-link-answer 204))
+    (should (equal (techo-sync-test-stamp) '(absent 30 absent t)))
+    (techo-sync-test-started-again-at 25)
+    (techo-store-edge-put techo-sync--store techo-sync-test-id "related" techo-sync-test-link-target
+                          t 1)
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target elsewhere))))))
+
+(ert-deftest techo-sync-test-links-a-lookup-found-takes-no-stamp ()
+  "A lookup's found says the request landed, not when: it stamps nothing.
+A link out when a restore is learnt is looked up; found, its `:ack'
+changes, and the stamp an earlier answer left is dropped, so the
+replay's rows decide (slice M3d6's second review, R3b)."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (let ((rid (plist-get (plist-get (techo-sync-test-edge) :out) :rid)))
+      (setq techo-sync-test-wire nil techo-sync--out nil)
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (techo-sync--with-edge (techo-sync-test-record)
+                                                     (techo-queue--put (techo-sync-test-edge)
+                                                                       :ack 'absent :ack-seq 3
+                                                                       :acked 'absent)))
+      (techo-sync--event (lambda () (techo-sync--links-restore-learned techo-sync-test-id)))
+      (techo-store-set-field techo-sync--store :seq 7)
+      (techo-sync-push)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-lookup-url rid))))
+      (techo-sync-test-reply
+       (techo-sync-test-answer 200 `((seq . 6) (op . "link") (id . ,techo-sync-test-id)
+                                     (revision . 1) (created . 1) (request . ,rid)
+                                     (node . ,(techo-sync-test-node techo-sync-test-id 1)))))
+      (should (equal (list (plist-get (techo-sync-test-edge) :out) (plist-get (techo-sync-test-edge) :kept)
+                           (techo-sync-test-stamp))
+                     '(nil nil (present nil nil nil)))))))
+
+(ert-deftest techo-sync-test-links-a-stamp-changes-only-with-its-ack ()
+  "A stamp is taken only when `:ack' changes; one kept as it was keeps its seq.
+An edge put back with its `:ack' unchanged, its count of copies sent
+changed, keeps the older `:ack-seq'; a changed `:ack' takes the seq now."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (techo-sync-test-stamp) '(present 0 present t)))
+    (techo-store-set-field techo-sync--store :seq 9)
+    (techo-sync--event
+     (lambda () (techo-sync--edge-put techo-sync-test-id
+                                      (techo-queue--put (techo-sync-test-edge) :sends 3))))
+    (should (equal (list (plist-get (techo-sync-test-edge) :sends) (techo-sync-test-stamp))
+                   '(3 (present 0 present t))))
+    (techo-sync--event
+     (lambda () (techo-sync--edge-put techo-sync-test-id
+                                      (techo-queue--put (techo-sync-test-edge) :ack 'absent))))
+    (should (equal (techo-sync-test-stamp) '(absent 9 absent t)))))
+
+(ert-deftest techo-sync-test-links-a-stamp-with-no-seq-stamps-nothing ()
+  "An answer while the store holds no seq, as after a start again, stamps no seq.
+The view does not signal for it: the store's row decides (R7)."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-store-set-field techo-sync--store :seq nil)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (should (equal (techo-sync-test-stamp) '(present nil present t)))
+    (techo-store-edge-put techo-sync--store techo-sync-test-id "related" techo-sync-test-link-target
+                          nil 3)
+    (should (equal (techo-sync-test-links-out-now)
+                   `(("related" ,techo-sync-test-link-target removed))))))
+
+(ert-deftest techo-sync-test-links-a-node-deleted-on-the-server-says-so ()
+  "A node deleted on the server says so, and shows no link out made or waiting.
+Its links were made, or one waited for its create: each is gone
+\(slice M3d6's review, case E)."
+  (techo-sync-test-session
+    (techo-sync-test-related-out)
+    (techo-sync-test-reply (techo-sync-test-link-answer 201))
+    (techo-sync-test-polled (techo-sync-test-link-item 1 techo-sync-test-id 2 "link" "related"
+                                                       techo-sync-test-link-target))
+    (techo-sync-test-polled (techo-sync-test-item 2 techo-sync-test-id 3 "delete" :null))
+    (should (plist-get (techo-sync-test-record) :purged))
+    (techo-sync-test-with-links-buffer
+      (let ((view (techo-links "n.org")))
+        (should (equal (list (plist-get view :deleted) (techo-sync-test-view-states view))
+                       `(t (("related" ,techo-sync-test-link-target gone)))))
+        (with-current-buffer techo-links-buffer
+          (should (string-search "deleted on the server" (buffer-string)))))))
+  (let ((record (plist-put (techo-sync-test-view-record
+                            (list (techo-sync-test-v 1))
+                            (techo-sync-test-view-edge (techo-sync-test-v 1) :want 'present))
+                           :gone "its node was deleted on the server (delete)")))
+    (should (equal (techo-sync-test-view-states
+                    (techo-sync-test-view record :ends `((("related" . ,(techo-sync-test-v 1))
+                                                          (waiting ,techo-sync-test-id) nil))))
+                   `(("related" ,(techo-sync-test-v 1) gone))))))
+
+(ert-deftest techo-sync-test-links-view-a-body-org-cannot-parse-holds-no-link ()
+  "A body Org's parser fails on holds no link; one too long for it is searched.
+Past `techo-sync-links-parse-most' a plain regexp finds `id:' and the
+ID, wherever it is, and not one that runs on into more of an ID; the
+parser is not called."
+  (let ((body (concat "See [[id:" techo-sync-test-id "]].\n")))
+    (should (techo-sync--body-links-to-p body techo-sync-test-id))
+    (cl-letf (((symbol-function 'org-element-parse-buffer)
+               (lambda (&rest _) (signal 'excessive-lisp-nesting '(1601)))))
+      (should-not (techo-sync--body-links-to-p body techo-sync-test-id))
+      (let ((techo-sync-links-parse-most 10))
+        (should (techo-sync--body-links-to-p (concat "#+begin_src org\n" body "#+end_src\n")
+                                             techo-sync-test-id))
+        (should (techo-sync--body-links-to-p (upcase body) techo-sync-test-id))
+        (should-not (techo-sync--body-links-to-p (concat "[[id:" techo-sync-test-id "0]]")
+                                                 techo-sync-test-id))))))
+
+(ert-deftest techo-sync-test-an-ack-s-stamp-stays-with-its-edge ()
+  "An edge's stamp, `:ack-seq' and `:acked', goes wherever the edge goes.
+A save's intents, a cancel, a retry, a feed item and a restore's
+acknowledgement keep it; the hand-off keeps the edges whole; no value
+holds it, so no save is pending for it."
+  (let* ((target techo-sync-test-link-target)
+         (edge (techo-queue--put (techo-queue-edge techo-sync-test-id 'related target)
+                                 :want 'present :ack 'present :ack-seq 5 :acked 'present))
+         (value '(:title "Shopping" :body "* apples\n"))
+         (record (list :id techo-sync-test-id :edges (list edge) :save value :agreed value
+                       :links (list :related (list target)))))
+    (should (equal (mapcar (lambda (edge) (plist-get edge :ack-seq))
+                           (list (car (techo-queue-edge-born (list edge) techo-sync-test-id
+                                                             (list :related (list target)) nil nil))
+                                 (techo-queue-edge-cancel (techo-queue--put edge :ack 'absent))
+                                 (techo-queue-edge-retry (techo-queue--put edge :phase 'held) nil)
+                                 (techo-queue-edge-item edge '(:op unlink :rid nil) 'absent)
+                                 (car (plist-get (techo-sync--links-written record '(:restore t) nil)
+                                                 :edges))))
+                   '(5 5 5 5 5)))
+    (should (memq :edges techo-sync--hand-off-keys))
+    (should-not (techo-sync-pending-p record))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

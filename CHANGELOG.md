@@ -50,9 +50,11 @@ Note round trip against a disposable server (`make check-e2e`).
 - A long Note with text of your own in it (clock lines, log
   drawers) now takes a change from another device however far
   apart the changed lines are.
+- `M-x techo-links` shows the links of the Note or Task at point:
+  links out with their state, links in, and Notes whose text
+  links here. `RET` visits; `g` refreshes.
 - Links made on any device are now kept in the local store,
-  filled once by reading the feed from its start. Nothing shows
-  them yet. New option `techo-sync-replay-limit` sets that
+  filled once by reading the feed from its start. New option `techo-sync-replay-limit` sets that
   reading's page size; `nil` holds it back.
 - Links on purpose. List node IDs in a node's `TECHO_MENTIONS`,
   `TECHO_RELATED` or `TECHO_BLOCKS`: each save makes or removes
