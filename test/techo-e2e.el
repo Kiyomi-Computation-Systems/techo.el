@@ -136,6 +136,12 @@
 ;; anyway is held and sends nothing; `techo-sync-revert-body' puts the
 ;; block back, and the next save goes (`techo-e2e-markdown').
 ;;
+;; Contact files (slice M3d8): contacts.org, enrolled as a Contact file,
+;; makes Maya at point, her block in a form this build stores otherwise;
+;; a title changed here sends no props; the other device's phone is
+;; written into her block; her email changed here goes whole; both sides'
+;; changes are reviewed, kept and taken (`techo-e2e-contacts').
+;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
 ;; with the timer on and no call to `techo-sync-poll': an edit of the
@@ -3998,6 +4004,223 @@ nothing sent"
       (and (null (techo-e2e-since mark)) (cl-notany #'techo-sync-record (list jam kale)))
       (techo-e2e-since mark))))
 
+;;;; Contact files (slice M3d8)
+
+(defun techo-e2e-contact-sent (bodies)
+  "Return BODIES, the PUTs' JSON bodies a phase kept, each its props or `absent'."
+  (mapcar (lambda (body) (if (assq 'props body) (alist-get 'props body) 'absent)) bodies))
+
+(defun techo-e2e-edit-contact (id title props &optional body)
+  "As the other device, replace Contact ID's TITLE, PROPS and BODY, if given."
+  (let* ((node (techo-e2e-node id))
+         (answer (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                  `((title . ,title) (body . ,(or body (alist-get 'body node)))
+                                    (content_type . "text/org") (props . ,props))
+                                  (list (cons "If-Match"
+                                              (format "\"%d\"" (alist-get 'revision node)))))))
+    (techo-e2e-check "the other device's write of a Contact applies"
+      (eql (plist-get answer :status) 200)
+      answer)))
+
+(defun techo-e2e-contact-block (file id)
+  "Return the JSON line of Contact ID's block in FILE, or nil."
+  (let ((subtree (techo-e2e-subtree file id)))
+    (and subtree (string-match ":TECHO_CONTACT:\n\\(.*\\)\n:END:\n" subtree)
+         (match-string 1 subtree))))
+
+(defun techo-e2e-contacts ()
+  "Check Contact files (M3d8): a Contact made here, read there, edited each side.
+1. contacts.org, with no drawer, is enrolled as a Contact file, and
+nothing is sent.  2. Maya, enrolled at point, her block written with
+an explicit default and a nested `@type', which this build stores
+without (what this build does: the guide says Techo may rewrite what
+you send): one create of kind contact; the other device reads her
+props equal as JSON to that form; her block is as written, nothing
+pending.  3. Her title changed here: one PUT, no props in it: the
+server's rewrite causes no second replace.  4. The other device adds
+a phone and a member this client never reads: one poll writes them
+into her block, rewritten once, her prose kept, only reads sent.  5.
+Her email changed here: one PUT, her props whole, the other device's
+members kept.  (A member the guide does not list is a 400 there, so
+no `x-' member can make the round trip: checked.)  6. Both change her
+props: the review `contact'; resolved keeping the file, one PUT; then
+again, taking the server's, nothing sent.  7. Her heading killed: the
+missing list lists her deleted; put back, she syncs.  Then she is
+forgotten, and the file."
+  (let* ((title (concat "Maya Chen " techo-e2e-scripts))
+         (file (techo-e2e-write "contacts.org"
+                                (concat "#+title: People\n* " title "\nMet at the fair.\n")))
+         (mark (techo-e2e-mark)) (id nil) (bodies nil)
+         (keep (lambda (request &rest _)
+                 (when (and (equal (plist-get request :method) "PUT")
+                            (string-search "/v1/nodes/" (plist-get request :url))
+                            (not (string-search "/links/" (plist-get request :url))))
+                   (push (json-parse-string (decode-coding-string (plist-get request :body) 'utf-8)
+                                            :object-type 'alist)
+                         bodies)))))
+    (advice-add 'techo-sync--send :before keep)
+    (unwind-protect
+        (progn
+          ;; 1. A Contact file.
+          (with-current-buffer (find-file-noselect file)
+            (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "contacts")))
+              (let ((current-prefix-arg '(4)))
+                (call-interactively #'techo-sync-enrol)))
+            (kill-buffer))
+          (techo-e2e-wait)
+          (techo-e2e-check "contacts: a Contact file is enrolled, no drawer, nothing sent"
+            (and (techo-sync--contact-file-p file) (null (techo-e2e-since mark))
+                 (string-prefix-p "#+title: People\n* Maya" (techo-e2e-bytes file)))
+            (techo-e2e-bytes file) (techo-e2e-since mark))
+          ;; 2. Maya made, her block in a form this build stores otherwise.
+          (setq mark (techo-e2e-mark) bodies nil)
+          (techo-e2e-in-tasks
+           file (lambda ()
+                  (techo-e2e-enrol-heading "Maya")
+                  (goto-char (point-min))
+                  (search-forward ":TECHO_CONTACT:\n{}")
+                  (replace-match (concat ":TECHO_CONTACT:\n{\"kind\":\"individual\",\"emails\":"
+                                         "{\"e1\":{\"@type\":\"EmailAddress\","
+                                         "\"address\":\"maya@example.com\"}}}")
+                                 t t)))
+          (setq id (car (techo-e2e-task-ids file)))
+          (let ((node (techo-e2e-node id)) (record (techo-sync-record id))
+                (stored '((emails (e1 (address . "maya@example.com"))))))
+            (techo-e2e-check "contacts: Maya is made once, of kind contact, her title the heading"
+              (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
+                   (equal (list (alist-get 'kind node) (alist-get 'title node) (alist-get 'body node))
+                          (list "contact" title "Met at the fair.\n")))
+              (techo-e2e-since mark) node)
+            (techo-e2e-check "contacts: the other device reads her props as this build stores them, \
+no default, no @type (what this build does)"
+              (techo-note--json-equal (alist-get 'props node) stored)
+              (alist-get 'props node))
+            (techo-e2e-check "contacts: her block as she wrote it, acknowledged, nothing pending"
+              (and (string-search "{\"kind\":\"individual\"" (techo-e2e-contact-block file id))
+                   (techo-note--json-equal (cdr (plist-get record :props-ack)) stored)
+                   (techo-e2e-task-agreed-p file id))
+              (techo-e2e-contact-block file id) record))
+          ;; 3. Her title here: no props, one PUT.
+          (setq mark (techo-e2e-mark) bodies nil)
+          (techo-e2e-in-tasks file (lambda () (search-forward "* Maya Chen")
+                                     (replace-match "* Maya L. Chen" t t)))
+          (techo-e2e-check "contacts: her title changed here is one PUT with no props: the \
+server's rewrite causes no second replace"
+            (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+                 (equal (techo-e2e-contact-sent bodies) '(absent))
+                 (string-prefix-p "Maya L. Chen" (alist-get 'title (techo-e2e-node id)))
+                 (techo-e2e-task-agreed-p file id))
+            (techo-e2e-since mark) bodies)
+          ;; 4. A phone and a member never read here, added there.
+          (let* ((prose (string-match "\nMet at the fair.\n\\'" (techo-e2e-subtree file id)))
+                 (theirs `((emails (e1 (address . "maya@example.com")))
+                           (phones (p1 (number . "+1 555 0100") (features (mobile . t))
+                                       (label . "cell")))
+                           (speakToAs (pronouns (k1 (pronouns . "she/her")))))))
+            (techo-e2e-edit-contact id (alist-get 'title (techo-e2e-node id)) theirs)
+            (setq mark (techo-e2e-mark))
+            (techo-e2e-poll)
+            (techo-e2e-check "contacts: their phone written into her block, once, on one line, her \
+prose kept; only reads sent"
+              (and prose (techo-note--json-equal
+                          (json-parse-string (techo-e2e-contact-block file id) :object-type 'alist
+                                             :false-object :false)
+                          theirs)
+                   (string-suffix-p ":END:\nMet at the fair.\n" (techo-e2e-subtree file id))
+                   (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+                   (techo-e2e-task-agreed-p file id))
+              (techo-e2e-subtree file id) (techo-e2e-since mark)))
+          ;; 5. Her email here: her props whole.
+          (setq mark (techo-e2e-mark) bodies nil)
+          (techo-e2e-in-tasks file (lambda () (search-forward "maya@example.com")
+                                     (replace-match "maya@home.example" t t)))
+          (let ((props (alist-get 'props (techo-e2e-node id))))
+            (techo-e2e-check "contacts: her email changed here goes whole, the members of the other \
+device's kept"
+              (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+                   (equal (alist-get 'address (alist-get 'e1 (alist-get 'emails props)))
+                          "maya@home.example")
+                   (equal (alist-get 'label (alist-get 'p1 (alist-get 'phones props))) "cell")
+                   (alist-get 'speakToAs props)
+                   (not (eq (car (techo-e2e-contact-sent bodies)) 'absent)))
+              props bodies))
+          (let ((answer (techo-e2e-other
+                         "PUT" (concat "/v1/nodes/" id)
+                         `((title . "x") (body . "") (content_type . "text/org")
+                           (props . ((x-later . "y"))))
+                         (list (cons "If-Match" (format "\"%d\"" (alist-get 'revision
+                                                                             (techo-e2e-node id))))))))
+            (techo-e2e-check "contacts: a member the guide does not list is a 400 (the guide)"
+              (eql (plist-get answer :status) 400)
+              answer))
+          ;; 6. Both change her props: a review, kept; then again, taken.
+          (dolist (theirs '(nil t))
+            (let* ((node (techo-e2e-node id))
+                   (props (alist-get 'props node))
+                   (there (if theirs "maya@work2.example" "maya@work.example"))
+                   (here (if theirs "maya@here2.example" "maya@here.example")))
+              (techo-e2e-edit-contact id (alist-get 'title node)
+                                      (cons `(emails (e1 (address . ,there)))
+                                            (assq-delete-all 'emails (copy-alist props))))
+              (techo-e2e-in-tasks file (lambda () (re-search-forward "maya@[a-z0-9.]+")
+                                         (replace-match here t t)))
+              (techo-e2e-wait)
+              (techo-e2e-check "contacts: both changed her props: the review contact, nothing \
+written"
+                (and (eq (plist-get (techo-sync-review-of (techo-sync-record id)) :kind) 'contact)
+                     (string-search here (techo-e2e-contact-block file id)))
+                (techo-sync-record id) (techo-e2e-contact-block file id))
+              (setq mark (techo-e2e-mark) bodies nil)
+              (with-current-buffer (find-file-noselect file)
+                (goto-char (point-min))
+                (search-forward "Maya")
+                (techo-sync-resolve file theirs (point))
+                (kill-buffer))
+              (techo-e2e-wait)
+              (techo-e2e-check (if theirs "contacts: C-u resolve takes their props into her block, \
+nothing sent"
+                                 "contacts: resolve keeps her block, one PUT, her props whole")
+                (and (null (techo-sync-review-of (techo-sync-record id)))
+                     (techo-e2e-task-agreed-p file id)
+                     (if theirs
+                         (and (null (techo-e2e-since mark))
+                              (string-search there (techo-e2e-contact-block file id)))
+                       (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+                            (equal (alist-get 'address (alist-get 'e1 (alist-get 'emails
+                                                                                (alist-get 'props (techo-e2e-node id)))))
+                                   here))))
+                (techo-e2e-since mark) (techo-e2e-contact-block file id))))
+          ;; 7. Her heading killed: listed; put back.
+          (let ((bytes (techo-e2e-bytes file)))
+            (setq mark (techo-e2e-mark))
+            (techo-e2e-in-tasks file (lambda () (delete-region (point-min) (point-max))
+                                       (insert "#+title: People\n")))
+            (techo-e2e-check "contacts: her heading killed, she is missing, deleted; nothing sent"
+              (and (null (techo-e2e-since mark)) (eq (nth 3 (assoc id (techo-missing))) 'deleted))
+              (techo-e2e-since mark) (assoc id (techo-missing)))
+            (techo-e2e-in-tasks file (lambda () (delete-region (point-min) (point-max))
+                                       (insert bytes)))
+            (techo-e2e-check "contacts: put back, she leaves the missing list, agreed; nothing sent"
+              (and (null (techo-e2e-since mark)) (null (assoc id (techo-missing)))
+                   (techo-e2e-task-agreed-p file id))
+              (techo-e2e-since mark) (assoc id (techo-missing)))))
+      (advice-remove 'techo-sync--send keep))
+    ;; Forgotten, she and the file, so the later phases meet neither.
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward "Maya")
+      (techo-sync-forget file nil (point))
+      (save-buffer)
+      (goto-char (point-min))
+      (techo-sync-forget file nil (point))
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "contacts: she and her file forgotten; nothing sent"
+      (and (null (techo-e2e-since mark)) (null (techo-sync-record id))
+           (not (techo-sync--contact-file-p file)))
+      (techo-e2e-since mark))))
+
 ;;;; Link steps in the shell (slice M3d4)
 
 (defun techo-e2e-links-of (id)
@@ -5188,6 +5411,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-tasks)
     (techo-e2e-promotion)
     (techo-e2e-arrivals)
+    (techo-e2e-contacts)
     (techo-e2e-links)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
@@ -5331,6 +5555,99 @@ FILE is kill.org unless given."
     (and (file-exists-p file)
          (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
 
+(defun techo-e2e-kills-contacts-file ()
+  "Return the path of the 0k trip's Contact file (slice M3d8)."
+  (techo-e2e-file "kcontacts.org"))
+
+(defconst techo-e2e-kills-contact-sent
+  "{\"kind\":\"individual\",\"emails\":{\"e1\":{\"address\":\"kill@example.com\"}}}"
+  "The 0k trip's Contact's block as made, a default this build stores without.")
+
+(defconst techo-e2e-kills-contact-phoned
+  '((emails (e1 (address . "kill@example.com"))) (phones (p1 (number . "+1 555 0199"))))
+  "The props the other device gives the 0k trip's Contact (slice M3d8).")
+
+(defun techo-e2e-kills-contact-id ()
+  "Return the ID of kcontacts.org's one Contact, or nil."
+  (let ((file (techo-e2e-kills-contacts-file)))
+    (and (file-exists-p file) (car (techo-e2e-task-ids file)))))
+
+(defun techo-e2e-kills-contacts ()
+  "The 0k trip's Contact file (slice M3d8), each step done again unless it is done.
+kcontacts.org is enrolled as a Contact file; its heading Kill contact
+is enrolled at point, its block written with a default this build
+stores without, and saved, which creates it; its title changed and
+saved, which replaces it, no props sent."
+  (let ((file (techo-e2e-kills-contacts-file)))
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (concat "#+title: Kill contacts\n* Kill contact " techo-e2e-scripts
+                              "\nMet once.\n")
+                      nil file nil 'silent)))
+    (unless (techo-sync--contact-file-p file)
+      (techo-e2e-kills-visit
+       (lambda ()
+         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "contacts")))
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'techo-sync-enrol))))
+       file)
+      (techo-e2e-kills-wait))
+    (techo-e2e-kills-visit
+     (lambda ()
+       (unless (techo-note-file-nodes (buffer-string))
+         (goto-char (point-min))
+         (search-forward "* Kill contact")
+         (techo-sync-enrol nil (point))
+         (goto-char (point-min))
+         (search-forward ":TECHO_CONTACT:\n{}")
+         (replace-match (concat ":TECHO_CONTACT:\n" techo-e2e-kills-contact-sent) t t)))
+     file)
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-visit (lambda ()
+                             (goto-char (point-min))
+                             (when (re-search-forward "^\\* Kill contact " nil t)
+                               (replace-match "* Kill contact, renamed " t t)))
+                           file)
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-contact-end ()
+  "Check the end of the 0k trip's Contact (slice M3d8); return its ID.
+One Contact for its heading, made once, renamed once, its phone added
+there once: revision 3, three items; its block holds the phone, its
+prose kept; its record at rest on that revision, agreed."
+  (let* ((file (techo-e2e-kills-contacts-file)) (id (techo-e2e-kills-contact-id))
+         (record (techo-sync-record id)) (node (techo-e2e-node id))
+         (items (seq-filter (lambda (i) (equal (alist-get 'id i) id))
+                            (append (alist-get 'items (techo-http-json
+                                                       (techo-e2e-other
+                                                        "GET" "/v1/changes?limit=100")))
+                                    nil)))
+         (subtree (techo-e2e-subtree file id)))
+    (techo-e2e-check "kills: one Contact for its heading, made once, renamed once, its phone \
+added there once"
+      (and (equal (techo-e2e-task-ids file) (list id))
+           (equal (list (alist-get 'kind node) (alist-get 'revision node) (length items))
+                  '("contact" 3 3))
+           (= 1 (seq-count (lambda (i) (equal (alist-get 'op i) "create")) items))
+           (string-prefix-p "Kill contact, renamed " (alist-get 'title node))
+           (techo-note--json-equal (alist-get 'props node) techo-e2e-kills-contact-phoned))
+      node items)
+    (techo-e2e-check "kills: the Contact's block holds the phone, its prose kept, at rest, agreed"
+      (and (techo-note--json-equal
+            (json-parse-string (techo-e2e-contact-block file id) :object-type 'alist)
+            techo-e2e-kills-contact-phoned)
+           (string-suffix-p ":END:\nMet once.\n" subtree)
+           (eq (plist-get record :state) 'idle)
+           (eql (plist-get (plist-get record :base) :revision) 3)
+           (techo-e2e-task-agreed-p file id)
+           (not (or (plist-get record :in-flight) (plist-get record :owed)
+                    (plist-get record :given-up) (plist-get record :intent)
+                    (plist-get record :review) (plist-get record :stopped)
+                    (plist-get record :settle) (plist-get record :behind))))
+      subtree record)
+    id))
+
+
 (defconst techo-e2e-kills-task-remote "A line.\nAnother line.\nA line of theirs.\n"
   "The body the other device gives the 0k trip's Task (slice M3c5).")
 
@@ -5339,11 +5656,14 @@ FILE is kill.org unless given."
 Log in; enrol kill.org and save it, which creates it; add a line and
 save, which replaces it; a Task file, ktasks.org, enrolled, its one
 heading enrolled and saved, which creates its Task, then a line added
-and saved, which replaces it (slice M3c4); plant a slice-8 cursor,
+and saved, which replaces it (slice M3c4); a Contact file,
+kcontacts.org, its Contact made and renamed (slice M3d8,
+`techo-e2e-kills-contacts'); plant a slice-8 cursor,
 once (M2a2), and poll: the feed starts again, on the 410 this build
 gives such a cursor (what this build does, not the guide's promise);
 the other device edits kill.org, once; a poll; the other device edits
-the Task, once, and a poll writes it into its heading (slice M3c5);
+the Task, once, and adds a phone to the Contact, once, and a poll
+writes each into its heading (slices M3c5, M3d8);
 the Task marked DONE, which sends its `done', and a poll (slice M3c6).
 After the Task file, kill.org relates to its Task, then no longer
 \(slice M3d4, `techo-e2e-kills-links').  Then a TODO promoted out of
@@ -5378,6 +5698,8 @@ pages (slice M3d5)."
                                (insert "* pears\n"))))
     (techo-e2e-kills-wait)
     (techo-e2e-kills-tasks)
+    ;; Slice M3d8: a Contact file, its Contact made and renamed.
+    (techo-e2e-kills-contacts)
     ;; Slice M3d4: kill.org relates to the Task, then no longer.
     (techo-e2e-kills-links)
     ;; Slice M3c8b: a TODO promoted out of kpromo.org into kcapture.org.
@@ -5405,6 +5727,11 @@ pages (slice M3d5)."
       (unless (equal (alist-get 'body (techo-e2e-node task-id)) techo-e2e-kills-task-remote)
         (techo-e2e-edit task-id (alist-get 'title (techo-e2e-node task-id))
                         techo-e2e-kills-task-remote)))
+    ;; Slice M3d8: the other device adds the Contact's phone, once; the same
+    ;; poll writes it into its block.
+    (let* ((contact (techo-e2e-kills-contact-id)) (node (techo-e2e-node contact)))
+      (unless (alist-get 'phones (alist-get 'props node))
+        (techo-e2e-edit-contact contact (alist-get 'title node) techo-e2e-kills-contact-phoned)))
     (techo-sync-poll)
     (techo-e2e-kills-wait)
     ;; Slice M3c6: the Task marked DONE, which sends its command; a
@@ -5760,12 +6087,14 @@ the feed's end; and no write of this session met a 412."
          ;; Slice M3c8b: the promotion's Note and Task.
          (promoted (techo-e2e-kills-promotion-end items))
          ;; Slice M3c8c: the Task the other device made.
-         (arrived (techo-e2e-kills-arrival-end)))
+         (arrived (techo-e2e-kills-arrival-end))
+         ;; Slice M3d8: the Contact.
+         (contact (techo-e2e-kills-contact-end)))
     ;; Slice M3d4: kill.org's link to its Task.
     (techo-e2e-kills-links-end id task-id items)
     (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
-                  (sort (append (list id task-id arrived) promoted) #'string<))
+                  (sort (append (list id task-id arrived contact) promoted) #'string<))
            (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
                                             (equal (alist-get 'id i) id)))
                            items))
@@ -6308,6 +6637,107 @@ again."
        file))
     (techo-e2e-kills-wait)))
 
+(defun techo-e2e-kills-merge-contact-file ()
+  "Return the path of kmc.org, the merge trip's Contact file (slice M3d8)."
+  (techo-e2e-file "kmc.org"))
+
+(defun techo-e2e-kills-merge-contact-id ()
+  "Return the ID of kmc.org's one Contact, or nil."
+  (let ((file (techo-e2e-kills-merge-contact-file)))
+    (and (file-exists-p file) (car (techo-e2e-task-ids file)))))
+
+(defconst techo-e2e-kills-merge-contact-phoned
+  '((emails (e1 (address . "merge@example.com"))) (phones (p1 (number . "+1 555 0198"))))
+  "The props the other device gives the merge trip's Contact (slice M3d8).")
+
+(defun techo-e2e-kills-merge-contact ()
+  "A Contact's 412 in the merge trip, each step done once (slice M3d8).
+kmc.org, a Contact file, its one heading enrolled at point and saved,
+which creates the Contact.  The other device adds a phone and changes
+its first line, once; the person its third, and saves, leaving a marker
+first: the PUT meets a 412, the head is read, the merge writes the
+phone into its block and the first line, then goes to the server,
+`If-Match' the head's revision, with no props: the server keeps its
+own.  A run after the person's save checks the file still holds the
+line, and never types it again."
+  (let ((file (techo-e2e-kills-merge-contact-file))
+        (marker (techo-e2e-kills-merge-marker "contact-mine")))
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (concat "#+title: Kill contacts\n* Kill merge contact " techo-e2e-scripts
+                              "\nfirst\nsecond\nthird\n")
+                      nil file nil 'silent)))
+    (unless (techo-sync--contact-file-p file)
+      (techo-e2e-kills-visit
+       (lambda ()
+         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "contacts")))
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'techo-sync-enrol))))
+       file)
+      (techo-e2e-kills-wait))
+    (techo-e2e-kills-visit
+     (lambda ()
+       (unless (techo-note-file-nodes (buffer-string))
+         (goto-char (point-min))
+         (search-forward "* Kill merge contact")
+         (techo-sync-enrol nil (point))
+         (goto-char (point-min))
+         (search-forward ":TECHO_CONTACT:\n{}")
+         (replace-match ":TECHO_CONTACT:\n{\"emails\":{\"e1\":{\"address\":\"merge@example.com\"}}}"
+                        t t)))
+     file)
+    (techo-e2e-kills-wait)
+    (let* ((id (techo-e2e-kills-merge-contact-id)) (node (techo-e2e-node id)))
+      (unless (or (file-exists-p marker) (alist-get 'phones (alist-get 'props node)))
+        (techo-e2e-edit-contact id (alist-get 'title node) techo-e2e-kills-merge-contact-phoned
+                                (string-replace "first\n" "first, theirs\n"
+                                                (alist-get 'body node)))))
+    (if (file-exists-p marker)
+        (techo-e2e-check "kills: the client lost the person's line in the Contact"
+          (string-search "third, mine\n" (techo-e2e-bytes file))
+          (techo-e2e-bytes file))
+      (techo-e2e-kills-visit
+       (lambda ()
+         (goto-char (point-min))
+         (techo-e2e-check "kills: kmc.org's Contact holds its third line as it was made"
+           (search-forward "third\n" nil t)
+           (buffer-string))
+         (replace-match "third, mine\n" t t)
+         (write-region "saved\n" nil marker nil 'silent))
+       file))
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-merge-contact-end (items)
+  "Check the merge trip's Contact (slice M3d8), ITEMS the feed's; return its ID.
+Made once, the phone and a line changed there once, the merge sent
+once: revision 3, three items; on the server both lines and the phone;
+in its heading the phone in its block and both lines; at rest, agreed."
+  (let* ((file (techo-e2e-kills-merge-contact-file)) (id (techo-e2e-kills-merge-contact-id))
+         (node (techo-e2e-node id)) (record (techo-sync-record id))
+         (mine (seq-filter (lambda (i) (equal (alist-get 'id i) id)) items)))
+    (techo-e2e-check "kills: the Contact's merge, its phone and the person's line, made once, \
+on the server at revision 3"
+      (and (equal (list (alist-get 'kind node) (alist-get 'body node) (alist-get 'revision node)
+                        (length mine))
+                  '("contact" "first, theirs\nsecond\nthird, mine\n" 3 3))
+           (techo-note--json-equal (alist-get 'props node) techo-e2e-kills-merge-contact-phoned))
+      node mine)
+    (techo-e2e-check "kills: the Contact's heading holds the merge, agreed, its record at rest"
+      (and (techo-note--json-equal
+            (json-parse-string (techo-e2e-contact-block file id) :object-type 'alist)
+            techo-e2e-kills-merge-contact-phoned)
+           (string-suffix-p ":END:\nfirst, theirs\nsecond\nthird, mine\n"
+                            (techo-e2e-subtree file id))
+           (techo-e2e-task-agreed-p file id)
+           (eq (plist-get record :state) 'idle)
+           (eql (plist-get (plist-get record :base) :revision) 3)
+           (not (or (plist-get record :in-flight) (plist-get record :owed)
+                    (plist-get record :given-up) (plist-get record :intent)
+                    (plist-get record :review) (plist-get record :stopped)
+                    (plist-get record :settle) (plist-get record :behind))))
+      (techo-e2e-subtree file id) record)
+    id))
+
 (defun techo-e2e-kills-merge-trip ()
   "The merge trip, each step done again unless it is done.
 Log in; make km.org, enrol and save it, which creates it.  A merge
@@ -6331,6 +6761,9 @@ into the Task's heading, then to the server.  A Task command's 412
 \(slice M3c7, `techo-e2e-kills-merge-command'): the other device
 changes another line, the person marks the Task DONE; `done' meets a
 412, the head is merged into its heading, and `done' goes again.  A
+Contact's 412 (slice M3d8, `techo-e2e-kills-merge-contact'): the other
+device adds a phone to kmc.org's Contact, the person a line; the merge
+writes the phone into its block and goes, with no props.  A
 settle read: a
 slice-8 cursor planted once, the other device changes
 line 9 before the poll, and the poll's 410 starts the feed again; the
@@ -6420,6 +6853,8 @@ holds what was typed, and never types it again.  Then a restore
     (techo-e2e-kills-merge-task)
     ;; A Task command's 412 (slice M3c7): merged, then sent again.
     (techo-e2e-kills-merge-command)
+    ;; A Contact's 412 (slice M3d8): its phone merged into its block.
+    (techo-e2e-kills-merge-contact)
     ;; A settle read.  Once: a kill right after the plant's commit plants
     ;; it again.  Its 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -6661,6 +7096,7 @@ whole, never killed, sent exactly the trip's wire."
   (let* ((id (techo-e2e-kills-merge-id))
          (pid (techo-e2e-kills-merge-project-id))
          (tid (techo-e2e-kills-merge-task-id))
+         (cid (techo-e2e-kills-merge-contact-id))
          (file (techo-e2e-kills-merge-file))
          (node (techo-e2e-node id))
          (record (techo-sync-record id))
@@ -6673,10 +7109,13 @@ whole, never killed, sent exactly the trip's wire."
          (log (techo-e2e-kills-node-log)) (lost (techo-e2e-kills-lost))
          (problem (techo-e2e-kills-writes-problem log lost))
          (replay (techo-e2e-kills-replay-problem log lost)))
-    (techo-e2e-check "kills: exactly three nodes on the server, km.org, kmp.org and kmt.org's \
-Task, each created once"
+    (techo-e2e-check "kills: exactly four nodes on the server, km.org, kmp.org, kmt.org's Task \
+and kmc.org's Contact, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
-                  (sort (list id pid tid) #'string<))
+                  (sort (list id pid tid cid) #'string<))
+           (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
+                                            (equal (alist-get 'id i) cid)))
+                           items))
            (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
                                             (equal (alist-get 'id i) tid)))
                            items))
@@ -6743,6 +7182,8 @@ rest"
                       (plist-get task-record :settle) (plist-get task-record :behind)
                       (plist-get task-record :apply-held))))
         value task-record))
+    ;; Slice M3d8: the Contact's merge, made once, in its heading.
+    (techo-e2e-kills-merge-contact-end items)
     (let ((before (with-temp-buffer
                     (insert-file-contents (techo-e2e-kills-merge-marker "restored"))
                     (buffer-string))))
@@ -6766,8 +7207,8 @@ been shown, in order"
       replay)
     (unless (file-exists-p (expand-file-name "killed" (techo-e2e-getenv "DIR")))
       (techo-e2e-check "kills: the trip, run whole, crosses the three merges, the move's 412, \
-the Task's merge, the settle read and the restore; the replay's pages, after each start \
-again, left out (slice M3d5)"
+the Task's merge, the Contact's, the settle read and the restore; the replay's pages, after \
+each start again, left out (slice M3d5)"
         (equal (seq-drop-while (lambda (r) (not (equal (car r) "PUT"))) (techo-e2e-live-since 0))
                '(("PUT" "/v1/nodes/ID" 201)
                  ;; A merge after a final 412.
@@ -6793,11 +7234,15 @@ again, left out (slice M3d5)"
                  ;; command again.
                  ("POST" "/v1/nodes/ID/done" 412) ("GET" "/v1/nodes/ID" 200)
                  ("POST" "/v1/nodes/ID/done" 200)
+                 ;; A Contact's 412 (M3d8): its create, its merge.
+                 ("PUT" "/v1/nodes/ID" 201)
+                 ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                 ("PUT" "/v1/nodes/ID" 200)
                  ;; The planted 410: latest, the settle reads of km.org,
-                 ;; kmp.org and the Task, the page.
+                 ;; kmp.org, the Task and the Contact, the page.
                  ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
                  ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/nodes/ID" 200)
-                 ("GET" "/v1/nodes/ID" 200)
+                 ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/nodes/ID" 200)
                  ("GET" "/v1/changes" 200)
                  ;; Revision 12 polled in; then, restored, the page's 410, the
                  ;; sync's read, latest, the reads, km.org's taking, the page.
@@ -6805,6 +7250,7 @@ again, left out (slice M3d5)"
                  ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
                  ("GET" "/v1/changes/latest" 200) ("GET" "/v1/nodes/ID" 200)
                  ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/nodes/ID" 200)
+                 ("GET" "/v1/nodes/ID" 200)
                  ("GET" "/v1/changes" 200)))
         (techo-e2e-since 0))
       (techo-e2e-check "kills: the trip, run whole, told the person revision 12 was lost"

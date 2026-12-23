@@ -895,34 +895,156 @@ with `format' and logs through \"%s\"."
   (if (eq value :null) nil value))
 
 (defun techo-sync--node (json)
-  "Return JSON, a node object of the guide's, as a plist; nil for null."
+  "Return JSON, a node object of the guide's, as a plist; nil for null.
+A Contact's whose props cannot go into a file as they are carries why,
+`:props-held' (`techo-sync--props-problem', slice M3d8), its props nil
+when they are no object.  Pure."
   (when (consp json)
     (cl-flet ((get (key) (techo-sync--null (alist-get key json))))
-      (list :id (get 'id) :kind (get 'kind) :state (get 'state)
-            :parent (get 'parent) :title (get 'title) :body (get 'body)
-            :content-type (get 'content_type) :props (get 'props)
-            :tags (or (get 'tags) []) :revision (get 'revision)
-            :snapshot (get 'snapshot) :updated (get 'updated)))))
+      (let ((held (and (equal (get 'kind) "contact") (techo-sync--props-problem json))))
+        (append (list :id (get 'id) :kind (get 'kind) :state (get 'state)
+                      :parent (get 'parent) :title (get 'title) :body (get 'body)
+                      :content-type (get 'content_type)
+                      :props (if (and held (not (listp (get 'props)))) nil (get 'props))
+                      :tags (or (get 'tags) []) :revision (get 'revision)
+                      :snapshot (get 'snapshot) :updated (get 'updated))
+                (and held (list :props-held held)))))))
 
-(defun techo-sync--node-value (node)
+;;;; A Contact's props, from the server and back (slice M3d8)
+
+;; A Contact's props are one JSON value, the block in its heading holds
+;; them, every member (decision D7, A10): sent whole as the block's
+;; value, never rebuilt from the members the client knows, and compared
+;; as JSON, members in any order (`techo-note--json-equal').  The server
+;; may store them in another form ("Techo may rewrite what you send": its
+;; own order, no member that only repeats a default; this build drops an
+;; explicit `"kind":"individual"' and a nested `@type').  So, as the tag
+;; acknowledgment does for tags, a record keeps its props acknowledgment,
+;; `:props-ack' (SENT . STORED): the block's props a write of ours sent,
+;; and the form the server's answer stored them in.  While the base holds
+;; STORED, a block holding SENT is the base's: no save sends props for
+;; the rewrite alone, and a merge does not take it for an edit; and a
+;; write of the server's STORED into the file keeps the block as SENT,
+;; its bytes as they are (`techo-sync--props-written').  It needs no
+;; clearing: it holds only while the base's props are STORED.  Unlike
+;; the tag acknowledgment it does not hold the feed back.  Props the file
+;; cannot hold exactly are never written into it, nor sent back
+;; (`techo-sync--props-problem').
+
+(defun techo-sync--contact-p (value)
+  "Return non-nil when VALUE, a node or a value, is a Contact's.  Pure."
+  (equal (plist-get value :kind) "contact"))
+
+(defun techo-sync--json-float-p (value)
+  "Return non-nil when the JSON VALUE has a number in it that is not whole.  Pure."
+  (cond ((floatp value) t)
+        ((vectorp value) (cl-some #'techo-sync--json-float-p value))
+        ((consp value) (cl-some (lambda (member) (techo-sync--json-float-p (cdr member))) value))))
+
+(defun techo-sync--props-inexact (props)
+  "Return why Emacs cannot write the server's Contact PROPS back exactly.
+PROPS as `techo-http-json' read them, an alist.  As M3d7 judges a
+block (`techo-note--contact-read'), on the value read, whose text is
+gone: `:unreadable' when `json-serialize' cannot write it, nested past
+its depth, or any error writing it; `:duplicate-member' for an object
+naming a member twice, which the reader keeps and the writer writes
+once; `:number-form' for a number that is not whole, a fraction or an
+exponent, read as a float whose text Emacs may write otherwise.  The
+guide's numbers are whole (\"A number is whole: 1, never 1.0\"), so a
+float is held whatever its text.  A whole number is read exactly, a
+big one too, and written back as it came, but a `-0', read as 0, is
+written `0', the same number.  Pure; slice M3d8."
+  (condition-case nil
+      ;; Written first: past its depth it stops, so the walks below go no
+      ;; deeper than it does.
+      (cond ((not (json-serialize props)) :unreadable)
+            ((techo-note--json-duplicate-p props) :duplicate-member)
+            ((techo-sync--json-float-p props) :number-form))
+    (error :unreadable)))
+
+(defun techo-sync--props-problem (json)
+  "Return why the props of JSON, a Contact node's, cannot go in its file, or nil.
+`:missing', no `props' member; `:null'; `:not-an-object', any value
+but an object; or why Emacs cannot write them back exactly
+\(`techo-sync--props-inexact').  Such props are never written into a
+block, so never sent back from it.  Pure; slice M3d8."
+  (let ((member (assq 'props json)))
+    (cond ((null member) :missing)
+          ((eq (cdr member) :null) :null)
+          ((not (listp (cdr member))) :not-an-object)
+          (t (techo-sync--props-inexact (cdr member))))))
+
+(defun techo-sync--props-held (value)
+  "Return why the Contact VALUE's props cannot be written in its block, or nil.
+A server's node's held (`:props-held', `techo-sync--node'), or props
+Emacs cannot write back exactly (`techo-sync--props-inexact').  Nil for
+any other kind.  Pure; slice M3d8."
+  (and (techo-sync--contact-p value)
+       (or (plist-get value :props-held)
+           (techo-sync--props-inexact (plist-get value :props)))))
+
+(defun techo-sync--props-at-base-p (props base-props ack)
+  "Return non-nil when a Contact's block of PROPS is its base's BASE-PROPS.
+Equal as JSON, members in any order (`techo-note--json-equal'); or the
+props acknowledgment ACK, (SENT . STORED), says so: PROPS are SENT,
+which the server stored as STORED, and STORED are BASE-PROPS.  Pure;
+slice M3d8."
+  (or (techo-note--json-equal props base-props)
+      (and (consp ack) (techo-note--json-equal props (car ack))
+           (techo-note--json-equal (cdr ack) base-props))))
+
+(defun techo-sync--props-written (props ack)
+  "Return the props a write of the server's PROPS puts in a Contact's block.
+PROPS; or, when the props acknowledgment ACK, (SENT . STORED), has
+PROPS as STORED, SENT: the block holds them so already, and is not
+rewritten for the server's form alone.  Pure; slice M3d8."
+  (if (and (consp ack) (techo-note--json-equal props (cdr ack))) (car ack) props))
+
+(defun techo-sync--props-ack (sent node old)
+  "Return the props acknowledgment once NODE answers our write of SENT.
+SENT is the value the write sent, NODE the node its answer shows, OLD
+the acknowledgment before.  A Contact's: (SENT-PROPS . NODE-PROPS) when
+the server stores the block's props in another form, nil when in the
+same.  OLD for any other kind, or a node with no props to read.
+Pure; slice M3d8."
+  (if (and (techo-sync--contact-p sent) (consp node) (not (plist-get node :props-held)))
+      (let ((props (plist-get sent :props)) (stored (plist-get node :props)))
+        (and (not (techo-note--json-equal props stored)) (cons props stored)))
+    old))
+
+(defun techo-sync--same-props-p (a b)
+  "Return non-nil when A and B, values or nodes, hold one Contact's props.
+Equal as JSON, members in any order; t when either is no Contact's.
+Pure; slice M3d8."
+  (or (not (and (techo-sync--contact-p a) (techo-sync--contact-p b)))
+      (techo-note--json-equal (plist-get a :props) (plist-get b :props))))
+
+(defun techo-sync--node-value (node &optional record)
   "Return NODE as a value to write into its file.
-A Note's, a Project's, a Journal's or a Task's: of NODE's own kind,
-which never changes (slice M3b2).  Props the contract does not own
-stay the store's: a Note owns `at', which is its TECHO_AT; a Project
-and a Journal own none; a Task owns `status', TODO when the node has
-none, `deadline' and `scheduled', in that order (slice M3c4), and its
-`closed' is the store's.  Its parent last, when it has one, as a
-file's projection has it (slice M3b3)."
-  (let* ((at (and (equal (plist-get node :kind) "note")
-                  (alist-get 'at (plist-get node :props))))
-         (props (if (equal (plist-get node :kind) "task")
-                    (techo-sync--task-owned (plist-get node :props))
-                  (and at (list (cons 'at at))))))
-    (append (list :id (plist-get node :id) :kind (plist-get node :kind)
+A Note's, a Project's, a Journal's, a Task's or a Contact's: of NODE's
+own kind, which never changes (slice M3b2).  Props the contract does
+not own stay the store's: a Note owns `at', which is its TECHO_AT; a
+Project and a Journal own none; a Task owns `status', TODO when the
+node has none, `deadline' and `scheduled', in that order (slice M3c4),
+and its `closed' is the store's.  A Contact owns all of its props, as
+the server holds them (A10), or as RECORD's props acknowledgment says
+its block holds them (`techo-sync--props-written'), and carries why
+they cannot go into a file, when they cannot (`:props-held', slice
+M3d8).  Its parent last, when it has one, as a file's projection has
+it (slice M3b3)."
+  (let* ((kind (plist-get node :kind))
+         (at (and (equal kind "note") (alist-get 'at (plist-get node :props))))
+         (props (pcase kind
+                  ("task" (techo-sync--task-owned (plist-get node :props)))
+                  ("contact" (techo-sync--props-written (plist-get node :props)
+                                                        (plist-get record :props-ack)))
+                  (_ (and at (list (cons 'at at)))))))
+    (append (list :id (plist-get node :id) :kind kind
                   :title (plist-get node :title)
                   :body (plist-get node :body) :content-type (plist-get node :content-type)
                   :tags (plist-get node :tags)
                   :props props)
+            (and (plist-get node :props-held) (list :props-held (plist-get node :props-held)))
             (and (plist-get node :parent) (list :parent (plist-get node :parent))))))
 
 (defun techo-sync--task-owned (props)
@@ -967,23 +1089,26 @@ never the block's (`techo-sync--request-content', slice M3d2).  Pure."
                   (techo-note--normal-body (plist-get base :body))))))
 
 (defun techo-sync--at (value)
-  "Return VALUE's TECHO_AT, the prop `at': a Note value's or a node's; or nil."
-  (alist-get 'at (plist-get value :props)))
+  "Return VALUE's TECHO_AT, the prop `at': a Note value's or a node's; or nil.
+Nil for a Contact, whose props are its block's alone (slice M3d8)."
+  (and (not (techo-sync--contact-p value)) (alist-get 'at (plist-get value :props))))
 
 (defun techo-sync--dates (value)
   "Return VALUE's dates, (DEADLINE SCHEDULED): a Task value's or a node's.
-Each a When, or nil; both nil for a Note, a Project or a Journal.  Part
+Each a When, or nil; both nil for a Note, a Project or a Journal, and
+for a Contact, whose props are its block's alone (slice M3d8).  Part
 of a Task's content, sent by a replace, as a Note's `at' is (slice
 M3c4)."
-  (let ((props (plist-get value :props)))
+  (let ((props (and (not (techo-sync--contact-p value)) (plist-get value :props))))
     (list (alist-get 'deadline props) (alist-get 'scheduled props))))
 
 (defun techo-sync--finished (value)
   "Return VALUE's `status' and `closed', (STATUS CLOSED): a Task's, or a node's.
 What a Task's create sends and no replace does: a change of either
 after the create is a Task command (slice M3c6).  Both nil
-for any other kind.  Pure."
-  (let ((props (plist-get value :props)))
+for any other kind, a Contact whose block names a `status' among them
+\(slice M3d8).  Pure."
+  (let ((props (and (not (techo-sync--contact-p value)) (plist-get value :props))))
     (list (alist-get 'status props) (alist-get 'closed props))))
 
 (defun techo-sync--holds (save sent &optional replace)
@@ -993,13 +1118,15 @@ create sends (slice M3b3), a Task's status and `closed' a create sends,
 and tags as a set.  REPLACE non-nil: SENT is a replace, which sends no
 parent, status or `closed', so they are not judged; a parent changed
 since is a move of its own (slice M3b4a).  The content type as a write
-sends it (`techo-sync--same-type-p', slice M3d2)."
+sends it (`techo-sync--same-type-p', slice M3d2).  A Contact's props
+as JSON (`techo-sync--same-props-p', slice M3d8)."
   (and save sent
        (equal (plist-get save :body) (plist-get sent :body))
        (techo-sync--same-type-p (plist-get save :content-type) (plist-get sent :content-type))
        (equal (plist-get save :title) (plist-get sent :title))
        (equal (techo-sync--at save) (techo-sync--at sent))
        (equal (techo-sync--dates save) (techo-sync--dates sent))
+       (techo-sync--same-props-p save sent)
        (or replace (equal (techo-sync--finished save) (techo-sync--finished sent)))
        (or replace (equal (plist-get save :parent) (plist-get sent :parent)))
        (techo-sync--same-raw (plist-get save :tags) (plist-get sent :tags))))
@@ -1012,7 +1139,7 @@ stored ones; any other raw list is taken as it is (no preview)."
         ((and ack (techo-sync--same-raw tags (car ack))) (cdr ack))
         (t tags)))
 
-(defun techo-sync--at-base-p (save base ack)
+(defun techo-sync--at-base-p (save base ack &optional props-ack)
   "Return non-nil when the latest SAVE equals BASE on every sent field.
 Body, title, TECHO_AT (slice M3a1), a Task's dates (slice M3c4) and
 tags; a Task's status is no field a replace sends.  ACK is the tag
@@ -1020,13 +1147,18 @@ acknowledgment.  The models' `at_base'.  Since slice M3d2 a BASE whose
 body is not Org has it as the file reads it back
 \(`techo-sync--same-body-p'), and its content type is SAVE's as a
 write sends it (`techo-sync--same-type-p'): an Org file holds no
-version that is not Org."
+version that is not Org.  A Contact's props are BASE's as the server
+stores them, PROPS-ACK the props acknowledgment
+\(`techo-sync--props-at-base-p', slice M3d8)."
   (and base (plist-get base :tags)
        (techo-sync--same-body-p save base)
        (techo-sync--same-type-p (plist-get save :content-type) (plist-get base :content-type))
        (equal (plist-get save :title) (plist-get base :title))
        (equal (techo-sync--dates save) (techo-sync--dates base))
        (equal (techo-sync--at save) (techo-sync--at base))
+       (or (not (techo-sync--contact-p save))
+           (techo-sync--props-at-base-p (plist-get save :props) (plist-get base :props)
+                                        props-ack))
        (techo-sync--same-raw (techo-sync--effective-tags
                               (plist-get save :tags) (plist-get base :tags) ack)
                              (plist-get base :tags))))
@@ -1035,7 +1167,8 @@ version that is not Org."
   "Return non-nil when RECORD's file has a local edit not yet agreed.
 The latest save's projection against the projection recorded at the
 last agreement, body, title, TECHO_AT, a Task's `deadline' and
-`scheduled' (slice M3c4) and tags: the same function on both sides, so
+`scheduled' (slice M3c4), a Contact's props as JSON (slice M3d8) and
+tags: the same function on both sides, so
 a server value that only normalises differently is no edit.  A Task's
 `status' is no edit: its change is a Task command (slice M3c6).  With
 no agreement, every save is an edit.  A content type is one as a write
@@ -1049,6 +1182,7 @@ line of a body that is not Org is an edit, held (`techo-sync--body-held')."
               (equal (plist-get save :title) (plist-get agreed :title))
               (equal (techo-sync--dates save) (techo-sync--dates agreed))
               (equal (techo-sync--at save) (techo-sync--at agreed))
+              (techo-sync--same-props-p save agreed)
               (techo-sync--same-raw (plist-get save :tags)
                                     (plist-get agreed :tags))))))
 
@@ -1101,13 +1235,29 @@ Pure."
                            when (alist-get key props) collect (cons key (alist-get key props))))
           (make-hash-table)))))
 
-(defun techo-sync--replace-props (base-props save)
+(defun techo-sync--contact-props (base-props save ack)
+  "Return the props a replace of the Contact SAVE sends, its node's BASE-PROPS.
+Nil, so the request leaves them out and the node keeps its own (the
+guide: \"A replace with no props keeps the props the node has\"), when
+SAVE's block holds BASE-PROPS as the server stores them
+\(`techo-sync--props-at-base-p', ACK the props acknowledgment): no
+replace sends props for the server's rewrite alone.  Else SAVE's props
+whole, as its block holds them, every member the client does not know
+among them: never rebuilt from the members it knows (A10).  None is
+`{}', an empty hash table, which clears them.  Pure; slice M3d8."
+  (let ((props (plist-get save :props)))
+    (unless (techo-sync--props-at-base-p props base-props ack)
+      (or props (make-hash-table)))))
+
+(defun techo-sync--replace-props (base-props save &optional ack)
   "Return the props a replace of SAVE sends, on a node holding BASE-PROPS, or nil.
-A Task's (`techo-sync--task-props'), else a Note's
-\(`techo-sync--note-props').  Pure."
-  (if (equal (plist-get save :kind) "task")
-      (techo-sync--task-props base-props save)
-    (techo-sync--note-props base-props save)))
+A Task's (`techo-sync--task-props'), a Contact's, ACK its props
+acknowledgment (`techo-sync--contact-props', slice M3d8), else a
+Note's (`techo-sync--note-props').  Pure."
+  (pcase (plist-get save :kind)
+    ("task" (techo-sync--task-props base-props save))
+    ("contact" (techo-sync--contact-props base-props save ack))
+    (_ (techo-sync--note-props base-props save))))
 
 (defun techo-sync--file-type (record value)
   "Return the content type VALUE, RECORD's file projected, is written under.
@@ -1140,12 +1290,13 @@ a replace on an Org variant's base sends text/org.  Pure; slice M3d2."
       (cons (plist-get value :body) "text/org"))))
 
 (defun techo-sync--sends-props-p (value)
-  "Return non-nil when a write of VALUE sends props: a Note's or a Task's.
+  "Return non-nil when a write of VALUE sends props: a Note's, Task's or Contact's.
 Never a folder's: a Project and a Journal have none (the guide,
 \"Props, by kind\"), and their TECHO_AT is a property of the file's
 own, never read: their writes leave `props' out, so a replace keeps
-whatever the node holds (slice M3b2).  Pure."
-  (member (plist-get value :kind) '("note" "task")))
+whatever the node holds (slice M3b2).  A Contact's are its block's
+\(slice M3d8).  Pure."
+  (member (plist-get value :kind) '("note" "task" "contact")))
 
 (defun techo-sync-request-object (record value)
   "Return the JSON object a write of VALUE for RECORD sends.
@@ -1165,7 +1316,10 @@ unless the file has none, and a Note's or a Task's props as
 or its dates, are the base's.  A Project or a Journal sends no props
 \(`techo-sync--sends-props-p').  The body and the content type are
 `techo-sync--request-content''s: a body that is not Org goes as the
-base's (slice M3d2).  Pure."
+base's (slice M3d2).  A Contact's create sends its block's props, `{}'
+for none; its replace sends them whole only when they are not the
+base's as the server stores them, RECORD's `:props-ack' the props
+acknowledgment (`techo-sync--contact-props', slice M3d8).  Pure."
   (let ((content (let ((sent (techo-sync--request-content record value)))
                    `((title . ,(plist-get value :title)) (body . ,(car sent))
                      (content_type . ,(cdr sent)))))
@@ -1174,7 +1328,8 @@ base's (slice M3d2).  Pure."
         (props-p (techo-sync--sends-props-p value)))
     (if (eq (plist-get record :machine) 'upload)
         (let ((props (and props-p (techo-sync--replace-props
-                                   (plist-get (plist-get record :base) :props) value))))
+                                   (plist-get (plist-get record :base) :props) value
+                                   (plist-get record :props-ack)))))
           (append content tags (and props `((props . ,props)))))
       (append `((kind . ,(plist-get value :kind)))
               (and (plist-get value :parent) `((parent . ,(plist-get value :parent))))
@@ -1238,9 +1393,11 @@ server's `413' `props_too_large' names it (`techo-sync--after-step').")
 (defconst techo-sync-tag-most 256
   "The most code points a tag may hold, as sent.")
 
-(defun techo-sync-precheck (value base)
+(defun techo-sync-precheck (value base &optional ack)
   "Return the first limit of the server's the Note VALUE passes, or nil.
-BASE is the node a replace of VALUE goes on top of, nil for a create.
+BASE is the node a replace of VALUE goes on top of, nil for a create;
+ACK the props acknowledgment a Contact's replace is judged by, so the
+request measured is the one sent (slice M3d8).
 A limit passed is (:rule RULE :limit N :size M), M the size VALUE
 has, past N; or (:rule RULE) for a rule with no size.  The rules, in
 the order they are judged: `id-not-v7', `nul' (U+0000 in the title or
@@ -1256,7 +1413,8 @@ client cannot compute (`techo-sync-props-most').  The body is judged
 as sent (`techo-sync--request-content'): a body that is not Org as its
 BASE has it, not as its block reads it back (slice M3d2).  From the
 prototype's `techo-body-precheck'.  Pure."
-  (let* ((record (if base (list :machine 'upload :base base) (list :machine 'create)))
+  (let* ((record (if base (list :machine 'upload :base base :props-ack ack)
+                   (list :machine 'create)))
          (title (plist-get value :title))
          (body (car (techo-sync--request-content record value)))
          (tags (plist-get value :tags))
@@ -1388,18 +1546,25 @@ count and the most for `parent-too-deep'.  Reads the store."
   "Return non-nil when HELD, a save's hold, is for its body or type (slice M3d2)."
   (memq (plist-get held :rule) techo-sync-body-rules))
 
+(defun techo-sync--contact-rule-p (held)
+  "Return non-nil when HELD, a save's hold, is for a Contact's block (slice M3d8)."
+  (eq (plist-get held :rule) 'contact-invalid))
+
 (defun techo-sync--check-base (record)
   "Return what RECORD's save is judged on by `techo-note-save-refusal', or nil.
-\(:content-type TYPE :body BODY): the type and the body RECORD's file
-last agreed with the server (`:agreed'), the type its file names, or
-the one a missing type line stands for (`techo-sync--file-type'), the
-body as the file reads it back.  Nil with no agreement: a create not
+\(:content-type TYPE :body BODY :props PROPS): the type, the body and
+a Contact's props RECORD's file last agreed with the server
+\(`:agreed'), the type its file names, or the one a missing type line
+stands for (`techo-sync--file-type'), the body as the file reads it
+back, the props as its block holds them, so only a member changed
+here is checked (slice M3d8).  Nil with no agreement: a create not
 answered, or a file kept over a version it cannot hold
-\(`techo-sync-resolved'), each judged as a new node, Org alone taken.
-Pure; slice M3d2."
+\(`techo-sync-resolved'), each judged as a new node, Org alone taken,
+every member of a Contact's block checked.  Pure; slice M3d2."
   (let ((agreed (plist-get record :agreed)))
     (and agreed
-         (list :content-type (techo-sync--file-type nil agreed) :body (plist-get agreed :body)))))
+         (list :content-type (techo-sync--file-type nil agreed) :body (plist-get agreed :body)
+               :props (and (techo-sync--contact-p agreed) (plist-get agreed :props))))))
 
 (defun techo-sync--body-held (record value)
   "Return the hold of RECORD's save VALUE for its body or its type, or nil.
@@ -1423,6 +1588,10 @@ agreed block back.  Pure; slice M3d2."
   "Return what ends HELD, a save's hold, in words: a save within it.  Pure."
   (cond ((techo-sync--parent-rule-p held)
          "no save of it is sent till one names a parent it can go in, or none")
+        ;; A Contact's block (slice M3d8).
+        ((techo-sync--contact-rule-p held)
+         "nothing of it is sent, its title and tags neither, till a save of its block holds \
+none of that")
         ((and (techo-sync--body-rule-p held) (plist-get held :new))
          "no save of it is sent till its TECHO_CONTENT_TYPE is text/org")
         ;; The agreement Org, a block in the file: nothing to revert to (slice
@@ -1466,7 +1635,53 @@ server's %d" name size most))
            (format "its TECHO_CONTENT_TYPE is %s, and Emacs makes no node but Org \
 (content-type-changed)" (plist-get held :type))
          (format "its TECHO_CONTENT_TYPE was changed to %s, and Techo converts no body \
-(content-type-changed)" (plist-get held :type)))))))
+(content-type-changed)" (plist-get held :type))))
+      ;; A Contact's block, the members changed here (slice M3d8).
+      ('contact-invalid (techo-sync--contact-problems-words (plist-get held :type))))))
+
+(defun techo-sync--contact-problem-words (problem)
+  "Return PROBLEM, (MEMBER WHY), as `techo-note-contact-problems' has it, in words.
+Pure; slice M3d8."
+  (pcase-let ((`(,member ,why) problem))
+    (pcase why
+      ('unknown-member (format "%s is not a member Techo takes" member))
+      ('empty (format "%s holds an empty value, which Techo refuses: leave it out instead" member))
+      ('control (format "%s holds a control character or a line or paragraph separator" member))
+      ('entry-id (format "an entry ID of %s is not 1 to 255 letters, digits, - and _" member))
+      ('missing (format "an entry of %s lacks its %s" member
+                        (mapconcat #'symbol-name
+                                   (cdr (assq member techo-note--contact-required)) " and ")))
+      ('pref (format "a pref in %s is not a whole number from 1 to 100" member))
+      (_ (format "%s: %s" member why)))))
+
+(defun techo-sync--contact-problems-words (problems)
+  "Return why a Contact's block, its members PROBLEMS, is held, in words.
+PROBLEMS as `techo-note-contact-problems' lists them, for the members
+changed here.  Pure; slice M3d8."
+  (format "its TECHO_CONTACT block holds what Techo refuses: %s (contact-invalid)"
+          (mapconcat #'techo-sync--contact-problem-words problems "; ")))
+
+(defun techo-sync-contact-refusal-words (rule detail)
+  "Return why a Contact heading is read as no Contact, by RULE and DETAIL, or nil.
+Its projection's refusal (`techo-note-heading-project'): a block that
+is no JSON object Emacs can write back exactly, `contact-invalid' with
+the detail M3d7 names, or a planning line, `planning-not-task'.  Nil
+for any other rule.  Pure; slice M3d8."
+  (pcase rule
+    ('contact-invalid
+     (format "its TECHO_CONTACT block %s, so nothing of it is sent and the block is kept as it \
+is (contact-invalid)"
+             (pcase detail
+               (:duplicate-member "names a member twice, which Emacs would write once")
+               (:number-form "holds a number Emacs would write in another form (1e2, 1.50, -0, \
+or more digits than it keeps)")
+               (:unreadable "cannot be read and written back as it is, nested too deep or not \
+text JSON holds")
+               (_ "is not one JSON object"))))
+    ('planning-not-task
+     "a Contact has no planning line, and its heading has one (a SCHEDULED, DEADLINE or CLOSED \
+line; Org adds CLOSED when a keyword is set done): take the line out, then save \
+(planning-not-task)")))
 
 (defun techo-sync--held-words (record held)
   "Return the words told when RECORD's save is held for HELD, a limit.
@@ -1498,10 +1713,13 @@ returned as it is, and so is one for its parent (slice M3b3).  Pure."
           ;; A parent is judged at a save only: an untrash or a create
           ;; answered sends nothing by itself (the owner's decision O2).
           (techo-sync--parent-rule-p (techo-sync-precheck-hold record))
-          ;; So is a body that is not Org, or its type (slice M3d2).
-          (techo-sync--body-rule-p (techo-sync-precheck-hold record)))
+          ;; So is a body that is not Org, or its type (slice M3d2), and a
+          ;; Contact's block (slice M3d8).
+          (techo-sync--body-rule-p (techo-sync-precheck-hold record))
+          (techo-sync--contact-rule-p (techo-sync-precheck-hold record)))
       record
-    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record))))
+    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record)
+                                     (plist-get record :props-ack))))
       (plist-put record :prechecked
                  (and held (append held (list :hash (plist-get record :hash))))))))
 
@@ -1518,7 +1736,8 @@ be made under, refused at the command (`techo-sync--parent-held',
 slice M3b3): judged at each save, never by itself.  RECORD is not
 changed."
   (let ((held (or (techo-sync--body-held record value)
-                  (techo-sync-precheck value (techo-sync--save-base record))
+                  (techo-sync-precheck value (techo-sync--save-base record)
+                                       (plist-get record :props-ack))
                   (techo-sync--parent-held record value))))
     (when held (techo-sync--log 'refused "%s" (techo-sync--held-words record held)))
     (plist-put (copy-sequence record) :prechecked
@@ -1534,7 +1753,8 @@ sent.  Return non-nil when held.  A create's freeze, from `queued', is
 not judged again: a create depends on no base, and every save of it
 was judged as it was taken (slice M3a1, round 2)."
   (when (and (eq event 'dispatch) (eq (plist-get record :state) 'idle))
-    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record))))
+    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record)
+                                     (plist-get record :props-ack))))
       (when held
         (techo-store-put-record techo-sync--store id
                                 (plist-put record :prechecked
@@ -1832,6 +2052,18 @@ or changed alike, LOCAL's raw ones.  Each compared as a set."
           ((or (techo-sync--same-raw remote base) (techo-sync--same-raw effective remote))
            (list local)))))
 
+(defun techo-sync--merge-props (base local remote ack)
+  "Return (PROPS), a Contact's props merged three ways; nil when both changed them.
+One JSON value, members in any order (decision D7): BASE and REMOTE
+the server's, LOCAL its block's, ACK the props acknowledgment.  REMOTE
+unchanged since BASE: LOCAL, so the block keeps its bytes.  LOCAL
+BASE's as the server stores them (`techo-sync--props-at-base-p'), the
+server's rewrite no edit: REMOTE.  The same change on both sides, or
+LOCAL the form sent of what REMOTE stores: LOCAL.  Pure; slice M3d8."
+  (cond ((techo-note--json-equal remote base) (list local))
+        ((techo-sync--props-at-base-p local base ack) (list remote))
+        ((techo-sync--props-at-base-p local remote ack) (list local))))
+
 (defun techo-sync--merge-body (base local remote)
   "Return the body LOCAL and REMOTE make from BASE, as `techo-note-merge-body'.
 A side unchanged takes the other, and the same change on both sides
@@ -1840,12 +2072,13 @@ is taken once, with no hunks; else the lines merge."
     (if one (list :merged (car one) :hunks nil)
       (techo-note-merge-body base local remote))))
 
-(defun techo-sync-decide (base save head ack &optional expected parents statuses)
+(defun techo-sync-decide (base save head ack &optional expected parents statuses props-ack)
   "Return Decide's judgement of the latest SAVE against HEAD, a 412's node read.
 BASE is the node to merge from: the one the request was made from,
 its revision the one expected, or a write of ours found landed and
 read back.  EXPECTED is the revision the 412 refused, BASE's by
-default.  ACK is the tag acknowledgment.  PARENTS, when given, count
+default.  ACK is the tag acknowledgment, PROPS-ACK a Contact's props
+acknowledgment (slice M3d8).  PARENTS, when given, count
 as BASE's parent for the parent field, the person having chosen in a
 review `parent' (slice M3b4b, `techo-sync--rebased-parent'); STATUSES
 as BASE's status, the person having chosen in a review `status'
@@ -1880,14 +2113,23 @@ each, as a plist (`techo-sync-head-past-p' the first):
                          never merged, and a source block is
                          read-only, so the save edits an Org body that
                          HEAD made another type (slice M3a1; M3d2).
+  (:fact merge-conflict :reason props-held)
+                         HEAD is a Contact whose props the file cannot
+                         hold exactly (`:props-held', slice M3d8):
+                         never merged, nor written.
   (:fact merge-conflict :reason R ...)
                          both sides changed the same body lines
                          (`prose', with the merge's :hunks, or
                          :too-large and the cells it needed), the tags
                          (`tags'), the title (`title'), the TECHO_AT
-                         (`at', slice M3a1), or a Task's `deadline' or
-                         `scheduled' (slice M3c5), first found in that
-                         order.
+                         (`at', slice M3a1), a Task's `deadline' or
+                         `scheduled' (slice M3c5), or a Contact's props
+                         (`contact', slice M3d8), first found in that
+                         order.  A Contact's from a BASE whose props
+                         could not be read (`:props-held') carries
+                         :base-held t: which side changed them is not
+                         known, and only a block that is HEAD's, as it
+                         would be written here, merges.
   (:fact merge-kept :merged SAVE)
                          the merge is SAVE as it is: the server holds
                          nothing the save lacks, its parent included.
@@ -1906,8 +2148,9 @@ sides changed it, both Org, whatever Org type each names; a body that
 is not Org, HEAD's or BASE's, is never merged (slice M3d2): SAVE's
 body BASE's, the merge takes HEAD's body and content type, a type
 changed elsewhere among them, and decides from the other fields
-alone.  The title, the TECHO_AT and a Task's `deadline' and
-`scheduled' each as one value; a Task's status is HEAD's, but for
+alone.  The title, the TECHO_AT, a Task's `deadline' and
+`scheduled', and a Contact's props (`techo-sync--merge-props') each as
+one value; a Task's status is HEAD's, but for
 a change of the person's HEAD left alone, which stays SAVE's, and a
 change on both sides to two others, which is for a person to decide
 \(`techo-sync--rebased-status'); the tags as a set, a change on both
@@ -1939,11 +2182,26 @@ sides being for a person to decide (`techo-sync--merge-tags').  Pure."
            (scheduled (techo-sync--merge-scalar (cadr (techo-sync--dates base))
                                                 (cadr (techo-sync--dates save))
                                                 (cadr (techo-sync--dates head))))
+           ;; A Contact's props, one value (slice M3d8).
+           (contact (techo-sync--contact-p save))
+           ;; A base whose props could not be read: no side's change can be
+           ;; told; only a block that is the head's, as written here, merges.
+           (base-held (and contact (plist-get base :props-held)))
+           (props (cond ((not contact) (list nil))
+                        (base-held
+                         (and (techo-note--json-equal
+                               (plist-get save :props)
+                               (techo-sync--props-written (plist-get head :props) props-ack))
+                              (list (plist-get save :props))))
+                        (t (techo-sync--merge-props (plist-get base :props) (plist-get save :props)
+                                                    (plist-get head :props) props-ack))))
            (parent (techo-sync--rebased-parent base save head parents)))
       (cond
        ;; A parent change of the file's own the head does not share: no
        ;; replace sends it, and no move is built (M3b4).
        ((null parent) '(:fact life-changed))
+       ;; A Contact's props the file cannot hold: never merged (slice M3d8).
+       ((and contact (plist-get head :props-held)) '(:fact merge-conflict :reason props-held))
        ;; Both sides changed a Task's status, each to another (slice M3c7).
        ((null status) '(:fact merge-conflict :reason status))
        ((null body) '(:fact merge-conflict :reason content-type))
@@ -1956,11 +2214,14 @@ sides being for a person to decide (`techo-sync--merge-tags').  Pure."
        ((null at) '(:fact merge-conflict :reason at))
        ((null deadline) '(:fact merge-conflict :reason deadline))
        ((null scheduled) '(:fact merge-conflict :reason scheduled))
+       ((null props) (if base-held '(:fact merge-conflict :reason contact :base-held t)
+                       '(:fact merge-conflict :reason contact)))
        ((and (equal (plist-get body :merged) (plist-get save :body))
              (techo-sync--same-type-p type (plist-get save :content-type))
              (equal (car title) (plist-get save :title))
              (equal (car at) (techo-sync--at save))
              (equal (list (car deadline) (car scheduled)) (techo-sync--dates save))
+             (or (not contact) (techo-note--json-equal (car props) (plist-get save :props)))
              ;; A Task's status is the head's: no step of ours sets it.
              (equal (car status) (and (car status) (or (car (techo-sync--finished save)) "TODO")))
              (techo-sync--same-raw
@@ -1974,9 +2235,11 @@ sides being for a person to decide (`techo-sync--merge-tags').  Pure."
                                       (plist-put :content-type type)
                                       (plist-put :title (car title))
                                       (plist-put :tags (car tags))
-                                      (plist-put :props (techo-sync--merged-props
-                                                         save head base (car at) (car deadline)
-                                                         (car scheduled) (car status))))))
+                                      (plist-put :props
+                                                 (if contact (car props)
+                                                   (techo-sync--merged-props
+                                                    save head base (car at) (car deadline)
+                                                    (car scheduled) (car status)))))))
             (list :fact 'merge-changes
                   :merged (if (equal (car parent) (plist-get save :parent))
                               merged
@@ -2201,7 +2464,8 @@ acknowledgment on BASE."
     (and refused
          (techo-sync--holds (plist-get record :save) (plist-get refused :value) t)
          (not (and outcome (equal (car outcome) (plist-get refused :rid))))
-         (not (techo-sync--at-base-p (plist-get record :save) base ack)))))
+         (not (techo-sync--at-base-p (plist-get record :save) base ack
+                                     (plist-get record :props-ack))))))
 
 (defun techo-sync--upload-answer-facts (record event context)
   "Return the facts for the answer EVENT on the upload RECORD.
@@ -2259,7 +2523,8 @@ CONTEXT is the event's data.  As `upload_answer_facts' in
                           (refused (plist-get record :refused)))
                       (when (and refused
                                  (or (equal (plist-get refused :rid) sent)
-                                     (techo-sync--at-base-p save node ack)))
+                                     (techo-sync--at-base-p save node ack
+                                                            (plist-get record :props-ack))))
                         (add 'refusal-cleared)))
                   (when (and kept version
                              (techo-sync--held-p
@@ -2392,7 +2657,9 @@ made."
                                   ;; A review `parent' resolved (slice M3b4b), or
                                   ;; `status' (slice M3c7).
                                   (plist-get (plist-get record :attempt) :parents)
-                                  (plist-get (plist-get record :attempt) :statuses))))))))
+                                  (plist-get (plist-get record :attempt) :statuses)
+                                  ;; A Contact's props acknowledgment (slice M3d8).
+                                  (plist-get record :props-ack))))))))
 
 (defconst techo-sync--prop-defaults '(("task" (status . "TODO")))
   "For each kind, the props members a node of it holds unless told otherwise.
@@ -2443,11 +2710,15 @@ Nil while revision 1 is not read back.  Pure."
                      ;; The type the create sent (slice M3d2).
                      (equal (plist-get head :content-type)
                             (cdr (techo-sync--request-content record frozen)))
-                     (techo-sync--same-props (plist-get frozen :kind) (plist-get head :props)
-                                             (plist-get frozen :props))))
+                     ;; A Contact's props are its content, merged from
+                     ;; revision 1 below, which the server may store in
+                     ;; another form than sent (slice M3d8).
+                     (or (techo-sync--contact-p frozen)
+                         (techo-sync--same-props (plist-get frozen :kind) (plist-get head :props)
+                                                 (plist-get frozen :props)))))
            '(:fact meta-changed :reason fields))
           (base (techo-sync-decide base (plist-get record :save) head (plist-get record :tag-ack)
-                                   0)))))
+                                   0 nil nil (plist-get record :props-ack))))))
 
 (defun techo-sync--expected (record)
   "Return the revision a head must be past for RECORD's Decide to judge it.
@@ -2537,17 +2808,41 @@ The copy at the revision the write made (`GET /v1/nodes/{id}/revisions/{n}')
 is that write as stored: its revision, title, body, tags, content type
 and props.  A copy keeps no state or parent: the write kept those of
 the base it was sent on, RECORD's (the models' `read' of `rev').  For a
-create, revision 1, made active (`techo-sync--create-copy').  Pure."
-  (let ((copy (techo-sync--node json)) (base (plist-get record :base)))
+create, revision 1, made active (`techo-sync--create-copy').  A copy
+shows no kind either, so a Contact's props are judged under RECORD's
+kind (`techo-sync--copy-props-held', slice M3d8).  Pure."
+  (let ((copy (techo-sync--copy-props-held record json (techo-sync--node json)))
+        (base (plist-get record :base)))
     (if (eq (plist-get record :machine) 'create)
         (techo-sync--create-copy record copy)
-      (thread-first (copy-sequence base)
+      (thread-first (techo-sync--copy-props-held record json (copy-sequence base))
                     (plist-put :revision (plist-get copy :revision))
                     (plist-put :title (plist-get copy :title))
                     (plist-put :body (plist-get copy :body))
                     (plist-put :tags (plist-get copy :tags))
                     (plist-put :content-type (plist-get copy :content-type))
                     (plist-put :props (plist-get copy :props))))))
+
+(defun techo-sync--copy-props-held (record json node)
+  "Return NODE with the hold of JSON's props, a copy of RECORD's Contact read back.
+A copy shows no kind, so `techo-sync--node' judges no Contact's props
+in it: under RECORD's kind, its create's or its server's, a Contact's
+props missing, null, not an object, or not to be written back exactly
+are held, `:props-held' (`techo-sync--props-problem'), its props nil
+when they are no object; any other NODE loses a hold it had, as the
+copy's props are its own.  So no acknowledgment is ever made from a
+copy's props it cannot read (`techo-sync--props-ack').  Pure; slice
+M3d8."
+  (let* ((kind (or (techo-sync--kind-of record)
+                   (plist-get (plist-get record :frozen) :kind)))
+         (held (and (equal kind "contact") (techo-sync--props-problem json)))
+         (node (if (plist-member node :props-held)
+                   (cl-loop for (key field) on node by #'cddr
+                            unless (eq key :props-held) append (list key field))
+                 node)))
+    (cond ((null held) node)
+          ((listp (alist-get 'props json)) (append node (list :props-held held)))
+          (t (append (plist-put (copy-sequence node) :props nil) (list :props-held held))))))
 
 (defun techo-sync--create-copy (record copy)
   "Return revision 1 of RECORD's node as its create made it, from COPY, read back.
@@ -2840,7 +3135,8 @@ into it is held as for a file changed on disk.  NODE with no title or
 body agrees with nothing: nil.  RECORD is the node's record, nil for a
 file node: VALUE and HASH are its node's in TEXT (the node seam)."
   (let* ((value (and text (plist-get (techo-sync--node-project record text) :value)))
-         (content (and value (techo-sync--at-base-p value node ack)
+         (content (and value (techo-sync--at-base-p value node ack
+                                                    (plist-get record :props-ack))
                        (equal (plist-get value :kind) (plist-get node :kind))))
          ;; A Task's keyword showing a status of the person's, the rebase's
          ;; to keep (slice M3c6's review): no bytes agree till it lands.
@@ -2859,7 +3155,7 @@ file node: VALUE and HASH are its node's in TEXT (the node seam)."
            (cons (plist-get agreed :value)
                  (techo-sync--node-hash record (plist-get agreed :text))))
           ((and (stringp (plist-get node :title)) (stringp (plist-get node :body)))
-           (cons (techo-note-normal (techo-sync--node-value node)) nil)))))
+           (cons (techo-note-normal (techo-sync--node-value node record)) nil)))))
 
 (defun techo-sync--decided-base (record context json)
   "Return the base a decision gives RECORD, by CONTEXT's event; or nil.
@@ -3148,6 +3444,10 @@ slice cannot work out signals `techo-sync-outside-slice'."
                (when (techo-sync--copy-not-asked old json)
                  (signal 'techo-sync-outside-slice '(base)))
                (put :base (techo-sync--copy-node old json))
+               ;; A Contact's props as its copy stored them (slice M3d8).
+               (let ((ack (techo-sync--props-ack (techo-sync--sent old) (plist-get record :base)
+                                                 (plist-get old :props-ack))))
+                 (when (or ack (plist-get old :props-ack)) (put :props-ack ack)))
                (unless (eq (plist-get old :machine) 'create)
                  (put :agreed (techo-sync--sent old))
                  (put :agreed-hash (techo-sync--agreed-bytes
@@ -3159,7 +3459,12 @@ slice cannot work out signals `techo-sync-outside-slice'."
                ;; server's own answer to it says so.
                (let ((sender (techo-sync--answer-sender old context json)))
                  (put :agreed (car sender))
-                 (put :agreed-hash (techo-sync--agreed-bytes old sender)))))))
+                 (put :agreed-hash (techo-sync--agreed-bytes old sender))
+                 ;; And the form the server stored a Contact's props in
+                 ;; (slice M3d8), as the tag acknowledgment is.
+                 (let ((ack (techo-sync--props-ack (car sender) (plist-get record :base)
+                                                   (plist-get old :props-ack))))
+                   (when (or ack (plist-get old :props-ack)) (put :props-ack ack))))))))
           ;; The base is a revision read under the mark synced to (rule 1).
           ('write-base-mark (put :base-mark synced))
           ('set-held (put :held t))
@@ -3766,7 +4071,9 @@ A write that would carry no restore mark stops the Note instead
            (techo-sync--log 'refused "%s: the server refused the save: its props are more than %d \
 bytes as the server stores them (413 props_too_large).  The file is kept as it is, and nothing is \
 sent again till a save that differs" (techo-sync--name record) techo-sync-props-most)
-           (techo-sync--promoted-waits id))
+           (techo-sync--promoted-waits id)
+           ;; A Contact's block taken out while the create was out (slice M3d8).
+           (techo-sync--refused-props-dropped id))
           ((and (eq state 'refused) (plist-get context :answer))
            (let* ((answer (plist-get context :answer))
                   (json (techo-sync--json answer))
@@ -3788,7 +4095,9 @@ the Note and save again"
                 (techo-sync--name record) (plist-get answer :status)
                 (or (alist-get 'code json) "") (or (alist-get 'detail json) "")))
              ;; A Note promoted out of waits for it (D9, slice M3c8b).
-             (techo-sync--promoted-waits id)))
+             (techo-sync--promoted-waits id)
+             ;; A Contact's block taken out while the create was out (slice M3d8).
+             (techo-sync--refused-props-dropped id)))
           ((eq state 'established) (techo-sync--hand-off id))
           ((and (eq (plist-get record :machine) 'create) (memq state '(merging review))
                 (plist-get record :base))
@@ -3808,7 +4117,7 @@ the Note and save again"
 
 (defconst techo-sync--hand-off-keys
   '(:intent :behind :gone :shape :context :conflict :missing :id-changed :held-context :stopped
-    :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links)
+    :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
 `techo-sync--hand-off-decided'): what the feed left waiting past the
@@ -3823,7 +4132,9 @@ Techo's not acknowledged (`:intent'), which holds a Task arriving
 \(`:arrival', slice M3c8c) and which no create record has.  And the
 node's edge records and the link sets they were born from (`:edges',
 `:links', slice M3d4): a link made before the create was answered goes
-after it, from the upload record.  A spec reads
+after it, from the upload record.  And a Contact's props
+acknowledgment (`:props-ack', slice M3d8), as the tag acknowledgment
+is handed over.  A spec reads
 those functions' forms and fails when one reads a key no hand-off
 keeps (slice M3c4's second review).")
 
@@ -7309,71 +7620,18 @@ A Task DONE or WONTDO is made with the time it was finished (A5): its
 no `CLOSED:' line, CLOSED, the save's time, when given; with a line it
 cannot take a time from, before 1970 among them, none, and Techo takes
 the time the Task is made.  A TODO Task has none, a `CLOSED:' line left
-from before or not.  Pure."
+from before or not.  Any other heading, a Contact, as it is (slice
+M3d8).  Pure."
   (let* ((props (plist-get value :props))
          (start (plist-get node :start)) (end (plist-get node :end))
-         (finished (member (alist-get 'status props) '("DONE" "WONTDO")))
+         (finished (and (equal (plist-get value :kind) "task")
+                        (member (alist-get 'status props) '("DONE" "WONTDO"))))
          (time (and finished
                     (or (techo-note-heading-closed text start end nil)
                         (and (not (techo-note-heading-closed-line-p text start end)) closed)))))
     (if time
         (plist-put (copy-sequence value) :props (append props (list (cons 'closed time))))
       value)))
-
-;; Contacts the shell does not sync yet (slice M3d7's guard; slice M3d8
-;; removes this guard and each use of it).  Since M3d7 the pure core
-;; reads and writes a Contact heading, its props in its block
-;; (`techo-note--contact'), where before it refused one, `outside-slice'
-;; naming "contact", once its heading, planning line and drawer read
-;; (`techo-note--heading-parts').  The shell sends no Contact before
-;; M3d8, so a Contact heading is refused as the core refused it, where
-;; the core did: at the seam, which every save, feed write, agreement,
-;; merge, resolve, undo and restore goes through
-;; (`techo-sync--node-project', `techo-sync--heading-inject'); at a new
-;; ID at forget (`techo-sync--node-new-id'); in its local text
-;; (`techo-sync--node-local-text-p'); and in the read-only spans of a
-;; buffer (`techo-sync--protect').  None is needed elsewhere: a heading's
-;; enrolment makes a Task, and refuses a heading managed already; a
-;; promotion meets a Contact only as the capture file's last heading,
-;; whose projection there it compares with itself; a file's IDs are
-;; its headings' (`techo-note-file-nodes'), which listed Contacts
-;; before; and only a Task arrives (`techo-sync--arrival-p').
-
-(defun techo-sync--contact-refusal ()
-  "Return how the core refused a Contact heading before slice M3d7, a new list.
-Slice M3d8 removes it.  Pure."
-  (list :refused 'outside-slice :detail "contact"))
-
-(defun techo-sync--contact-held-p (text node &optional context)
-  "Return non-nil when NODE of TEXT is a Contact refused before slice M3d7.
-NODE is a managed heading of TEXT, a Task file's, as
-`techo-note-file-nodes' lists it, of kind \"contact\", whose heading
-line, planning line and drawer the core reads
-\(`techo-note--heading-parts'): what it refused before, by any other
-rule, it still refuses so.  CONTEXT is TEXT's, read from it when nil
-and NODE is a Contact.  Slice M3d8 removes it.  Pure."
-  (and (equal (plist-get node :kind) "contact")
-       (eq t (catch 'techo-note-refused
-               (techo-note--heading-parts
-                (substring text (plist-get node :start) (plist-get node :end))
-                (or context (techo-note-file-context text)))
-               t))))
-
-(defun techo-sync--contact-spans-out (text spans)
-  "Return SPANS, read-only spans of TEXT, a Task file's, but a Contact's own.
-A span whose innermost managed heading is a Contact the core refused
-before slice M3d7 (`techo-sync--contact-held-p') goes: it had none
-then; one of a heading inside it stays.  Slice M3d8 removes it.  Pure."
-  (let ((nodes (and spans (techo-sync--file-nodes text))))
-    (seq-remove (lambda (span)
-                  (let ((inner nil))
-                    (dolist (node nodes)
-                      (when (and (<= (plist-get node :start) (car span))
-                                 (< (car span) (plist-get node :end))
-                                 (or (null inner) (> (plist-get node :start) (plist-get inner :start))))
-                        (setq inner node)))
-                    (and inner (techo-sync--contact-held-p text inner))))
-                spans)))
 
 (defun techo-sync--node-project (record text &optional facts closed)
   "Return RECORD's node in TEXT, its file's text, as a value.
@@ -7388,8 +7646,9 @@ too.  A body that is not Org is its one source block's, unescaped
 \(`techo-note-project', slice M3d1); with no type line in the text, it
 reads under the type RECORD's agreement holds (`techo-note-typed',
 slice M3d2), so a type line taken out sends no block's text as Org.
-A Contact heading is refused, as before slice M3d7
-\(`techo-sync--contact-held-p'; M3d8 lifts it).  Pure."
+A Contact heading with no block reads its props as RECORD holds them
+last, `{}' with nothing (`techo-sync--contact-kept', slice M3d8).
+Pure."
   (let ((projected
          (pcase-exhaustive (techo-sync--node-shape record)
            ('file (techo-note-project text))
@@ -7398,19 +7657,64 @@ A Contact heading is refused, as before slice M3d7
                    (found (techo-sync--heading-of record (plist-get facts :nodes))))
               (if (plist-get found :refused) found
                 (let* ((node (plist-get found :node))
-                       (projected (if (techo-sync--contact-held-p text node
-                                                                  (plist-get facts :context))
-                                      (techo-sync--contact-refusal)
-                                    (techo-note-heading-project text (plist-get node :start)
-                                                               (plist-get node :end)
-                                                               (plist-get facts :context)))))
+                       (projected (techo-note-heading-project text (plist-get node :start)
+                                                              (plist-get node :end)
+                                                              (plist-get facts :context))))
                   (if (plist-get projected :refused) projected
                     (list :value (techo-sync--with-closed (plist-get projected :value) text node
                                                           closed))))))))))
     (if (plist-get projected :value)
-        (list :value (techo-note-typed (plist-get projected :value)
-                                       (plist-get (plist-get record :agreed) :content-type)))
+        (list :value (techo-sync--contact-kept
+                      (techo-note-typed (plist-get projected :value)
+                                        (plist-get (plist-get record :agreed) :content-type))
+                      record))
       projected)))
+
+(defun techo-sync--contact-kept (value record)
+  "Return VALUE, a projection; a Contact's with no block takes RECORD's props.
+The core reads a Contact heading with no `:TECHO_CONTACT:' block as
+props `:keep' (slice M3d7): no block keeps the props as they are, as no
+TECHO_TAGS keeps the tags.  So it reads with the props RECORD holds
+last for its node, the first of: its agreement's (`:agreed'); its
+base's, the server's, when nothing agrees, a file kept over a version
+of another content type (`techo-sync-resolved'); its frozen create's,
+while that create is out and may make them; else `{}' (nil), a new
+heading's, which its create sends.  Never a refused request's: the
+server never held those (`techo-sync--refused-props-dropped').  So
+nothing of them is sent for a block taken out, and no `:keep' is in a
+record.  As a missing type line reads under the agreed type
+\(`techo-note-typed').  Any other VALUE as it is.  Pure; slice M3d8."
+  (if (and (techo-sync--contact-p value) (eq (plist-get value :props) :keep))
+      (plist-put (copy-sequence value) :props
+                 (plist-get (seq-find #'techo-sync--contact-p
+                                      (list (plist-get record :agreed) (plist-get record :base)
+                                            (plist-get record :frozen)))
+                            :props))
+    value))
+
+(defun techo-sync--refused-props-dropped (id)
+  "Take node ID's heading again when its refused create's props do not read there.
+A Contact heading with no block reads its props as its frozen create's
+while that create is out (`techo-sync--contact-kept'), so a save made
+then with the block taken out holds that create's props.  Refused, the
+create made nothing, and the same bytes now read as `{}': they are
+taken as a save of their own, unless they read as the latest save
+does, or have changed since it.  That save differs from the refused
+request, so it is sent (the refused state's `refused-differs'), and is
+never held silent behind a refusal it no longer matches.  In the event
+open.  Slice M3d8."
+  (let ((record (techo-sync-record id)))
+    (when (and (eq (plist-get record :machine) 'create) (eq (plist-get record :state) 'refused)
+               (techo-sync--heading-p record) (techo-sync--contact-p (plist-get record :save)))
+      (let* ((read (techo-sync--node-read record (plist-get record :file)))
+             (value (and (plist-get read :text) (not (plist-get read :refused))
+                         (plist-get (techo-sync--node-project record (plist-get read :text))
+                                    :value))))
+        (when (and value (equal (plist-get read :hash) (plist-get record :hash))
+                   (not (techo-sync--same-props-p value (plist-get record :save))))
+          (techo-sync--log 'user "%s: its TECHO_CONTACT block was taken out while that create \
+was out, so it holds no props now: it goes again with none" (techo-sync--name record))
+          (techo-sync--save-events record value (plist-get read :hash)))))))
 
 (defun techo-sync--text-hash (text)
   "Return the hash of the bytes TEXT is in a Note file: UTF-8, Unix line ends."
@@ -7454,20 +7758,20 @@ heading not found once by its ID (`techo-sync--heading-of'), or
 inject's refusal.  Its keyword changes only when it does not show
 VALUE's status; a status no keyword of the file shows is refused
 \(`no-wontdo-keyword' and its siblings).  PARENT-TITLE as
-`techo-sync--node-inject' takes it.  Nothing is written into a Contact
-heading, which is refused as before slice M3d7, but for a title or a
-body VALUE's text cannot hold, refused first then too
-\(`techo-sync--contact-held-p'; M3d8 lifts it).  Pure."
-  (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
-    (if (plist-get found :refused) found
-      (let* ((node (plist-get found :node))
-             (injected (techo-note-heading-inject text (plist-get node :start) (plist-get node :end)
-                                                  value parent-title)))
-        (if (and (techo-sync--contact-held-p text node)
-                 (not (and (eq (plist-get injected :refused) 'unrepresentable)
-                           (memq (plist-get injected :detail) '(:title :nul)))))
-            (techo-sync--contact-refusal)
-          injected)))))
+`techo-sync--node-inject' takes it.  A Contact VALUE whose props the
+file cannot hold exactly, the server's (`techo-sync--props-held'), is
+refused, `props-inexact', its detail why: they are never written into
+a block, so never sent back from one (slice M3d8).  Pure."
+  (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text)))
+        (held (techo-sync--props-held value)))
+    (cond ((plist-get found :refused) found)
+          (held (list :refused 'props-inexact :detail held))
+          ;; The mark is the shell's: the core never sees it.
+          (t (let ((node (plist-get found :node))
+                   (value (cl-loop for (key field) on value by #'cddr
+                                   unless (eq key :props-held) append (list key field))))
+               (techo-note-heading-inject text (plist-get node :start) (plist-get node :end)
+                                          value parent-title))))))
 
 (defun techo-sync--heading-splice (record text injected)
   "Return TEXT with RECORD's heading made INJECTED's subtree: (:text NEW).
@@ -7610,8 +7914,35 @@ the last subtree.  Pure."
 Its shape, kept in the store's `:task-files' when it was enrolled
 \(decision C3), never read from its text: a Note whose drawer is
 deleted is still a Note's file.  A store from before slice M3c4 holds
-none.  Reads the store."
+none.  A Contact file is one too, its headings each a node of its own
+\(`techo-sync--contact-file-p', slice M3d8).  Reads the store."
   (and (member (file-truename file) (techo-sync-field :task-files)) t))
+
+(defun techo-sync--contact-file-p (file)
+  "Return non-nil when FILE, by truename, is enrolled as a Contact file.
+A Task file whose headings are Contacts, not Tasks (decision D7(a)):
+kept in the store's `:contact-files' beside `:task-files', never read
+from its text.  A store from before slice M3d8 holds none.  Reads the
+store."
+  (and (member (file-truename file) (techo-sync-field :contact-files)) t))
+
+(defun techo-sync--heading-kind (file)
+  "Return the kind of a heading of FILE, a Task file: \"contact\" or \"task\".
+Its Contact file's, or a Task file's (slice M3d8).  Reads the store."
+  (if (techo-sync--contact-file-p file) "contact" "task"))
+
+(defun techo-sync--misplaced-words (name kind)
+  "Return why a heading of KIND in NAME, a Task or Contact file, is not sent.
+Contacts live in a Contact file and Tasks in a Task file, never one in
+the other (decision D7(a)): a Contact heading in a Task file, or a Task
+heading in a Contact file, is not sent, nor made, and the words say
+where it goes.  Nil for a heading of the file's own kind.  Pure but for
+the store's read of the file's kind (slice M3d8)."
+  (let ((contacts (techo-sync--contact-file-p name)))
+    (cond ((and contacts (not (equal kind "contact")))
+           (format "%s is a Contact file, and a heading of it is a %s: a Contact file holds Contacts only, so it was not sent; move the heading to a Task file, or make its TECHO_KIND contact" (file-name-nondirectory name) kind))
+          ((and (not contacts) (equal kind "contact"))
+           (format "%s is a Task file, and a heading of it is a Contact: a Task file holds Tasks only, so it was not sent; move the heading to a Contact file (C-u M-x techo-sync-enrol, kind contacts)" (file-name-nondirectory name))))))
 
 (defun techo-sync--node-at (file &optional position)
   "Return the record of the node at POSITION in FILE, or nil when none is synced.
@@ -7673,13 +8004,15 @@ As `techo-note-enrol-text' makes it, with a new version 7 ID; or its
 refusal.  Pure but for the ID."
   (techo-note-enrol-text text (techo-sync--new-uuid) kind))
 
-(defun techo-sync--heading-enrol-text (text start)
+(defun techo-sync--heading-enrol-text (text start &optional kind)
   "Return TEXT, a Task file's, with the heading at START enrolled as a Task.
 \(:text NEW :id ID), as `techo-note-heading-enrol-text' gives it, a new
 version 7 ID offered; or its refusal.  A heading whose drawer names a
 content type that is not Org is enrolled, and its save held as a new
-node's (`techo-sync--body-held', slice M3d2).  Pure but for the ID."
-  (techo-note-heading-enrol-text text start (techo-sync--new-uuid)))
+node's (`techo-sync--body-held', slice M3d2).  KIND \"contact\", in a
+Contact file, enrols a Contact, with its block (slice M3d8).  Pure but
+for the ID."
+  (techo-note-heading-enrol-text text start (techo-sync--new-uuid) kind))
 
 (defun techo-sync--forget-heading-text (record text)
   "Return TEXT, RECORD's Task file's, with RECORD's heading no longer managed.
@@ -7714,18 +8047,14 @@ A file node's drawer takes it (`techo-note-new-id', slice M3b1); a
 heading's ID line, found by RECORD's ID, its subtree and every other
 byte kept (`techo-note-heading-new-id'): a Task's create can meet the
 review `identity' too, its 412 not stopped (slice M3c4's review).
-Whatever its content type (slice M3d2).  A Contact heading is
-`unrepresentable', as before slice M3d7, for its projection was
-refused (`techo-sync--contact-held-p'; M3d8 lifts it).  Pure."
+Whatever its content type (slice M3d2), and a Contact's heading as a
+Task's (slice M3d8).  Pure."
   (pcase-exhaustive (techo-sync--node-shape record)
     ('file (techo-note-new-id text id))
     ('heading
      (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
-       (cond ((plist-get found :refused) found)
-             ((techo-sync--contact-held-p text (plist-get found :node))
-              (list :refused 'unrepresentable :detail :changed))
-             (t (techo-note-heading-new-id text (plist-get (plist-get found :node) :start)
-                                           id)))))))
+       (if (plist-get found :refused) found
+         (techo-note-heading-new-id text (plist-get (plist-get found :node) :start) id))))))
 
 (defun techo-sync--local-text-p (text)
   "Return non-nil when there is local-only text in TEXT, a file node's.
@@ -7737,16 +8066,14 @@ As `techo-note-local-text-p' reads it (slice M3c1).  Pure."
 A file node's is the whole of TEXT (`techo-sync--local-text-p'); a
 heading's, its own subtree, found by its ID
 \(`techo-note-heading-local-text-p', slice M3c5): a sibling's clock is
-no Task's but its own.  Nil for a heading not found once, and for a
-Contact heading, as before slice M3d7 (`techo-sync--contact-held-p';
-M3d8 lifts it).  Pure."
+no Task's but its own; a Contact's alike (slice M3d8).  Nil for a
+heading not found once.  Pure."
   (pcase-exhaustive (techo-sync--node-shape record)
     ('file (techo-sync--local-text-p text))
     ('heading
      (let ((node (plist-get (techo-sync--heading-of record (techo-sync--file-nodes text)) :node)))
-       (and node (not (techo-sync--contact-held-p text node))
-            (techo-note-heading-local-text-p text (plist-get node :start)
-                                             (plist-get node :end)))))))
+       (and node (techo-note-heading-local-text-p text (plist-get node :start)
+                                                  (plist-get node :end)))))))
 
 (defun techo-sync--node-create (record file text)
   "Make FILE, a new file, of TEXT, RECORD's node restored: the receipt.
@@ -7944,6 +8271,11 @@ text now, or READ holds none.  Reads the disk."
   "What `techo-sync-enrol' calls a Task file among the kinds it offers.
 A file with no drawer, each heading enrolled in it a Task (decision C3).")
 
+(defconst techo-sync--contact-file-kind "contacts"
+  "What `techo-sync-enrol' calls a Contact file among the kinds it offers.
+A file with no drawer, each heading enrolled in it a Contact (decision
+D7(a), slice M3d8).")
+
 (defun techo-sync--drawerless-p ()
   "Return non-nil when the current buffer's whole text has no Techo drawer yet.
 Widened: a buffer narrowed to a later heading still opens with the
@@ -7966,11 +8298,12 @@ file.  Nil when no store opens."
 
 (defun techo-sync--read-kind ()
   "Ask the kind to enrol the current buffer's file as; return it.
-One of `techo-sync-file-kinds', a Note by default, or \"tasks\", a Task
-file (decision C3)."
-  (completing-read (format "Enrol %s as (note, project, journal or tasks): "
+One of `techo-sync-file-kinds', a Note by default, \"tasks\", a Task
+file (decision C3), or \"contacts\", a Contact file (slice M3d8)."
+  (completing-read (format "Enrol %s as (note, project, journal, tasks or contacts): "
                            (file-name-nondirectory (buffer-file-name)))
-                   (append techo-sync-file-kinds (list techo-sync--task-file-kind))
+                   (append techo-sync-file-kinds
+                           (list techo-sync--task-file-kind techo-sync--contact-file-kind))
                    nil t nil nil "note"))
 
 ;;;###autoload
@@ -7991,12 +8324,14 @@ create is queued from the file on disk (the owner's decision O1);
 any other is sent at its next save.
 
 KIND \"tasks\" enrols the file as a Task file, and writes no drawer
-\(slice M3c4, decision C3): each heading enrolled in it is a Task.  In
-a Task file, the heading holding POSITION, point when interactive, is
-enrolled as a Task (`techo-sync--enrol-heading').  In a file with no
-drawer, not enrolled, with no KIND and POSITION in a heading, the
-person is asked once whether to enrol the file as a Task file with
-that heading as a Task; no enrols it as a Note."
+\(slice M3c4, decision C3): each heading enrolled in it is a Task.
+KIND \"contacts\" enrols it as a Contact file alike, each heading
+enrolled in it a Contact (slice M3d8, decision D7(a)).  In a Task or
+Contact file, the heading holding POSITION, point when interactive, is
+enrolled as a Task or a Contact (`techo-sync--enrol-heading').  In a
+file with no drawer, not enrolled, with no KIND and POSITION in a
+heading, the person is asked once whether to enrol the file as a Task
+file with that heading as a Task; no enrols it as a Note."
   (interactive (list (and current-prefix-arg (buffer-file-name) (techo-sync--drawerless-p)
                           (not (techo-sync--enrolled-here-p))
                           (techo-sync--read-kind))
@@ -8026,10 +8361,13 @@ for every other file, as a file node (`techo-sync--enrol')."
          (heading (techo-sync--heading-line-at position)))
     (cond ((techo-sync--task-file-p file)
            (when kind
-             (user-error "Techo: %s is a Task file already: enrol a heading in it with M-x \
-techo-sync-enrol, point in the heading" (file-name-nondirectory file)))
+             (user-error "Techo: %s is a %s file already: enrol a heading in it with M-x \
+techo-sync-enrol, point in the heading" (file-name-nondirectory file)
+                         (if (techo-sync--contact-file-p file) "Contact" "Task")))
            (techo-sync--enrol-heading heading))
           ((equal kind techo-sync--task-file-kind) (techo-sync--enrol-tasks))
+          ;; A Contact file (slice M3d8).
+          ((equal kind techo-sync--contact-file-kind) (techo-sync--enrol-tasks nil nil t))
           ((and (null kind) heading (not (techo-sync--enrolled-p (file-truename file)))
                 (techo-sync--drawerless-p)
                 (y-or-n-p (format "Enrol %s as a Task file, this heading a Task in it (no: a \
@@ -8077,7 +8415,7 @@ again" (buffer-name)))
   (format "%s has no keyword for a Task marked won't-do on another device.  Add %s to its \
 #+TODO line? " (file-name-nondirectory file) keyword))
 
-(defun techo-sync--enrol-tasks (&optional quiet answer)
+(defun techo-sync--enrol-tasks (&optional quiet answer contacts)
   "Enrol the current buffer's file, widened, as a Task file, with no drawer.
 Decision C3: its shape, a Task file, is kept in the store
 \(`:task-files'), as its enrolment (`:enrolled').  A file with a drawer
@@ -8090,12 +8428,15 @@ no unsaved edits is taken as a save at once, so a heading whose drawer
 is whole already goes now (A2); any other at the file's save.  QUIET
 non-nil says nothing of the file, for a heading enrolled next, and
 takes no save.  ANSWER, `yes' or `no', is F9's answer asked already,
-by a promotion into the file (`techo-promote', slice M3c8b)."
+by a promotion into the file (`techo-promote', slice M3c8b).
+CONTACTS non-nil enrols it as a Contact file, in `:contact-files'
+too, and asks nothing: a Contact has no keyword (slice M3d8)."
   (let* ((file (buffer-file-name))
          (truename (file-truename file))
          (text (buffer-substring-no-properties (point-min) (point-max)))
          (trash (techo-sync--trash-claimer truename))
-         (keyword (car (default-value 'techo-wontdo-keywords))))
+         (keyword (and (not contacts) (car (default-value 'techo-wontdo-keywords))))
+         (what (if contacts "Contact" "Task")))
     (cond (trash
            (user-error "Techo: %s holds the text of %s, trashed or purged on the server: it \
 is not enrolled, so nothing is ever sent from it" (file-name-nondirectory file)
@@ -8104,8 +8445,8 @@ is not enrolled, so nothing is ever sent from it" (file-name-nondirectory file)
            (user-error "Techo: %s is enrolled already, as a Note's file: it stays one"
                        (file-name-nondirectory file)))
           ((not (techo-sync--drawerless-p))
-           (user-error "Techo: %s has a Techo drawer of its own: a Task file has none; it \
-was not enrolled" (file-name-nondirectory file))))
+           (user-error "Techo: %s has a Techo drawer of its own: a %s file has none; it \
+was not enrolled" (file-name-nondirectory file) what)))
     ;; F9's question, once the file can be enrolled (decision C7).
     (let ((new (and keyword (not (techo-sync--wontdo-shown-p text))
                     (if answer (eq answer 'yes) (y-or-n-p (techo-sync--wontdo-words file keyword)))
@@ -8123,13 +8464,21 @@ was not enrolled" (file-name-nondirectory file))))
          (techo-store-set-field techo-sync--store :enrolled
                                 (cons truename (techo-sync-field :enrolled)))
          (techo-store-set-field techo-sync--store :task-files
-                                (cons truename (techo-sync-field :task-files)))))
+                                (cons truename (techo-sync-field :task-files)))
+         (when contacts
+           (techo-store-set-field techo-sync--store :contact-files
+                                  (cons truename (techo-sync-field :contact-files))))))
       (add-hook 'after-save-hook #'techo-sync--after-save)
-      (unless quiet
-        (techo-sync--log 'user "%s is enrolled as a Task file: M-x techo-sync-enrol on a heading \
-in it makes the heading a Task; %s" (file-name-nondirectory file)
-                         ;; Tasks made on other devices (decision C5, slice M3c8c).
-                         (techo-sync--arrivals-enrol-words truename)))
+      (cond (quiet)
+            (contacts
+             (techo-sync--log 'user "%s is enrolled as a Contact file: M-x techo-sync-enrol on a \
+heading in it makes the heading a Contact, its full name the heading and its details the JSON \
+of its TECHO_CONTACT block" (file-name-nondirectory file)))
+            (t
+             (techo-sync--log 'user "%s is enrolled as a Task file: M-x techo-sync-enrol on a \
+heading in it makes the heading a Task; %s" (file-name-nondirectory file)
+                              ;; Tasks made on other devices (decision C5, slice M3c8c).
+                              (techo-sync--arrivals-enrol-words truename))))
       (unless (or quiet (buffer-modified-p))
         ;; A heading whose drawer is whole already goes now (A2).
         (techo-sync-saved file)))))
@@ -8144,28 +8493,40 @@ file's save as it is: now, as a file whose drawer is whole does, when
 the buffer has no unsaved edits and it is not synced yet (A2, O1).
 Refused, the buffer left as it was: START nil, point in no heading;
 one inside a managed heading or holding one; an Org ID that is not
-version 7 (A1); one that could not sync as it is."
+version 7 (A1); one that could not sync as it is.  In a Contact file
+the heading is enrolled as a Contact, its block `{}' put in after the
+drawer (slice M3d8), a planning line refused; a managed heading of
+the other kind is refused, with the words its save says
+\(`techo-sync--misplaced-words')."
   (let* ((file (buffer-file-name))
+         (kind (techo-sync--heading-kind file))
+         (what (if (equal kind "contact") "Contact" "Task"))
          (text (buffer-substring-no-properties (point-min) (point-max)))
-         (enrolled (and start (techo-sync--heading-enrol-text text (1- start)))))
+         (enrolled (and start (techo-sync--heading-enrol-text text (1- start) kind)))
+         (managed (and start (equal (plist-get enrolled :detail) 'managed)
+                       (techo-sync--managed-at text start))))
     (cond ((null start)
            (user-error "Techo: point is in no heading of %s: put it in the heading to enrol"
                        (file-name-nondirectory file)))
-          ((and (equal (plist-get enrolled :detail) 'managed) (not (buffer-modified-p))
-                (not (techo-sync--node-at file start)))
-           (techo-sync--log 'user "This heading is a Task already, and goes to the server now")
+          ((and managed (techo-sync--misplaced-words file (plist-get managed :kind)))
+           (user-error "Techo: %s" (techo-sync--misplaced-words file (plist-get managed :kind))))
+          ((and managed (not (buffer-modified-p)) (not (techo-sync--node-at file start)))
+           (techo-sync--log 'user "This heading is a %s already, and goes to the server now" what)
            (techo-sync-saved file))
-          ((equal (plist-get enrolled :detail) 'managed)
-           (user-error "Techo: this heading is a Task already: it is sent at the file's save"))
+          (managed
+           (user-error "Techo: this heading is a %s already: it is sent at the file's save" what))
           ((plist-get enrolled :refused)
-           (user-error "Techo: this heading cannot be a Task this build syncs: %s %s"
-                       (plist-get enrolled :refused) (or (plist-get enrolled :detail) "")))
+           (user-error "Techo: this heading cannot be a %s this build syncs: %s" what
+                       (or (techo-sync-contact-refusal-words (plist-get enrolled :refused)
+                                                            (plist-get enrolled :detail))
+                           (format "%s %s" (plist-get enrolled :refused)
+                                   (or (plist-get enrolled :detail) "")))))
           (t
            (barf-if-buffer-read-only)
            ;; Under the lock, before the buffer changes.
            (techo-sync--check-lock)
            (techo-sync--change-buffer text (plist-get enrolled :text))
-           (techo-sync--log 'user "%s is enrolled as a Task: save it to send it"
+           (techo-sync--log 'user "%s is enrolled as a %s: save it to send it"
                             (techo-sync--name
                              (list :shape 'heading :file (file-truename file)
                                    :id (plist-get enrolled :id)
@@ -8173,7 +8534,8 @@ version 7 (A1); one that could not sync as it is."
                                                      (list :shape 'heading
                                                            :id (plist-get enrolled :id))
                                                      (plist-get enrolled :text))
-                                                    :value))))))))
+                                                    :value)))
+                            what)))))
 
 (defun techo-sync--enrol (&optional kind)
   "Enrol the current buffer's file, a drawer for KIND going in if it has none.
@@ -8270,10 +8632,9 @@ call.  No signal leaves it (`techo-sync--take-save')."
 BUFFER visiting an enrolled file, by truename, with a session open:
 each node's source block whose content type is not Org, as its text
 is now (`techo-note-read-only-spans'), a Task file's by its headings,
-but a Contact's, as before slice M3d7 (`techo-sync--contact-spans-out';
-M3d8 lifts it).  Any other buffer that holds Techo's read-only from
-before, the file forgotten since, loses it; one that holds none is not
-looked at.  A
+a Contact file's too (slice M3d8).  Any other buffer that holds
+Techo's read-only from before, the file forgotten since, loses it; one
+that holds none is not looked at.  A
 remote buffer never.  An indirect buffer, as `org-capture' makes,
 visits no file but shares its base buffer's text, and Techo's
 read-only with it: it is judged by its base buffer's file, and never
@@ -8286,12 +8647,10 @@ loses that read-only (slice M3d2's second review).  Reads the store."
              (truename (and techo-sync--store name true (not (file-remote-p name))
                             (expand-file-name true))))
         (cond ((and truename (techo-sync--enrolled-p truename))
-               (let ((text (save-restriction
-                             (widen) (buffer-substring-no-properties (point-min) (point-max))))
-                     (tasks (techo-sync--task-file-p truename)))
-                 (techo-note-protect
-                  (let ((spans (techo-note-read-only-spans text tasks)))
-                    (if tasks (techo-sync--contact-spans-out text spans) spans)))))
+               (techo-note-protect
+                (techo-note-read-only-spans
+                 (save-restriction (widen) (buffer-substring-no-properties (point-min) (point-max)))
+                 (techo-sync--task-file-p truename))))
               (base nil)
               ((save-restriction
                  (widen) (text-property-not-all (point-min) (point-max) 'techo-note-read-only nil))
@@ -8723,6 +9082,10 @@ taken as a file node's save is (`techo-sync--saved-heading')."
      ((and record (techo-sync--arriving-p record))
       (techo-sync--log 'step "%s: it is arriving from another device, not appended yet as far \
 as Techo knows; its recovery decides it" (techo-sync--name record)))
+     ;; A Contact in a Task file, or a Task in a Contact file: neither is
+     ;; sent nor made, its record as it was (slice M3d8, decision D7(a)).
+     ((techo-sync--misplaced-words truename (plist-get node :kind))
+      (techo-sync--log 'refused "%s" (techo-sync--misplaced-words truename (plist-get node :kind))))
      ((plist-get node :twice)
       ;; Decision J9, in one file: a copy yanked.  Neither is sent: the
       ;; record's steps wait (`techo-sync--may-step-p').
@@ -8817,13 +9180,15 @@ removed or given a new ID" name id))
 
 (defun techo-sync--same-task-p (a b)
   "Return non-nil when A and B are one Task's value, their IDs aside.
-Title, body, tags as a set, parent, dates and status.  Pure."
+Title, body, tags as a set, parent, dates and status, and a Contact's
+props (slice M3d8).  Pure."
   (and a b
        (equal (plist-get a :title) (plist-get b :title))
        (equal (plist-get a :body) (plist-get b :body))
        (techo-sync--same-raw (plist-get a :tags) (plist-get b :tags))
        (equal (plist-get a :parent) (plist-get b :parent))
        (equal (techo-sync--dates a) (techo-sync--dates b))
+       (techo-sync--same-props-p a b)
        (equal (car (techo-sync--finished a)) (car (techo-sync--finished b)))))
 
 (defun techo-sync--context-changed (read record now)
@@ -8927,9 +9292,14 @@ it now reads."
          (edited (and record (techo-sync--kind-edited record value)))
          (reparented (and record (not edited) (techo-sync--parent-moved record value))))
     (cond ((null value)
-           (techo-sync--log 'stop "%s was not sent: %s %s"
+           (techo-sync--log 'stop "%s was not sent: %s"
                             (techo-sync--name (plist-put (copy-sequence probe) :save nil))
-                            (plist-get projected :refused) (or (plist-get projected :detail) "")))
+                            ;; A Contact's block or planning line (slice M3d8).
+                            (or (and (equal (plist-get node :kind) "contact")
+                                     (techo-sync-contact-refusal-words
+                                      (plist-get projected :refused) (plist-get projected :detail)))
+                                (format "%s %s" (plist-get projected :refused)
+                                        (or (plist-get projected :detail) "")))))
           ;; Its ID edited in place: neither is sent (the review's 4).
           (from (techo-sync--id-edited from id gone))
           (edited (techo-sync--stop id edited))
@@ -9072,8 +9442,9 @@ it were.  Pure."
   "Return non-nil when the Task values A and B are one in every field sent.
 Its ID and kind, title, body, content type, tags as a set, parent,
 `deadline', `scheduled' and status, TODO when it names none: all a
-create or a replace sends, or a Task command will (slice M3c6).  Local
-text is in neither, and `closed' is the server's.  Pure."
+create or a replace sends, or a Task command will (slice M3c6), and a
+Contact's props as JSON (slice M3d8).  Local text is in neither, and
+`closed' is the server's.  Pure."
   (and a b
        (equal (plist-get a :id) (plist-get b :id))
        (equal (plist-get a :kind) (plist-get b :kind))
@@ -9083,6 +9454,7 @@ text is in neither, and `closed' is the server's.  Pure."
        (techo-sync--same-raw (plist-get a :tags) (plist-get b :tags))
        (equal (plist-get a :parent) (plist-get b :parent))
        (equal (techo-sync--dates a) (techo-sync--dates b))
+       (techo-sync--same-props-p a b)
        (equal (or (car (techo-sync--finished a)) "TODO")
               (or (car (techo-sync--finished b)) "TODO"))))
 
@@ -9122,15 +9494,17 @@ another is a change of the person's (slice M3c5).  Its link sets are
 aside too (`techo-note--without-links', A3): no write sends them, and
 a save that changes only a link line makes its bytes the agreed ones
 as local text does, so the server's next version is written into them
-\(slice M3d4).  Pure."
+\(slice M3d4).  A Contact's props are compared as JSON, members in any
+order (`techo-sync--same-props-p', slice M3d8).  Pure."
   (cl-flet ((open (value)
               (let ((value (techo-note--without-links value)))
-                (if (assq 'closed (plist-get value :props))
-                    (plist-put (copy-sequence value) :props
-                               (cl-remove-if (lambda (m) (eq (car m) 'closed))
-                                             (plist-get value :props)))
-                  value))))
-    (equal (open a) (open b))))
+                (cond ((techo-sync--contact-p value) (plist-put (copy-sequence value) :props nil))
+                      ((assq 'closed (plist-get value :props))
+                       (plist-put (copy-sequence value) :props
+                                  (cl-remove-if (lambda (m) (eq (car m) 'closed))
+                                                (plist-get value :props))))
+                      (t value)))))
+    (and (equal (open a) (open b)) (techo-sync--same-props-p a b))))
 
 (defun techo-sync--save-events (record value hash)
   "Feed RECORD's machine what the save VALUE, its bytes hashing to HASH, changed.
@@ -9143,6 +9517,8 @@ body or of TECHO_AT, which a replace sends as its props (slice M3a1).
 The save is judged against the server's limits first
 \(`techo-sync--prechecked'): one past a limit is taken and kept all the
 same, held, and nothing of the Note is sent till a save within it.  A
+Contact's block changed is a `save' too, its props sent with the body
+\(slice M3d8).  A
 save to a Note in the server's trash is taken and kept, and not sent
 \(`techo-sync-held', slice M3a4), the person told; one made once the
 Note is on the server again, or may be, sends its edit
@@ -9184,7 +9560,9 @@ the server's next change is written into them."
                                  (techo-sync--same-type-p (plist-get value :content-type)
                                                           (plist-get old :content-type))
                                  (equal (techo-sync--dates value) (techo-sync--dates old))
-                                 (equal (techo-sync--at value) (techo-sync--at old)))
+                                 (equal (techo-sync--at value) (techo-sync--at old))
+                                 ;; A Contact's props, its block (slice M3d8).
+                                 (techo-sync--same-props-p value old))
                       '(save))
                     (cl-loop for (key . event) in '((:title . save-title) (:tags . save-tags))
                              unless (equal (plist-get value key) (plist-get old key))
@@ -9378,15 +9756,22 @@ the way out.  ANYWAY forgets a Task whose create may have landed."
 the file with point in none of them; a Task whose heading is gone from it is offered here then"
                   name count (if (= count 1) "" "s")))
      (t
-      (techo-sync--event
-       (lambda ()
-         (techo-store-set-field techo-sync--store :task-files
-                                (remove (file-truename file) (techo-sync-field :task-files)))
-         (techo-store-set-field techo-sync--store :enrolled
-                                (remove (file-truename file) (techo-sync-field :enrolled)))
-         (unless (techo-sync-field :enrolled)
-           (remove-hook 'after-save-hook #'techo-sync--after-save))
-         (techo-sync--log 'user "%s is no longer a Task file: nothing of it is synced" name)))))))
+      (let ((what (if (techo-sync--contact-file-p file) "Contact" "Task")))
+        (techo-sync--event
+         (lambda ()
+           (techo-store-set-field techo-sync--store :task-files
+                                  (remove (file-truename file) (techo-sync-field :task-files)))
+           ;; A Contact file's shape goes with it (slice M3d8).
+           (when (techo-sync--contact-file-p file)
+             (techo-store-set-field techo-sync--store :contact-files
+                                    (remove (file-truename file)
+                                            (techo-sync-field :contact-files))))
+           (techo-store-set-field techo-sync--store :enrolled
+                                  (remove (file-truename file) (techo-sync-field :enrolled)))
+           (unless (techo-sync-field :enrolled)
+             (remove-hook 'after-save-hook #'techo-sync--after-save))
+           (techo-sync--log 'user "%s is no longer a %s file: nothing of it is synced" name
+                            what))))))))
 
 (defun techo-sync--gone-choice (record)
   "Return how RECORD's Task, gone from its file, is offered: its title and ID."
@@ -10595,8 +10980,8 @@ as B4 found."
 (defun techo-sync--not-promoted-words (reason &optional a b)
   "Return why a promotion is refused for REASON, in words; A and B what it names.
 The command's own reasons: `no-capture', `in-task-file', `not-enrolled',
-`not-synced', `same-file', `capture-a-note' and `capture-a-trash' (A
-the capture file's name), `capture-dir' (A its directory),
+`not-synced', `same-file', `capture-a-note', `capture-contacts' and
+`capture-a-trash' (A the capture file's name), `capture-dir' (A its directory),
 `unreadable' (A a file's name, B why), `open-here', `open-there' (A
 the capture file's name), `write-open' (A a name, B the write's
 words), `id-synced' and `id-promoted' (A the ID), and `changed'.  And
@@ -10610,6 +10995,8 @@ TODOs go to")
     ('same-file (format "the capture file, %s, is this Note's own file under another name: set \
 techo-capture-file to another file" a))
     ('capture-a-note (format "the capture file, %s, is enrolled as a Note: a TODO goes to a Task \
+file; set techo-capture-file to one" a))
+    ('capture-contacts (format "the capture file, %s, is a Contact file: a TODO goes to a Task \
 file; set techo-capture-file to one" a))
     ('capture-a-trash (format "the capture file, %s, holds a trashed Note's text: set \
 techo-capture-file to another file" a))
@@ -10791,6 +11178,9 @@ RECORD is the Note's; NOTE and TARGET the two files as
       (techo-sync--not-promoted-words 'same-file capture-name))
      ((and (techo-sync--enrolled-p capture) (not (techo-sync--task-file-p capture)))
       (techo-sync--not-promoted-words 'capture-a-note capture-name))
+     ;; A Contact file holds no Task (slice M3d8, decision D7(a)).
+     ((techo-sync--contact-file-p capture)
+      (techo-sync--not-promoted-words 'capture-contacts capture-name))
      ((techo-sync--trash-claimer capture)
       (techo-sync--not-promoted-words 'capture-a-trash capture-name))
      ((and (plist-get target :missing) (not (file-directory-p (file-name-directory capture))))
@@ -11671,7 +12061,9 @@ nil (`techo-sync--arrival-hold').  OWN, an arriving Task's ID, is not
 its own hold.  Reads the store and the disk."
   (let* ((name (and (stringp techo-capture-file) (not (equal techo-capture-file ""))
                     (file-truename (expand-file-name techo-capture-file))))
-         (file (and name (techo-sync--task-file-p name) name)))
+         ;; A Contact file holds no Task (slice M3d8).
+         (file (and name (techo-sync--task-file-p name) (not (techo-sync--contact-file-p name))
+                    name)))
     (if (null file)
         (list :none t :hold (techo-sync--arrivals-none-words name))
       (let ((read (techo-sync--promote-read file)))
@@ -11714,6 +12106,10 @@ set: then no file, or a file not enrolled as a Task file, or a Note's."
   (let ((fix "set techo-capture-file to a Task file, or C-u M-x techo-sync-enrol in the file it \
 names and choose tasks"))
     (cond ((null name) (format "techo-capture-file is not set: %s" fix))
+          ;; A Contact file holds no Task (slice M3d8).
+          ((techo-sync--contact-file-p name)
+           (format "%s, techo-capture-file, is a Contact file, not a Task file: %s"
+                   (file-name-nondirectory name) fix))
           ((techo-sync--enrolled-p name)
            (format "%s, techo-capture-file, is enrolled as a Note, not as a Task file: %s"
                    (file-name-nondirectory name) fix))
@@ -13844,7 +14240,21 @@ both sides changed (`techo-sync--conflict-words')."
           ;; Both sides changed a Task's status (slice M3c7).
           ((eq (plist-get decision :reason) 'status)
            (techo-sync--status-review-words record (plist-get record :head)))
+          ;; A head whose Contact details the file cannot hold (slice M3d8).
+          ((eq (plist-get decision :reason) 'props-held)
+           (techo-sync--props-held-review-words record))
           (t (techo-sync--conflict-words record decision)))))
+
+(defun techo-sync--props-held-way-on ()
+  "Return the way on from the review `props-held', in words (slice M3d8).
+Neither keeping the file nor taking the server's version works: the
+server's Contact details cannot go into the file, and the file's edit
+was made on a version before them.  A later version whose details the
+file can hold decides it again, by itself (`techo-sync--props-held-release');
+forgetting the Contact is the other way out.  Pure."
+  "nothing of it can be sent till its Contact details are changed on another device to ones \
+Emacs can write back exactly; then it goes on by itself, the file merged with that version.  \
+M-x techo-sync-forget at its heading is the other way out")
 
 (defun techo-sync--conflict-words (record decision)
   "Return the words of RECORD's review for DECISION, Decide's conflict.
@@ -13915,6 +14325,14 @@ revision %s" now since))
 revision %s" now since))
               ('scheduled (format "and the server's revision %s both changed the scheduled \
 time of revision %s" now since))
+              ;; A Contact's props, one value (slice M3d8).
+              ('contact (if (plist-get decision :base-held)
+                            (format "holds other Contact details in its TECHO_CONTACT block than \
+the server's revision %s, and Techo cannot tell which side changed them: revision %s, which it \
+merges from, came with details it could not read" now since)
+                          (format "and the server's revision %s both changed the Contact's \
+details, its TECHO_CONTACT block, of revision %s" now since)))
+
               ((guard (plist-get decision :refused))
                (format "and the server's revision %s merge into what the file cannot hold \
 \(%s)" now (plist-get decision :refused)))
@@ -13926,6 +14344,16 @@ time of revision %s" now since))
                            now since))))
             (techo-sync--ways-out (plist-get record :head) record
                                   (plist-get decision :restored)))))
+
+(defun techo-sync--props-held-review-words (record)
+  "Return the words of RECORD's review `props-held': its head's Contact details.
+They cannot go into the file, so neither way out of a review works:
+only the way on that does is named (`techo-sync--props-held-way-on',
+slice M3d8).  Pure."
+  (format "%s met the server's revision %s, whose %s; nothing is sent or written: %s"
+          (techo-sync--name record) (plist-get (plist-get record :head) :revision)
+          (techo-sync--props-held-words (plist-get (plist-get record :head) :props-held))
+          (techo-sync--props-held-way-on)))
 
 (defun techo-sync--undo-in-the-way-words (name refusal)
   "Return why NAME's merge is not undone when local text is in the way.
@@ -13958,14 +14386,15 @@ give-up rule's lookups found none of this enrolment's creates made it
 whose file this one copies, or this file's own from before it was
 forgotten, whose record knew it: neither is told apart here.  The way
 out, what `techo-sync-forget' does for such a Note, is said before it
-is taken.  Pure."
+is taken.  A Contact's heading is named a Contact (slice M3d8).  Pure."
   (if (techo-sync--heading-p record)
-      (format "%s's ID is already used on the server by a node this Task's creates did not \
-make: it may copy another Task, or have been synced before and forgotten.  Nothing more is \
+      (let ((what (if (equal (techo-sync--kind-of record) "contact") "Contact" "Task")))
+        (format "%s's ID is already used on the server by a node this %s's creates did not \
+make: it may copy another %s, or have been synced before and forgotten.  Nothing more is \
 sent for it, and its heading is kept as it is.  M-x techo-sync-forget at its heading gives \
 the heading a new ID, changing nothing else in it, and stops syncing the old one; save the \
-file then to send it as a new Task.  The node on the server is left as it is"
-              (techo-sync--name record))
+file then to send it as a new %s.  The node on the server is left as it is"
+                (techo-sync--name record) what what what))
     (format "%s's ID is already used on the server by a node this Note's creates did not \
 make: it may copy another Note's file, or have been synced before and forgotten.  Nothing \
 more is sent for it, and its file is kept as it is.  M-x techo-sync-forget gives the file \
@@ -14256,7 +14685,7 @@ Or inject's refusal, (:refused RULE :detail DETAIL).  RECORD is the
 node's record, nil for a file node: NODE goes into its node in TEXT,
 and V is that node's (the node seam): a Task's goes into its subtree
 alone, its keyword showing NODE's status (slice M3c5).  Pure."
-  (let ((injected (techo-sync--node-inject record text (techo-sync--node-value node))))
+  (let ((injected (techo-sync--node-inject record text (techo-sync--node-value node record))))
     (if (plist-get injected :refused)
         injected
       (list :text (plist-get injected :text)
@@ -14283,6 +14712,44 @@ added.  Pure."
                               (plist-put (copy-sequence (plist-get record :behind)) :why
                                          "its review was resolved, and the next poll reads it"))))
     record))
+
+(defun techo-sync--props-held-release-p (record node)
+  "Return non-nil when NODE, a server version, decides RECORD's review again.
+RECORD is in the review `props-held': its 412's head held Contact
+details its file cannot hold.  NODE is a later version, past that
+head, whose details it can (no `:props-held').  Pure; slice M3d8."
+  (let ((review (techo-sync-review-of record)))
+    (and (eq (plist-get review :kind) 'props-held) (consp node)
+         (not (plist-get node :props-held))
+         (natnump (plist-get node :revision))
+         (> (plist-get node :revision) (or (plist-get (plist-get review :node) :revision) 0)))))
+
+(defun techo-sync--props-held-release (id node)
+  "End node ID's review `props-held' when NODE, a later version, decides it again.
+As `techo-sync--props-held-release-p' judges it.  The review ends and
+the Note rests on the base its edit was made on, at rest with that
+edit still to send (`techo-sync--review-ended'): its next write goes
+on that base, meets the server's newer version, a 412, and merges with
+the head it then reads as any 412 does, or opens the review that
+merge calls for.  Two paths bring NODE: a poll's item
+\(`techo-sync--feed-next'), and the settle read of a feed started
+again (`techo-sync--write-target'), whose `latest' no item before it
+follows.  NODE is seen once, so the review ends even while the record
+holds itself back, stopped, in two files or reserved by a promotion
+\(`techo-sync--own-hold'): nothing goes till that hold ends, which the
+words say.  The person is told.  In an event of its own.  Return
+non-nil when ended.  Slice M3d8."
+  (let ((record (techo-sync-record id)))
+    (when (and record (techo-sync--props-held-release-p record node))
+      (let ((hold (techo-sync--own-hold record)))
+        (techo-sync--event
+         (lambda ()
+           (techo-store-put-record techo-sync--store id (techo-sync--review-ended record))
+           (techo-sync--log 'user "%s: the server's revision %s holds Contact details Emacs can \
+write back, so its review ends: its edit goes again, and is merged with that version%s"
+                            (techo-sync--name record) (plist-get node :revision)
+                            (if hold (format ", once this ends: %s" hold) "")))))
+      t)))
 
 (defun techo-sync--unheld (record)
   "Return RECORD with no save held for a limit (`:prechecked'): RECORD itself.
@@ -14382,12 +14849,17 @@ Pure."
                       (not (eq (plist-get review :kind) 'status))
                       (techo-sync--agreed-for node text record)))
          (limit (and node (not theirs) (plist-get projected :value)
-                     (techo-sync-precheck (plist-get projected :value) node))))
+                     (techo-sync-precheck (plist-get projected :value) node
+                                          (plist-get record :props-ack)))))
     (cond ((null review)
            (format "%s is not in review: there is nothing to resolve" name))
           ((eq (plist-get review :kind) 'identity)
            ;; No version of the server's is ours to rest on (slice M3b1).
            (techo-sync--identity-words record))
+          ;; Its Contact details the file cannot hold: neither way out
+          ;; works; a version that holds none decides it again (slice M3d8).
+          ((eq (plist-get review :kind) 'props-held)
+           (format "%s cannot be resolved: %s" name (techo-sync--props-held-way-on)))
           ((null (plist-get review :node))
            (format "%s's review was kept by an earlier build, with no server version to \
 rest on: forget the Note, then enrol it again" name))
@@ -14621,9 +15093,28 @@ the known fault of M3b4b.  Pure."
            (equal (plist-get value :parent) (plist-get (plist-get attempt :value) :parent))))))
 
 (defun techo-sync--refusal-words (refusal)
-  "Return REFUSAL, a (:refused RULE :detail DETAIL), as \"RULE DETAIL\"."
-  (string-trim (format "%s %s" (plist-get refusal :refused)
-                       (or (plist-get refusal :detail) ""))))
+  "Return REFUSAL, a (:refused RULE :detail DETAIL), as \"RULE DETAIL\".
+A Contact's props the file cannot hold, in words (slice M3d8)."
+  (if (eq (plist-get refusal :refused) 'props-inexact)
+      (techo-sync--props-held-words (plist-get refusal :detail))
+    (string-trim (format "%s %s" (plist-get refusal :refused)
+                         (or (plist-get refusal :detail) "")))))
+
+(defun techo-sync--props-held-words (detail)
+  "Return why a Contact's props from the server are held, by DETAIL, in words.
+DETAIL is `techo-sync--props-problem''s.  They are never written into
+its block, nor sent back.  Pure; slice M3d8."
+  (format "its Contact details on the server %s, so they are not written into its \
+TECHO_CONTACT block, nor sent back (props-inexact)"
+          (pcase detail
+            (:missing "came with no props")
+            (:null "came as null")
+            (:not-an-object "are not a JSON object")
+            (:duplicate-member "name a member twice, which Emacs would write once")
+            (:number-form "hold a number that is not whole, which Emacs may write in another \
+form")
+            (_ "cannot be written back as they are, nested too deep or not text Emacs \
+writes"))))
 
 (defun techo-sync-behind-p (record)
   "Return non-nil when RECORD's Note is behind the server, and not gone.
@@ -15399,9 +15890,12 @@ slice M3c8c); one trashed or purged before it arrived never does."
         (if (null item)
             (progn (setq done t) (techo-sync--event #'techo-sync--page-done))
           (let* ((id (alist-get 'id item))
+                 (node (techo-sync--node (alist-get 'node item)))
+                 ;; A review `props-held' a version it can hold decides again
+                 ;; (slice M3d8).
+                 (_released (techo-sync--props-held-release id node))
                  (record (let ((r (techo-sync-record id)))
                            (and r (techo-sync--conflict-settled r))))
-                 (node (techo-sync--node (alist-get 'node item)))
                  ;; A Task made elsewhere, held nowhere here (slice M3c8c).
                  (arriving (and (null record) (techo-sync--arrival-p node)))
                  ;; One arriving, not appended yet, trashed or purged since:
@@ -15829,8 +16323,11 @@ is B, the other side left the status alone: VERSION is written with
 the person's keyword kept, and the status step stays, to go on
 VERSION's revision.  `third': V is neither, both sides changed it:
 the review `status' (slice M3c7, `techo-sync--status-third-p').  Nil for
-a file node, or with no VALUE or VERSION.  Pure."
-  (when (and value version (techo-sync--heading-p record))
+a file node or a Contact (slice M3d8), or with no VALUE or VERSION.
+Pure."
+  (when (and value version (techo-sync--heading-p record)
+             ;; A Contact has no status (slice M3d8).
+             (not (techo-sync--contact-p value)))
     (let ((k (or (car (techo-sync--finished value)) "TODO"))
           (b (techo-sync--server-status record))
           (v (or (alist-get 'status (plist-get version :props)) "TODO")))
@@ -16205,7 +16702,8 @@ scope's lock is checked before the change and the intent
 A move the acknowledgement makes owed, a trash's or an untrash's, goes
 right after it (`techo-sync--owed-move', slice M2d1); a resolve's is
 left to the next poll.  The caller goes on with the feed."
-  (let* ((record (techo-sync-record id)) (base (plist-get record :base))
+  (let* ((_released (techo-sync--props-held-release id node))
+         (record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
          (hold (if took (techo-sync--own-hold record) (techo-sync-note-hold record)))
          ;; One read: the text judged is the text written from (slice M3c5's
@@ -16227,8 +16725,9 @@ left to the next poll.  The caller goes on with the feed."
                          ;; The person's status kept, when the rebase keeps it
                          ;; (slice M3c6's review); taken from a review, the
                          ;; server's, a command to make dropped (slice M3c7).
-                         (if took (techo-sync--node-value node)
-                           (techo-sync--status-kept record value (techo-sync--node-value node)))
+                         (if took (techo-sync--node-value node record)
+                           (techo-sync--status-kept record value
+                                                    (techo-sync--node-value node record)))
                          (techo-sync--held-title (plist-get node :parent))))))
     (cond
      ((and (not took)
@@ -16720,7 +17219,8 @@ cleared: the file holds the merge, the record does not."
                          (techo-sync--merged (plist-get taken :record) record intent value hash)
                          text))
                 ;; Judged as it is written (M3a1): a merge past a limit is held.
-                (limit (techo-sync-precheck value (techo-sync--save-base merged))))
+                (limit (techo-sync-precheck value (techo-sync--save-base merged)
+                                            (plist-get merged :props-ack))))
            (techo-sync--commit id (plist-put taken :record
                                              (plist-put merged :prechecked
                                                         (and limit (append limit (list :hash hash))))))
@@ -16767,16 +17267,18 @@ keyword put back would read as a status change of the person's
 
 (defun techo-sync--with-status (value other)
   "Return the Task VALUE with OTHER's `status' and `closed', as OTHER has them.
-The rest of VALUE's props, its dates, in their order.  Pure."
-  (let ((props (cl-remove-if (lambda (member) (memq (car member) '(status closed)))
-                             (plist-get value :props)))
-        (theirs (cl-remove-if-not (lambda (member) (memq (car member) '(status closed)))
-                                  (plist-get other :props))))
-    (plist-put (copy-sequence value) :props
-               (append (seq-filter (lambda (m) (eq (car m) 'status)) theirs)
-                       (seq-filter (lambda (m) (memq (car m) '(deadline scheduled))) props)
-                       (cl-remove-if (lambda (m) (memq (car m) '(deadline scheduled))) props)
-                       (seq-filter (lambda (m) (eq (car m) 'closed)) theirs)))))
+The rest of VALUE's props, its dates, in their order.  A Contact VALUE
+as it is: it has no status (slice M3d8).  Pure."
+  (if (techo-sync--contact-p value) value
+    (let ((props (cl-remove-if (lambda (member) (memq (car member) '(status closed)))
+                               (plist-get value :props)))
+          (theirs (cl-remove-if-not (lambda (member) (memq (car member) '(status closed)))
+                                    (plist-get other :props))))
+      (plist-put (copy-sequence value) :props
+                 (append (seq-filter (lambda (m) (eq (car m) 'status)) theirs)
+                         (seq-filter (lambda (m) (memq (car m) '(deadline scheduled))) props)
+                         (cl-remove-if (lambda (m) (memq (car m) '(deadline scheduled))) props)
+                         (seq-filter (lambda (m) (eq (car m) 'closed)) theirs))))))
 
 (defun techo-sync--undone-words (record &optional changed)
   "Return the words of the review RECORD's Note is in once its merge is undone.
@@ -19064,10 +19566,12 @@ it, making it again lets a restore go" where))))
   "Return why RECORD's Task, a heading gone from its file, is not restored now.
 Restoring a heading is a later build's (decision C5): its text is
 put back by the person, with the ID the words name, or the Task is
-forgotten from its file (`techo-sync--forget-gone', slice M3c4)."
-  (format "a Task is not restored by this build: put its heading back in %s, its drawer \
-holding :ID: %s, or forget it with M-x techo-sync-forget there, point in no Task"
-          (file-name-nondirectory (plist-get record :file)) (plist-get record :id)))
+forgotten from its file (`techo-sync--forget-gone', slice M3c4).  A
+Contact's alike, named so (slice M3d8)."
+  (let ((what (if (equal (techo-sync--kind-of record) "contact") "Contact" "Task")))
+    (format "a %s is not restored by this build: put its heading back in %s, its drawer \
+holding :ID: %s, or forget it with M-x techo-sync-forget there, point in no %s"
+            what (file-name-nondirectory (plist-get record :file)) (plist-get record :id) what)))
 
 (defun techo-sync--deleted-way-out (record)
   "Return the way out for RECORD's Note, its file deleted here and the Note held.
@@ -19720,6 +20224,10 @@ device that wrote it, and the next version is written" name (techo-sync--unwrita
            (format "the server's version cannot be written into %s: %s; %s" name
                    (techo-sync--in-the-way-words refusal "this version")
                    (techo-sync--in-the-way-fix refusal "poll again")))
+          ;; A Contact's props the file cannot hold (slice M3d8).
+          ((eq rule 'props-inexact)
+           (format "the server's version cannot be written into %s: %s; the file is as it was, \
+and a later version that holds none is written" name (techo-sync--refusal-words refusal)))
           (t (format "the server's version cannot be written into %s: %s %s" name
                      rule (or (plist-get refusal :detail) ""))))))
 

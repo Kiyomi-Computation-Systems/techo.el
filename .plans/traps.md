@@ -1605,3 +1605,19 @@ rule that avoids it.
 - **Rule:** JSON a person or another client wrote is sent only
   when its text round-trips; otherwise it is refused and kept
   (`techo-note--contact-read`).
+
+## The kill trip's check read a right request as unmerged
+
+- **Expected:** a `PUT` sent again after a `412` with the same
+  body as the refused one means the merge was skipped.
+- **Happened:** the head had moved only in a Contact's props.
+  The merged `PUT` rightly leaves props out, so its body is the
+  refused one's, byte for byte, and `test/check-e2e.py` failed
+  the trip: "sent again on the head, unmerged".
+- **See it again:** M3d8's merge kill trip with its Contact
+  phase changing props alone on the other device. Reproduced
+  2026-12-23 by the builder's first run and read in the harness
+  by the review.
+- **Rule:** a kill trip's merge phase changes a body line on
+  both sides; a merge that only takes what the write leaves out
+  is checked by a unit spec.

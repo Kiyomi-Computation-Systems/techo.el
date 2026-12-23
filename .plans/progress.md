@@ -138,7 +138,8 @@ close-out under **Close-outs**, newest first.
   M3d3 (2026-12-23): edges, pure. M3d4 (2026-12-23): link steps
   in the shell. M3d5 (2026-12-23): edges from the feed and the
   replay. M3d6 (2026-12-23): `techo-links`. M3d7 (2026-12-23):
-  Contact, pure. **Next:** M3d8, Contact files in the shell.
+  Contact, pure. M3d8 (2026-12-23): Contact files in the shell.
+  **Next:** M3d8b, Contacts made elsewhere arrive.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -270,6 +271,40 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d8: Contact files in the shell (2026-12-23)
+
+- **Delivers:** a Contact heading in a Contact file syncs: made,
+  changed, merged, reviewed, undone and recovered as a Task is
+  ([one-note.md](one-note.md#contact-files-in-the-shell-m3d8)).
+  Props go whole and only when the block changed; the server's
+  own form of them is acknowledged; props Emacs cannot write
+  back hold the Contact. The round trip makes a Contact here,
+  changes it there and resolves a review each way; two kill
+  trips hold a Contact phase. M3d7's guard is gone. No model,
+  table or trace changed.
+- **Reviewed twice. The first review found a held Contact with an unsent edit stuck for good, three guards on props with no spec, a revision copy read unjudged, and empty props sent for a block taken out. The second found a refused create's props read back and a false review from an unreadable base. All fixed; the last round read, not reviewed again.**
+- **Decided on the way** (told to the owner): a Contact file is
+  also a Task file in the store; the wrong kind for its file is
+  refused; no block keeps the props held last; the
+  acknowledgment `(SENT . STORED)`; any float in the server's
+  props holds the Contact; a `props-held` review ends by itself
+  at a later version the client can hold.
+- **Not as briefed:** a member Techo does not list is a `400` by
+  the guide, so no `x-…` member makes the round trip; nested
+  members the client never reads do.
+- **Guide gaps on props,** M3d7's three and this slice's, went to
+  the owner as one list.
+- **A trap recorded:** the kill trip's check read a right request
+  as unmerged.
+- **Open with the owner:** the empty list and map check, now one
+  line to drop.
+- **The gate:** `make check-slice` 1288 s; the round trip 159 s
+  (689 checks); the three kill trips, merge sampled, 1423 s.
+- **Under the gate:** build 102 minutes, its gate runs in them;
+  fixes 17 and 14; reviews 13 and 17.
+- **Evidence:** 1,742 ERT tests; the new shell mutants each
+  killed by name; M3d7's seven guard mutants removed.
 
 ### M3 slice M3d7: a Contact, pure (2026-12-23)
 

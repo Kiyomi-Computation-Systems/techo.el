@@ -2273,11 +2273,18 @@ position, before the body.  From `techo-body--apply'."
                                collect element)))
              (append top (techo-note--contact-block props) (nthcdr (length top) elements))))))
 
+(defconst techo-note--contact-empty-refused t
+  "Non-nil when an empty list or map in a Contact's block is refused, `empty'.
+As the prototype has it (`techo-body--json-problem'), which the owner
+was asked to keep or drop (slice M3d7): nil drops it, this one line
+\(slice M3d8).  An empty string is refused either way.")
+
 (defun techo-note--json-problem (value key)
   "Return what the guide refuses in the JSON VALUE under KEY, or nil.
 Nothing may be empty, and no string may hold a control character or a
 line or paragraph separator, but a newline in an address's `full'.
-From `techo-body--json-problem'."
+An empty list or map is refused while `techo-note--contact-empty-refused'
+is.  From `techo-body--json-problem'."
   (cond ((stringp value)
          (cond ((techo-note--match "\\`[ \t\n]*\\'" value) 'empty)
                ((techo-note--match (if (eq key 'full) techo-note--control-but-newline-re
@@ -2285,9 +2292,9 @@ From `techo-body--json-problem'."
                                    value)
                 'control)))
         ((vectorp value)
-         (if (= (length value) 0) 'empty
+         (if (= (length value) 0) (and techo-note--contact-empty-refused 'empty)
            (cl-loop for x across value thereis (techo-note--json-problem x key))))
-        ((null value) 'empty)
+        ((null value) (and techo-note--contact-empty-refused 'empty))
         ((consp value)
          (cl-loop for (k . v) in value thereis (techo-note--json-problem v k)))))
 

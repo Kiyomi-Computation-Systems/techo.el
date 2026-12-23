@@ -1108,9 +1108,10 @@ MUTANTS = (
     (SYNC, 'trace-upload-no-news-strictly-below', '(when (or (and base r (<= r (plist-get base :revision)))',
      '(when (or (and base r (< r (plist-get base :revision)))'),
     (SYNC, 'trace-upload-at-revision-always', "(when (eql (plist-get node :revision) r) (add 'at-revision))", "(add 'at-revision)"),
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'trace-upload-refusal-cleared-by-its-id-alone',
-     "                                 (or (equal (plist-get refused :rid) sent)\n                                     (techo-sync--at-base-p save node ack)))",
-     "                                 (equal (plist-get refused :rid) sent))"),
+     '                                 (or (equal (plist-get refused :rid) sent)\n                                     (techo-sync--at-base-p save node ack\n                                                            (plist-get record :props-ack))))',
+     '                                 (equal (plist-get refused :rid) sent))'),
     (SYNC, 'trace-upload-at-rest-refusal-stands-never', '                  (when (and kept version\n',
      '                  (when (and nil kept version\n'),
     # M3b4a: re-pointed; a replace's parent is not judged.
@@ -1870,8 +1871,10 @@ MUTANTS = (
     (SYNC, 'agreed-on-the-file-as-it-is', '    (cond (as-it-is (cons value (techo-sync--node-hash record text)))',
      '    (cond (value (cons value (techo-sync--node-hash record text)))'),
     # M3b4b: re-pointed; the content is judged first, the parent after it.
-    (SYNC, 'agreed-at-the-head-injected', '         (content (and value (techo-sync--at-base-p value node ack)\n',
-     '         (content (and nil value (techo-sync--at-base-p value node ack)\n'),
+    # M3d8: re-pointed; the code it mutates moved.
+    (SYNC, 'agreed-at-the-head-injected',
+     '         (content (and value (techo-sync--at-base-p value node ack\n',
+     '         (content (and nil value (techo-sync--at-base-p value node ack\n'),
     (SYNC, 'apply-rests-on-the-old-base', '             (list :base head :agreed (techo-sync--agreed-on head text nil record))))',
      '             (list :base (plist-get record :base) :agreed (techo-sync--agreed-on head text nil record))))'),
     (SYNC, 'merge-sent-with-the-refused-id', '                      :rid (techo-sync--need context :rid-new)\n',
@@ -1939,10 +1942,9 @@ MUTANTS = (
     # M3c5: re-pointed; a Task's props merge too.
     # M3c6's review: re-pointed; the status rebases from the base.
     # M3c7: re-pointed; the status rebased is Decide's, given.
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'merge-keeps-the-saves-props',
-     '                                      (plist-put :props (techo-sync--merged-props\n'
-     '                                                         save head base (car at) (car deadline)\n'
-     '                                                         (car scheduled) (car status)))',
+     '                                      (plist-put :props\n                                                 (if contact (car props)\n                                                   (techo-sync--merged-props\n                                                    save head base (car at) (car deadline)\n                                                    (car scheduled) (car status))))',
      '                                      (plist-put :props (plist-get save :props))'),
     (SYNC, 'kept-ignores-the-props', '             (equal (car at) (techo-sync--at save))\n', ''),
     (SYNC, 'merge-another-id-taken', '          ((not (equal (plist-get local :id) (plist-get record :id)))',
@@ -2784,8 +2786,9 @@ MUTANTS = (
     (SYNC, 'precheck-a-long-tag-passes', "(apply #'max 0 (mapcar #'length tags)))))",
      '0)))'),
     # M3d2: re-pointed; the record is made once, the body judged as sent.
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'precheck-measures-another-request',
-     "(record (if base (list :machine 'upload :base base) (list :machine 'create)))",
+     "(record (if base (list :machine 'upload :base base :props-ack ack)\n                   (list :machine 'create)))",
      "(record (list :machine 'create))"),
     (SYNC, 'request-built-twice',
      '      (techo-sync-request-object (if was (plist-put (copy-sequence record) :base was) record)\n'
@@ -2836,8 +2839,10 @@ MUTANTS = (
     (SYNC, 'at-not-held', '       (equal (techo-sync--at save) (techo-sync--at sent))\n', ''),
     (SYNC, 'at-not-at-base', '       (equal (techo-sync--at save) (techo-sync--at base))\n', ''),
     (SYNC, 'at-not-pending', '              (equal (techo-sync--at save) (techo-sync--at agreed))\n', ''),
-    (SYNC, 'at-change-no-save', '                                 (equal (techo-sync--at value) (techo-sync--at old)))\n',
-     ')\n'),
+    # M3d8: re-pointed; the code it mutates moved.
+    (SYNC, 'at-change-no-save',
+     '                                 (equal (techo-sync--at value) (techo-sync--at old))\n                                 ;; A Contact',
+     '                                 ;; A Contact'),
     (SYNC, 'at-not-written-by-a-save', '                                     (techo-sync--save-field record context :body)\n                                     context :props)))',
      '                                     record context :body)))'),
     (SYNC, 'at-sent-when-unchanged', "    (unless (equal at (alist-get 'at base-props))\n", '    (progn\n'),
@@ -2850,12 +2855,10 @@ MUTANTS = (
     # M3c5: re-pointed; a Task's props merge too.
     # M3c6's review: re-pointed; the status rebases from the base.
     # M3c7: re-pointed; the status rebased is Decide's, given.
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'at-merged-from-the-head',
-     '                                      (plist-put :props (techo-sync--merged-props\n'
-     '                                                         save head base (car at) (car deadline)\n'
-     '                                                         (car scheduled) (car status)))',
-     '                                      (plist-put :props (plist-get (techo-sync--node-value head)\n'
-     '                                                                   :props))'),
+     '                                      (plist-put :props\n                                                 (if contact (car props)\n                                                   (techo-sync--merged-props\n                                                    save head base (car at) (car deadline)\n                                                    (car scheduled) (car status))))',
+     '                                      (plist-put :props (plist-get (techo-sync--node-value head)\n                                                                   :props))'),
     # M3d2: re-pointed; a body not Org, the save's body edited, is for a person.
     (SYNC, 'content-type-change-merged', "       ((null body) '(:fact merge-conflict :reason content-type))\n", ''),
     (SYNC, 'review-words-at-unsaid', "              ('at (format \"and the server's revision %s both changed the TECHO_AT of \\\n"
@@ -2873,10 +2876,14 @@ MUTANTS = (
     (SYNC, 'stopped-save-unkept-without-a-row', '    (or stepped (techo-sync--review-save record value))))', '    (or stepped record)))'),
     (SYNC, 'hold-not-judged-again-at-the-hand-off', '     ;; Judged as a create, a hold is judged again as the replace it is now.\n     (techo-sync--held-again\n      (append\n', '     ;; Judged as a create, a hold is judged again as the replace it is now.\n     (progn\n      (append\n'),
     (SYNC, 'hold-not-judged-again-when-the-base-moves', '    (setq record (techo-sync--held-again record))\n', ''),
-    (SYNC, 'save-judged-on-no-base', '(techo-sync-precheck value (techo-sync--save-base record))', '(techo-sync-precheck value nil)'),
+    # M3d8: re-pointed; the code it mutates moved.
+    (SYNC, 'save-judged-on-no-base',
+     '(techo-sync-precheck value (techo-sync--save-base record)\n                                       (plist-get record :props-ack))',
+     '(techo-sync-precheck value nil)'),
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'freeze-judged-on-no-base',
-     "    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record))))\n      (when held",
-     "    (let ((held (techo-sync-precheck (plist-get record :save) nil)))\n      (when held"),
+     '    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record)\n                                     (plist-get record :props-ack))))\n      (when held',
+     '    (let ((held (techo-sync-precheck (plist-get record :save) nil)))\n      (when held'),
     (SYNC, 'note-props-removal-changes-the-base', "            (assq-delete-all 'at (copy-alist base-props)))", "            (assq-delete-all 'at base-props))"),
     # Since M3b1 an answer's set-attempt recovers the kept request; only a dispatch or a retry, each
     # with a new ID, freezes the save. The mutant freezes the save under the answer's ID instead.
@@ -2889,7 +2896,9 @@ MUTANTS = (
     (SYNC, 'outcome-of-a-request-not-its-own', "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts))\n           (cons sent (alist-get 'revision json)))",
      "    (cond ((memq event '(created applied replayed))\n           (cons sent (alist-get 'revision json)))"),
     (SYNC, 'merge-held-said-as-sent', "           (if limit\n               (techo-sync--log 'user", "           (if nil\n               (techo-sync--log 'user"),
-    (SYNC, 'merge-not-judged-as-it-is-written', '                (limit (techo-sync-precheck value (techo-sync--save-base merged))))',
+    # M3d8: re-pointed; the code it mutates moved.
+    (SYNC, 'merge-not-judged-as-it-is-written',
+     '                (limit (techo-sync-precheck value (techo-sync--save-base merged)\n                                            (plist-get merged :props-ack))))',
      '                (limit nil))'),
     # M3b4b: re-pointed; the ways out are told with the Note's move to make.
     # M3c7's second review: re-pointed; a held request's review says what keeping its file sends.
@@ -3143,7 +3152,10 @@ MUTANTS = (
     (SYNC, 'folder-kind-sent-as-note', "      (append `((kind . ,(plist-get value :kind)))\n",
      "      (append '((kind . \"note\"))\n"),
     # M3c4: re-pointed; a Task sends props too.
-    (SYNC, 'folder-props-sent', '  (member (plist-get value :kind) \'("note" "task")))', '  t)'),
+    # M3d8: re-pointed; the code it mutates moved.
+    (SYNC, 'folder-props-sent',
+     '  (member (plist-get value :kind) \'("note" "task" "contact")))',
+     '  t)'),
     (NOTE, 'note-task-file-accepted', """'("task" "contact")) (techo-note--refuse 'kind-misplaced""",
      """'("contact")) (techo-note--refuse 'kind-misplaced"""),
     # M3b2, round 2: a save of local text alone becomes the agreement only on the bytes agreed before it.
@@ -3400,9 +3412,10 @@ MUTANTS = (
     (SYNC, 'task-props-rebuilt-from-known-members',
      "(memq (car member) '(status closed deadline scheduled)))\n                                base-props)",
      "(memq (car member) '(status closed deadline scheduled)))\n                                nil)"),
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'task-closed-sent-while-todo',
-     "         (finished (member (alist-get 'status props) '(\"DONE\" \"WONTDO\")))",
-     "         (finished t)"),
+     '         (finished (and (equal (plist-get value :kind) "task")\n                        (member (alist-get \'status props) \'("DONE" "WONTDO"))))',
+     '         (finished t)'),
     (SYNC, 'note-offered-as-a-task-file', '                          (not (techo-sync--enrolled-here-p))\n', ''),
     (SYNC, 'note-enrolled-as-a-task-file',
      "          ((techo-sync--enrolled-p truename)\n           (user-error \"Techo: %s is enrolled already, as a Note's file",
@@ -3615,9 +3628,10 @@ MUTANTS = (
      "                                                            (list :status there\n",
      "                                                 :taken (if nil\n"
      "                                                            (list :status there\n"),
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'take-theirs-keeps-a-command-to-make',
-     "                         (if took (techo-sync--node-value node)\n",
-     "                         (if nil (techo-sync--node-value node)\n"),
+     '                         (if took (techo-sync--node-value node record)\n',
+     '                         (if nil (techo-sync--node-value node record)\n'),
     # M3c7's review: keeping the file in any review rebases the status as Decide does, so a
     # keyword the person did not change takes the server's status, and no command goes; a read's
     # stand-in, held by a restore and found as it was, is never sent; a copy read back agrees
@@ -3677,9 +3691,10 @@ MUTANTS = (
     # (D9): the seam drops the wait, or a hand-off from the Note's create does.
     ('techo-queue.el', 'promotion-note-sent-before-the-task-is-made',
      '          :dependency (plist-get record :dependency))))', '          :dependency nil)))'),
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'promotion-wait-lost-at-the-hand-off',
-     ':review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links)',
-     ':review :settle :owed :in-flight :retry-at :promotion :edges :links)'),
+     ':review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack)',
+     ':review :settle :owed :in-flight :retry-at :promotion :edges :links :props-ack)'),
     # The intent is committed before any write, the marker before the capture file's.
     (SYNC, 'promotion-intent-committed-after-a-write',
      '      (techo-sync--promotion-commit (plist-get record :id)\n',
@@ -3873,14 +3888,15 @@ MUTANTS = (
     (SYNC, 'feed-writes-over-an-edited-block',
      '  (let ((held (or (techo-sync--body-held record value)\n',
      '  (let ((held (or nil\n'),
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'held-node-s-tag-change-sent',
-     '          (techo-sync--body-rule-p (techo-sync-precheck-hold record)))',
-     '          nil)'),
+     '          (techo-sync--body-rule-p (techo-sync-precheck-hold record))\n          (techo-sync--contact-rule-p',
+     '          nil\n          (techo-sync--contact-rule-p'),
     # A type line taken out of a body that is not Org reads under the agreed type: never Org.
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'type-line-taken-out-sends-the-block',
-     '        (list :value (techo-note-typed (plist-get projected :value)\n'
-     '                                       (plist-get (plist-get record :agreed) :content-type)))',
-     '        (list :value (plist-get projected :value))'),
+     '                      (techo-note-typed (plist-get projected :value)\n                                        (plist-get (plist-get record :agreed) :content-type))',
+     '                      (plist-get projected :value)'),
     # M3d2's review: a replace answered by a replay rests on the body and type it put on the
     # wire, never its value's block read back; a keep never writes the server's block over a
     # block the person edited; the base's type string goes exactly as the server gave it.
@@ -3934,9 +3950,10 @@ MUTANTS = (
      "                    #'techo-note--filter-substring)\n",
      "      (ignore 'filter-buffer-substring-function)\n"),
     # Only into an enrolled Task file: a poll asks nothing.
+    # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'arrival-into-a-file-not-a-task-file',
-     '(file (and name (techo-sync--task-file-p name) name)))',
-     '(file name))'),
+     '         (file (and name (techo-sync--task-file-p name) (not (techo-sync--contact-file-p name))\n                    name)))',
+     '         (file name))'),
     # M3d3: the three link properties read into the value as sets, never written; a self-link refused.
     (NOTE, 'link-to-the-node-itself-taken',
      "      (when (member id set)\n        (techo-note--refuse 'links-invalid value))",
@@ -3987,10 +4004,14 @@ MUTANTS = (
      '    (when (plist-get record :edges)\n'
      '      (techo-store-put-record techo-sync--store (plist-get record :id)\n'
      '                              (list :id (plist-get record :id) :edges (plist-get record :edges)))))'),
-    (SYNC, 'hand-off-drops-the-edges', ':promotion :dependency :edges :links)',
-     ':promotion :dependency :links)'),
-    (SYNC, 'hand-off-drops-the-baseline', ':promotion :dependency :edges :links)',
-     ':promotion :dependency :edges)'),
+    # M3d8: re-pointed; the code it mutates moved.
+    (SYNC, 'hand-off-drops-the-edges',
+     ':promotion :dependency :edges :links :props-ack)',
+     ':promotion :dependency :links :props-ack)'),
+    # M3d8: re-pointed; the code it mutates moved.
+    (SYNC, 'hand-off-drops-the-baseline',
+     ':promotion :dependency :edges :links :props-ack)',
+     ':promotion :dependency :edges :props-ack)'),
     (SYNC, 'held-save-moves-the-baseline',
      '    (if (or (techo-sync-precheck-hold record) (equal before after))',
      '    (if (equal before after)'),
@@ -4148,23 +4169,107 @@ MUTANTS = (
      '                (and agreed (equal value (cdr agreed))))'),
     (NOTE, 'contact-enrolled-without-a-block',
      '(new (if (equal kind "contact") (techo-note--contact-enrolled new start) new))', '(new new)'),
-    # M3d7's guard: a Contact heading is refused wherever the core refused one before; M3d8 lifts
-    # the guard, and these with it.
-    (SYNC, 'contact-guard-open-at-the-seam-s-read',
-     '                       (projected (if (techo-sync--contact-held-p text node',
-     '                       (projected (if (and nil (techo-sync--contact-held-p text node)'),
-    (SYNC, 'contact-guard-open-at-the-seam-s-write', '        (if (and (techo-sync--contact-held-p text node)\n',
-     '        (if (and nil (techo-sync--contact-held-p text node)\n'),
-    (SYNC, 'contact-guard-takes-a-title-refused-first-for-the-contact-s',
-     "                 (not (and (eq (plist-get injected :refused) 'unrepresentable)",
-     "                 (not (and nil (eq (plist-get injected :refused) 'unrepresentable)"),
-    (SYNC, 'contact-guard-open-at-a-new-id', '             ((techo-sync--contact-held-p text (plist-get found :node))',
-     '             ((ignore text found)'),
-    (SYNC, 'contact-guard-open-for-local-text', '       (and node (not (techo-sync--contact-held-p text node))',
-     '       (and node'),
-    (SYNC, 'contact-guard-open-for-read-only-spans',
-     '                    (if tasks (techo-sync--contact-spans-out text spans) spans)))))', '                    spans))))'),
-    (SYNC, 'contact-guard-past-a-refused-drawer', '       (eq t (catch \'techo-note-refused', '       (or t (catch \'techo-note-refused'),
+    # M3d8: Contact files in the shell.  M3d7's seven guard mutants went with the guard.
+    (SYNC, 'contact-props-rebuilt-from-the-members-known',
+     '      (or props (make-hash-table)))))\n\n(defun techo-sync--replace-props',
+     '      (or (cl-remove-if-not (lambda (m) (assq (car m) techo-note--contact-members)) props)\n'
+     '          (make-hash-table)))))\n\n(defun techo-sync--replace-props'),
+    (SYNC, 'contact-props-left-out-though-the-block-changed',
+     '    (unless (techo-sync--props-at-base-p props base-props ack)\n      (or props',
+     '    (unless t\n      (or props'),
+    (SYNC, 'contact-props-sent-though-unchanged',
+     '    (unless (techo-sync--props-at-base-p props base-props ack)\n      (or props',
+     '    (unless nil\n      (or props'),
+    (SYNC, 'contact-feed-write-rewrites-the-block-for-the-server-s-form',
+     '  (if (and (consp ack) (techo-note--json-equal props (cdr ack))) (car ack) props))',
+     '  (if (ignore ack) (car ack) props))'),
+    (SYNC, 'contact-server-s-rewrite-taken-as-an-edit',
+     '      (and (consp ack) (techo-note--json-equal props (car ack))\n',
+     '      (and nil (consp ack) (techo-note--json-equal props (car ack))\n'),
+    (SYNC, 'contact-props-acknowledgment-never-kept',
+     '                   (when (or ack (plist-get old :props-ack)) (put :props-ack ack))))))))',
+     '                   (ignore ack)))))))'),
+    (SYNC, 'contact-check-base-without-props',
+     '               :props (and (techo-sync--contact-p agreed) (plist-get agreed :props))))))',
+     '               :props nil))))'),
+    (SYNC, 'contact-server-value-emacs-cannot-write-back-written',
+     "          (held (list :refused 'props-inexact :detail held))",
+     "          ((ignore held) (list :refused 'props-inexact :detail held))"),
+    (SYNC, 'contact-props-missing-from-the-server-taken-as-none',
+     '    (cond ((null member) :missing)', '    (cond ((null member) nil)'),
+    (SYNC, 'contact-props-null-from-the-server-taken-as-none',
+     '          ((eq (cdr member) :null) :null)', '          ((eq (cdr member) :null) nil)'),
+    (SYNC, 'contact-props-not-an-object-from-the-server-taken',
+     '          ((not (listp (cdr member))) :not-an-object)', '          ((not (listp (cdr member))) nil)'),
+    (SYNC, 'contact-head-the-file-cannot-hold-merged',
+     "       ((and contact (plist-get head :props-held)) '(:fact merge-conflict :reason props-held))",
+     "       ((and nil contact (plist-get head :props-held)) '(:fact merge-conflict :reason props-held))"),
+    (SYNC, 'contact-block-change-sends-nothing',
+     '                                 (techo-sync--same-props-p value old))',
+     '                                 t)'),
+    (SYNC, 'contact-block-change-not-pending',
+     '              (techo-sync--same-props-p save agreed)\n', ''),
+    # The first review's round: a block taken out reads the props the record holds last.
+    (SYNC, 'contact-block-taken-out-clears-the-server-s-props',
+     '                 (plist-get (seq-find #\'techo-sync--contact-p\n',
+     '                 (plist-get (seq-find #\'ignore\n'),
+    # The second review's round: each fallback pinned by its own mutant; a refused request's
+    # props are never read back.
+    (SYNC, 'contact-block-taken-out-reads-no-base',
+     '(list (plist-get record :agreed) (plist-get record :base)\n'
+     '                                            (plist-get record :frozen)))',
+     '(list (plist-get record :agreed)\n'
+     '                                            (plist-get record :frozen)))'),
+    (SYNC, 'contact-block-taken-out-reads-no-frozen-create',
+     '(list (plist-get record :agreed) (plist-get record :base)\n'
+     '                                            (plist-get record :frozen)))',
+     '(list (plist-get record :agreed) (plist-get record :base)))'),
+    (SYNC, 'contact-refused-request-s-props-read-back',
+     '(list (plist-get record :agreed) (plist-get record :base)\n'
+     '                                            (plist-get record :frozen)))',
+     '(list (plist-get record :agreed) (plist-get record :base)\n'
+     '                                            (plist-get record :frozen)\n'
+     '                                            (plist-get (plist-get record :refused) :value)))'),
+    (SYNC, 'contact-refused-create-s-save-kept-silent',
+     "    (when (and (eq (plist-get record :machine) 'create) (eq (plist-get record :state) 'refused)\n",
+     "    (when (and nil (eq (plist-get record :machine) 'create) (eq (plist-get record :state) 'refused)\n"),
+    (SYNC, 'contact-held-base-merged-as-readable',
+     '           (base-held (and contact (plist-get base :props-held)))\n',
+     '           (base-held nil)\n'),
+    (SYNC, 'contact-props-held-review-released-by-a-version-not-past-it',
+     '         (natnump (plist-get node :revision))\n'
+     '         (> (plist-get node :revision) (or (plist-get (plist-get review :node) :revision) 0)))))',
+     '         t)))'),
+    (SYNC, 'contact-props-held-review-not-ended-at-a-settle-read',
+     '  (let* ((_released (techo-sync--props-held-release id node))\n',
+     '  (let* ((_released nil)\n'),
+    (SYNC, 'contact-merge-takes-the-server-s-props-it-left',
+     '  (cond ((techo-note--json-equal remote base) (list local))',
+     '  (cond ((techo-note--json-equal remote base) (list remote))'),
+    (SYNC, 'contact-sent-form-at-base-whatever-the-base',
+     '      (and (consp ack) (techo-note--json-equal props (car ack))\n'
+     '           (techo-note--json-equal (cdr ack) base-props))))',
+     '      (and (consp ack) (techo-note--json-equal props (car ack)))))'),
+    (SYNC, 'contact-feed-write-keeps-the-sent-form-whatever-the-server-holds',
+     '  (if (and (consp ack) (techo-note--json-equal props (cdr ack))) (car ack) props))',
+     '  (if (consp ack) (car ack) props))'),
+    (SYNC, 'contact-copy-read-back-props-taken-unjudged',
+     '         (held (and (equal kind "contact") (techo-sync--props-problem json)))\n',
+     '         (held nil)\n'),
+    (SYNC, 'contact-acknowledgment-made-from-props-it-cannot-read',
+     '  (if (and (techo-sync--contact-p sent) (consp node) (not (plist-get node :props-held)))',
+     '  (if (and (techo-sync--contact-p sent) (consp node))'),
+    (SYNC, 'contact-props-held-review-never-decided-again',
+     "    (and (eq (plist-get review :kind) 'props-held) (consp node)\n",
+     "    (and nil (eq (plist-get review :kind) 'props-held) (consp node)\n"),
+    (SYNC, 'contact-file-takes-a-promoted-task',
+     '     ((techo-sync--contact-file-p capture)\n', '     ((ignore capture)\n'),
+    (SYNC, 'contact-file-takes-a-task-made-elsewhere',
+     '(not (techo-sync--contact-file-p name))', 't'),
+    (SYNC, 'contact-in-a-task-file-made',
+     '     ((techo-sync--misplaced-words truename (plist-get node :kind))\n',
+     '     ((ignore truename node)\n'),
+
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

@@ -625,6 +625,8 @@ kind.
   in and links from text.
 - **M3d7, done 2026-12-23:** a Contact heading, pure. The shell is
   guarded until M3d8.
+- **M3d8, done 2026-12-23:** Contact files in the shell: made,
+  changed, merged and recovered as a Task is.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

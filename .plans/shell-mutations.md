@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1545 mutants: 1541 killed, 4 survived.
+1569 mutants: 1565 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1536 met only the tests the previous record names for them, and one of
+1548 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 9 met the whole suite and stopped
+only those that failed. The other 21 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1446 tests.
+Baseline: `shell-ert` 1479 tests.
 
 ## Survivors
 
@@ -1531,7 +1531,7 @@ Baseline: `shell-ert` 1446 tests.
 | `link-held-back-sent-before-its-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again` (its recorded tests, run alone) |
 | `restored-file-asks-every-link-to-go` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-file-asks-to-unlink-nothing` (its recorded tests, run alone) |
 | `link-only-save-holds-the-next-feed-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
-| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-forgotten-node-sends-no-link` and 50 more |
+| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` and 51 more |
 | `forget-leaves-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-forgotten-node-sends-no-link` (its recorded tests, run alone) |
 | `hand-off-drops-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it`, `sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go` (its recorded tests, run alone) |
 | `hand-off-drops-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create` (its recorded tests, run alone) |
@@ -1568,7 +1568,7 @@ Baseline: `shell-ert` 1446 tests.
 | `contact-unknown-member-dropped` | `techo-note.el` | killed | shell-ert: `note-test-contact-block`, `note-test-contact-malformed-block-is-kept`, `note-test-contact-projects-exactly` (its recorded tests, run alone) |
 | `contact-block-rewritten-when-only-member-order-differs` | `techo-note.el` | killed | shell-ert: `note-test-contact-round-trips-byte-for-byte` (its recorded tests, run alone) |
 | `contact-read-back-in-member-order` | `techo-note.el` | killed | shell-ert: `note-test-contact-round-trips-byte-for-byte` (its recorded tests, run alone) |
-| `contact-child-drawer-read-as-the-block` | `techo-note.el` | killed | shell-ert: `note-test-contact-block`, `note-test-contact-reads-as-the-prototype`, `note-test-contact-round-trips-byte-for-byte` and 1 more |
+| `contact-child-drawer-read-as-the-block` | `techo-note.el` | killed | shell-ert: `note-test-contact-block`, `note-test-contact-reads-as-the-prototype`, `note-test-contact-round-trips-byte-for-byte` (its recorded tests, run alone) |
 | `contact-later-drawer-read-as-the-block` | `techo-note.el` | killed | shell-ert: `note-test-contact-block`, `note-test-contact-reads-as-the-prototype`, `note-test-contact-round-trips-byte-for-byte` (its recorded tests, run alone) |
 | `contact-block-dropped-at-a-body-edit` | `techo-note.el` | killed | shell-ert: `note-test-contact-block-kept-through-a-body-edit`, `note-test-contact-enrolled-and-made-with-an-empty-block`, `note-test-contact-written-value-projects-back` (its recorded tests, run alone) |
 | `contact-duplicate-member-taken` | `techo-note.el` | killed | shell-ert: `note-test-contact-malformed-block-is-kept` (its recorded tests, run alone) |
@@ -1576,10 +1576,34 @@ Baseline: `shell-ert` 1446 tests.
 | `contact-problems-not-refused` | `techo-note.el` | killed | shell-ert: `note-test-contact-save-refused-for-its-problems` (its recorded tests, run alone) |
 | `contact-agreed-member-checked-in-member-order` | `techo-note.el` | killed | shell-ert: `note-test-contact-problems` (its recorded tests, run alone) |
 | `contact-enrolled-without-a-block` | `techo-note.el` | killed | shell-ert: `note-test-contact-enrolled-and-made-with-an-empty-block` (its recorded tests, run alone) |
-| `contact-guard-open-at-the-seam-s-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-in-a-task-file-sends-nothing`, `sync-test-a-contact-heading-is-refused-by-the-old-rules`, `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
-| `contact-guard-open-at-the-seam-s-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-by-the-old-rules`, `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
-| `contact-guard-takes-a-title-refused-first-for-the-contact-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-by-the-old-rules` (its recorded tests, run alone) |
-| `contact-guard-open-at-a-new-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
-| `contact-guard-open-for-local-text` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-on-every-path` (its recorded tests, run alone) |
-| `contact-guard-open-for-read-only-spans` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-in-a-task-file-sends-nothing` (its recorded tests, run alone) |
-| `contact-guard-past-a-refused-drawer` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-is-refused-by-the-old-rules` (its recorded tests, run alone) |
+| `contact-props-rebuilt-from-the-members-known` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed` (its recorded tests, run alone) |
+| `contact-props-left-out-though-the-block-changed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-s-props-changed-on-both-sides-are-reviewed`, `sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed` (its recorded tests, run alone) |
+| `contact-props-sent-though-unchanged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-s-merge-is-undone`, `sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed`, `sync-test-the-server-s-rewrite-of-a-contact-s-props-is-acknowledged` (its recorded tests, run alone) |
+| `contact-feed-write-rewrites-the-block-for-the-server-s-form` | `techo-sync.el` | killed | shell-ert: `sync-test-the-server-s-rewrite-of-a-contact-s-props-is-acknowledged` (its recorded tests, run alone) |
+| `contact-server-s-rewrite-taken-as-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-the-server-s-rewrite-of-a-contact-s-props-is-acknowledged` (its recorded tests, run alone) |
+| `contact-props-acknowledgment-never-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-the-server-s-rewrite-of-a-contact-s-props-is-acknowledged` (its recorded tests, run alone) |
+| `contact-check-base-without-props` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-s-check-judges-only-members-changed-here`, `sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed` (its recorded tests, run alone) |
+| `contact-server-value-emacs-cannot-write-back-written` | `techo-sync.el` | killed | shell-ert: `sync-test-server-props-emacs-cannot-write-back-are-held` (its recorded tests, run alone) |
+| `contact-props-missing-from-the-server-taken-as-none` | `techo-sync.el` | killed | shell-ert: `sync-test-server-props-emacs-cannot-write-back-are-held` (its recorded tests, run alone) |
+| `contact-props-null-from-the-server-taken-as-none` | `techo-sync.el` | killed | shell-ert: `sync-test-server-props-emacs-cannot-write-back-are-held` (its recorded tests, run alone) |
+| `contact-props-not-an-object-from-the-server-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-server-props-emacs-cannot-write-back-are-held` (its recorded tests, run alone) |
+| `contact-head-the-file-cannot-hold-merged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-head-whose-props-are-held-is-not-merged` (its recorded tests, run alone) |
+| `contact-block-change-sends-nothing` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-s-props-changed-on-both-sides-are-reviewed`, `sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed` (its recorded tests, run alone) |
+| `contact-block-change-not-pending` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-s-props-changed-on-both-sides-are-reviewed`, `sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed` (its recorded tests, run alone) |
+| `contact-block-taken-out-clears-the-server-s-props` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed` (its recorded tests, run alone) |
+| `contact-block-taken-out-reads-no-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-taken-out-of-a-file-kept-over-another-type-sends-no-props` |
+| `contact-block-taken-out-reads-no-frozen-create` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-taken-out-while-a-create-is-out-goes-once-it-is-refused`, `sync-test-a-block-taken-out-while-her-create-is-out-sends-no-props` |
+| `contact-refused-request-s-props-read-back` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-taken-out-while-a-create-is-out-goes-once-it-is-refused`, `sync-test-a-refused-create-s-props-are-not-read-for-a-block-taken-out` |
+| `contact-refused-create-s-save-kept-silent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-taken-out-while-a-create-is-out-goes-once-it-is-refused` |
+| `contact-held-base-merged-as-readable` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-from-a-base-whose-props-are-held` |
+| `contact-props-held-review-released-by-a-version-not-past-it` | `techo-sync.el` | killed | shell-ert: `sync-test-a-props-held-review-stays-for-a-version-not-past-its-head` |
+| `contact-props-held-review-not-ended-at-a-settle-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-props-held-review-ends-at-a-feed-s-settle-read` |
+| `contact-merge-takes-the-server-s-props-it-left` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-merge-keeps-the-person-s-props` |
+| `contact-sent-form-at-base-whatever-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-the-acknowledgment-holds-only-while-the-base-holds-its-form` |
+| `contact-feed-write-keeps-the-sent-form-whatever-the-server-holds` | `techo-sync.el` | killed | shell-ert: `sync-test-the-acknowledgment-holds-only-while-the-base-holds-its-form` |
+| `contact-copy-read-back-props-taken-unjudged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-read-back-holds-props-it-cannot-read`, `sync-test-a-merge-from-a-base-whose-props-are-held`, `sync-test-a-props-held-review-ends-at-a-feed-s-settle-read` |
+| `contact-acknowledgment-made-from-props-it-cannot-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-read-back-holds-props-it-cannot-read`, `sync-test-a-create-s-answer-without-readable-props-holds-its-base`, `sync-test-a-merge-from-a-base-whose-props-are-held` and 1 more |
+| `contact-props-held-review-never-decided-again` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-from-a-base-whose-props-are-held`, `sync-test-a-props-held-review-ends-at-a-feed-s-settle-read`, `sync-test-a-props-held-review-is-decided-again-by-a-version-it-can-hold` and 1 more |
+| `contact-file-takes-a-promoted-task` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-refusals-say-why` (its recorded tests, run alone) |
+| `contact-file-takes-a-task-made-elsewhere` | `techo-sync.el` | killed | shell-ert: `sync-test-the-words-of-a-contact` (its recorded tests, run alone) |
+| `contact-in-a-task-file-made` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-heading-in-a-task-file-sends-nothing`, `sync-test-contacts-enrolment-makes-a-contact-file` (its recorded tests, run alone) |

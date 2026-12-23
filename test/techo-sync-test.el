@@ -19175,8 +19175,9 @@ change of the server's held for a file not as last agreed."
   (techo-sync-test-session
     (let ((asked nil))
       (techo-sync-test-enrolling "w.org" "#+title: Winter\n" "project")
-      (should (equal asked '(("Enrol w.org as (note, project, journal or tasks): "
-                              ("note" "project" "journal" "tasks") nil t nil nil "note")))))
+      (should (equal asked '(("Enrol w.org as (note, project, journal, tasks or contacts): "
+                              ("note" "project" "journal" "tasks" "contacts") nil t nil nil
+                              "note")))))
     (techo-sync-test-created)
     (techo-sync-test-save (techo-sync-test-folder-text "project" "Shopping" "* apples\n"))
     (should (equal (plist-get (techo-sync-test-record) :stopped)
@@ -28616,7 +28617,8 @@ server for it."
 
 (ert-deftest techo-sync-test-promotion-refusals-say-why ()
   "Each refusal of the command, before anything is written or stored.
-No capture file set; the capture file enrolled as a Note; a promotion
+No capture file set; the capture file enrolled as a Note, or a Contact
+file (slice M3d8); a promotion
 open out of the Note, or into the capture file; a write of Techo's open
 on the Note or on a Task of the capture file; a buffer of either file
 with unsaved edits, read-only, one of two, or read as other than UTF-8;
@@ -28624,7 +28626,8 @@ the capture file with a second hard link, which the worker's write
 would leave with the old text; the Note with a request out, or changed
 since Techo last took it; and the cut's own: point in no heading, a
 heading with no keyword, one done."
-  (dolist (case '(no-capture capture-a-note open-here open-there write-open capture-write
+  (dolist (case '(no-capture capture-a-note capture-contacts open-here open-there write-open
+                  capture-write
                   unsaved read-only two-buffers latin-1 hard-linked request-out changed
                   no-heading no-keyword done))
     (techo-sync-test-promoting
@@ -28635,6 +28638,10 @@ heading with no keyword, one done."
           ('capture-a-note
            (techo-store-set-field techo-sync--store :task-files nil)
            (setq words (techo-sync--not-promoted-words 'capture-a-note "t.org")))
+          ;; A Contact file holds no Task (slice M3d8).
+          ('capture-contacts
+           (techo-store-set-field techo-sync--store :contact-files (list (file-truename "t.org")))
+           (setq words (techo-sync--not-promoted-words 'capture-contacts "t.org")))
           ('open-here
            (techo-store-put-record techo-sync--store techo-sync-test-id
                                    (plist-put (techo-sync-test-record) :promotion
@@ -28705,7 +28712,7 @@ The cut's reasons (`techo-note-promote-cut'), each `unrepresentable'
 detail, and the command's own; and what of a TODO no longer syncs as a
 Task, named part by part."
   (let* ((reasons '(no-capture in-task-file not-enrolled not-synced same-file capture-a-note
-                    capture-a-trash capture-dir unreadable open-here open-there write-open
+                    capture-contacts capture-a-trash capture-dir unreadable open-here open-there write-open
                     id-synced id-promoted changed not-a-task-file not-a-subtree already-managed
                     nested-managed
                     no-keyword not-todo not-a-note outside-slice id-taken link-taken id-not-v7))
@@ -34255,7 +34262,7 @@ holds it, so no save is pending for it."
     (should (memq :edges techo-sync--hand-off-keys))
     (should-not (techo-sync-pending-p record))))
 
-;;;; A Contact heading stays outside the shell (slice M3d7's guard)
+;;;; Contact files in the shell (slice M3d8)
 
 (defun techo-sync-test-contact (&optional drawer body block)
   "Return the subtree of Maya, a Contact heading of ID `techo-sync-test-task-b'.
@@ -34275,29 +34282,92 @@ default; BODY what follows the block."
   ":LOGBOOK:\n- Note taken on [2026-12-01 Tue] \\\\\n  met\n:END:\nProse.\n"
   "A logged note, then prose: local text at a heading's log position.")
 
-(ert-deftest techo-sync-test-a-contact-heading-is-refused-on-every-path ()
-  "A Contact heading is refused wherever the core refused it before slice M3d7.
-The core reads one since M3d7; the shell sends none till M3d8.  The
-seam's read and write are `outside-slice', the detail \"contact\"; a new
-ID at forget is `unrepresentable'; it has no local text of its own,
-though it holds a logged note.  Milk, beside it, is read and written."
+(defconst techo-sync-test-maya-props '((emails (e1 (address . "maya@example.com"))))
+  "Maya's props, as her default block holds them.")
+
+(defconst techo-sync-test-maya-phoned
+  '((emails (e1 (address . "maya@example.com"))) (phones (p1 (number . "+1 555 0100"))))
+  "Maya's props with a phone added.")
+
+(defun techo-sync-test-people (&optional maya)
+  "Return c.org's text, a Contact file's: a title line, then MAYA, her subtree."
+  (concat "#+title: People\n" (or maya (techo-sync-test-contact))))
+
+(defun techo-sync-test-contact-file (&optional file)
+  "Make FILE, c.org by default, a Contact file in the store, as its enrolment does."
+  (let ((file (or file "c.org")))
+    (techo-sync-test-task-file file)
+    (techo-store-set-field techo-sync--store :contact-files
+                           (cons (file-truename file) (techo-sync-field :contact-files)))))
+
+(defun techo-sync-test-maya-node (revision props &optional fields)
+  "Return Maya at REVISION, her PROPS an alist, as the server sends her.
+FIELDS, an alist, change her more."
+  (techo-sync-test-node techo-sync-test-task-b revision
+                        (append `((kind . "contact") (title . "Maya Chen") (body . "")
+                                  (props . ,(or props (make-hash-table))))
+                                fields)))
+
+(defun techo-sync-test-maya-made (&optional block stored body)
+  "Save c.org, a Contact file holding Maya of BLOCK and BODY; answer her create.
+The server stores her props as STORED, an alist, the create's own by
+default.  Return the create."
+  (techo-sync-test-contact-file)
+  (techo-sync-test-save (techo-sync-test-people (techo-sync-test-contact nil body block)) "c.org")
+  (let ((create (techo-sync-test-request)))
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 201 (techo-sync-test-maya-node
+                                  1 (or stored (alist-get 'props (techo-sync-test-body create)))
+                                  `((body . ,(or body ""))))))
+    create))
+
+(defun techo-sync-test-maya ()
+  "Return Maya's record."
+  (techo-sync-record techo-sync-test-task-b))
+
+(defun techo-sync-test-maya-item (seq revision props &optional title)
+  "Return feed item SEQ of Maya at REVISION, her PROPS, her TITLE Maya Chen."
+  (techo-sync-test-item seq techo-sync-test-task-b revision nil
+                        `((kind . "contact") (title . ,(or title "Maya Chen"))
+                          (props . ,(or props (make-hash-table))))))
+
+(defun techo-sync-test-maya-read (revision props &optional fields)
+  "Return the answer to a read of Maya at REVISION, her PROPS; FIELDS more."
+  (techo-sync-test-answer 200 (techo-sync-test-maya-node revision props fields)))
+
+(defun techo-sync-test-maya-polled (revision props &optional fields)
+  "Poll a page of a change of Maya to REVISION, PROPS, FIELDS; answer her read."
+  (techo-sync-test-polled (techo-sync-test-maya-item 1 revision props
+                                                    (alist-get 'title fields)))
+  (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of techo-sync-test-task-b))))
+  (techo-sync-test-reply (techo-sync-test-maya-read revision props fields)))
+
+(defun techo-sync-test-sent-props (request)
+  "Return REQUEST's props as sent: an alist, or `absent' when it sends none."
+  (let ((body (techo-sync-test-body request)))
+    (if (assq 'props body) (alist-get 'props body) 'absent)))
+
+(ert-deftest techo-sync-test-a-contact-heading-goes-through-the-seam ()
+  "A Contact heading is read, written and given a new ID through the seam.
+Its props are its block's; its local text, a logged note, is its own;
+a title written in keeps its block's bytes; a new ID at forget goes
+into its ID line.  Milk, beside it, is read and written as before.
+Slice M3d7's guard spec refused each of these; the guard is gone."
   (let* ((text (techo-sync-test-with-contact
                 (techo-sync-test-contact nil techo-sync-test-contact-logbook)))
          (maya (list :id techo-sync-test-task-b :shape 'heading))
          (milk (list :id techo-sync-test-task-a :shape 'heading))
-         (node (seq-find (lambda (node) (equal (plist-get node :id) techo-sync-test-task-b))
-                         (techo-note-file-nodes text)))
-         (read (techo-note-heading-project text (plist-get node :start) (plist-get node :end)))
-         (value (plist-get read :value)))
-    (should (equal (plist-get value :kind) "contact"))
-    (should (techo-note-heading-local-text-p text (plist-get node :start) (plist-get node :end)))
-    (should (equal (techo-sync--node-project maya text) '(:refused outside-slice :detail "contact")))
-    (should (equal (techo-sync--node-inject maya text (plist-put (copy-sequence value) :title "Maya L."))
-                   '(:refused outside-slice :detail "contact")))
-    (should (equal (techo-sync--node-new-id maya text techo-sync-test-id)
-                   '(:refused unrepresentable :detail :changed)))
-    (should-not (techo-sync--node-local-text-p maya text))
-    (should (plist-get (techo-sync--node-project milk text) :value))
+         (value (plist-get (techo-sync--node-project maya text) :value))
+         (renamed (plist-get (techo-sync--node-inject maya text
+                                                      (plist-put (copy-sequence value) :title
+                                                                 "Maya L."))
+                             :text)))
+    (should (equal (list (plist-get value :kind) (plist-get value :props) (plist-get value :body))
+                   (list "contact" techo-sync-test-maya-props "Prose.\n")))
+    (should (equal renamed (string-replace "* Maya Chen\n" "* Maya L.\n" text)))
+    (should (string-search (concat ":ID: " techo-sync-test-id "\n")
+                           (plist-get (techo-sync--node-new-id maya text techo-sync-test-id) :text)))
+    (should (techo-sync--node-local-text-p maya text))
     (should (string-search "* TODO Oat milk\n"
                            (plist-get (techo-sync--node-inject
                                        milk text (plist-put (copy-sequence
@@ -34306,13 +34376,13 @@ though it holds a logged note.  Milk, beside it, is read and written."
                                                             :title "Oat milk"))
                                       :text)))))
 
-(ert-deftest techo-sync-test-a-contact-heading-is-refused-by-the-old-rules ()
-  "A Contact heading is refused by the rule that refused it before slice M3d7.
-One whose heading, planning line or drawer the core refuses is refused
-so, a planning line `planning-not-task'; past them, `outside-slice'
-for any other rule the core now finds, tags that are no list or a
-block that is no JSON; a write of a title its line cannot hold is
-`unrepresentable', refused before the heading was read."
+(ert-deftest techo-sync-test-a-contact-heading-is-refused-by-its-own-rules ()
+  "A Contact heading the core refuses is refused so through the seam, both ways.
+A planning line `planning-not-task', tags that are no list
+`property-invalid', a parent that is no link `parent-invalid', a
+block that is no object `contact-invalid', a title line in its body
+`body-has-title'; a title its line cannot hold is `unrepresentable'.
+Slice M3d7's guard spec held them all `outside-slice'."
   (let ((maya (list :id techo-sync-test-task-b :shape 'heading))
         (value (list :id techo-sync-test-task-b :kind "contact" :title "Maya" :body ""
                      :content-type "text/org" :tags [] :props nil)))
@@ -34320,9 +34390,9 @@ block that is no JSON; a write of a title its line cannot hold is
                                               (techo-sync-test-contact))
                               'planning-not-task)
                         (cons (techo-sync-test-contact ":TECHO_TAGS+: [1]\n") 'property-invalid)
-                        (cons (techo-sync-test-contact ":TECHO_PARENT: winter\n") 'outside-slice)
-                        (cons (techo-sync-test-contact nil nil "[1]") 'outside-slice)
-                        (cons (techo-sync-test-contact nil "#+title: In a heading\n") 'outside-slice)))
+                        (cons (techo-sync-test-contact ":TECHO_PARENT: winter\n") 'parent-invalid)
+                        (cons (techo-sync-test-contact nil nil "[1]") 'contact-invalid)
+                        (cons (techo-sync-test-contact nil "#+title: In a heading\n") 'body-has-title)))
       (let ((text (techo-sync-test-with-contact (car case))))
         (should (equal (list (cdr case) (plist-get (techo-sync--node-project maya text) :refused))
                        (list (cdr case) (cdr case))))
@@ -34333,11 +34403,11 @@ block that is no JSON; a write of a title its line cannot hold is
                    '(:refused unrepresentable :detail :title)))))
 
 (ert-deftest techo-sync-test-a-contact-heading-is-not-enrolled-or-taken ()
-  "A Contact heading is never enrolled, and nothing arriving makes one.
-Enrolment refuses it as a heading managed already, and makes a plain
-heading a Task, never a Contact; a promotion into a capture file
-whose last heading is a Contact goes; a node of kind contact is no
-Task that may arrive."
+  "In a Task file a heading is enrolled as a Task, never a Contact; none arrives.
+Enrolment refuses a Contact heading as a heading managed already, and
+makes a plain heading a Task; a promotion into a capture file whose
+last heading is a Contact goes; a node of kind contact is no Task that
+may arrive (Contacts made elsewhere are slice M3d8b's)."
   (let ((text (techo-sync-test-with-contact)))
     (should (equal (techo-sync--heading-enrol-text text (string-search "* Maya" text))
                    '(:refused outside-slice :detail managed)))
@@ -34369,12 +34439,13 @@ Task that may arrive."
     (list (or (plist-get cut :refused) 'ok) (or (plist-get arrival :refused) 'ok))))
 
 (ert-deftest techo-sync-test-a-big-or-deep-contact-signals-nowhere ()
-  "A Task file holding a Contact of a long or a deep block works as before M3d7.
-Its block a string of 200,000 characters, or nested 600 deep: the
-seam's read and write refuse the Contact `outside-slice'; its
-neighbour Task keeps its read-only block, and the Contact has none; a
-promotion and an arrival into the file go.  Nothing signals (M3d7's
-review: the core signalled on both, and the shell with it)."
+  "A Task file holding a Contact of a long or a deep block signals nowhere.
+Its block a string of 200,000 characters: the seam reads it; nested
+600 deep: `contact-invalid', `:unreadable'.  A Task's value is never
+written into it (`identity-mismatch').  Both blocks that are not Org,
+the Contact's and its neighbour Task's, are read-only; a promotion and
+an arrival into the file go.  (M3d7's review: the core signalled on
+both; slice M3d8 lifts the shell's guard.)"
   (dolist (json (list (concat "{\"x-photo\":\"" (make-string 200000 ?A) "\"}")
                       (concat "{\"x-deep\":" (make-string 600 ?\[) (make-string 600 ?\]) "}")))
     (let* ((bread (techo-sync-test-task techo-sync-test-task-a "Bread"
@@ -34385,12 +34456,20 @@ review: the core signalled on both, and the shell with it)."
                          (techo-sync-test-contact ":TECHO_CONTENT_TYPE: text/markdown\n"
                                                   "#+begin_src markdown\nRipe\n#+end_src\n" json)))
            (maya (list :id techo-sync-test-task-b :shape 'heading))
-           (spans (techo-sync--contact-spans-out text (techo-note-read-only-spans text t))))
-      (should (equal (techo-sync--node-project maya text) '(:refused outside-slice :detail "contact")))
-      (should (equal (techo-sync--node-inject maya text (append techo-sync-test-arrived nil))
-                     '(:refused outside-slice :detail "contact")))
+           (read (techo-sync--node-project maya text))
+           (spans (techo-note-read-only-spans text t)))
+      (if (string-search "x-deep" json)
+          (should (equal read '(:refused contact-invalid :detail :unreadable)))
+        (should (equal (length (alist-get 'x-photo (plist-get (plist-get read :value) :props)))
+                       200000)))
+      (should (equal (plist-get (techo-sync--node-inject maya text (append techo-sync-test-arrived nil))
+                                :refused)
+                     (if (string-search "x-deep" json) 'contact-invalid 'identity-mismatch)))
+      ;; A Contact refused has none, as any node refused (`techo-note-read-only-spans').
       (should (equal (mapcar (lambda (span) (substring text (car span) (cdr span))) spans)
-                     '("#+begin_src markdown\nSour\n#+end_src\n")))
+                     (cons "#+begin_src markdown\nSour\n#+end_src\n"
+                           (and (string-search "x-photo" json)
+                                '("#+begin_src markdown\nRipe\n#+end_src\n")))))
       (should (equal (techo-sync-test-promoted-into text) '(ok ok))))))
 
 (ert-deftest techo-sync-test-a-contact-last-in-a-capture-file-takes-a-task ()
@@ -34412,38 +34491,1020 @@ the Task after it or not (M3d7's review).  A Task so ended is refused
 
 (ert-deftest techo-sync-test-a-contact-heading-in-a-task-file-sends-nothing ()
   "A Task file's save takes its Tasks, and of a Contact heading in it nothing.
-Milk's create goes, alone; Maya has no record, its heading is read as
-the core read it before slice M3d7, refused `outside-slice'; the file
-is as the person wrote it.  A Contact's block that is not Org, kept
-read-only in a Task's, is not."
+Milk's create goes, alone; Maya has no record, and the person is told
+a Task file holds Tasks only (decision D7(a)); the file is as the
+person wrote it.  The same in a Contact file for a Task heading.
+Slice M3d7's guard spec said `outside-slice' here."
   (techo-sync-test-session
     (techo-sync-test-task-file)
-    (let ((text (techo-sync-test-with-contact
-                 (techo-sync-test-contact ":TECHO_CONTENT_TYPE: text/markdown\n"
-                                          "#+begin_src markdown\nRipe\n#+end_src\n"))))
+    (let ((text (techo-sync-test-with-contact)))
       (techo-sync-test-save text "t.org")
       (should (equal (mapcar (lambda (request) (plist-get request :url)) techo-sync-test-sent)
                      (list (techo-sync-test-node-url-of techo-sync-test-task-a))))
       (should-not (techo-sync-record techo-sync-test-task-b))
       (should (equal (techo-sync-test-bytes "t.org") text))
-      (should (> (techo-sync-test-told "contact") 0))
-      (let ((marked (concat "#+TODO: TODO | DONE\n"
-                            (techo-sync-test-task techo-sync-test-task-a "Milk"
-                                                  :body "#+begin_src markdown\nSour\n#+end_src\n")
-                            (techo-sync-test-contact ":TECHO_CONTENT_TYPE: text/markdown\n"
-                                                     "#+begin_src markdown\nRipe\n#+end_src\n"))))
-        (techo-sync-test-write-file "t.org" (string-replace ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+begin"
-                                                            ":TECHO_CONTENT_TYPE: text/markdown\n:END:\n#+begin"
-                                                            marked))
-        (let ((buffer (find-file-noselect "t.org")))
+      (should (= 1 (techo-sync-test-told "a heading of it is a Contact"))))
+    (techo-sync-test-contact-file)
+    (let ((text (concat "#+title: People\n" (techo-sync-test-task techo-sync-test-id "Call Ada"))))
+      (techo-sync-test-save text "c.org")
+      (should-not (techo-sync-record techo-sync-test-id))
+      (should (equal (techo-sync-test-bytes "c.org") text))
+      (should (= 1 (techo-sync-test-told "a heading of it is a task"))))))
+
+(ert-deftest techo-sync-test-contacts-enrolment-makes-a-contact-file ()
+  "Enrolment with a prefix, \"contacts\": a Contact file, with no drawer (D7(a)).
+In `:task-files' and `:contact-files', with no question asked, though
+no done keyword shows won't-do.  A heading enrolled at point is a
+Contact: TECHO_KIND contact and a block `{}' after its drawer, its
+prose kept; its save sends one create of kind contact, props `{}'.  A
+heading with a planning line is refused, saying why; a Task heading
+managed already is refused, saying where it goes."
+  (techo-sync-test-session
+    (let ((asked nil) (questions 0) (after-save-hook nil))
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (cl-incf questions) t)))
+        (techo-sync-test-enrolling "c.org" (concat "#+title: People\n* Maya Chen\nMet at the fair.\n"
+                                                   "* Ada\nSCHEDULED: <2026-12-01 Tue>\n"
+                                                   (techo-sync-test-task techo-sync-test-id "Eve"))
+            "contacts"
+          (should (equal (list questions (techo-sync--contact-file-p "c.org")
+                               (techo-sync--task-file-p "c.org") (buffer-modified-p))
+                         '(0 t t nil)))
+          (goto-char (point-min))
+          (search-forward "Maya")
+          (techo-sync-enrol nil (point))
+          (should (string-match-p (concat "\\* Maya Chen\n:PROPERTIES:\n:ID: [0-9a-f-]\\{36\\}\n"
+                                          ":TECHO_KIND: contact\n:TECHO_TAGS: \\[]\n"
+                                          ":TECHO_CONTENT_TYPE: text/org\n:END:\n:TECHO_CONTACT:\n"
+                                          "{}\n:END:\nMet at the fair.\n")
+                                  (buffer-string)))
+          (goto-char (point-min))
+          (search-forward "Ada")
+          (should (string-search "a Contact has no planning line"
+                                 (cadr (should-error (techo-sync-enrol nil (point))
+                                                     :type 'user-error))))
+          (goto-char (point-min))
+          (search-forward "Eve")
+          (should (string-search "a Contact file holds Contacts only"
+                                 (cadr (should-error (techo-sync-enrol nil (point))
+                                                     :type 'user-error))))
+          (save-buffer)
+          (should (equal (length techo-sync-test-wire) 1))
+          (let ((create (techo-sync-test-body (techo-sync-test-request))))
+            (should (equal (list (alist-get 'kind create) (alist-get 'title create)
+                                 (assq 'props create) (alist-get 'body create))
+                           '("contact" "Maya Chen" (props) "Met at the fair.\n")))))))))
+
+(ert-deftest techo-sync-test-a-contact-s-create-sends-its-block-whole ()
+  "A Contact's create sends its kind, its title and its block's value as props.
+Every member as the block holds it, nested ones the client never reads
+among them; then she rests on revision 1, her heading agreed and
+nothing pending.  A Contact whose block is taken out sends `{}'."
+  (techo-sync-test-session
+    (let* ((json (concat "{\"name\":{\"components\":[{\"kind\":\"given\",\"value\":\"Maya\"}]},"
+                         "\"emails\":{\"e1\":{\"address\":\"maya@example.com\",\"label\":\"home\","
+                         "\"contexts\":{\"private\":true}}}}"))
+           (create (techo-sync-test-maya-made json)))
+      (should (equal (list (alist-get 'kind (techo-sync-test-body create))
+                           (techo-sync-test-sent-props create))
+                     (list "contact" (json-parse-string json :object-type 'alist))))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,pending)
+                   (techo-sync-test-task-agreed techo-sync-test-task-b "c.org")))
+        (should (equal (list revision hash agreed pending) (list 1 subtree subtree nil)))))
+    (should-not techo-sync-test-wire))
+  (techo-sync-test-session
+    (techo-sync-test-contact-file)
+    (techo-sync-test-save (techo-sync-test-people
+                           (replace-regexp-in-string ":TECHO_CONTACT:\n.*\n:END:\n" ""
+                                                     (techo-sync-test-contact)))
+                          "c.org")
+    (should (eq (techo-sync-test-sent-props (techo-sync-test-request)) nil))))
+
+(ert-deftest techo-sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed ()
+  "A replace sends a Contact's props only when her block changed, then whole.
+The other device adds a member this client does not know, written into
+her block.  A title changed here: the replace leaves props out, and the
+server keeps its own.  A phone added to the block: the replace sends
+every member the block holds, the one this client does not know among
+them, never rebuilt from those it knows; the save's check judged only
+the phone, the member changed here.  The block taken out: no props."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((later (append techo-sync-test-maya-props '((x-later (a . 1))))))
+      (techo-sync-test-maya-polled 2 later)
+      (should (string-search ":TECHO_CONTACT:\n{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}},\
+\"x-later\":{\"a\":1}}\n:END:\n" (techo-sync-test-bytes "c.org")))
+      (techo-sync-test-save (string-replace "* Maya Chen\n" "* Maya L. Chen\n"
+                                            (techo-sync-test-bytes "c.org"))
+                            "c.org")
+      (should (equal (techo-sync-test-sent-props (techo-sync-test-request)) 'absent))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                          3 later '((title . "Maya L. Chen")))))
+      (techo-sync-test-save (string-replace "\"x-later\":{\"a\":1}"
+                                            "\"x-later\":{\"a\":1},\"phones\":{\"p1\":{\"number\":\"+1 555 0100\"}}"
+                                            (techo-sync-test-bytes "c.org"))
+                            "c.org")
+      (should (equal (techo-sync-test-sent-props (techo-sync-test-request))
+                     (append later '((phones (p1 (number . "+1 555 0100")))))))
+      ;; Her block taken out, her title changed: the server keeps her props.
+      (let ((phoned (append later '((phones (p1 (number . "+1 555 0100")))))))
+        (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                            4 phoned '((title . "Maya L. Chen")))))
+        (techo-sync-test-save (replace-regexp-in-string
+                               ":TECHO_CONTACT:\n.*\n:END:\n" ""
+                               (string-replace "* Maya L. Chen\n" "* Maya Lee\n"
+                                               (techo-sync-test-bytes "c.org")))
+                              "c.org")
+        (should (equal (list (alist-get 'title (techo-sync-test-body (techo-sync-test-request)))
+                             (techo-sync-test-sent-props (techo-sync-test-request)))
+                       '("Maya Lee" absent)))))))
+
+(ert-deftest techo-sync-test-the-server-s-rewrite-of-a-contact-s-props-is-acknowledged ()
+  "The server's own form of what a Contact's block sent is no edit, either side.
+Her block sends an explicit default, `\"kind\":\"individual\"', which the
+server stores without (as this build does).  The props acknowledgment
+pairs the two: nothing is pending; a title changed here sends no
+props; the other device's title change is written in, her block's
+bytes kept; a phone the other device adds is taken by the 412's merge,
+an edit here not seen in her block, and no review opens."
+  (techo-sync-test-session
+    (let* ((block (concat "{\"kind\":\"individual\","
+                          "\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}"))
+           (sent (json-parse-string block :object-type 'alist))
+           (line (concat ":TECHO_CONTACT:\n" block "\n:END:\n")))
+      (techo-sync-test-maya-made block techo-sync-test-maya-props)
+      (should (equal (plist-get (techo-sync-test-maya) :props-ack)
+                     (cons sent techo-sync-test-maya-props)))
+      (should-not (techo-sync-pending-p (techo-sync-test-maya)))
+      ;; A title here: no props.
+      (techo-sync-test-save (string-replace "* Maya Chen\n" "* Maya L.\n" (techo-sync-test-bytes "c.org"))
+                            "c.org")
+      (should (equal (techo-sync-test-sent-props (techo-sync-test-request)) 'absent))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                          2 techo-sync-test-maya-props
+                                                          '((title . "Maya L.")))))
+      ;; Their title: written in, the block's bytes kept.
+      (techo-sync-test-maya-polled 3 techo-sync-test-maya-props '((title . "Maya Lin")))
+      (should (equal (techo-sync-test-bytes "c.org")
+                     (techo-sync-test-people (string-replace "* Maya Chen\n" "* Maya Lin\n"
+                                                             (techo-sync-test-contact nil nil block)))))
+      (should (string-search line (techo-sync-test-bytes "c.org")))
+      (should-not (or techo-sync-test-wire (techo-sync-pending-p (techo-sync-test-maya))))
+      ;; Their phone, and an edit here: merged, no review.
+      (techo-sync-test-save (concat (techo-sync-test-bytes "c.org") "Met at the fair.\n") "c.org")
+      (should (equal (techo-sync-test-sent-props (techo-sync-test-request)) 'absent))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-read 4 techo-sync-test-maya-phoned
+                                                        '((title . "Maya Lin"))))
+      (should-not (techo-sync-review-of (techo-sync-test-maya)))
+      (should (string-search "\"phones\":{\"p1\":{\"number\":\"+1 555 0100\"}}"
+                             (techo-sync-test-bytes "c.org")))
+      (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                           (techo-sync-test-sent-props (techo-sync-test-request)))
+                     (list "\"4\"" "Met at the fair.\n" 'absent))))))
+
+(ert-deftest techo-sync-test-a-phone-added-there-is-written-into-the-contact-s-block ()
+  "The other device's phone goes into Maya's block, rewritten once, on one line.
+Her logged note before the block and her prose after it stay byte for
+byte, never sent; she rests on the revision read, agreed, nothing
+pending, and nothing is sent, at the write or at a save of the file."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made nil nil "Prose.\n")
+    (let ((with-log (techo-sync-test-people
+                     (concat "* Maya Chen\n:PROPERTIES:\n:ID: " techo-sync-test-task-b
+                             "\n:TECHO_KIND: contact\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n"
+                             ":END:\n:LOGBOOK:\n- Note taken on [2026-12-01 Tue] \\\\\n  met\n:END:\n"
+                             ":TECHO_CONTACT:\n{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}\n"
+                             ":END:\nProse.\n"))))
+      (techo-sync-test-save with-log "c.org")
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-maya-polled 2 techo-sync-test-maya-phoned '((body . "Prose.\n")))
+      (should (equal (techo-sync-test-bytes "c.org")
+                     (string-replace "{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}"
+                                     (concat "{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}},"
+                                             "\"phones\":{\"p1\":{\"number\":\"+1 555 0100\"}}}")
+                                     with-log)))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,pending)
+                   (techo-sync-test-task-agreed techo-sync-test-task-b "c.org")))
+        (should (equal (list revision hash agreed pending techo-sync-test-wire)
+                       (list 2 subtree subtree nil nil))))
+      (techo-sync-saved "c.org")
+      (should-not techo-sync-test-wire))))
+
+(ert-deftest techo-sync-test-a-contact-s-props-changed-on-both-sides-are-reviewed ()
+  "Both devices changed Maya's props: a review `contact', nothing written.
+Her props are one value (D7).  Keeping the file sends her block whole
+on the head's revision; taking the server's, with a prefix, writes
+its props into her block alone, and sends nothing."
+  (dolist (theirs '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-maya-made)
+      (let* ((mine (string-replace "maya@example.com" "maya@home.example"
+                                   (techo-sync-test-people)))
+             (head '((emails (e1 (address . "maya@work.example"))))))
+        (techo-sync-test-save mine "c.org")
+        (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+        (techo-sync-test-reply (techo-sync-test-maya-read 2 head))
+        (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire
+                             (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind))
+                       (list mine nil 'contact)))
+        (should (techo-sync-test-logged "both changed the Contact's details"))
+        (with-current-buffer (find-file-noselect "c.org")
           (unwind-protect
-              (progn
-                (techo-sync--protect buffer)
-                (should (equal (list (techo-sync-test-read-only-at buffer "Sour")
-                                     (techo-sync-test-read-only-at buffer "Ripe"))
-                               (list techo-note-read-only-words nil))))
-            (with-current-buffer buffer (set-buffer-modified-p nil))
-            (kill-buffer buffer)))))))
+              (progn (search-forward "Maya")
+                     (techo-sync-resolve "c.org" theirs (point)))
+            (kill-buffer)))
+        (if theirs
+            (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire)
+                           (list (string-replace "maya@example.com" "maya@work.example"
+                                                 (techo-sync-test-people))
+                                 nil)))
+          (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                               (techo-sync-test-sent-props (techo-sync-test-request)))
+                         (list "\"2\"" '((emails (e1 (address . "maya@home.example"))))))))))))
+
+(ert-deftest techo-sync-test-a-contact-s-merge-is-undone ()
+  "A merge into Maya's heading, the server's props and her prose here, is undone.
+The 412's head added a phone; the person's prose merged with it, and
+sent.  The undo puts back her block and her prose as they were before
+the merge, and leaves her in review."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((mine (techo-sync-test-people (techo-sync-test-contact nil "Met at the fair.\n"))))
+      (techo-sync-test-save mine "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-read 2 techo-sync-test-maya-phoned))
+      (should (string-search "\"phones\"" (techo-sync-test-bytes "c.org")))
+      (should (equal (techo-sync-test-sent-props (techo-sync-test-request)) 'absent))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                          3 techo-sync-test-maya-phoned
+                                                          '((body . "Met at the fair.\n")))))
+      (with-current-buffer (find-file-noselect "c.org")
+        (unwind-protect
+            (progn (search-forward "Maya")
+                   (techo-sync-undo-merge "c.org" (point)))
+          (kill-buffer)))
+      (should (equal (techo-sync-test-bytes "c.org") mine))
+      (should (eq (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind) 'undone))
+      (should-not techo-sync-test-wire))))
+
+(ert-deftest techo-sync-test-a-contact-s-cut-write-is-recovered-by-its-subtree ()
+  "A feed write into Maya cut before its acknowledgement is decided by her subtree.
+Her heading holds the write: recovery acknowledges it, the base and
+the agreement the revision written, nothing sent; her block not
+written again."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (cl-letf (((symbol-function 'techo-sync--acknowledge) #'ignore))
+      (techo-sync-test-maya-polled 2 techo-sync-test-maya-phoned))
+    (should (plist-get (techo-sync-test-maya) :intent))
+    (let ((bytes (techo-sync-test-bytes "c.org")))
+      (techo-sync--recover-intents)
+      (should (equal (techo-sync-test-bytes "c.org") bytes))
+      (pcase-let ((`(,revision ,hash ,agreed ,subtree ,pending)
+                   (techo-sync-test-task-agreed techo-sync-test-task-b "c.org")))
+        (should (equal (list revision hash agreed pending (plist-get (techo-sync-test-maya) :intent)
+                             techo-sync-test-wire)
+                       (list 2 subtree subtree nil nil nil)))))))
+
+(ert-deftest techo-sync-test-a-contact-deleted-here-is-missing-and-nothing-goes ()
+  "A Contact heading killed from its file is missing: listed, nothing sent.
+Its record stays; `techo-missing' lists it as deleted; the person is
+told once.  Its file deleted, a restore of it is refused, a Contact
+being a heading the person puts back."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save "#+title: People\n" "c.org")
+    (should-not techo-sync-test-wire)
+    (should (= 1 (techo-sync-test-told "c\\.org: Maya Chen is no longer in c\\.org")))
+    (should (equal (mapcar (lambda (entry) (list (nth 0 entry) (nth 3 entry)))
+                           (techo-sync--missing-now))
+                   (list (list techo-sync-test-task-b 'deleted))))
+    ;; Restored by the person, as a Task is (decision C5).
+    (setq techo-sync-log nil)
+    (delete-file "c.org")
+    (should-not (techo-sync--restore (expand-file-name "c.org")))
+    (should (techo-sync-test-logged "a Contact is not restored by this build"))
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-contact-is-forgotten-and-its-file-with-it ()
+  "Forget at Maya's heading: her record and her TECHO_KIND line go, her ID stays.
+Then forget with point in no heading: c.org is no longer a Contact
+file, nor a Task file, nor enrolled.  Nothing is sent."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (with-current-buffer (find-file-noselect "c.org")
+      (unwind-protect
+          (progn (search-forward "Maya")
+                 (techo-sync-forget "c.org" nil (point))
+                 (save-buffer)
+                 (goto-char (point-min))
+                 (techo-sync-forget "c.org" nil (point)))
+        (kill-buffer)))
+    (should-not (techo-sync-test-maya))
+    (should (string-search (concat ":ID: " techo-sync-test-task-b "\n:TECHO_TAGS:")
+                           (techo-sync-test-bytes "c.org")))
+    (should (equal (list (techo-sync-field :contact-files) (techo-sync-field :task-files)
+                         (techo-sync-field :enrolled) techo-sync-test-wire)
+                   '(nil nil nil nil)))))
+
+(ert-deftest techo-sync-test-a-contact-s-related-makes-a-link ()
+  "A Contact's TECHO_RELATED makes a link, as a Task's does (slice M3d4).
+Once Maya is made, her drawer naming a node in TECHO_RELATED, saved,
+sends the link's PUT and no replace."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (techo-sync-test-save (string-replace ":TECHO_TAGS: []\n"
+                                          (concat ":TECHO_TAGS: []\n:TECHO_RELATED: [\""
+                                                  techo-sync-test-id "\"]\n")
+                                          (techo-sync-test-bytes "c.org"))
+                          "c.org")
+    (should (equal (mapcar (lambda (e) (list (plist-get (car e) :method) (plist-get (car e) :url)))
+                           techo-sync-test-wire)
+                   (list (list "PUT" (concat (techo-sync-test-node-url-of techo-sync-test-task-b)
+                                             "/links/related/" techo-sync-test-id)))))))
+
+(ert-deftest techo-sync-test-a-contact-s-check-judges-only-members-changed-here ()
+  "A Contact's save is checked on the members changed from its agreement alone.
+A member the server holds that today's guide does not list, written
+into her block by the feed, is not refused at the next save; a member
+added here that it does not list is, `contact-invalid', held with
+words, and nothing of her is sent."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (techo-sync-test-maya-polled 2 (append techo-sync-test-maya-props '((x-later (a . 1)))))
+    (techo-sync-test-save (string-replace "* Maya Chen\n" "* Maya L.\n" (techo-sync-test-bytes "c.org"))
+                          "c.org")
+    (should (equal (length techo-sync-test-wire) 1))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                        3 (append techo-sync-test-maya-props
+                                                                  '((x-later (a . 1))))
+                                                        '((title . "Maya L.")))))
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (string-replace "\"x-later\"" "\"x-mine\":{\"b\":2},\"x-later\""
+                                          (techo-sync-test-bytes "c.org"))
+                          "c.org")
+    (should-not techo-sync-test-wire)
+    (should (eq (plist-get (techo-sync-precheck-hold (techo-sync-test-maya)) :rule) 'contact-invalid))
+    (should (= 1 (techo-sync-test-told "x-mine is not a member Techo takes")))))
+
+(ert-deftest techo-sync-test-a-contact-read-as-no-contact-sends-nothing ()
+  "Maya with a planning line, or a block that is no object, is not sent, told why.
+A `CLOSED:' line, as `org-log-done' adds one, is `planning-not-task';
+a block of `[1]' is `contact-invalid'.  Her file is as the person
+wrote it, and nothing goes."
+  (dolist (case '(("* Maya Chen\n" "* Maya Chen\nCLOSED: [2026-12-01 Tue 10:00]\n"
+                   "a Contact has no planning line")
+                  ("{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}" "[1]"
+                   "block is not one JSON object")))
+    (techo-sync-test-session
+      (techo-sync-test-maya-made)
+      (setq techo-sync-log nil)
+      (let ((text (string-replace (nth 0 case) (nth 1 case) (techo-sync-test-bytes "c.org"))))
+        (techo-sync-test-save text "c.org")
+        (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire
+                             (techo-sync-test-told (regexp-quote (nth 2 case))))
+                       (list text nil 1)))))))
+
+(defun techo-sync-test-maya-held-by (answer)
+  "Make Maya; poll a change of her read as ANSWER; return her file's bytes before."
+  (techo-sync-test-maya-made)
+  (let ((bytes (techo-sync-test-bytes "c.org")))
+    (techo-sync-test-polled (techo-sync-test-maya-item 1 2 techo-sync-test-maya-props))
+    (techo-sync-test-reply answer)
+    bytes))
+
+(defun techo-sync-test-maya-raw (props)
+  "Return a read of Maya at revision 2 whose props member is PROPS, raw JSON text.
+PROPS nil leaves the member out."
+  (list :status 200 :headers nil
+        :body (concat "{\"id\":\"" techo-sync-test-task-b "\",\"kind\":\"contact\","
+                      "\"state\":\"active\",\"parent\":null,\"title\":\"Maya Lin\",\"body\":\"\","
+                      "\"content_type\":\"text/org\","
+                      (if props (concat "\"props\":" props ",") "")
+                      "\"tags\":[],\"revision\":2,\"created\":1,\"updated\":2}")))
+
+(ert-deftest techo-sync-test-server-props-emacs-cannot-write-back-are-held ()
+  "The server's Contact props Emacs cannot write back exactly are never written.
+A member named twice, a number not whole, nesting past what Emacs
+writes, and an answer whose props are missing, null or no object: her
+file stays byte for byte, nothing is sent, and she waits behind the
+revision with words naming why; her title is not taken either.  An
+edit of hers then meets that version, the review `props-held'
+\(`techo-sync-test-a-props-held-review-is-decided-again-by-a-version-it-can-hold')."
+  (dolist (case `(("{\"emails\":{\"e1\":{\"address\":\"a@b.example\"}},\"emails\":{}}" .
+                   :duplicate-member)
+                  ("{\"x-later\":1.5}" . :number-form)
+                  (,(concat "{\"x-deep\":" (make-string 70 ?\[) "1" (make-string 70 ?\]) "}") .
+                   :unreadable)
+                  (nil . :missing)
+                  ("null" . :null)
+                  ("[]" . :not-an-object)))
+    (techo-sync-test-session
+      (let ((bytes (techo-sync-test-maya-held-by (techo-sync-test-maya-raw (car case)))))
+        (should (equal (list (car case) (techo-sync-test-bytes "c.org") techo-sync-test-wire)
+                       (list (car case) bytes nil)))
+        (should (equal (list (car case) (techo-sync-test-behind :why techo-sync-test-task-b))
+                       (list (car case)
+                             (concat "the server's version cannot be written into c.org: Maya \
+Chen: " (techo-sync--props-held-words (cdr case)) "; the file is as it was, and a later version \
+that holds none is written"))))
+        (should (eql (techo-sync-test-behind :revision techo-sync-test-task-b) 2))))))
+
+(ert-deftest techo-sync-test-a-412-s-head-whose-props-are-held-is-not-merged ()
+  "A 412's head whose Contact props Emacs cannot write back is never merged in.
+The review `props-held', with words; the file as the person saved it;
+taking the server's version writes nothing, and says the way on."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((mine (techo-sync-test-people (techo-sync-test-contact nil "Met at the fair.\n"))))
+      (techo-sync-test-save mine "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-raw "{\"x-later\":1.5}"))
+      (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire
+                           (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind))
+                     (list mine nil 'props-held)))
+      (should (techo-sync-test-logged "hold a number that is not whole"))
+      (setq techo-sync-log nil)
+      (with-current-buffer (find-file-noselect "c.org")
+        (unwind-protect
+            (progn (search-forward "Maya")
+                   (techo-sync-resolve "c.org" t (point)))
+          (kill-buffer)))
+      (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire) (list mine nil)))
+      (should (techo-sync-test-logged (regexp-quote (techo-sync--props-held-way-on)))))))
+
+(ert-deftest techo-sync-test-the-words-of-a-contact ()
+  "The words of a Contact's block refused, its planning line, file and props held.
+Each detail of `contact-invalid' at the projection, each problem of the
+save's check, a heading of the other kind, each reason the server's
+props are held, and a Contact file named the capture file, which
+takes no Task made elsewhere."
+  (should (equal (mapcar (lambda (detail) (techo-sync-contact-refusal-words 'contact-invalid detail))
+                         '(nil :duplicate-member :number-form :unreadable))
+                 '("its TECHO_CONTACT block is not one JSON object, so nothing of it is sent and \
+the block is kept as it is (contact-invalid)"
+                   "its TECHO_CONTACT block names a member twice, which Emacs would write once, so \
+nothing of it is sent and the block is kept as it is (contact-invalid)"
+                   "its TECHO_CONTACT block holds a number Emacs would write in another form (1e2, \
+1.50, -0, or more digits than it keeps), so nothing of it is sent and the block is kept as it is \
+\(contact-invalid)"
+                   "its TECHO_CONTACT block cannot be read and written back as it is, nested too \
+deep or not text JSON holds, so nothing of it is sent and the block is kept as it is \
+\(contact-invalid)")))
+  (should (equal (techo-sync-contact-refusal-words 'planning-not-task nil)
+                 "a Contact has no planning line, and its heading has one (a SCHEDULED, DEADLINE \
+or CLOSED line; Org adds CLOSED when a keyword is set done): take the line out, then save \
+\(planning-not-task)"))
+  (should (equal (techo-sync--contact-problems-words
+                  '((x-mine unknown-member) (emails empty) (emails control) (phones entry-id)
+                    (phones missing) (links pref)))
+                 "its TECHO_CONTACT block holds what Techo refuses: x-mine is not a member Techo \
+takes; emails holds an empty value, which Techo refuses: leave it out instead; emails holds a \
+control character or a line or paragraph separator; an entry ID of phones is not 1 to 255 \
+letters, digits, - and _; an entry of phones lacks its number; a pref in links is not a whole \
+number from 1 to 100 (contact-invalid)"))
+  ;; The review `props-held' names only the way on that works: a later
+  ;; version changed elsewhere, or forget; never a resolve.
+  (let ((words (techo-sync--props-held-review-words
+                (list :id techo-sync-test-task-b :shape 'heading :file "/c.org"
+                      :save '(:title "Maya Chen")
+                      :head '(:revision 2 :props-held :number-form)))))
+    (should (string-search "revision 2" words))
+    (should (string-search (techo-sync--props-held-words :number-form) words))
+    (should (string-search "changed on another device" words))
+    (should (string-search "goes on by itself" words))
+    (should (string-search "M-x techo-sync-forget" words))
+    (should-not (string-search "techo-sync-resolve" words)))
+  ;; A review `contact' merged from a base whose props could not be read
+  ;; says which side changed them cannot be told.
+  (let ((record (list :id techo-sync-test-task-b :shape 'heading :file "/c.org"
+                      :save '(:title "Maya Chen" :kind "contact")
+                      :base '(:revision 1 :state "active" :kind "contact" :props-held :null)
+                      :head '(:revision 3 :state "active" :kind "contact"))))
+    (should (string-search "cannot tell which side changed them"
+                           (techo-sync--conflict-words
+                            record '(:fact merge-conflict :reason contact :base-held t))))
+    (should-not (string-search "cannot tell"
+                               (techo-sync--conflict-words
+                                record '(:fact merge-conflict :reason contact)))))
+  (should (equal (techo-sync--hold-tail '(:rule contact-invalid))
+                 "nothing of it is sent, its title and tags neither, till a save of its block \
+holds none of that"))
+  (should (equal (mapcar #'techo-sync--props-held-words
+                         '(:missing :null :not-an-object :duplicate-member :number-form :unreadable))
+                 (mapcar (lambda (why)
+                           (format "its Contact details on the server %s, so they are not written \
+into its TECHO_CONTACT block, nor sent back (props-inexact)" why))
+                         '("came with no props" "came as null" "are not a JSON object"
+                           "name a member twice, which Emacs would write once"
+                           "hold a number that is not whole, which Emacs may write in another form"
+                           "cannot be written back as they are, nested too deep or not text Emacs \
+writes"))))
+  (techo-sync-test-session
+    (techo-sync-test-contact-file)
+    (should (equal (techo-sync--misplaced-words (file-truename "c.org") "task")
+                   "c.org is a Contact file, and a heading of it is a task: a Contact file holds \
+Contacts only, so it was not sent; move the heading to a Task file, or make its TECHO_KIND contact"))
+    (should (equal (techo-sync--misplaced-words (file-truename "t.org") "contact")
+                   "t.org is a Task file, and a heading of it is a Contact: a Task file holds Tasks \
+only, so it was not sent; move the heading to a Contact file (C-u M-x techo-sync-enrol, kind \
+contacts)"))
+    (should-not (techo-sync--misplaced-words (file-truename "c.org") "contact"))
+    ;; Named the capture file, a Contact file takes no Task made elsewhere.
+    (let ((techo-capture-file "c.org"))
+      (should (equal (plist-get (techo-sync--arrival-capture) :hold)
+                     "c.org, techo-capture-file, is a Contact file, not a Task file: set \
+techo-capture-file to a Task file, or C-u M-x techo-sync-enrol in the file it names and choose \
+tasks")))))
+
+;;;; Contact files in the shell: the first review's fixes (slice M3d8)
+
+(defun techo-sync-test-maya-resolved (theirs)
+  "Resolve Maya's review at her heading in c.org, taking the server's when THEIRS."
+  (with-current-buffer (find-file-noselect "c.org")
+    (unwind-protect
+        (progn (search-forward "Maya") (techo-sync-resolve "c.org" theirs (point)))
+      (kill-buffer))))
+
+(ert-deftest techo-sync-test-a-props-held-review-is-decided-again-by-a-version-it-can-hold ()
+  "A review `props-held' ends when a later version holds details the file can hold.
+Her body edited here met a 412 whose head held props Emacs cannot write
+back: the review `props-held', its words naming no way out that fails.
+Keeping the file and taking the server's are each refused, nothing
+sent or written.  The other device then changes her props to ones
+Emacs can hold, revision 3: the poll's item ends the review, her edit
+goes again on its base, meets a 412, and the head it reads is merged
+as any is: its phone and title into her heading, her body sent on
+revision 3, no props in it."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((mine (techo-sync-test-people (techo-sync-test-contact nil "Met at the fair.\n"))))
+      (techo-sync-test-save mine "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-raw "{\"x-later\":1.5}"))
+      (let ((review (plist-get (techo-sync-test-maya) :review)))
+        (should (eq (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind) 'props-held))
+        (should (string-search (techo-sync--props-held-way-on) (plist-get review :words)))
+        (should-not (string-search "techo-sync-resolve" (plist-get review :words))))
+      (dolist (theirs '(nil t))
+        (setq techo-sync-log nil)
+        (techo-sync-test-maya-resolved theirs)
+        (should (equal (list theirs (techo-sync-test-bytes "c.org") techo-sync-test-wire
+                             (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind))
+                       (list theirs mine nil 'props-held)))
+        (should (= 1 (techo-sync-test-told (regexp-quote (techo-sync--props-held-way-on))))))
+      (techo-sync-test-polled (techo-sync-test-maya-item 1 3 techo-sync-test-maya-phoned "Maya Lin"))
+      (should-not (techo-sync-review-of (techo-sync-test-maya)))
+      (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request))))
+                     '("\"1\"" "Met at the fair.\n")))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-read 3 techo-sync-test-maya-phoned
+                                                        '((title . "Maya Lin"))))
+      (should-not (techo-sync-review-of (techo-sync-test-maya)))
+      (should (equal (techo-sync-test-bytes "c.org")
+                     (techo-sync-test-people
+                      (string-replace "* Maya Chen\n" "* Maya Lin\n"
+                                      (techo-sync-test-contact
+                                       nil "Met at the fair.\n"
+                                       (concat "{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}},"
+                                               "\"phones\":{\"p1\":{\"number\":\"+1 555 0100\"}}}"))))))
+      (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                           (techo-sync-test-sent-props (techo-sync-test-request)))
+                     '("\"3\"" "Met at the fair.\n" absent))))))
+
+(ert-deftest techo-sync-test-a-props-held-review-stays-for-a-version-still-held ()
+  "A later version whose Contact details still cannot be held leaves the review.
+Nothing is sent, nothing written; the review `props-held' stands."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((mine (techo-sync-test-people (techo-sync-test-contact nil "Met at the fair.\n"))))
+      (techo-sync-test-save mine "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-raw "{\"x-later\":1.5}"))
+      (techo-sync-test-polled (techo-sync-test-maya-item 1 3 '((x-later . 2.5)) "Maya Lin"))
+      (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire
+                           (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind))
+                     (list mine nil 'props-held))))))
+
+(ert-deftest techo-sync-test-a-held-contact-forgotten-and-enrolled-again-is-held ()
+  "Forgotten and enrolled again, a Contact whose server props are held is held.
+Its create meets the server's node under its ID, a 412: the review
+`identity', once, naming a Contact, nothing more sent, nothing of the
+server's written into her heading; no create goes again by itself,
+and nothing signals."
+  (techo-sync-test-session
+    (techo-sync-test-maya-held-by (techo-sync-test-maya-raw "{\"x-later\":1.5}"))
+    (with-current-buffer (find-file-noselect "c.org")
+      (unwind-protect
+          (progn (search-forward "Maya")
+                 (techo-sync-forget "c.org" nil (point))
+                 (save-buffer)
+                 (techo-sync-saved "c.org")
+                 (should-not (techo-sync-test-maya))
+                 (goto-char (point-min))
+                 (search-forward "Maya")
+                 (techo-sync-enrol nil (point))
+                 (save-buffer))
+        (kill-buffer)))
+    (let ((bytes (techo-sync-test-bytes "c.org")))
+      (techo-sync-saved "c.org")
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "If-None-Match") "*"))
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-saved "c.org")
+      (techo-sync-poll)
+      (when techo-sync-test-wire (techo-sync-test-reply (techo-sync-test-empty-page 2)))
+      (should (equal (list (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind)
+                           techo-sync-test-wire (techo-sync-test-bytes "c.org"))
+                     (list 'identity nil bytes)))
+      (should (= 1 (techo-sync-test-told "by a node this Contact's creates did not make"))))))
+
+(ert-deftest techo-sync-test-a-412-merge-keeps-the-person-s-props ()
+  "Her email changed here, the title there: the 412's merge keeps her email.
+The head left her props as they were: the merge takes her block, and
+sends it whole on the head, the title taken.  (The first review's
+probe.)"
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((mine (string-replace "maya@example.com" "maya@home.example" (techo-sync-test-people))))
+      (techo-sync-test-save mine "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-read 2 techo-sync-test-maya-props
+                                                        '((title . "Maya Lin"))))
+      (should-not (techo-sync-review-of (techo-sync-test-maya)))
+      (should (equal (techo-sync-test-bytes "c.org") (string-replace "* Maya Chen" "* Maya Lin" mine)))
+      (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (techo-sync-test-sent-props (techo-sync-test-request)))
+                     '("\"2\"" ((emails (e1 (address . "maya@home.example"))))))))))
+
+(ert-deftest techo-sync-test-the-acknowledgment-holds-only-while-the-base-holds-its-form ()
+  "The server's props change is written, an acknowledgment set; then SENT is sent.
+Made with an explicit default this build stores without, she holds an
+acknowledgment.  The other device adds a phone: the poll writes it into
+her block, the server's props, not her old form.  The person then
+writes that old form back: the server holds the phone, so it is an
+edit, and goes whole.  (The first review's probe.)"
+  (techo-sync-test-session
+    (let ((block "{\"kind\":\"individual\",\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}"))
+      (techo-sync-test-maya-made block techo-sync-test-maya-props)
+      (should (plist-get (techo-sync-test-maya) :props-ack))
+      (techo-sync-test-maya-polled 2 techo-sync-test-maya-phoned)
+      (should (string-search (concat ":TECHO_CONTACT:\n{\"emails\":{\"e1\":{\"address\":"
+                                     "\"maya@example.com\"}},\"phones\":{\"p1\":{\"number\":"
+                                     "\"+1 555 0100\"}}}\n:END:\n")
+                             (techo-sync-test-bytes "c.org")))
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-save (replace-regexp-in-string
+                             ":TECHO_CONTACT:\n.*\n:END:\n"
+                             (concat ":TECHO_CONTACT:\n" block "\n:END:\n")
+                             (techo-sync-test-bytes "c.org") t t)
+                            "c.org")
+      (should (equal (techo-sync-test-sent-props (techo-sync-test-request))
+                     (json-parse-string block :object-type 'alist))))))
+
+(defun techo-sync-test-maya-copy (revision &optional props)
+  "Return the answer to a read of Maya's copy at REVISION; PROPS raw JSON or none.
+In the real server's shape: no ID, kind, state or parent."
+  (techo-sync-test-marked
+   techo-sync-test-m0
+   (list :status 200 :headers nil
+         :body (concat "{\"revision\":" (number-to-string revision) ",\"title\":\"Maya Chen\","
+                       "\"body\":\"\",\"content_type\":\"text/org\","
+                       (if props (concat "\"props\":" props ",") "")
+                       "\"tags\":[],\"created\":1}"))))
+
+(ert-deftest techo-sync-test-a-copy-read-back-holds-props-it-cannot-read ()
+  "A copy of Maya read back whose props are missing, null or no object is held.
+Her create refused, given up, and her next create's 412: the lookup
+finds the first landed, and its copy, revision 1, is read back.  A copy
+shows no kind, so its props are judged by hers: held, `:props-held',
+and no acknowledgment is made from them; her file is untouched."
+  (dolist (props '(nil "null" "[]"))
+    (techo-sync-test-session
+      (techo-sync-test-contact-file)
+      (techo-sync-test-save (techo-sync-test-people) "c.org")
+      (let ((first (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))))
+        (techo-sync-test-save (techo-sync-test-people (techo-sync-test-contact nil "Met.\n"))
+                              "c.org")
+        (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+        (let ((rid (techo-sync-test-rid first)) (bytes (techo-sync-test-bytes "c.org")))
+          (techo-sync-test-looked-up
+           rid (techo-sync-test-answer 200 `((seq . 9) (op . "create") (id . ,techo-sync-test-task-b)
+                                             (revision . 1) (created . 1) (request . ,rid)
+                                             (node . ,(techo-sync-test-maya-node
+                                                       1 techo-sync-test-maya-props)))))
+          (techo-sync-test-reply (techo-sync-test-maya-copy 1 props))
+          (let ((base (plist-get (techo-sync-test-maya) :base)))
+            (should (equal (list props (plist-get base :revision) (plist-get base :props-held)
+                                 (plist-get base :props) (plist-get (techo-sync-test-maya) :props-ack)
+                                 (techo-sync-test-bytes "c.org"))
+                           (list props 1 (pcase props ('nil :missing) ("null" :null)
+                                           (_ :not-an-object))
+                                 nil nil bytes)))))))))
+
+(ert-deftest techo-sync-test-a-block-taken-out-of-a-file-kept-over-another-type-sends-no-props ()
+  "An upload with no block and no agreement sends no props; the server keeps its.
+Her body edited here, the other device made it Markdown: the review
+`content-type'.  She takes her block out and keeps her file, which
+agrees with no version: the replace sends her body, as Org, and no
+props, never `{}', which would clear the server's; nor does her next
+save, made while that replace is out, nothing agreed yet."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (techo-sync-test-save (techo-sync-test-people (techo-sync-test-contact nil "Met.\n")) "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-reply (techo-sync-test-maya-read 2 techo-sync-test-maya-props
+                                                      '((content_type . "text/markdown")
+                                                        (body . "Ripe\n"))))
+    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind) 'content-type))
+    (techo-sync-test-save (replace-regexp-in-string ":TECHO_CONTACT:\n.*\n:END:\n" ""
+                                                    (techo-sync-test-bytes "c.org"))
+                          "c.org")
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-maya-resolved nil)
+    (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                         (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                         (techo-sync-test-sent-props (techo-sync-test-request)))
+                   '("\"2\"" "Met.\n" absent)))
+    ;; Saved again while that is out, with no agreement: still no props.
+    (techo-sync-test-save (string-replace "Met.\n" "Met twice.\n" (techo-sync-test-bytes "c.org"))
+                          "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                        3 techo-sync-test-maya-props
+                                                        '((body . "Met.\n")))))
+    (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                         (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                         (techo-sync-test-sent-props (techo-sync-test-request)))
+                   '("\"3\"" "Met twice.\n" absent)))))
+
+(ert-deftest techo-sync-test-a-block-taken-out-while-her-create-is-out-sends-no-props ()
+  "Her block taken out while her create is out: the replace after sends no props.
+The create sent her block; she takes it out and renames her: once the
+create is answered, the rename goes with no props, the server keeping
+those the create made, never `{}'."
+  (techo-sync-test-session
+    (techo-sync-test-contact-file)
+    (techo-sync-test-save (techo-sync-test-people) "c.org")
+    (techo-sync-test-save (replace-regexp-in-string
+                           ":TECHO_CONTACT:\n.*\n:END:\n" ""
+                           (string-replace "* Maya Chen\n" "* Maya Lin\n" (techo-sync-test-people)))
+                          "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-maya-node
+                                                        1 techo-sync-test-maya-props)))
+    (should (equal (list (alist-get 'title (techo-sync-test-body (techo-sync-test-request)))
+                         (techo-sync-test-sent-props (techo-sync-test-request)))
+                   '("Maya Lin" absent)))))
+
+(ert-deftest techo-sync-test-every-held-props-holds-a-412-head-and-a-feed-item ()
+  "Each of the six held cases holds a 412's head and a feed item's node alike.
+Through the 412: the review `props-held', her file as she saved it,
+nothing sent.  Through an item whose body has not changed, so no read
+is made: behind with the words naming why, her file untouched."
+  (dolist (case `(("{\"emails\":{\"e1\":{\"address\":\"a@b.example\"}},\"emails\":{}}"
+                   . :duplicate-member)
+                  ("{\"x-later\":1.5}" . :number-form)
+                  (,(concat "{\"x-deep\":" (make-string 70 ?\[) "1" (make-string 70 ?\]) "}")
+                   . :unreadable)
+                  (nil . :missing) ("null" . :null) ("[]" . :not-an-object)))
+    (techo-sync-test-session
+      (techo-sync-test-maya-made)
+      (let ((mine (techo-sync-test-people (techo-sync-test-contact nil "Met at the fair.\n"))))
+        (techo-sync-test-save mine "c.org")
+        (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+        (techo-sync-test-reply (techo-sync-test-maya-raw (car case)))
+        (should (equal (list (cdr case) (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind)
+                             (plist-get (plist-get (techo-sync-test-maya) :head) :props-held)
+                             (techo-sync-test-bytes "c.org") techo-sync-test-wire)
+                       (list (cdr case) 'props-held (cdr case) mine nil)))))
+    (techo-sync-test-session
+      (techo-sync-test-maya-made)
+      (let ((bytes (techo-sync-test-bytes "c.org")))
+        (techo-sync-poll)
+        (techo-sync-test-reply
+         (list :status 200 :headers nil
+               :body (concat "{\"items\":[{\"seq\":1,\"op\":\"update\",\"id\":\"" techo-sync-test-task-b
+                             "\",\"revision\":2,\"node\":{\"id\":\"" techo-sync-test-task-b
+                             "\",\"kind\":\"contact\",\"state\":\"active\",\"parent\":null,"
+                             "\"title\":\"Maya Lin\",\"content_type\":\"text/org\","
+                             (if (car case) (concat "\"props\":" (car case) ",") "")
+                             "\"tags\":[],\"revision\":2,\"snapshot\":1}}],\"cursor\":\"c1\","
+                             "\"latest\":{\"seq\":1}}")))
+        (should (equal (list (cdr case) (techo-sync-test-bytes "c.org") techo-sync-test-wire
+                             (techo-sync-test-behind :revision techo-sync-test-task-b))
+                       (list (cdr case) bytes nil 2)))
+        (should (string-search (techo-sync--props-held-words (cdr case))
+                               (techo-sync-test-behind :why techo-sync-test-task-b)))))))
+
+(ert-deftest techo-sync-test-a-create-s-answer-without-readable-props-holds-its-base ()
+  "Her create answered 201 with props missing, null or no object: the base is held.
+`:props-held' on the base, no acknowledgment made from it, her file as
+she saved it, nothing more sent."
+  (dolist (props '(nil "null" "[]"))
+    (techo-sync-test-session
+      (techo-sync-test-contact-file)
+      (techo-sync-test-save (techo-sync-test-people) "c.org")
+      (let ((bytes (techo-sync-test-bytes "c.org")) (rid (techo-sync-test-rid (techo-sync-test-request))))
+        (techo-sync-test-reply
+         (list :status 201 :headers (list (cons "techo-request-id" rid))
+               :body (concat "{\"id\":\"" techo-sync-test-task-b "\",\"kind\":\"contact\","
+                             "\"state\":\"active\",\"parent\":null,\"title\":\"Maya Chen\",\"body\":\"\","
+                             "\"content_type\":\"text/org\","
+                             (if props (concat "\"props\":" props ",") "")
+                             "\"tags\":[],\"revision\":1,\"created\":1,\"updated\":1}")))
+        (let ((record (techo-sync-test-maya)))
+          (should (equal (list props (plist-get record :machine)
+                               (and (plist-get (plist-get record :base) :props-held) t)
+                               (plist-get record :props-ack) (techo-sync-test-bytes "c.org")
+                               techo-sync-test-wire)
+                         (list props 'upload t nil bytes nil))))))))
+
+(ert-deftest techo-sync-test-a-replace-s-answer-without-readable-props-keeps-the-acknowledgment ()
+  "Her rename answered 200 with props missing, null or no object: the base is held.
+The acknowledgment her create made is kept, not rebuilt from props it
+cannot read; her file as she saved it; nothing more sent."
+  (dolist (props '(nil "null" "[]"))
+    (techo-sync-test-session
+      (let ((block "{\"kind\":\"individual\",\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}"))
+        (techo-sync-test-maya-made block techo-sync-test-maya-props)
+        (let ((ack (plist-get (techo-sync-test-maya) :props-ack))
+              (renamed (string-replace "* Maya Chen\n" "* Maya Lin\n" (techo-sync-test-bytes "c.org"))))
+          (should ack)
+          (techo-sync-test-save renamed "c.org")
+          (let ((rid (techo-sync-test-rid (techo-sync-test-request))))
+            (techo-sync-test-reply
+             (list :status 200 :headers (list (cons "techo-request-id" rid))
+                   :body (concat "{\"id\":\"" techo-sync-test-task-b "\",\"kind\":\"contact\","
+                                 "\"state\":\"active\",\"parent\":null,\"title\":\"Maya Lin\","
+                                 "\"body\":\"\",\"content_type\":\"text/org\","
+                                 (if props (concat "\"props\":" props ",") "")
+                                 "\"tags\":[],\"revision\":2,\"created\":1,\"updated\":2}"))))
+          (let ((record (techo-sync-test-maya)))
+            (should (equal (list props (plist-get (plist-get record :base) :revision)
+                                 (and (plist-get (plist-get record :base) :props-held) t)
+                                 (equal (plist-get record :props-ack) ack)
+                                 (techo-sync-test-bytes "c.org") techo-sync-test-wire)
+                           (list props 2 t t renamed nil)))))))))
+
+;;;; Contact files in the shell: the second review's fixes (slice M3d8)
+
+(defun techo-sync-test-maya-block-out (text)
+  "Return TEXT with Maya's TECHO_CONTACT block taken out."
+  (replace-regexp-in-string ":TECHO_CONTACT:\n.*\n:END:\n" "" text))
+
+(ert-deftest techo-sync-test-a-refused-create-s-props-are-not-read-for-a-block-taken-out ()
+  "Her create refused 413 `props_too_large': her block taken out sends `{}'.
+The server never held the refused request's props, so a heading with
+no block does not read them: taken out alone, or with a rename, the
+save differs from the refused request, and the next create sends no
+props but `{}'.  (The second review's probes ZZ2-I and ZZ2-J.)"
+  (dolist (renamed '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-contact-file)
+      (techo-sync-test-save (techo-sync-test-people) "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 413 '((code . "props_too_large"))))
+      (should (eq (plist-get (techo-sync-test-maya) :state) 'refused))
+      (techo-sync-test-save (techo-sync-test-maya-block-out
+                             (if renamed
+                                 (string-replace "* Maya Chen\n" "* Maya Lin\n" (techo-sync-test-people))
+                               (techo-sync-test-people)))
+                            "c.org")
+      (let ((create (techo-sync-test-body (techo-sync-test-request))))
+        (should (equal (list renamed (alist-get 'title create) (assq 'props create))
+                       (list renamed (if renamed "Maya Lin" "Maya Chen") '(props))))))))
+
+(ert-deftest techo-sync-test-a-block-taken-out-while-a-create-is-out-goes-once-it-is-refused ()
+  "Her block out while her create is out reads its props; refused, it reads none.
+While that create may make them, the heading with no block reads its
+props.  Refused 413, it made nothing: her bytes, read again, hold no
+props, a save that differs from the refused request, so it goes, a
+create of `{}', and she is told.  Never left silent behind the refusal."
+  (techo-sync-test-session
+    (techo-sync-test-contact-file)
+    (techo-sync-test-save (techo-sync-test-people) "c.org")
+    (techo-sync-test-save (techo-sync-test-maya-block-out (techo-sync-test-people)) "c.org")
+    (should (equal (plist-get (plist-get (techo-sync-test-maya) :save) :props)
+                   techo-sync-test-maya-props))
+    (setq techo-sync-log nil)
+    (techo-sync-test-reply (techo-sync-test-echoed 413 '((code . "props_too_large"))))
+    (should (equal (list (techo-sync-test-header (techo-sync-test-request) "If-None-Match")
+                         (assq 'props (techo-sync-test-body (techo-sync-test-request))))
+                   '("*" (props))))
+    (should (= 1 (techo-sync-test-told "block was taken out while that create was out")))))
+
+(defun techo-sync-test-maya-from-a-held-copy ()
+  "Make Maya's create land unseen, its copy, revision 1, read with props null.
+Her first create refused, given up; her next, its body Met., meets a
+412; the lookup finds the first landed, its copy is read back, and the
+head, held too, opens the review `props-held' on the base so read,
+handed to the upload with no request out (the second review's probe
+ZZ2-H)."
+  (techo-sync-test-contact-file)
+  (techo-sync-test-save (techo-sync-test-people) "c.org")
+  (let ((first (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))))
+    (techo-sync-test-save (techo-sync-test-people (techo-sync-test-contact nil "Met.\n")) "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (let ((rid (techo-sync-test-rid first)))
+      (techo-sync-test-looked-up
+       rid (techo-sync-test-answer 200 `((seq . 9) (op . "create") (id . ,techo-sync-test-task-b)
+                                         (revision . 1) (created . 1) (request . ,rid)
+                                         (node . ,(techo-sync-test-maya-node
+                                                   1 techo-sync-test-maya-props)))))
+      (techo-sync-test-reply (techo-sync-test-maya-copy 1 "null"))))
+  (techo-sync-test-reply (techo-sync-test-maya-raw "{\"x\":1.5}"))
+  (should (equal (list (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind)
+                       (plist-get (techo-sync-test-maya) :attempt)
+                       (plist-get (plist-get (techo-sync-test-maya) :base) :props-held))
+                 '(props-held nil :null))))
+
+(ert-deftest techo-sync-test-a-merge-from-a-base-whose-props-are-held ()
+  "A merge from a base whose props could not be read keeps only the head's props.
+Her copy read back, revision 1, came with props null; its head was
+held too, then a later version released the review, and her edit met
+a 412 (the second review's probe ZZ2-H).  Its head holding her block's
+props: merged, no review.  Holding others, a phone or `{}': the review
+`contact', in words that say Techo cannot tell which side changed them;
+nothing written."
+  (dolist (head `(,techo-sync-test-maya-props ,techo-sync-test-maya-phoned nil))
+    (techo-sync-test-session
+      (techo-sync-test-maya-from-a-held-copy)
+      (techo-sync-test-polled (techo-sync-test-maya-item 1 3 head "Maya Lin"))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (let ((bytes (techo-sync-test-bytes "c.org")))
+        (techo-sync-test-reply (techo-sync-test-maya-read 3 head '((title . "Maya Lin"))))
+        (if (equal head techo-sync-test-maya-props)
+            (should (equal (list (techo-sync-review-of (techo-sync-test-maya))
+                                 (techo-sync-test-header (techo-sync-test-request) "If-Match"))
+                           '(nil "\"3\"")))
+          (should (equal (list (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind)
+                               (techo-sync-test-bytes "c.org") techo-sync-test-wire)
+                         (list 'contact bytes nil)))
+          (should (techo-sync-test-logged "cannot tell which side changed them")))))))
+
+(ert-deftest techo-sync-test-a-props-held-review-ends-at-a-feed-s-settle-read ()
+  "A start again's settle read ends a review `props-held', its version readable.
+Her review came from a create found landed, so no request of hers is
+out, and a start again settles her: its 410 starts the feed at
+`latest', so no item before that comes again, and the settle read of
+her node, revision 3 with details Emacs can hold, ends the review
+\(`techo-sync--write-target').  Her edit then goes on its base."
+  (techo-sync-test-session
+    (techo-sync-test-maya-from-a-held-copy)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m0
+                                                   (techo-sync-test-latest-answer "c5" 5)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url-of techo-sync-test-task-b))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m0
+                            (techo-sync-test-maya-read 3 techo-sync-test-maya-phoned
+                                                       '((title . "Maya Lin")))))
+    (should-not (techo-sync-review-of (techo-sync-test-maya)))
+    (let ((put (seq-find (lambda (e) (equal (plist-get (car e) :method) "PUT")) techo-sync-test-wire)))
+      (should (equal (techo-sync-test-header (car put) "If-Match") "\"1\"")))))
+
+(ert-deftest techo-sync-test-a-props-held-review-stays-for-a-version-not-past-its-head ()
+  "A readable version at or below the held head's revision never ends the review.
+An item for revision 2, the held head's own, showing details Emacs can
+hold: the review `props-held' stands, nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((mine (techo-sync-test-people (techo-sync-test-contact nil "Met at the fair.\n"))))
+      (techo-sync-test-save mine "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-reply (techo-sync-test-maya-raw "{\"x-later\":1.5}"))
+      (techo-sync-test-polled (techo-sync-test-maya-item 1 2 techo-sync-test-maya-phoned "Maya Lin"))
+      (should (equal (list (plist-get (techo-sync-review-of (techo-sync-test-maya)) :kind)
+                           techo-sync-test-wire (techo-sync-test-bytes "c.org"))
+                     (list 'props-held nil mine))))))
+
+(ert-deftest techo-sync-test-a-stopped-props-held-review-ends-and-waits-for-its-resume ()
+  "A Note in review `props-held' and stopped: a readable version ends the review.
+Its item is seen once, so the review ends then; the words say its edit
+goes once the stop ends, and nothing is sent while it stands.  Resumed,
+the edit goes on its base."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (techo-sync-test-save (techo-sync-test-people (techo-sync-test-contact nil "Met at the fair.\n"))
+                          "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-reply (techo-sync-test-maya-raw "{\"x-later\":1.5}"))
+    (techo-store-put-record techo-sync--store techo-sync-test-task-b
+                            (plist-put (techo-sync-test-maya) :stopped "a stand-in stop"))
+    (setq techo-sync-log nil)
+    (techo-sync-test-polled (techo-sync-test-maya-item 1 3 techo-sync-test-maya-phoned "Maya Lin"))
+    (should-not (techo-sync-review-of (techo-sync-test-maya)))
+    (should-not techo-sync-test-wire)
+    (should (= 1 (techo-sync-test-told "merged with that version, once this ends: the Note is \
+stopped")))
+    (with-current-buffer (find-file-noselect "c.org")
+      (unwind-protect (progn (search-forward "Maya") (techo-sync-resume "c.org" (point)))
+        (kill-buffer)))
+    (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match") "\"1\""))))
 
 (provide 'techo-sync-test)
 
