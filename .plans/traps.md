@@ -1548,3 +1548,44 @@ rule that avoids it.
   Reproduced 2026-12-20 by the second review.
 - **Rule:** a record is rebuilt from one named list, and a spec
   derives what must be on it from the code that reads the marks.
+
+## A test's clean-up deleted the working tree
+
+- **Expected:** a spec deletes the temporary directory it made.
+- **Happened:** three test macros ran `(delete-directory
+  default-directory t)` at unwind. A spec killed its buffer,
+  `*scratch*` became current, and its `default-directory` was the
+  checkout. Every file in the worktree went; the container shares
+  only that directory, so nothing else did.
+- **See it again:** in a scratch copy of the tree at `d02920e`, a
+  spec in `techo-sync-test-session` that runs `switch-to-buffer`
+  on a new buffer and kills it. Reproduced 2026-12-22: sixteen
+  entries before, none after.
+- **Rule:** clean-up deletes a path it holds in a variable of its
+  own, never `default-directory` or a relative name.
+
+## A record read after `techo-sync--acknowledge` had already changed
+
+- **Expected:** words chosen from a record say how it stood
+  before the write was agreed.
+- **Happened:** `techo-sync--acknowledge` changes the record it
+  is given in place, so "was the file at its agreed bytes?" asked
+  after it was always yes.
+- **See it again:** move the judgment below the acknowledgment in
+  the feed write and run
+  `techo-sync-test-taking-a-type-over-an-unsent-edit-says-it-is-gone`.
+  Seen by the builder, 2026-12-22.
+- **Rule:** judge on a record before the call that agrees it.
+
+## Org's export copy carried a read-only property
+
+- **Expected:** `org-export-as` works on a buffer with read-only
+  text.
+- **Happened:** Org's copy keeps text properties, and Babel's
+  rewrite of source blocks in it failed with `text-read-only`.
+- **See it again:** take `techo-sync--export-unprotected` off
+  `org-export-before-processing-functions` and run
+  `techo-sync-test-an-export-of-a-protected-buffer-goes`.
+  Reproduced 2026-12-22 by the second review.
+- **Rule:** a text property Techo puts on is stripped from every
+  copy Org or the kill ring makes.

@@ -50,6 +50,12 @@ Note round trip against a disposable server (`make check-e2e`).
 - A long Note with text of your own in it (clock lines, log
   drawers) now takes a change from another device however far
   apart the changed lines are.
+- A Note or Task whose body is not Org, such as Markdown written
+  by another app, now syncs. Emacs shows its body as a read-only
+  source block and never changes it; its title, tags, parent,
+  keyword and dates still sync. `M-x techo-sync-revert-body` puts
+  back a block edited anyway and leaves the edit on the kill
+  ring.
 - A Task made on another device is added at the end of your
   capture file. A Task you told this device to forget stays
   forgotten.

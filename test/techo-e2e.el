@@ -129,6 +129,13 @@
 ;; (`techo-e2e-content-type').  The phases that need a save the server
 ;; refuses send an empty tag now, which the client does not judge.
 ;;
+;; A body that is not Org (slice M3d2): md.org, made Markdown by the
+;; other device, at rest, is written as a read-only source block; a tag
+;; changed here, `delete-trailing-whitespace' at its save, goes with the
+;; server's body and type byte for byte; an edit of the block made
+;; anyway is held and sends nothing; `techo-sync-revert-body' puts the
+;; block back, and the next save goes (`techo-e2e-markdown').
+;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
 ;; with the timer on and no call to `techo-sync-poll': an edit of the
@@ -1379,60 +1386,169 @@ the person's TECHO_AT"
     (techo-sync-poll)
     (techo-e2e-wait)))
 
+(defun techo-e2e-made-markdown (id body)
+  "As the other device, make node ID's content text/markdown, its BODY.
+Return the revision it made."
+  (let* ((node (techo-e2e-node id))
+         (answer (techo-e2e-other
+                  "PUT" (concat "/v1/nodes/" id)
+                  `((title . ,(alist-get 'title node)) (body . ,body)
+                    (content_type . "text/markdown"))
+                  (list (cons "If-Match" (format "\"%d\"" (alist-get 'revision node)))))))
+    (techo-e2e-check "the other device makes its content text/markdown"
+      (eql (plist-get answer :status) 200) answer)
+    (alist-get 'revision (techo-http-json answer))))
+
 (defun techo-e2e-content-type ()
-  "Check that a head whose content type is not Org is reviewed (M3a1).
+  "Check a head whose content type is not Org, against a body edited here (M3a1).
 ct.org, made by enrolment; the other device makes its content
 text/markdown, the body as it was; a save here meets a 412, the head
 is read, and the Note is in review, `content-type', nothing written.
-Taking the server's version is refused, saying so; keeping the file
-sends it on the server's version as text/org.  Then forgotten."
+Keeping the file sends it on the server's version as text/org.  The
+other device makes it text/markdown again, and a save here is in
+review again: taking the server's version writes its body into the
+file as a read-only source block, and sends nothing (slice M3d2).
+Then forgotten."
   (let* ((id (techo-e2e-new-note "ct.org" (techo-e2e-plain-text "Kind of text")))
-         (file (techo-e2e-file "ct.org")) (node (techo-e2e-node id)) (mark nil) (start nil)
-         (answer (techo-e2e-other
-                  "PUT" (concat "/v1/nodes/" id)
-                  `((title . ,(alist-get 'title node)) (body . ,(alist-get 'body node))
-                    (content_type . "text/markdown"))
-                  (list (cons "If-Match" (format "\"%d\"" (alist-get 'revision node))))))
-         (theirs (alist-get 'revision (techo-http-json answer))))
-    (techo-e2e-check "content type: the other device makes it text/markdown"
-      (eql (plist-get answer :status) 200) answer)
+         (file (techo-e2e-file "ct.org")) (mark nil) (theirs nil))
+    (cl-flet ((reviewed (line)
+                (setq theirs (techo-e2e-made-markdown id (alist-get 'body (techo-e2e-node id)))
+                      mark (techo-e2e-mark))
+                (with-current-buffer (find-file-noselect file)
+                  (goto-char (point-max))
+                  (insert line)
+                  (save-buffer)
+                  (kill-buffer))
+                (techo-e2e-wait)
+                (let ((record (techo-sync-record id)))
+                  (techo-e2e-check "content type: a save here meets a 412, the head is read, a \
+review `content-type'; nothing written or sent more"
+                    (and (equal (techo-e2e-since mark)
+                                '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
+                         (eq (plist-get (techo-sync-review-of record) :kind) 'content-type)
+                         (string-suffix-p line (techo-e2e-bytes file))
+                         (equal (alist-get 'content_type (techo-e2e-node id)) "text/markdown")
+                         (string-search "is text/markdown on the server since its revision"
+                                        (or (techo-sync-behind file) "")))
+                    (techo-e2e-since mark) record))))
+      (reviewed "* mine\n")
+      (setq mark (techo-e2e-mark))
+      (techo-sync-resolve file)
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
+        (techo-e2e-check "content type: kept, the file goes on the server's version as text/org"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+               (equal (alist-get 'content_type node) "text/org")
+               (string-suffix-p "* mine\n" (alist-get 'body node))
+               (eql (alist-get 'revision node) (1+ theirs))
+               (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record)))
+          (techo-e2e-since mark) node record))
+      (reviewed "* mine again\n")
+      (setq mark (techo-e2e-mark))
+      (techo-sync-resolve file t)
+      (techo-e2e-wait)
+      (let ((bytes (techo-e2e-bytes file)) (record (techo-sync-record id)))
+        (techo-e2e-check "content type: taking the server's version writes its body as a \
+read-only source block; nothing is sent"
+          (and (null (techo-e2e-since mark))
+               (string-search ":TECHO_CONTENT_TYPE: text/markdown\n" bytes)
+               (string-search "\n#+begin_src markdown\n,* body " bytes)
+               (string-suffix-p "\n,* mine\n#+end_src\n" bytes)
+               (null (plist-get record :review)) (not (techo-sync-pending-p record))
+               (eql (plist-get (plist-get record :base) :revision) theirs))
+          (techo-e2e-since mark) bytes record)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
+(defconst techo-e2e-markdown-body
+  (concat "# Plums " techo-e2e-scripts "\n\nRipe now,  \nnot later\n* not a heading\n#+end_src")
+  "A Markdown body of the other device's.
+A hard break's trailing spaces, lines Org would read as its own, and
+no final newline.")
+
+(defun techo-e2e-markdown ()
+  "The done-when's Markdown half (slice M3d2, the owner's D9(a)).
+md.org, made here; the other device makes it Markdown, at rest: the
+poll writes it as a source block, escaped, and sends nothing.  Visited,
+the block is read-only.  A tag changed here, `delete-trailing-whitespace'
+at the save, goes in one PUT, and the server's body and content type
+are byte for byte the other device's, the trailing spaces and the
+missing final newline kept.  An edit of the block made anyway is held
+with words, and nothing reaches the server; `techo-sync-revert-body'
+puts the block back and releases the Note, sending nothing; the next
+save, a title, goes, the server's body exact again.  Then forgotten."
+  (let* ((id (techo-e2e-new-note "md.org" (techo-e2e-plain-text "Plums")))
+         (file (techo-e2e-file "md.org"))
+         (block (concat "#+begin_src markdown\n# Plums " techo-e2e-scripts
+                        "\n\nRipe now,  \nnot later\n,* not a heading\n,#+end_src\n#+end_src\n"))
+         (mark nil) (wire nil) (start (float-time)))
+    (techo-e2e-made-markdown id techo-e2e-markdown-body)
     (setq mark (techo-e2e-mark))
-    (with-current-buffer (find-file-noselect file)
-      (goto-char (point-max))
-      (insert "* mine\n")
-      (save-buffer)
-      (kill-buffer))
+    (techo-sync-poll)
     (techo-e2e-wait)
-    (let ((record (techo-sync-record id)))
-      (techo-e2e-check "content type: a save here meets a 412, the head is read, a review \
-`content-type'; nothing written or sent more"
-        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
-             (eq (plist-get (techo-sync-review-of record) :kind) 'content-type)
-             (string-suffix-p "* mine\n" (techo-e2e-bytes file))
-             (equal (alist-get 'content_type (techo-e2e-node id)) "text/markdown")
-             (string-search "is text/markdown on the server since its revision"
-                            (or (techo-sync-behind file) "")))
-        (techo-e2e-since mark) record))
-    (setq mark (techo-e2e-mark) start (float-time))
-    (techo-sync-resolve file t)
+    (let ((bytes (techo-e2e-bytes file)))
+      (techo-e2e-check "markdown: at rest, the file takes it as a source block; nothing is sent"
+        (and (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+             (string-search ":TECHO_CONTENT_TYPE: text/markdown\n" bytes)
+             (string-suffix-p block bytes)
+             (not (techo-sync-pending-p (techo-sync-record id)))
+             (= 1 (techo-e2e-told-since start "\\`md\\.org is text/markdown on the server since \
+its revision")))
+        (techo-e2e-since mark) bytes))
+    ;; A tag changed here, `delete-trailing-whitespace' at the save (R1).
+    (let ((sent (techo-e2e-limit-save
+                 file (lambda ()
+                        (techo-e2e-check "markdown: visited, the block is read-only"
+                          (save-excursion
+                            (goto-char (point-min))
+                            (search-forward "Ripe now")
+                            (equal (get-text-property (match-beginning 0) 'read-only)
+                                   techo-note-read-only-words)))
+                        (add-hook 'before-save-hook #'delete-trailing-whitespace nil t)
+                        (techo-e2e-set-property "TECHO_TAGS" "[\"fruit\"]"))))
+          (there (techo-e2e-node id)))
+      (techo-e2e-check "markdown: a tag changed here goes in one PUT, the server's body and type \
+byte for byte"
+        (and (equal (car sent) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'body there) techo-e2e-markdown-body)
+             (equal (alist-get 'content_type there) "text/markdown")
+             (equal (alist-get 'tags there) ["fruit"])
+             (string-suffix-p block (techo-e2e-bytes file))
+             (null (techo-sync-precheck-hold (techo-sync-record id))))
+        sent there))
+    ;; An edit of the block made anyway: held, nothing sent.
+    (setq start (float-time))
+    (let ((sent (techo-e2e-limit-save file (lambda ()
+                                             (goto-char (point-min))
+                                             (search-forward "not later")
+                                             (let ((inhibit-read-only t)) (insert ", or now"))))))
+      (techo-e2e-check "markdown: an edit of the block is held with words; nothing reaches the server"
+        (and (equal sent '(nil nil))
+             (eq (plist-get (techo-sync-precheck-hold (techo-sync-record id)) :rule) 'read-only-body)
+             (= 1 (techo-e2e-told-since start "\\`md\\.org is saved here but not sent: its body is \
+text/markdown"))
+             (string-search "read-only-body" (or (techo-sync-behind file) "")))
+        sent (techo-sync-record id)))
+    ;; Put back: the block as agreed, the Note released, nothing sent.
+    (setq mark (techo-e2e-mark) wire (techo-e2e-wire))
+    (techo-sync-revert-body file)
     (techo-e2e-wait)
-    (techo-e2e-check "content type: taking the server's version is refused, saying so; nothing \
-sent or written"
-      (and (null (techo-e2e-since mark))
-           (= 1 (techo-e2e-told-since start "\\`the server's version of ct\\.org is text/markdown, \
-not Org"))
-           (string-suffix-p "* mine\n" (techo-e2e-bytes file))
-           (plist-get (techo-sync-record id) :review)))
-    (techo-sync-resolve file)
-    (techo-e2e-wait)
-    (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
-      (techo-e2e-check "content type: kept, the file goes on the server's version as text/org"
-        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
-             (equal (alist-get 'content_type node) "text/org")
-             (string-suffix-p "* mine\n" (alist-get 'body node))
-             (eql (alist-get 'revision node) (1+ theirs))
-             (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record)))
-        (techo-e2e-since mark) node record))
+    (techo-e2e-check "markdown: the revert puts the block back and releases the Note; nothing is sent"
+      (and (null (techo-e2e-since mark)) (null (techo-e2e-wire-since wire))
+           (string-suffix-p block (techo-e2e-bytes file))
+           (null (techo-sync-precheck-hold (techo-sync-record id)))
+           (not (techo-sync-pending-p (techo-sync-record id))))
+      (techo-e2e-since mark) (techo-sync-record id))
+    ;; The next save goes.
+    (let ((sent (techo-e2e-limit-save file (techo-e2e-retitled "Plums later")))
+          (there (techo-e2e-node id)))
+      (techo-e2e-check "markdown: the next save goes, the server's body and type byte for byte"
+        (and (equal (car sent) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'title there) "Plums later")
+             (equal (alist-get 'body there) techo-e2e-markdown-body)
+             (equal (alist-get 'content_type there) "text/markdown"))
+        sent there))
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)))
@@ -4745,6 +4861,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-limits)
     (techo-e2e-techo-at)
     (techo-e2e-content-type)
+    (techo-e2e-markdown)
     (techo-e2e-missing (techo-e2e-trash))
     (techo-e2e-trash-held)
     (techo-e2e-held-at-the-proxy)

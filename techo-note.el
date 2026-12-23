@@ -970,10 +970,11 @@ gave it, a record's `:base', nil for a node never sent.  BASE's
 content type is the agreed one, Org with no BASE.  A refusal is
 \(:refused RULE :detail DETAIL), and nothing of the save may go:
 - `content-type-changed', DETAIL VALUE's type: a TECHO_CONTENT_TYPE
-  other than the agreed one, as a string, on a node sent; on a new
-  one, a type that is not Org (`techo-note-org-type-p'): Emacs makes
-  no node of another type, and a type edited away from one that is
-  not Org would send the block's text as the body;
+  other than the agreed one, as a string, on a node sent, unless both
+  are Org (`techo-note-org-type-p'), which a write sends alike as
+  text/org (slice M3d2's review); on a new one, a type that is not
+  Org: Emacs makes no node of another type, and a type edited away
+  from one that is not Org would send the block's text as the body;
 - `read-only-body', DETAIL the agreed type: under an agreed type that
   is not Org, a body other than BASE's, both normalised, for the
   block is read-only (decision 7, D2).
@@ -990,11 +991,100 @@ refusals but `identity-changed', which the shell checks
                           (techo-note--normal-body (techo-note--block-body lines))))
                  (techo-note--normal-body (plist-get value :body)))))
     (cond ((and (not (eq type :keep))
-                (if base (not (equal type agreed)) (not (techo-note-org-type-p type))))
+                (if base
+                    (not (or (equal type agreed)
+                             (and (techo-note-org-type-p type) (techo-note-org-type-p agreed))))
+                  (not (techo-note-org-type-p type))))
            (list :refused 'content-type-changed :detail type))
           ((and base (not (techo-note-org-type-p agreed))
                 (not (equal body (techo-note--normal-body (plist-get base :body)))))
            (list :refused 'read-only-body :detail agreed)))))
+
+;;;; A body that is not Org, read-only in a buffer (slice M3d2)
+
+(defun techo-note-typed (value type)
+  "Return VALUE, a node's text projected, read under TYPE when its file names none.
+VALUE's TECHO_CONTENT_TYPE missing (`:keep') and TYPE a type that is not
+Org (`techo-note-org-type-p'): VALUE of TYPE, its body the one source
+block it holds, unescaped, as `techo-note-save-refusal' reads it.  A
+body that is no block, or any other VALUE, is as it was.  So a type
+line taken out of a body that is not Org changes nothing the node
+holds.  Pure; slice M3d2."
+  (let ((lines (and (eq (plist-get value :content-type) :keep) (stringp type)
+                    (not (techo-note-org-type-p type))
+                    (techo-note--lines (plist-get value :body)))))
+    (if (techo-note--source-block-p lines)
+        (thread-first (copy-sequence value)
+                      (plist-put :content-type type)
+                      (plist-put :body (techo-note--normal-body (techo-note--block-body lines))))
+      value)))
+
+(defun techo-note--body-span (text elements &optional offset)
+  "Return (START . END) of the body lines among ELEMENTS, in TEXT, or nil.
+ELEMENTS are TEXT's last lines, as `techo-note--classify' sorts them;
+START is where the first body line starts and END where the last
+ends, character offsets from 0, OFFSET added.  Nil with no body."
+  (let ((pos (- (length text) (apply #'+ (mapcar (lambda (e) (length (cdr e))) elements))))
+        (start nil) (end nil))
+    (dolist (element elements)
+      (let ((next (+ pos (length (cdr element)))))
+        (when (eq (car element) 'body)
+          (unless start (setq start pos))
+          (setq end next))
+        (setq pos next)))
+    (and start (cons (+ (or offset 0) start) (+ (or offset 0) end)))))
+
+(defun techo-note--foreign-type-at (text)
+  "Return the offsets in TEXT of the TECHO_CONTENT_TYPE lines naming no Org type.
+Each line's start, in order: the nodes whose drawer may name a type that
+is not Org (`techo-note-org-type-p').  Pure."
+  (let ((case-fold-search t) (start 0) (found nil))
+    (while (string-match "^[ \t]*:TECHO_CONTENT_TYPE:[ \t]*\\(.*?\\)[ \t]*$" text start)
+      (unless (techo-note-org-type-p (match-string 1 text))
+        (push (match-beginning 0) found))
+      (setq start (match-end 0)))
+    (nreverse found)))
+
+(defun techo-note--span-of (thunk)
+  "Return the span THUNK gives, or nil when it refuses or gives none."
+  (let ((span (catch 'techo-note-refused (funcall thunk))))
+    (and (consp span) (integerp (car span)) span)))
+
+(defun techo-note-read-only-spans (text &optional tasks)
+  "Return the spans of TEXT kept read-only in a buffer: ((START . END) ...).
+TEXT is a file node's whole text, or a Task file's when TASKS is
+non-nil, each managed heading's subtree a node.  A span is one node's
+body that is not Org, its one source block (decision 7, D2): from the
+start of its `#+begin_src' line to the end of its `#+end_src' line,
+newline and all, character offsets from 0, in order.  Only a node whose
+drawer names a type that is not Org (`techo-note-org-type-p') and that
+projects has one: a block broken, or a node refused, has none, and its
+save is refused as the contract says.  A text with no such type line
+costs one search.  Pure; slice M3d2."
+  (let ((typed (techo-note--foreign-type-at text)))
+    (when typed
+      (if (not tasks)
+          (let ((span (techo-note--span-of
+                       (lambda ()
+                         (let* ((doc (techo-note--parse text)) (value (techo-note--value doc)))
+                           (and (not (techo-note--org-body-p (plist-get value :content-type)))
+                                (techo-note--body-span text (plist-get doc :elements))))))))
+            (and span (list span)))
+        (let ((context (techo-note-file-context text)))
+          (delq nil
+                (mapcar
+                 (lambda (node)
+                   (let ((start (plist-get node :start)) (end (plist-get node :end)))
+                     (and (seq-some (lambda (at) (and (<= start at) (< at end))) typed)
+                          (techo-note--span-of
+                           (lambda ()
+                             (let* ((subtree (substring text start end))
+                                    (doc (techo-note--parse-heading subtree context))
+                                    (value (techo-note--heading-value doc)))
+                               (and (not (techo-note--org-body-p (plist-get value :content-type)))
+                                    (techo-note--body-span subtree (plist-get doc :elements)
+                                                           start))))))))
+                 (techo-note-file-nodes text))))))))
 
 (defun techo-note-enrol-text (text id &optional kind)
   "Return TEXT, a plain Org file, with a drawer for ID, of KIND.
@@ -3449,6 +3539,71 @@ nothing."
                techo-note-refresh-max-secs))
          (progn (techo-note--keep-view view old-end new-end) t))))
 
+(defconst techo-note-read-only-words
+  "Techo: a body that is not Org is read-only here, kept as the server has it"
+  "The `read-only' value of a body that is not Org in a buffer; an edit is told it.
+Techo's own writes into the buffer yield to this read-only, and to no
+other (`techo-note--own-inhibit').  Slice M3d2.")
+
+(defun techo-note--unprotect (start end &optional object)
+  "Take Techo's read-only off START to END of OBJECT, a string or this buffer.
+Only where Techo put it, `techo-note-read-only': its `read-only', the
+`rear-nonsticky' that ends it, and the mark itself."
+  (let ((at start))
+    (while (and at (< at end)
+                (setq at (text-property-not-all at end 'techo-note-read-only nil object)))
+      (let ((stop (or (next-single-property-change at 'techo-note-read-only object end) end)))
+        (remove-list-of-text-properties at stop '(read-only rear-nonsticky techo-note-read-only)
+                                        object)
+        (setq at stop)))))
+
+(defun techo-note--filter-substring (filter start end delete)
+  "Return FILTER's text of START to END, DELETE its, with no read-only of Techo's.
+Around `filter-buffer-substring-function' in a buffer Techo protects
+\(`techo-note-protect'): text copied or killed out of it, a subtree
+refiled, pasted or yanked elsewhere, carries no read-only of Techo's,
+which would block an edit there that Techo knows nothing of."
+  (let ((text (funcall filter start end delete)))
+    (when (stringp text) (techo-note--unprotect 0 (length text) text))
+    text))
+
+(defun techo-note-protect (spans)
+  "Make SPANS of the current buffer read-only, and no other text of Techo's.
+SPANS are character offsets in the buffer's whole text, as
+`techo-note-read-only-spans' gives them.  Each takes `read-only'
+`techo-note-read-only-words', so typing in it is refused saying so,
+and `delete-trailing-whitespace' passes it over
+\(`region-modifiable-p'); its last character passes nothing on to text
+typed after it (`rear-nonsticky'), and its first is not front-sticky,
+so Org's own insertions before it, a LOGBOOK or a logged note, still
+go.  No modification is made, and no undo entry.  Text copied or
+killed out of the buffer leaves Techo's read-only behind
+\(`techo-note--filter-substring').  Slice M3d2."
+  (with-silent-modifications
+    (save-restriction
+      (widen)
+      (techo-note--unprotect (point-min) (point-max))
+      (dolist (span spans)
+        (let ((start (+ (point-min) (car span))) (end (+ (point-min) (cdr span))))
+          (when (and (< start end) (<= end (point-max)))
+            (add-text-properties start end (list 'read-only techo-note-read-only-words
+                                                 'techo-note-read-only t))
+            (put-text-property (1- end) end 'rear-nonsticky
+                               '(read-only techo-note-read-only)))))))
+  (if spans
+      (add-function :around (local 'filter-buffer-substring-function)
+                    #'techo-note--filter-substring)
+    (remove-function (local 'filter-buffer-substring-function) #'techo-note--filter-substring)))
+
+(defun techo-note--own-inhibit ()
+  "Return `inhibit-read-only' as Techo's own write into this buffer binds it.
+The read-only Techo keeps on a body that is not Org yields to it
+\(`techo-note-read-only-words'), as a list naming that value; other
+read-only text does not, nor a read-only buffer.  Slice M3d2."
+  (cond ((eq inhibit-read-only t) t)
+        (buffer-read-only inhibit-read-only)
+        (t (cons techo-note-read-only-words (and (listp inhibit-read-only) inhibit-read-only)))))
+
 (defun techo-note-replace-and-write (buffer file text &optional expected before)
   "Write TEXT to FILE by the worker's write; BUFFER, visiting FILE, takes it first.
 EXPECTED is passed to `techo-note-write', and BEFORE, when given, is
@@ -3484,13 +3639,16 @@ edits (J1).  A directory sync that fails after the rename
 \(`techo-note-not-synced') keeps the change, marks BUFFER saved from
 the receipt the signal carries, and signals.  BEFORE, the change and
 the write follow each other with nothing between them that reads
-input, runs a timer or takes process output.  From
+input, runs a timer or takes process output.  The read-only Techo
+keeps on a body that is not Org yields to the change, and no other
+read-only does (`techo-note--own-inhibit', slice M3d2).  From
 `techo-lb-replace-and-write'."
   (if (null buffer)
       (progn (when before (funcall before))
              (techo-note-write file text expected))
     (with-current-buffer buffer
-      (let ((group (prepare-change-group)) (undo buffer-undo-list)
+      (let ((inhibit-read-only (techo-note--own-inhibit))
+            (group (prepare-change-group)) (undo buffer-undo-list)
             ;; No undo data is truncated while the group is open.
             (undo-outer-limit nil) (undo-limit most-positive-fixnum)
             (undo-strong-limit most-positive-fixnum)

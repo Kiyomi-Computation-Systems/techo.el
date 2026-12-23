@@ -2519,13 +2519,14 @@ the bounds still a subtree, is kept, and the write goes in."
                  '(bom not-utf-8 nul crlf cr))))
 
 (defmacro techo-note-test-in-directory (&rest body)
-  "Run BODY with `default-directory' a new temporary directory, then remove it."
+  "Run BODY with `default-directory' a new temporary directory, then remove it.
+The directory removed is the one made, whatever buffer is current when
+BODY ends (slice M3d2)."
   (declare (indent 0) (debug t))
-  `(let
-       ((default-directory
-         (file-name-as-directory (make-temp-file "techo-note-test" t))))
+  `(let* ((techo-note-test--dir (file-name-as-directory (make-temp-file "techo-note-test" t)))
+          (default-directory techo-note-test--dir))
      (unwind-protect (progn ,@body)
-       (delete-directory default-directory t))))
+       (delete-directory techo-note-test--dir t))))
 
 (ert-deftest techo-note-test-reads-a-file-and-refuses-a-cookie ()
   "The read gives the text, its hash and its attributes; a Latin-1 cookie refuses."
@@ -4975,7 +4976,8 @@ The prototype's `techo-body-missing-content-type-keeps-the-agreed-one':
 read as Org, its block is read again under the agreed type at the
 save, so a title change is no edit of the body, and an edited block
 is; the next write restores the line.  An edited type is refused,
-`content-type-changed', and so is a new node that is not Org."
+`content-type-changed', and so is a new node that is not Org; an Org
+type written as another Org type is not (slice M3d2's review)."
   (let* ((base (plist-get (techo-note-project techo-note-test-markdown) :value))
          (deleted (string-replace ":TECHO_CONTENT_TYPE: text/markdown\n" "" techo-note-test-markdown))
          (local (plist-get (techo-note-project deleted) :value))
@@ -5001,12 +5003,33 @@ is; the next write restores the line.  An edited type is refused,
     (should (equal (mapcar (lambda (type) (funcall rule nil (techo-note-test-change base :content-type type)))
                            '(:keep "text/org" "Text/Org; charset=utf-8" "text/markdown"))
                    '(nil nil nil content-type-changed)))
-    ;; An Org node's type edited, even to an Org variant, is an edit of it.
-    (should (eq (funcall rule techo-note-test-value
-                         (techo-note-test-change techo-note-test-value :content-type "Text/Org"))
-                'content-type-changed))
+    ;; An Org node's type written as another Org type is no edit of it (slice M3d2's
+    ;; review, `techo-note-test-an-org-type-written-another-way-is-no-change').
+    (should-not (funcall rule techo-note-test-value
+                         (techo-note-test-change techo-note-test-value :content-type "Text/Org")))
     (should-not (funcall rule techo-note-test-value
                          (techo-note-test-change techo-note-test-value :body "* plums\n")))))
+
+(ert-deftest techo-note-test-an-org-type-written-another-way-is-no-change ()
+  "An Org type line written another Org way is no change (slice M3d2's review).
+`text/org' to `Text/Org', and an Org variant's node written with the
+bare `text/org' the guide asks for: both are Org by the guide's rule
+\(`techo-note-org-type-p'), and a write of an Org body sends text/org
+whatever the line says, so neither is refused.  A type that is not Org
+still is."
+  (let ((rule (lambda (base value) (plist-get (techo-note-save-refusal base value) :refused)))
+        (variant (techo-note-test-change techo-note-test-value
+                                         :content-type "Text/Org; charset=utf-8")))
+    (should (equal (list (funcall rule techo-note-test-value
+                                  (techo-note-test-change techo-note-test-value
+                                                          :content-type "Text/Org"))
+                         (funcall rule variant (techo-note-test-change variant
+                                                                       :content-type "text/org"
+                                                                       :body "* figs\n"))
+                         (funcall rule techo-note-test-value
+                                  (techo-note-test-change techo-note-test-value
+                                                          :content-type "text/markdown")))
+                   '(nil nil content-type-changed)))))
 
 (ert-deftest techo-note-test-a-final-newline-is-no-edit-of-a-block ()
   "A body's final newline is no edit of a block, nor of the server's body.

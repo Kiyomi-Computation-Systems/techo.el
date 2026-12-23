@@ -511,7 +511,10 @@ only Org's `id:` link is agreed.
 
 **What Emacs sends for its own nodes.** `content_type` is `text/org`, and
 `TECHO_CONTENT_TYPE: text/org` is written on every node, so that a
-missing line can be told from an Org node. Emacs never makes a node of
+missing line can be told from an Org node. A base stored as an Org
+variant (`Text/Org; charset=utf-8`) is replaced with the bare type,
+and two spellings of the Org type are one type, no edit (production,
+M3d2). Emacs never makes a node of
 another type: a new node whose text says a type that is not Org is
 refused (`content-type-changed`). On a node already sent, any other
 string than the agreed one is an edit, an Org variant included. When

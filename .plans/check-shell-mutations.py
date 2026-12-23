@@ -292,10 +292,11 @@ MUTANTS = (
      '                           :echo (and nil (techo-sync--echo-p\n'),
     (SYNC, 'sync-if-match-off-by-one', '(format "\\"%d\\"" (plist-get attempt :if-match))',
      '(format "\\"%d\\"" (1+ (plist-get attempt :if-match)))'),
-    # M3a1: re-pointed into the one request builder, which a create's body comes from too.
+    # M3a1: re-pointed into the one request builder, which a create's body comes from too.  M3d2:
+    # re-pointed; the body and type are `techo-sync--request-content''s.
     (SYNC, 'sync-put-without-body',
-     "  (let ((content `((title . ,(plist-get value :title)) (body . ,(plist-get value :body))\n",
-     "  (let ((content `((title . ,(plist-get value :title))\n"),
+     "                   `((title . ,(plist-get value :title)) (body . ,(car sent))\n",
+     "                   `((title . ,(plist-get value :title))\n"),
     (SYNC, 'sync-refusal-not-given-up', "          ((and (memq event '(refused too-large)) (memq 'live facts))\n           ;; A refusal at rest settles",
      "          ((and (memq event '(refused-never too-large)) (memq 'live facts))\n           ;; A refusal at rest settles"),
     (SYNC, 'sync-stop-changes-the-state', "      (setq record (plist-put record :stopped why))",
@@ -396,8 +397,9 @@ MUTANTS = (
      '    (when nil\n      (user-error "Techo: this file is not a Note'),
     (SYNC, 'sync-hook-calls-truename', '(techo-sync--take-save buffer-file-name (expand-file-name buffer-file-truename))',
      '(techo-sync--take-save buffer-file-name (file-truename buffer-file-name))'),
-    (SYNC, 'sync-hook-looks-at-remote', '             (not (file-remote-p buffer-file-name))\n',
-     '             t\n'),
+    (SYNC, 'sync-hook-looks-at-remote',
+     '  (when (and buffer-file-name buffer-file-truename\n             (not (file-remote-p buffer-file-name))\n',
+     '  (when (and buffer-file-name buffer-file-truename\n             t\n'),
     (SYNC, 'sync-logs-unbounded', '  (if (> (length list) techo-sync-log-size)', '  (if nil'),
     (SYNC, 'sync-log-follows-the-quoting-style', "  (let ((text (apply #'format format-string args)))",
      "  (let ((text (apply #'format-message format-string args)))"),
@@ -1034,9 +1036,10 @@ MUTANTS = (
     (SYNC, 'trace-create-refusal-code-is-the-status',
      "                (or (alist-get 'code json)\n                    (plist-get (plist-get context :answer) :status))))",
      "                (or nil\n                    (plist-get (plist-get context :answer) :status))))"),
+    # M3d2's review: re-pointed; the replay's body is what its request put on the wire.
     (SYNC, 'trace-create-replay-base-without-the-body',
-     "(plist-put (techo-sync--node (alist-get 'node json)) :body\n                      (plist-get (car (techo-sync--answer-sender record context json)) :body)))",
-     "(techo-sync--node (alist-get 'node json)))"),
+     "(thread-first (techo-sync--node (alist-get 'node json))\n                           (plist-put :body (car sent))\n",
+     "(thread-first (techo-sync--node (alist-get 'node json))\n"),
     (SYNC, 'trace-create-unmarked-for-a-marked-412', "(and (eq event 'restored) (null (techo-http-mark answer))\n       (or",
      "(and (eq event 'restored)\n       (or"),
     # M1d3b's review: a head with the outcome known reads as Decide; the set-aside judgement, taken out of the
@@ -1791,7 +1794,9 @@ MUTANTS = (
      '    (when nil\n      (setq record (plist-put record :behind\n'),
     (SYNC, 'review-resume-keeps-the-stop', '      (when (or (plist-get record :stopped) (plist-get record :waiting))\n',
      '      (when (and nil (or (plist-get record :stopped) (plist-get record :waiting)))\n'),
-    (SYNC, 'take-busy-under-any-command', "(eq this-command 'techo-sync-resolve)", 't'),
+    # M3d2's review: re-pointed; a keep's write of a block asks the same.
+    (SYNC, 'take-busy-under-any-command', "(own (and took (eq this-command 'techo-sync-resolve)))",
+     '(own (and took t))'),
     # M2b3: Decide and the line merge after a final 412.  The merge's cell bound; Decide's facts, each
     # branch; the head read after a 412, a stale head a fault; nothing agreed the server did not take
     # (risk 1); the merge's request new, `If-Match' the head; the review a resolve can take; the apply,
@@ -2777,9 +2782,10 @@ MUTANTS = (
      "((and nil (vectorp tags) (past 'tags-too-many techo-sync-tags-most (length tags))))"),
     (SYNC, 'precheck-a-long-tag-passes', "(apply #'max 0 (mapcar #'length tags)))))",
      '0)))'),
+    # M3d2: re-pointed; the record is made once, the body judged as sent.
     (SYNC, 'precheck-measures-another-request',
-     "                  (if base (list :machine 'upload :base base) (list :machine 'create))\n",
-     "                  (list :machine 'create)\n"),
+     "(record (if base (list :machine 'upload :base base) (list :machine 'create)))",
+     "(record (list :machine 'create))"),
     (SYNC, 'request-built-twice',
      '      (techo-sync-request-object (if was (plist-put (copy-sequence record) :base was) record)\n'
      '                                 value))',
@@ -2790,9 +2796,9 @@ MUTANTS = (
     (SYNC, 'put-props-judged-on-the-moved-base',
      '(techo-sync-request-object (if was (plist-put (copy-sequence record) :base was) record)',
      '(techo-sync-request-object (if nil (plist-put (copy-sequence record) :base was) record)'),
-    (SYNC, 'put-content-type-of-the-base', '                   (content_type . ,(techo-sync--request-content-type value))))',
-     '                   (content_type . ,(or (plist-get (plist-get record :base) :content-type)\n'
-     '                                        (techo-sync--request-content-type value)))))'),
+    # M3d2: re-pointed; an Org file's write sends text/org, whatever its base's type.
+    (SYNC, 'put-content-type-of-the-base', '      (cons (plist-get value :body) "text/org"))))',
+     '      (cons (plist-get value :body) (or (plist-get base :content-type) "text/org")))))'),
     (SYNC, 'hold-ignored', '       (not (techo-sync-precheck-hold record))\n', ''),
     (SYNC, 'hold-not-kept-by-a-save', '         (record (techo-sync--prechecked record value))\n         (events\n',
      '         (events\n'),
@@ -2821,11 +2827,11 @@ MUTANTS = (
      '      (ignore limit))'),
     (SYNC, 'resolve-keeps-a-file-past-a-limit', '          (limit\n           (format "%s cannot be resolved keeping the file:',
      '          ((and nil limit)\n           (format "%s cannot be resolved keeping the file:'),
-    (SYNC, 'take-theirs-of-a-version-not-org', '          ((and theirs (techo-sync--foreign-p node))',
-     '          ((and nil theirs (techo-sync--foreign-p node))'),
-    (SYNC, 'keep-mine-agrees-a-version-not-org',
-     '         (agreed (and node (plist-get projected :value) (not (techo-sync--foreign-p node))\n',
-     '         (agreed (and node (plist-get projected :value)\n'),
+    # M3d2: an Org file kept over a version not Org agrees nothing with it (the keep is otherwise
+    # held at once); taking such a version is no refusal since, nor a restore of one.
+    (SYNC, 'keep-of-an-org-file-agrees-a-version-not-org',
+     '         (agreed (and (eq (techo-sync--foreign-p node)\n',
+     '         (agreed (and (or t (techo-sync--foreign-p node)\n'),
     (SYNC, 'at-not-held', '       (equal (techo-sync--at save) (techo-sync--at sent))\n', ''),
     (SYNC, 'at-not-at-base', '       (equal (techo-sync--at save) (techo-sync--at base))\n', ''),
     (SYNC, 'at-not-pending', '              (equal (techo-sync--at save) (techo-sync--at agreed))\n', ''),
@@ -2849,8 +2855,8 @@ MUTANTS = (
      '                                                         (car scheduled) (car status)))',
      '                                      (plist-put :props (plist-get (techo-sync--node-value head)\n'
      '                                                                   :props))'),
-    (SYNC, 'content-type-change-merged', "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n"
-     "        '(:fact merge-conflict :reason content-type))\n", ''),
+    # M3d2: re-pointed; a body not Org, the save's body edited, is for a person.
+    (SYNC, 'content-type-change-merged', "       ((null body) '(:fact merge-conflict :reason content-type))\n", ''),
     (SYNC, 'review-words-at-unsaid', "              ('at (format \"and the server's revision %s both changed the TECHO_AT of \\\n"
      "revision %s\" now since))\n", ''),
     # The coordinator's change (2026-12-18): props are the server's to judge, as it stores them; its
@@ -2898,9 +2904,10 @@ MUTANTS = (
     (SYNC, 'revision-words-hide-the-content-type', '  (if (techo-sync--foreign-p node)\n      (format "%s, %s, not Org"',
      '  (if nil\n      (format "%s, %s, not Org"'),
     (SYNC, 'behind-says-only-the-hold', '        (if why (concat why "; " words) words)))))', '        words))))'),
+    # M3d2: re-pointed; an Org file over a version not Org.
     (SYNC, 'review-ways-out-of-a-content-type-as-any',
-     '    (cond ((techo-sync--foreign-p node) techo-sync--foreign-ways-out)',
-     '    (cond (nil techo-sync--foreign-ways-out)'),
+     '    (cond ((and (techo-sync--foreign-p node)\n',
+     '    (cond ((and nil (techo-sync--foreign-p node)\n'),
     # M2d2 round 2: an empty directory, taken as an unmounted mount point, and the prefix that restores
     # there anyway; a deleted file whose Note is held; the guards round 1 left with no spec; a restore
     # kept till answered; a buffer that does not hold the Note; a trash name the person owns; plain
@@ -2952,10 +2959,6 @@ MUTANTS = (
     (SYNC, 'restore-link-refusal-as-any-failure', "      (if (eq (car problem) 'techo-note-link-refused)", '      (if nil'),
     (NOTE, 'create-link-refusal-as-a-file-error', "            (file-error (signal 'techo-note-link-refused (list path problem))))",
      '            (file-error (signal (car problem) (cdr problem))))'),
-    (SYNC, 'restore-writes-a-node-not-in-org', '        ((let ((type (plist-get node :content-type))) (and type (not (equal type "text/org"))))',
-     '        ((and nil (let ((type (plist-get node :content-type))) (and type (not (equal type "text/org")))))'),
-    (SYNC, 'restore-of-a-base-not-in-org', '          ((and type (not (equal type "text/org")))\n           (format "%s cannot be restored: its content is',
-     '          ((and nil type (not (equal type "text/org")))\n           (format "%s cannot be restored: its content is'),
     (SYNC, 'restore-says-the-refusal-rule', '      (techo-sync--log \'user "%s was not restored: %s" name (techo-sync--unwritable-words made)))',
      '      (techo-sync--log \'user "%s was not restored: %s" name (techo-sync--refusal-words made)))'),
     (SYNC, 'unwritable-title-unsaid', "    (cond ((and (eq rule 'unrepresentable) (eq detail :title))",
@@ -3704,8 +3707,8 @@ MUTANTS = (
     # A capture file missing at its read is made, never written over one put there since;
     # one there that is not text is never taken for missing.
     (SYNC, 'capture-created-over-a-file-put-there',
-     '      (techo-note-create file text)\n    (techo-note-replace-and-write',
-     '      (techo-note-replace-and-write nil file text nil)\n    (techo-note-replace-and-write'),
+     '      (techo-note-create file text)\n    (let ((buffer (car (techo-note-buffers file))))',
+     '      (techo-note-replace-and-write nil file text nil)\n    (let ((buffer (car (techo-note-buffers file))))'),
     (SYNC, 'unreadable-capture-taken-for-missing',
      '        (techo-note-read file))\n    (file-error',
      "        (let ((read (techo-note-read file)))\n"
@@ -3853,40 +3856,82 @@ MUTANTS = (
      '        (techo-sync-not-open (signal (car problem) (cdr problem)))\n'
      '        (techo-note-not-synced',
      '        (techo-note-not-synced'),
-    # M3d1: until M3d2 the shell refuses every content type but exactly text/org where the core
-    # refused it before M3d1: at the seam, a file's ID, a promotion's cut and recovery, a
-    # heading's enrolment and a new ID at forget.
-    (SYNC, 'type-guard-takes-org-variants', '  (and (stringp type) (not (equal type "text/org"))))',
-     '  (and (stringp type) (not (techo-note-org-type-p type))))'),
-    (SYNC, 'type-guard-save-sends-another-type',
-     "  (techo-sync--type-refusal\n   (pcase-exhaustive (techo-sync--node-shape record)\n     ('file (techo-note-project text))",
-     "  (identity\n   (pcase-exhaustive (techo-sync--node-shape record)\n     ('file (techo-note-project text))"),
-    (SYNC, 'type-guard-writes-another-type',
-     "          ((techo-sync--type-outside-slice-p (plist-get value :content-type))\n"
-     "           (list :refused 'unrepresentable",
-     "          ((and nil (techo-sync--type-outside-slice-p (plist-get value :content-type)))\n"
-     "           (list :refused 'unrepresentable"),
-    (SYNC, 'type-guard-writes-over-an-edited-type', '          ((plist-get now :refused) now)\n',
-     '          ((and nil (plist-get now :refused)) now)\n'),
-    (SYNC, 'type-guard-promotes-from-another-type', "    (cond (refused (list :refused 'not-a-note :detail refused))",
-     "    (cond (nil (list :refused 'not-a-note :detail refused))"),
-    (SYNC, 'type-guard-recovers-a-promotion-into-another-type',
-     '             (techo-sync--type-outside-slice-p\n'
-     '              (plist-get (plist-get (techo-note-project note) :value) :content-type))',
-     '             (and nil (techo-sync--type-outside-slice-p\n'
-     '              (plist-get (plist-get (techo-note-project note) :value) :content-type)))'),
-    # M3d1: the shell's own check is all that keeps a Task not text/org from arriving as a block.
-    (SYNC, 'arrival-of-a-task-not-org',
-     '(and node (equal (plist-get node :kind) "task") (not (techo-sync--foreign-p node))',
-     '(and node (equal (plist-get node :kind) "task")'),
-    (SYNC, 'type-guard-promotes-a-todo-of-another-type', '          ((plist-get task :refused) task)\n',
-     '          ((and nil (plist-get task :refused)) task)\n'),
-    (SYNC, 'type-guard-enrols-a-heading-of-another-type',
-     '    (if (plist-get read :refused)\n        (list :refused (plist-get read :refused) :detail (plist-get read :detail))',
-     '    (if nil\n        (list :refused (plist-get read :refused) :detail (plist-get read :detail))'),
-    (SYNC, 'type-guard-new-id-for-another-type',
-     '    (if (and (plist-get new :text) (plist-get (techo-sync--node-project record text) :refused))',
-     '    (if nil'),
+    # M3d2: a body that is not Org, in the shell.  What a replace sends: the base's body and type
+    # exactly, never the block's text, which reads a final newline in; an Org file's create text/org.
+    (SYNC, 'replace-sends-the-block',
+     '        (cons (plist-get base :body) (plist-get base :content-type))',
+     '        (cons (plist-get value :body) (plist-get base :content-type))'),
+    (SYNC, 'replace-sends-text-org-on-a-base-not-org',
+     '        (cons (plist-get base :body) (plist-get base :content-type))',
+     '        (cons (plist-get base :body) "text/org")'),
+    (SYNC, 'create-sends-the-file-s-org-variant',
+     '      (cons (plist-get value :body) "text/org"))))',
+     '      (cons (plist-get value :body) (techo-sync--file-type record value)))))'),
+    # A save that edits a block, or its type line, is held: never sent, and never agreed, so the
+    # feed never writes over it; the hold is judged at a save only, so no step drops it.
+    (SYNC, 'feed-writes-over-an-edited-block',
+     '  (let ((held (or (techo-sync--body-held record value)\n',
+     '  (let ((held (or nil\n'),
+    (SYNC, 'held-node-s-tag-change-sent',
+     '          (techo-sync--body-rule-p (techo-sync-precheck-hold record)))',
+     '          nil)'),
+    # A type line taken out of a body that is not Org reads under the agreed type: never Org.
+    (SYNC, 'type-line-taken-out-sends-the-block',
+     '        (list :value (techo-note-typed (plist-get projected :value)\n'
+     '                                       (plist-get (plist-get record :agreed) :content-type)))',
+     '        (list :value (plist-get projected :value))'),
+    # M3d2's review: a replace answered by a replay rests on the body and type it put on the
+    # wire, never its value's block read back; a keep never writes the server's block over a
+    # block the person edited; the base's type string goes exactly as the server gave it.
+    (SYNC, 'replayed-base-takes-the-value-s-body',
+     '                           (plist-put :body (car sent))',
+     '                           (plist-put :body (plist-get (plist-get (techo-sync--answer-request\n'
+     '                                                                   record context)\n'
+     '                                                                  :value)\n'
+     '                                                       :body))'),
+    (SYNC, 'keep-of-an-edited-block-allowed',
+     '                  (techo-sync--body-held record value))\n              held))))',
+     '                  nil)\n              held))))'),
+    # M3d2's second review: the keep's block write is judged again on the read it is made from,
+    # so an edit made since the keep's judgment is never written over.
+    (SYNC, 'keep-block-written-on-the-judgment-before',
+     '         (held (and blocks (techo-sync--keep-body-held record (plist-get read :text) value)))\n',
+     '         (held nil)\n'),
+    # M3d2's third review: a file made Org since the keep's judgment holds no block to write.
+    (SYNC, 'keep-block-written-over-a-file-made-org',
+     '         (blocks (and value (techo-sync--both-blocks-p record value node)))\n',
+     '         (blocks value)\n'),
+    (SYNC, 'replace-sends-the-base-s-type-bare',
+     '        (cons (plist-get base :body) (plist-get base :content-type))',
+     '        (cons (plist-get base :body) (downcase (techo-note--bare-type (plist-get base :content-type))))'),
+    # A body that is not Org is never merged line by line.
+    (SYNC, 'body-not-org-merged', '           (body (if foreign\n', '           (body (if nil\n'),
+    # The revert's write is guarded: never over a file changed since its read.
+    (SYNC, 'revert-writes-over-a-block-edited-after-its-read',
+     '                (techo-sync--node-write record file (car buffers) text read)',
+     '                (techo-sync--node-write record file (car buffers) text\n'
+     '                                        (list :text (plist-get read :text)))'),
+    # The read-only block: put on at a visit, kept after Techo's own writes, which it yields to,
+    # and left behind by text copied out.
+    (SYNC, 'protection-not-put-on-at-a-visit',
+     "               (add-hook 'find-file-hook #'techo-sync--protect-visited)\n", ''),
+    # M3d2's review: Org restarted in a buffer kills its copy filter; Org's hook puts it back.
+    (SYNC, 'protection-not-put-on-at-an-org-restart',
+     "               (add-hook 'org-mode-hook #'techo-sync--protect-visited)\n", ''),
+    (SYNC, 'protection-dropped-on-techo-s-own-write',
+     '                      (techo-note-replace-and-write buffer file text (plist-get read :attributes)\n'
+     '                                                    before)\n'
+     '                    (when buffer (techo-sync--protect-quietly buffer)))))',
+     '                      (techo-note-replace-and-write buffer file text (plist-get read :attributes)\n'
+     '                                                    before)\n'
+     '                    nil)))'),
+    (NOTE, 'techo-s-write-refused-by-its-own-read-only',
+     '      (let ((inhibit-read-only (techo-note--own-inhibit))\n',
+     '      (let ((inhibit-read-only inhibit-read-only)\n'),
+    (NOTE, 'copied-text-keeps-the-read-only',
+     "      (add-function :around (local 'filter-buffer-substring-function)\n"
+     "                    #'techo-note--filter-substring)\n",
+     "      (ignore 'filter-buffer-substring-function)\n"),
     # Only into an enrolled Task file: a poll asks nothing.
     (SYNC, 'arrival-into-a-file-not-a-task-file',
      '(file (and name (techo-sync--task-file-p name) name)))',

@@ -612,6 +612,8 @@ kind.
 - **M3d1, done 2026-12-22:** a body that is not Org, pure; which
   types are Org is the guide's rule at `99b1b40`, not an exact
   match. The shell is guarded until M3d2.
+- **M3d2, done 2026-12-22:** a body that is not Org, in the shell;
+  the done-when's Markdown half runs.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

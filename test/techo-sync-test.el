@@ -136,24 +136,25 @@ client-wide wait (`techo-sync-backoff-most' nil), so a spec's wire is
 each Note's own; the specs of that wait turn it on
 \(`techo-sync-test-down').  No poll timer (`techo-sync-poll-interval'
 nil), so the specs poll by hand and a login arms none; the specs of the
-poll arm it (`techo-sync-test-poll-every')."
+poll arm it (`techo-sync-test-poll-every').  The directory removed is the
+one made, whatever buffer is current when BODY ends (slice M3d2)."
   (declare (indent 0) (debug t))
-  `(let ((default-directory
-          (file-name-as-directory (make-temp-file "techo-sync-test" t)))
-         (techo-http-transport #'techo-sync-test-transport)
-         (techo-note-sync-function #'ignore)
-         ;; Between commands, however the specs are run.
-         (this-command nil)
-         (techo-sync-server "http://techo.test")
-         (techo-sync-allow-plain-http t)
-         (techo-data-directory nil)
-         (techo-sync-backoff 0)
-         (techo-sync-backoff-most nil)
-         (techo-sync-poll-interval nil)
-         (techo-http-timeout 1)
-         (techo-sync-test-wire nil)
-         (techo-sync-test-script nil)
-         (techo-sync-test-sent nil))
+  `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
+          (default-directory techo-sync-test--dir)
+          (techo-http-transport #'techo-sync-test-transport)
+          (techo-note-sync-function #'ignore)
+          ;; Between commands, however the specs are run.
+          (this-command nil)
+          (techo-sync-server "http://techo.test")
+          (techo-sync-allow-plain-http t)
+          (techo-data-directory nil)
+          (techo-sync-backoff 0)
+          (techo-sync-backoff-most nil)
+          (techo-sync-poll-interval nil)
+          (techo-http-timeout 1)
+          (techo-sync-test-wire nil)
+          (techo-sync-test-script nil)
+          (techo-sync-test-sent nil))
      (techo-sync-reset)
      ;; No key sequence under way, however the specs are run (M2c3).
      (clear-this-command-keys t)
@@ -167,7 +168,7 @@ poll arm it (`techo-sync-test-poll-every')."
                                  :sends 0 :round 0 :stalled nil))
      (unwind-protect (progn ,@body)
        (techo-sync-reset)
-       (delete-directory default-directory t))))
+       (delete-directory techo-sync-test--dir t))))
 
 (defun techo-sync-test-key-again ()
   "Hold a key again, as after a login: a 401 ended the session's key."
@@ -1526,9 +1527,9 @@ Not in review, or a review an earlier build kept with no node; stopped,
 or its ID in two files; a request out or owed; keeping the file, a
 buffer's unsaved edits; a file that cannot be read, is not valid text,
 or is no Note the slice syncs; keeping the file, a file past a limit
-of the server's, which would never be sent (M3a1); taking the
-server's version, one not Org, which no Org file holds (M3a1); a
-server version the file cannot hold.  Taking the server's version, a
+of the server's, which would never be sent (M3a1); a server version
+the file cannot hold.  Taking a version not Org is no refusal since
+slice M3d2: it is written as a read-only block.  Taking the server's version, a
 buffer's unsaved edits are not the command's to refuse: they hold its
 write.  A TECHO_AT, or a review's version not Org, is no refusal to
 keep the file (M3a1): keeping sends it, as text/org."
@@ -1550,10 +1551,7 @@ keep the file (M3a1): keeping sends it, as text/org."
     (should-not (techo-sync-resolve-problem record at t))
     (should-not (techo-sync-resolve-problem record at))
     (should-not (techo-sync-resolve-problem markdown read))
-    (should (equal (techo-sync-resolve-problem markdown read t)
-                   "the server's version of n.org is text/markdown, not Org, which Techo does not \
-write into an Org file: keep the file instead, with M-x techo-sync-resolve, which sends it as \
-text/org"))
+    (should-not (techo-sync-resolve-problem markdown read t))
     (should (equal (techo-sync-resolve-problem
                     record (list :text (techo-sync-test-text (make-string 1001 ?x) "* mine\n")
                                  :hash "h"))
@@ -11100,10 +11098,10 @@ The longest client-wide wait is five minutes, unless the person sets it."
 (defmacro techo-sync-test-scoped (&rest body)
   "Run BODY with the fake transport and the data directory `data/', unmade.
 No store is open and nobody is signed in.  In a temporary directory,
-removed after."
+removed after, by name (slice M3d2)."
   (declare (indent 0) (debug t))
-  `(let* ((default-directory
-           (file-name-as-directory (make-temp-file "techo-sync-test" t)))
+  `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
+          (default-directory techo-sync-test--dir)
           (techo-http-transport #'techo-sync-test-transport)
           (techo-note-sync-function #'ignore)
           (techo-sync-server "http://techo.test")
@@ -11120,7 +11118,7 @@ removed after."
      (techo-sync-reset)
      (unwind-protect (progn ,@body)
        (techo-sync-reset)
-       (delete-directory default-directory t))))
+       (delete-directory techo-sync-test--dir t))))
 
 (defun techo-sync-test-scope ()
   "Return the scope directory of `techo-sync-test-account'."
@@ -15024,10 +15022,6 @@ restore")
 itself if untrashed there")
                    ((:record ,(techo-sync-test-at-rest :base techo-sync-test-trashed-base))
                     "n.org is in the server's trash: untrash it there, then restore it")
-                   ((:record ,(techo-sync-test-at-rest :base '(:revision 3 :state "active" :parent nil
-                                                                :content-type "text/markdown")))
-                    "n.org cannot be restored: its content is text/markdown, which Techo does not \
-write into an Org file")
                    ((:signed-in nil) "n.org cannot be restored while signed out: log in first \
 \(M-x techo-sync-login)")))
     (should (equal (list changes (techo-sync-restore-problem
@@ -15076,10 +15070,9 @@ A node moved under another parent is restored under it (M3b3b); one in
 a state Techo does not know is not."
   (let ((base '(:revision 1 :state "active" :parent nil)))
     (should-not (techo-sync-restore-node-problem "n.org" base '(:state "active" :parent nil)))
-    (should (equal (techo-sync-restore-node-problem
-                    "n.org" base '(:state "active" :parent nil :content-type "text/markdown"))
-                   "n.org was not restored: its content is text/markdown, which Techo does not \
-write into an Org file"))
+    ;; A body that is not Org is restored as a block (slice M3d2).
+    (should-not (techo-sync-restore-node-problem
+                 "n.org" base '(:state "active" :parent nil :content-type "text/markdown")))
     (should (equal (list (techo-sync-restore-node-problem "n.org" base nil)
                          (techo-sync-restore-node-problem "n.org" base '(:state "trashed" :parent nil))
                          (techo-sync-restore-node-problem "n.org" base '(:state "archived" :parent nil))
@@ -15355,7 +15348,8 @@ WORDS is a regexp.  Return nil."
   (techo-sync-test-session
     (make-directory "d")
     (techo-sync-test-made-by-hand "d/n.org")
-    (delete-directory "d" t)
+    ;; By the name made, never whatever directory is current (slice M3d2's review).
+    (delete-directory (expand-file-name "d" techo-sync-test--dir) t)
     (techo-sync-test-restore-refused "\\`n\\.org cannot be restored: its directory, .*/d/, is not \
 there (unmounted\\?): mount it again; if you deleted it, making it again lets a restore go\\'"
                                      "d/n.org")
@@ -16188,22 +16182,6 @@ Its save would make an empty file at the Note's name."
 hold the Note: kill it, then restore it\\'")
         (kill-buffer buffer)))))
 
-(ert-deftest techo-sync-test-a-restore-of-a-node-not-in-org-says-so ()
-  "A node whose content is not Org is not written: its content type is said."
-  (techo-sync-test-session
-    (techo-sync-test-made-by-hand)
-    (delete-file "n.org")
-    (let ((record (techo-sync-test-record)))
-      (techo-restore-local-copy "n.org")
-      (setq techo-sync-log nil)
-      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
-                                                          techo-sync-test-id 2
-                                                          '((content_type . "text/markdown")
-                                                            (body . "plain words\n")))))
-      (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
-      (techo-sync-test-told-once "\\`n\\.org was not restored: its content is text/markdown, which \
-Techo does not write into an Org file\\'"))))
-
 (ert-deftest techo-sync-test-a-restore-lost-with-the-session-or-a-logout-is-said ()
   "A restore still waiting when the session ends, or the person logs out, is said.
 During the server's Retry-After the read waits; the session ending, or
@@ -16805,23 +16783,23 @@ the title."
                        '(merge-conflict prose)))))))
 
 (ert-deftest techo-sync-test-decide-reviews-another-content-type ()
-  "A head whose content type is not the base's is for a person.
+  "A head of another type, whose body the save edited, is for a person.
 `merge-conflict', reason `content-type', whatever else changed or
 would merge, another state among them (M3a4), and another parent,
 slice M3b3b; only a parent the save names that neither the base nor
-the head does comes first."
-  (dolist (save (list (techo-sync-test-decide-save)
-                      (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
+the head does comes first.  Since slice M3d2 a save that left the body
+alone takes the head's body and type (`techo-sync-test-decide-never-merges-a-body-not-org')."
+  (dolist (save (list (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
                       (techo-sync-test-decide-save :body "mine\n" :title "Mine")))
     (should (equal (techo-sync-test-decide save (techo-sync-test-decide-head
                                                  :content-type "text/markdown"
                                                  :body "a\nb\nc\nD\ne\n"))
                    '(:fact merge-conflict :reason content-type))))
-  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save)
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n")
                                          (techo-sync-test-decide-head :content-type "text/markdown"
                                                                       :state "archived"))
                  '(:fact merge-conflict :reason content-type)))
-  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save)
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n")
                                          (techo-sync-test-decide-head
                                           :content-type "text/markdown"
                                           :parent "019ae000-0000-7000-8000-0000000000f0"))
@@ -16833,11 +16811,60 @@ the head does comes first."
                                           :parent "019ae000-0000-7000-8000-0000000000f0"))
                  '(:fact life-changed))))
 
+(ert-deftest techo-sync-test-decide-never-merges-a-body-not-org ()
+  "A body that is not Org, the head's or the base's, is never merged line by line.
+The save's body the base's (once each ends in a newline), the merge
+takes the head's body and type, and decides from the other fields
+alone: a title of the save's is kept, one changed on both sides is a
+review.  An Org type of another spelling merges as Org."
+  (let* ((md (list :revision 3 :kind "note" :state "active" :parent nil :title "t"
+                   :body "a  \nb" :content-type "text/markdown" :tags ["x"] :props nil))
+         (save (techo-sync-test-decide-save :body "a  \nb\n" :content-type "text/markdown"
+                                            :title "Mine"))
+         (head (plist-put (plist-put (copy-sequence md) :revision 4) :body "a  \nB")))
+    (should (equal (techo-sync-decide md save head nil)
+                   (list :fact 'merge-changes
+                         :merged (thread-first (copy-sequence save) (plist-put :body "a  \nB\n"))
+                         :hunks nil)))
+    (should (equal (techo-sync-decide md save (plist-put (copy-sequence head) :title "Theirs") nil)
+                   '(:fact merge-conflict :reason title)))
+    (should (equal (plist-get (techo-sync-decide md (plist-put (copy-sequence save) :title "t")
+                                                 (plist-put (copy-sequence head) :body "a  \nb")
+                                                 nil)
+                              :fact)
+                   'merge-kept))
+    ;; The head made Org elsewhere: its body and type, the save's title.
+    (should (equal (techo-sync-decide md save (thread-first (copy-sequence head)
+                                                            (plist-put :body "* x\n")
+                                                            (plist-put :content-type "text/org"))
+                                      nil)
+                   (list :fact 'merge-changes
+                         :merged (thread-first (copy-sequence save) (plist-put :body "* x\n")
+                                               (plist-put :content-type "text/org"))
+                         :hunks nil))))
+  ;; The base Org, the head made Markdown, the save's body left alone.
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :title "Mine")
+                                         (techo-sync-test-decide-head
+                                          :content-type "text/markdown" :body "a\nb\nc\nD\ne"))
+                 (list :fact 'merge-changes
+                       :merged (techo-sync-test-decide-save :title "Mine" :body "a\nb\nc\nD\ne\n"
+                                                            :content-type "text/markdown")
+                       :hunks nil)))
+  ;; Org written otherwise merges by line.
+  (should (equal (seq-take (techo-sync-test-decide (techo-sync-test-decide-save
+                                                   :body "A\nb\nc\nd\ne\n")
+                                                  (techo-sync-test-decide-head
+                                                   :content-type "Text/Org; charset=utf-8"
+                                                   :body "a\nb\nc\nd\nE\n"))
+                           4)
+                 (list :fact 'merge-changes
+                       :merged (techo-sync-test-decide-save :body "A\nb\nc\nd\nE\n")))))
+
 (ert-deftest techo-sync-test-the-words-of-a-techo-at-or-content-type-review ()
   "A review of TECHO_AT, or of another content type, says what each resolve does.
-For TECHO_AT, the two ways out.  For a content type the file cannot
-hold: keeping the file sends it as text/org; the server's version
-cannot be taken."
+For TECHO_AT, the two ways out.  For a version not Org over an Org
+file: keeping the file sends it as text/org; taking the server's
+version writes it as a read-only source block (slice M3d2)."
   (let ((record (list :file "/n/n.org" :base '(:revision 1 :content-type "text/org")
                       :head '(:revision 2 :content-type "text/markdown"))))
     (should (equal (techo-sync--review-words (plist-put (copy-sequence record) :head
@@ -16849,8 +16876,8 @@ server's version; C-u M-x techo-sync-resolve takes the server's version into the
     (should (equal (techo-sync--review-words record '(:reason content-type))
                    "n.org is text/markdown on the server since its revision 2, where revision 1 \
 was text/org; nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it as \
-text/org on top of the server's version; the server's version cannot be taken into the file, as \
-an Org file holds only text/org"))))
+text/org on top of the server's version; C-u M-x techo-sync-resolve takes the server's version \
+into the file, its body a source block Emacs keeps read-only"))))
 
 (defun techo-sync-test-at-text (at &optional title body)
   "Return n.org's text with TITLE and BODY and the TECHO_AT AT, nil for none."
@@ -17048,34 +17075,35 @@ TECHO_AT of revision 1; nothing is sent"
                          '("\"2\"" ((at . "2026-12-01"))))))))))
 
 (ert-deftest techo-sync-test-another-content-type-is-reviewed ()
-  "A head whose content type is not Org: a review, reason `content-type'.
-Nothing is written or sent.  The server's version cannot be taken into
-an Org file, and a resolve that would take it says so and changes
-nothing; keeping the file sends it as text/org on top of the server's
-version."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
-    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
-    (techo-sync-test-head-read 2 '((body . "* apples\n") (content_type . "text/markdown")))
-    (let ((record (techo-sync-test-record)))
-      (should (equal (list (plist-get record :state) (plist-get (techo-sync-review-of record) :kind)
-                           techo-sync-test-wire (techo-sync-test-bytes "n.org"))
-                     (list 'review 'content-type nil (techo-sync-test-text nil "* mine\n"))))
-      (setq techo-sync-log nil)
-      (techo-sync-resolve "n.org" t)
-      (should (equal (list techo-sync-test-wire (techo-sync-test-record)
-                           (techo-sync-test-bytes "n.org"))
-                     (list nil record (techo-sync-test-text nil "* mine\n")))))
-    (techo-sync-test-told-once "\\`the server's version of n\\.org is text/markdown, not Org, \
-which Techo does not write into an Org file: keep the file instead, with M-x techo-sync-resolve, \
-which sends it as text/org\\'")
-    (techo-sync-resolve "n.org")
-    (let ((put (techo-sync-test-request)))
-      (should (equal (list (techo-sync-test-header put "If-Match")
-                           (techo-sync-test-body put))
-                     '("\"2\"" ((title . "Shopping") (body . "* mine\n")
-                                (content_type . "text/org"))))))))
+  "A head of a type not Org, its body edited here: a review, reason `content-type'.
+Nothing is written or sent.  Taking the server's version writes it into
+the file as a read-only source block and sends nothing, the Note at
+rest on it (slice M3d2); keeping the file sends it as text/org on top
+of the server's version."
+  (dolist (theirs '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 2 '((body . "* apples\n") (content_type . "text/markdown")))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state)
+                             (plist-get (techo-sync-review-of record) :kind)
+                             techo-sync-test-wire (techo-sync-test-bytes "n.org"))
+                       (list 'review 'content-type nil (techo-sync-test-text nil "* mine\n")))))
+      (techo-sync-resolve "n.org" theirs)
+      (if theirs
+          (let ((record (techo-sync-test-record)))
+            (should (equal (list techo-sync-test-wire (techo-sync-test-bytes "n.org")
+                                 (plist-get record :review) (techo-sync-pending-p record)
+                                 (plist-get (plist-get record :base) :revision))
+                           (list nil (techo-sync-test-markdown-text nil nil ",* apples\n")
+                                 nil nil 2))))
+        (let ((put (techo-sync-test-request)))
+          (should (equal (list (techo-sync-test-header put "If-Match")
+                               (techo-sync-test-body put))
+                         '("\"2\"" ((title . "Shopping") (body . "* mine\n")
+                                    (content_type . "text/org"))))))))))
 
 (ert-deftest techo-sync-test-a-merge-takes-a-techo-at-set-since ()
   "A TECHO_AT set in the file after its save is merged, and sent with the merge.
@@ -17376,11 +17404,12 @@ till one is within that limit; M-x techo-sync-undo-merge puts back what the file
 merge\\'"))))
 
 (ert-deftest techo-sync-test-the-ways-out-of-a-review-follow-its-version ()
-  "A review's ways out are those its version allows: taking it only when it is Org.
+  "A review's ways out say what each does to the body its version has.
 A content-type review whose server version is Org again (the base, from
-a kept resolve, was not) may take it.  A review after a start again or
-a restore, or of a held request, whose version is not Org says so, and
-offers no taking it."
+a kept resolve, was not): the two ways out.  A review after a start
+again or a restore, or of a held request, whose version is not Org over
+an Org file says so, and that taking it writes a read-only block (slice
+M3d2)."
   (let ((record (list :file "/n/n.org" :base '(:revision 1 :content-type "text/markdown")
                       :head '(:revision 2 :content-type "text/org"))))
     (should (string-suffix-p techo-sync--review-ways-out
@@ -17397,7 +17426,8 @@ offers no taking it."
                              :words)))
     (dolist (words (list held settled))
       (should (string-match-p "text/markdown, not Org" words))
-      (should-not (string-search "C-u M-x techo-sync-resolve" words))
+      (should (string-search "C-u M-x techo-sync-resolve takes the server's version into the \
+file, its body a source block" words))
       (should (string-suffix-p techo-sync--foreign-ways-out words)))))
 
 (ert-deftest techo-sync-test-a-held-note-gone-on-the-server-says-both ()
@@ -26199,12 +26229,15 @@ A stand-in is made for a read and never sent (the review of slice M3c7):
                              :parent nil :state "active"))))
 
 (defun techo-sync-test-served (&optional no-body)
-  "Return Milk, as on the strict server; with NO-BODY, without its body."
+  "Return Milk, as on the strict server; with NO-BODY, without its body.
+Its content type only when Milk has one (`:content-type')."
   (let* ((milk techo-sync-test-milk) (status (plist-get milk :status))
          (node (techo-sync-test-node
                 techo-sync-test-task-a (plist-get milk :revision)
                 `((kind . "task") (title . ,(plist-get milk :title))
                   (body . ,(plist-get milk :body)) (state . ,(plist-get milk :state))
+                  ,@(and (plist-get milk :content-type)
+                         `((content_type . ,(plist-get milk :content-type))))
                   (parent . ,(or (plist-get milk :parent) :null))
                   (tags . ,(or (plist-get milk :tags) []))
                   (props . ((status . ,status)
@@ -30453,176 +30486,806 @@ nothing at the marker, Milk at the acknowledgment."
                      (list at nil (if (eq at 'techo-sync--arrival-marked) techo-sync-test-inbox
                                     (techo-sync-test-arrived))))))))
 
-;;;; Content types the shell does not take yet (slice M3d1's guard; M3d2 lifts it)
+;;;; A body that is not Org, in the shell (slice M3d2)
+
+(defconst techo-sync-test-markdown "# Plums\n\nRipe now,  \nnot later\n* not a heading\n#+end_src"
+  "A body another client wrote as Markdown.
+Hard-break spaces, lines Org would read as its own, and no final
+newline.")
 
 (defun techo-sync-test-typed (type text)
   "Return TEXT, a Note file's, with TYPE in place of its text/org."
   (string-replace ":TECHO_CONTENT_TYPE: text/org" (concat ":TECHO_CONTENT_TYPE: " type) text))
 
-(defun techo-sync-test-head-at-rest-not-written (type)
-  "Check that a newer revision of content TYPE, at rest, is not written.
-As before slice M3d1: the Note falls behind, the server's version
-unrepresentable; its file keeps its bytes and nothing is sent.  A save
-then sends the file, as text/org, on its own base."
+(defun techo-sync-test-made-markdown (&optional body type revision)
+  "Have the other device make n.org's Note BODY, of TYPE, at REVISION, at rest.
+BODY `techo-sync-test-markdown', TYPE text/markdown and REVISION 2 by
+default.  The Note was created already; the feed's item, its seq one
+less than REVISION, is polled and its read answered, so the file takes
+it."
+  (let ((type (or type "text/markdown")) (revision (or revision 2)))
+    (techo-sync-test-polled (techo-sync-test-item (1- revision) techo-sync-test-id revision nil
+                                                  `((content_type . ,type))))
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-node techo-sync-test-id revision
+                                                      `((body . ,(or body techo-sync-test-markdown))
+                                                        (content_type . ,type)))))))
+
+(defun techo-sync-test-markdown-text (&optional title tags body)
+  "Return n.org as it is with a Markdown BODY as a block, TITLE and TAGS its own.
+BODY `techo-sync-test-markdown' by default, escaped as Org escapes a
+block; TAGS a JSON array's text, [] by default."
+  (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: note\n"
+          ":TECHO_CONTENT_TYPE: text/markdown\n:TECHO_TAGS: " (or tags "[]") "\n"
+          ":END:\n#+title: " (or title "Shopping") "\n"
+          "#+begin_src markdown\n"
+          (or body "# Plums\n\nRipe now,  \nnot later\n,* not a heading\n,#+end_src\n")
+          "#+end_src\n"))
+
+(defconst techo-sync-test-edited-block
+  "# Plums\n\nRipe now,\nnot later\n,* not a heading\n,#+end_src\n"
+  "The Markdown block with its hard break taken out: an edit of it.")
+
+(defmacro techo-sync-test-visiting (variable &rest body)
+  "Run BODY with VARIABLE a buffer visiting n.org; kill it after, saved or not.
+The buffer current before BODY is current after it."
+  (declare (indent 1) (debug t))
+  `(let ((,variable (find-file-noselect "n.org")))
+     (save-current-buffer
+       (unwind-protect (progn ,@body)
+         (when (buffer-live-p ,variable)
+           (with-current-buffer ,variable (set-buffer-modified-p nil))
+           (kill-buffer ,variable))))))
+
+(defun techo-sync-test-read-only-at (buffer needle)
+  "Return the `read-only' of BUFFER's text at the start of NEEDLE, or `absent'."
+  (with-current-buffer buffer
+    (save-excursion
+      (goto-char (point-min))
+      (if (search-forward needle nil t)
+          (get-text-property (match-beginning 0) 'read-only)
+        'absent))))
+
+(defun techo-sync-test-person-saves (buffer)
+  "Save BUFFER as a person does: its `after-save-hook' takes the save."
+  (with-current-buffer buffer
+    (let ((after-save-hook (cons #'techo-sync--after-save after-save-hook)))
+      (save-buffer))))
+
+;; Taken at rest, and a save of it.
+
+(ert-deftest techo-sync-test-a-markdown-head-at-rest-is-a-block ()
+  "A Note the other device made Markdown, at rest, is written as a source block.
+Escaped as Org escapes a block, its type line the server's, its bytes
+agreed: nothing is pending or sent, and the file's next save sends
+nothing either."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-markdown-text)))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (techo-sync-pending-p record) (plist-get record :agreed-hash)
+                           (plist-get (plist-get record :base) :revision) techo-sync-test-wire)
+                     (list nil (techo-sync-test-hash (techo-sync-test-bytes "n.org")) 2 nil))))
+    (techo-sync-saved "n.org")
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-tag-saved-on-a-markdown-note-sends-its-body-exactly ()
+  "A tag change of a Markdown Note sends the server's body and type, byte for byte.
+Never the block's text, which reads the body with a final newline: the
+base's `body' and `content_type' as the server gave them, the tags the
+file's.  Answered, nothing is pending, and nothing goes again."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text nil "[\"fruit\"]"))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-header put "If-Match") (techo-sync-test-body put))
+                     `("\"2\"" ((title . "Shopping") (body . ,techo-sync-test-markdown)
+                                (content_type . "text/markdown") (tags . ["fruit"]))))))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      `((body . ,techo-sync-test-markdown)
+                                                        (content_type . "text/markdown")
+                                                        (tags . ["fruit"])))))
+    (should-not (techo-sync-pending-p (techo-sync-test-record)))
+    (techo-sync-saved "n.org")
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-type-changed-elsewhere-is-taken-at-rest-and-said ()
+  "A type changed elsewhere, at rest, is taken into the file, and the person told.
+Made Markdown, the block replaces the Org text, which the words place
+on the server; made Org again, Org text replaces the block."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync-log nil)
+    (techo-sync-test-made-markdown)
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-markdown-text)))
+    (techo-sync-test-told-once "\\`n\\.org is text/markdown on the server since its revision 2, \
+not Org: its body is now a source block Emacs keeps read-only\\.  Its Org text is revision 1 on \
+the server\\'")
+    (techo-sync-test-made-markdown "* figs\n" "text/org" 3)
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (string-replace ":END:" ":TECHO_TAGS: []\n:END:"
+                                   (techo-sync-test-text nil "* figs\n"))))
+    (techo-sync-test-told-once "\\`n\\.org is Org on the server since its revision 3: its body is \
+now Org text\\.  The text/markdown body it replaced is revision 2 on the server\\'")
+    (should-not (techo-sync-pending-p (techo-sync-test-record)))))
+
+(ert-deftest techo-sync-test-a-restore-of-a-node-not-in-org-is-a-block ()
+  "A node whose content is not Org is restored as its read-only source block.
+Since slice M3d2: the file holds enrolment's drawer, the type line the
+server's and the body one block, escaped; the Note rests on the read,
+agreed, and a tag saved then sends the server's body exactly."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-restore-local-copy "n.org")
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        `((content_type . "text/markdown")
+                                                          (body . ,techo-sync-test-markdown)))))
+    (let ((text (techo-sync-test-bytes "n.org")))
+      (should (string-search ":TECHO_CONTENT_TYPE: text/markdown\n" text))
+      (should (string-suffix-p (concat "#+begin_src markdown\n# Plums\n\nRipe now,  \nnot later\n"
+                                       ",* not a heading\n,#+end_src\n#+end_src\n")
+                               text))
+      (should (equal (list (techo-sync-pending-p (techo-sync-test-record))
+                           (plist-get (techo-sync-test-record) :agreed-hash))
+                     (list nil (techo-sync-test-hash text))))
+      (techo-sync-test-save (string-replace ":END:" ":TECHO_TAGS: [\"fruit\"]\n:END:" text))
+      (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                     techo-sync-test-markdown)))))
+
+;; What a write sends.
+
+(ert-deftest techo-sync-test-what-a-write-sends-as-body-and-type ()
+  "A write's body and type: the base's on a body that is not Org, else text/org.
+A replace whose file holds a body that is not Org sends the base's body
+and type exactly, never the value's; with no type line in the file, the
+agreed type stands for it.  Any other write sends the file's body and
+text/org, bare: on an Org variant's base, a version that is not Org a
+file is kept over, and a create of an Org variant."
+  (let* ((base (list :revision 2 :body "a  \nb" :content-type "text/markdown"))
+         (block (list :id techo-sync-test-id :kind "note" :title "T" :body "a  \nb\n"
+                      :content-type "text/markdown" :tags [] :props nil))
+         (upload (list :machine 'upload :base base
+                       :agreed (list :body "a  \nb\n" :content-type "text/markdown")))
+         (org (list :id techo-sync-test-id :kind "note" :title "T" :body "* x\n"
+                    :content-type "text/org" :tags [] :props nil)))
+    (should (equal (techo-sync--request-content upload block) '("a  \nb" . "text/markdown")))
+    (should (equal (techo-sync--request-content upload (plist-put (copy-sequence block)
+                                                                  :content-type :keep))
+                   '("a  \nb" . "text/markdown")))
+    (should (equal (techo-sync--request-content
+                    (list :machine 'upload :base (list :body "* x\n"
+                                                       :content-type "Text/Org; charset=utf-8"))
+                    (plist-put (copy-sequence org) :content-type "Text/Org; charset=utf-8"))
+                   '("* x\n" . "text/org")))
+    (should (equal (techo-sync--request-content (list :machine 'upload :base base) org)
+                   '("* x\n" . "text/org")))
+    (should (equal (techo-sync--request-content
+                    (list :machine 'create)
+                    (plist-put (copy-sequence org) :content-type "Text/Org; charset=utf-8"))
+                   '("* x\n" . "text/org")))
+    (should (equal (alist-get 'body (techo-sync-request-object upload block)) "a  \nb"))))
+
+(ert-deftest techo-sync-test-a-limit-is-judged-on-the-body-sent ()
+  "A body that is not Org is judged against the server's limit as it is sent.
+The base's, of exactly 1 MiB with no final newline, is within the
+limit, though its block reads it back a byte longer."
+  (let* ((body (make-string techo-sync-body-most ?x))
+         (base (list :revision 2 :body body :content-type "text/markdown" :tags []))
+         (value (list :id techo-sync-test-id :kind "note" :title "T" :body (concat body "\n")
+                      :content-type "text/markdown" :tags ["a"] :props nil)))
+    (should-not (techo-sync-precheck value base))
+    (should (equal (plist-get (techo-sync-precheck (plist-put (copy-sequence value)
+                                                              :content-type "text/org")
+                                                   base)
+                              :rule)
+                   'body-too-large))))
+
+(ert-deftest techo-sync-test-an-org-variant-is-sent-as-text-org ()
+  "An Org head of another spelling, at rest, is Org, its type the server's.
+A title saved then sends the file's body and text/org, bare; answered,
+nothing is pending or sent again, and a later save is not held for the
+type the server now holds."
+  (cl-flet ((variant (title body)
+              (string-replace ":END:" ":TECHO_TAGS: []\n:END:"
+                              (techo-sync-test-typed "Text/Org; charset=utf-8"
+                                                     (techo-sync-test-text title body)))))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-made-markdown "* plums\n" "Text/Org; charset=utf-8")
+      (should (equal (techo-sync-test-bytes "n.org") (variant nil "* plums\n")))
+      (techo-sync-test-save (variant "Fruit" "* plums\n"))
+      (should (equal (techo-sync-test-body (techo-sync-test-request))
+                     '((title . "Fruit") (body . "* plums\n") (content_type . "text/org")
+                       (tags . []))))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        '((title . "Fruit") (body . "* plums\n")))))
+      (should-not (techo-sync-pending-p (techo-sync-test-record)))
+      (techo-sync-push)
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-save (variant "Fruit" "* plums\n* figs\n"))
+      (should (equal (list (plist-get (techo-sync-test-record) :prechecked)
+                           (alist-get 'content_type (techo-sync-test-body (techo-sync-test-request))))
+                     '(nil "text/org"))))))
+
+;; The save of a body that is not Org: held, with words.
+
+(ert-deftest techo-sync-test-an-edited-block-holds-the-note ()
+  "A save that edits a block holds the whole Note, its tags too: nothing is sent.
+`read-only-body': the save is taken and kept, held, the person told once
+why and the way out; `techo-sync-behind' says it again.  A later save
+of its title alone, the block still edited, is held too."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-markdown-text nil "[\"fruit\"]"
+                                                         techo-sync-test-edited-block))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+                   '(nil read-only-body)))
+    (techo-sync-test-told-once "\\`n\\.org is saved here but not sent: its body is \
+text/markdown, not Org, which Emacs keeps read-only, and it was edited (read-only-body)\\.  \
+Nothing of it is sent, its title and tags neither, till its body and its TECHO_CONTENT_TYPE are \
+the server's again: M-x techo-sync-revert-body puts them back\\'")
+    (should (string-search "read-only-body" (techo-sync-behind "n.org")))
+    (techo-sync-test-save (techo-sync-test-markdown-text "Fruit" "[\"fruit\"]"
+                                                         techo-sync-test-edited-block))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+                   '(nil read-only-body)))))
+
+(ert-deftest techo-sync-test-the-feed-never-writes-over-an-edited-block ()
+  "A newer version of a Note held for its edited block is not written over it.
+The file keeps the person's block, the Note falls behind, and nothing
+is sent: the block's edit is never sent, nor taken as agreed."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (let ((edited (techo-sync-test-markdown-text nil "[\"fruit\"]" techo-sync-test-edited-block)))
+      (techo-sync-test-save edited)
+      (techo-sync-push)
+      ;; Were the save not held, its tag goes, and is answered.
+      (when (techo-sync-test-puts)
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-node techo-sync-test-id 3
+                                                          `((body . ,techo-sync-test-markdown)
+                                                            (content_type . "text/markdown")
+                                                            (tags . ["fruit"]))))))
+      (techo-sync-test-polled (techo-sync-test-item 2 techo-sync-test-id 4 nil
+                                                    '((content_type . "text/markdown"))))
+      (when techo-sync-test-wire
+        (techo-sync-test-reply (techo-sync-test-answer
+                                200 (techo-sync-test-node techo-sync-test-id 4
+                                                          '((body . "# Figs\n")
+                                                            (content_type . "text/markdown"))))))
+      (techo-sync-push)
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-puts)
+                           (plist-get (plist-get (techo-sync-test-record) :behind) :revision))
+                     (list edited nil 4))))))
+
+(ert-deftest techo-sync-test-an-edited-type-line-holds-the-note ()
+  "A save whose TECHO_CONTENT_TYPE is not the agreed one holds the Note.
+`content-type-changed', as a string and Org or not; nothing is sent.  A
+type line taken out stands for the agreed type: the block unchanged,
+a tag saved with it goes, the base's body and type with it."
+  (dolist (type '("text/org" "text/plain" "text/markdown; charset=utf-8"))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-made-markdown)
+      (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/markdown"
+                                            (concat ":TECHO_CONTENT_TYPE: " type)
+                                            (techo-sync-test-markdown-text nil "[\"fruit\"]")))
+      (techo-sync-push)
+      (should (equal (list type techo-sync-test-wire
+                           (techo-sync-precheck-hold (techo-sync-test-record)))
+                     (list type nil (list :rule 'content-type-changed :type type :new nil
+                                          :agreed "text/markdown"
+                                          :hash (plist-get (techo-sync-test-record) :hash)))))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/markdown\n" ""
+                                          (techo-sync-test-markdown-text nil "[\"fruit\"]")))
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   `((title . "Shopping") (body . ,techo-sync-test-markdown)
+                     (content_type . "text/markdown") (tags . ["fruit"]))))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      `((body . ,techo-sync-test-markdown)
+                                                        (content_type . "text/markdown")
+                                                        (tags . ["fruit"])))))
+    ;; Answered, the line still out: the next save sends the server's body again.
+    (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/markdown\n" ""
+                                          (techo-sync-test-markdown-text "Fruit" "[\"fruit\"]")))
+    (should (equal (list (techo-sync-precheck-hold (techo-sync-test-record))
+                         (techo-sync-test-body (techo-sync-test-request)))
+                   `(nil ((title . "Fruit") (body . ,techo-sync-test-markdown)
+                          (content_type . "text/markdown") (tags . ["fruit"])))))))
+
+(ert-deftest techo-sync-test-a-new-note-not-org-is-held ()
+  "A Note never sent whose type is not Org is held, its create not sent.
+`content-type-changed': Emacs makes Org nodes only.  Saved again as
+text/org, its create goes.  A new Note of an Org variant goes at once,
+as text/org."
+  (techo-sync-test-session
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-typed
+                           "text/markdown"
+                           (techo-sync-test-text nil "#+begin_src markdown\n,* apples\n#+end_src\n")))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+                   '(nil content-type-changed)))
+    (techo-sync-test-told-once "\\`n\\.org is saved here but not sent: its TECHO_CONTENT_TYPE is \
+text/markdown, and Emacs makes no node but Org (content-type-changed)\\.  No save of it is sent \
+till its TECHO_CONTENT_TYPE is text/org\\'")
+    (techo-sync-test-save (techo-sync-test-text))
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   '((kind . "note") (title . "Shopping") (body . "* apples\n")
+                     (content_type . "text/org") (props . nil)))))
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-typed "Text/Org; charset=utf-8" (techo-sync-test-text)))
+    (should (equal (alist-get 'content_type (techo-sync-test-body (techo-sync-test-request)))
+                   "text/org"))))
+
+;; Putting the body back.
+
+(ert-deftest techo-sync-test-revert-body-puts-the-agreed-block-back ()
+  "`techo-sync-revert-body' writes back the agreed block and type line: no hold.
+The person's title and tags stay; the file is taken as a save, so the
+Note is held no more, and they go, the server's body and type with
+them, byte for byte."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/markdown"
+                                          ":TECHO_CONTENT_TYPE: text/plain"
+                                          (techo-sync-test-markdown-text
+                                           "Fruit" "[\"fruit\"]" techo-sync-test-edited-block)))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+                   '(nil content-type-changed)))
+    (let ((kill-ring nil) (kill-ring-yank-pointer nil))
+      (setq techo-sync-log nil)
+      (techo-sync-revert-body "n.org")
+      ;; The body it replaced, the person's, is in the kill ring, and said (the review).
+      (should (equal (car kill-ring)
+                     "# Plums\n\nRipe now,\nnot later\n* not a heading\n#+end_src\n"))
+      (techo-sync-test-told-once "\\`n\\.org holds again the body agreed with the server; the \
+body it held is in the kill ring"))
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (techo-sync-precheck-hold (techo-sync-test-record)))
+                   (list (techo-sync-test-markdown-text "Fruit" "[\"fruit\"]") nil)))
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   `((title . "Fruit") (body . ,techo-sync-test-markdown)
+                     (content_type . "text/markdown") (tags . ["fruit"]))))))
+
+(ert-deftest techo-sync-test-revert-body-leaves-a-broken-block-to-the-person ()
+  "A block whose fence was broken, the file no Note, is the person's to mend.
+Its save was refused, said, and nothing sent; the revert writes
+nothing, and says what to mend.  Mended, the save sends nothing."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (setq techo-sync-log nil)
+    (let ((broken (string-replace "#+begin_src markdown" "z#+begin_src markdown"
+                                  (techo-sync-test-markdown-text))))
+      (techo-sync-test-save broken)
+      (should (techo-sync-test-logged "\\`n\\.org was not sent: foreign-body-malformed"))
+      (techo-sync-revert-body "n.org")
+      (should (equal (techo-sync-test-bytes "n.org") broken))
+      (techo-sync-test-told-once "\\`n\\.org: its body was not put back: the file reads as no \
+Note now (foreign-body-malformed); mend that by hand"))
+    (techo-sync-test-save (techo-sync-test-markdown-text))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire (techo-sync-pending-p (techo-sync-test-record)))
+                   '(nil nil)))))
+
+(ert-deftest techo-sync-test-revert-body-refuses-saying-why ()
+  "A revert is refused, with words, nothing written, with nothing to put back.
+An Org Note, whose body is no read-only block; a buffer with unsaved
+edits, which it would lose.  A file holding the agreed block already
+is not written, and its save is taken."
   (techo-sync-test-session
     (techo-sync-test-created)
     (let ((bytes (techo-sync-test-bytes "n.org")))
-      (techo-sync-poll)
-      (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2)))
-      (techo-sync-test-reply (techo-sync-test-answer
-                              200 (techo-sync-test-node techo-sync-test-id 2
-                                                        `((body . "* apples\n- pears")
-                                                          (content_type . ,type)))))
-      (should (equal (list type (techo-sync-test-bytes "n.org") (techo-sync-test-puts))
-                     (list type bytes nil)))
-      (should (string-match-p "unrepresentable foreign-body-malformed"
-                              (plist-get (plist-get (techo-sync-test-record) :behind) :why)))
-      (techo-sync-test-save (string-replace "#+title: Shopping" "#+title: Groceries" bytes))
-      (should (equal (list type (techo-sync-test-header (techo-sync-test-request) "If-Match")
-                           (techo-sync-test-body (techo-sync-test-request)))
-                     (list type "\"1\"" '((title . "Groceries") (body . "* apples\n")
-                                          (content_type . "text/org"))))))))
+      (setq techo-sync-log nil)
+      (techo-sync-revert-body "n.org")
+      (should (equal (techo-sync-test-bytes "n.org") bytes))
+      (techo-sync-test-told-once "\\`n\\.org's body is Org, which Emacs keeps no read-only: \
+there is no block to put back\\.  An edited TECHO_CONTENT_TYPE is put back to text/org by hand\\'"))
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (with-current-buffer buffer
+        (goto-char (point-min))
+        (insert "# a comment\n"))
+      (setq techo-sync-log nil)
+      (techo-sync-revert-body "n.org")
+      (techo-sync-test-told-once "\\`n\\.org has unsaved edits in a buffer"))
+    (setq techo-sync-log nil)
+    (techo-sync-revert-body "n.org")
+    (techo-sync-test-told-once "\\`n\\.org holds the body agreed with the server already\\'")
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-markdown-text)))))
 
-(ert-deftest techo-sync-test-a-head-not-org-at-rest-is-not-written ()
-  "A Markdown head at rest is not written into its Org file, as before M3d1.
-The core can write it as a source block since M3d1; the shell does not
-take it till M3d2 (`techo-sync--type-outside-slice-p'), so a save never
-sends the block's text back."
-  (techo-sync-test-head-at-rest-not-written "text/markdown"))
-
-(ert-deftest techo-sync-test-a-head-of-an-org-variant-at-rest-is-not-written ()
-  "An Org head written otherwise, at rest, is not written, as before M3d1.
-`Text/Org; charset=utf-8' is Org to the core since M3d1, but a replace
-of it is the shell's to decide in M3d2."
-  (techo-sync-test-head-at-rest-not-written "Text/Org; charset=utf-8"))
-
-(ert-deftest techo-sync-test-a-save-of-another-type-sends-nothing ()
-  "A save whose TECHO_CONTENT_TYPE is not exactly text/org sends nothing.
-As before slice M3d1, for a Note sent and a new one: a type not Org,
-its body one source block, is `outside-slice'; an Org type written
-otherwise, `foreign-body-malformed'.  The person is told it was not
-sent, and why."
-  (dolist (case '(("text/markdown" "#+begin_src markdown\n,* apples\n#+end_src\n"
-                   "outside-slice TECHO_CONTENT_TYPE")
-                  ("Text/Org; charset=utf-8" "* apples\n" "foreign-body-malformed")))
-    (pcase-let ((`(,type ,body ,why) case))
-      (techo-sync-test-session
-        (techo-sync-test-created)
-        (let ((record (techo-sync-test-record)) (sent (length techo-sync-test-sent)))
-          (setq techo-sync-log nil)
-          (techo-sync-test-save (techo-sync-test-typed type (techo-sync-test-text "Groceries" body)))
-          (should (equal (list type (nthcdr sent techo-sync-test-sent) (techo-sync-test-record))
-                         (list type nil record)))
-          (techo-sync-test-told-once (concat "\\`n\\.org was not sent: " why))))
-      (techo-sync-test-session
-        (techo-sync-test-save (techo-sync-test-typed type (techo-sync-test-text nil body)))
-        (should (equal (list type techo-sync-test-sent (techo-sync-record techo-sync-test-id))
-                       (list type nil nil)))))))
-
-(ert-deftest techo-sync-test-keeping-the-file-takes-no-agreement-from-another-type ()
-  "Keeping the file over a version not exactly text/org agrees nothing with it.
-As before slice M3d1 (`techo-sync-resolved'): the file is an edit to
-send, as text/org, even when its title, body and tags are that
-version's, which the file would hold only as a block."
+(ert-deftest techo-sync-test-revert-body-never-writes-over-a-file-changed-since-its-read ()
+  "A file changed after the revert read it is not written over: nothing is written.
+Another program's write lands between the read and the write; the
+guarded write gives up, the person is told, and the file keeps it."
   (techo-sync-test-session
-    (techo-sync-test-created "[]")
-    (techo-sync-test-save (techo-sync-test-text "Groceries" nil "[]"))
-    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
-    (techo-sync-test-head-read 2 '((title . "Groceries") (body . "* apples\n")
-                                   (content_type . "text/markdown")))
-    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'content-type))
-    (techo-sync-resolve "n.org")
-    (should (equal (list (plist-get (techo-sync-test-record) :agreed)
-                         (techo-sync-test-body (techo-sync-test-request)))
-                   '(nil ((title . "Groceries") (body . "* apples\n") (content_type . "text/org")
-                          (tags . [])))))))
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text nil nil techo-sync-test-edited-block))
+    (let* ((theirs (techo-sync-test-markdown-text "Theirs" nil techo-sync-test-edited-block))
+           (problem (symbol-function 'techo-sync--write-problem)))
+      (cl-letf (((symbol-function 'techo-sync--write-problem)
+                 (lambda (&rest args)
+                   (techo-sync-test-write-file "n.org" theirs)
+                   (set-file-times "n.org" (time-add (current-time) 5))
+                   (apply problem args))))
+        (setq techo-sync-log nil)
+        (techo-sync-revert-body "n.org"))
+      (should (equal (techo-sync-test-bytes "n.org") theirs))
+      (techo-sync-test-told-once "\\`n\\.org changed while its body was put back: nothing was \
+written"))))
 
-(ert-deftest techo-sync-test-a-file-of-another-type-takes-no-write ()
-  "A file whose own TECHO_CONTENT_TYPE is not exactly text/org takes no write.
-As before slice M3d1, whatever is written into it: the seam refuses as
-its projection is refused, so an edit of the type is never written
-over.  Nor does such a file hold its ID, give up a TODO to a promotion
-\(`not-a-note'), or read, edited, as the Note a promotion's recovery
-cuts (`source-diverged')."
-  (let* ((value (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* plums\n"
-                      :content-type "text/org" :tags [] :props nil))
-         (org (techo-sync-test-text nil "* TODO Call\n" "[]"))
-         (variant (techo-sync-test-typed "Text/Org" org))
-         (start (string-search "* TODO" org))
-         (task "019ae000-0000-7000-8000-0000000000aa"))
-    (should (plist-get (techo-sync--node-inject nil org value) :text))
-    (should (equal (techo-sync--node-inject nil variant value)
-                   '(:refused foreign-body-malformed :detail nil)))
-    (should-not (plist-get (techo-sync--promote-cut org start nil task) :refused))
-    (should (equal (techo-sync--promote-cut variant start nil task)
-                   '(:refused not-a-note :detail foreign-body-malformed)))
-    ;; A promotion's recovery reads a Note edited to such a type as no Note of its own.
-    (let ((intent (techo-sync--promote-intent (techo-sync--promote-cut org start nil task) "/c.org"))
-          (edited (string-replace "#+title: Shopping" "#+title: Other" org)))
-      (should (eq (plist-get (techo-sync--promote-decide intent edited nil) :step) 'write-target))
-      (should (equal (techo-sync--promote-decide intent (techo-sync-test-typed "Text/Org" edited) nil)
-                     '(:step review :reason source-diverged :detail nil))))
-    (techo-sync-test-session
-      (let ((coding-system-for-write 'utf-8-unix))
-        (write-region variant nil "v.org" nil 'silent)
-        (write-region org nil "o.org" nil 'silent))
-      (should (equal (list (techo-sync--file-holds-p "o.org" techo-sync-test-id nil)
-                           (techo-sync--file-holds-p "v.org" techo-sync-test-id nil))
-                     '(t nil))))))
+(ert-deftest techo-sync-test-a-revert-cut-after-its-write-is-run-again ()
+  "A revert cut by a kill after its write, its save not taken, is run again.
+The file holds the agreed block, the Note is held still, and the next
+start names the file as changed since Techo took it; the revert run
+again writes nothing, takes the save, and the hold ends, nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text nil nil techo-sync-test-edited-block))
+    (should (techo-sync-test-killed-at 'techo-sync--node-write 1 'after
+                                       (lambda () (techo-sync-revert-body "n.org"))))
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+                   (list (techo-sync-test-markdown-text) 'read-only-body)))
+    (setq techo-sync-log nil)
+    (techo-sync--restarted)
+    (should (techo-sync-test-logged "\\`n\\.org changed since Techo last took it"))
+    (techo-sync-revert-body "n.org")
+    (techo-sync-push)
+    (should (equal (list (techo-sync-precheck-hold (techo-sync-test-record)) techo-sync-test-wire
+                         (techo-sync-pending-p (techo-sync-test-record)))
+                   '(nil nil nil)))))
+
+(ert-deftest techo-sync-test-a-keep-that-would-hold-is-refused ()
+  "A review kept with its block edited is refused, saying so; reverted, it is kept.
+A title changed on both sides of a Markdown Note, then its block edited:
+keeping the file would hold it at once, so the resolve sends nothing
+and says how to go on.  The block put back, the keep sends the title,
+the server's body and type with it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text "Mine"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m0
+                            (techo-sync-test-answer 200 (techo-sync-test-node
+                                                         techo-sync-test-id 3
+                                                         `((title . "Theirs")
+                                                           (body . ,techo-sync-test-markdown)
+                                                           (content_type . "text/markdown"))))))
+    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'title))
+    (techo-sync-test-save (techo-sync-test-markdown-text "Mine" nil techo-sync-test-edited-block))
+    (setq techo-sync-log nil)
+    (techo-sync-resolve "n.org")
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind))
+                   '(nil title)))
+    (techo-sync-test-told-once "\\`n\\.org cannot be resolved keeping the file: its body is \
+text/markdown, not Org, which Emacs keeps read-only, and it was edited (read-only-body); M-x \
+techo-sync-revert-body puts its body back, or C-u M-x techo-sync-resolve takes the server's \
+version\\'")
+    (techo-sync-revert-body "n.org")
+    (techo-sync-resolve "n.org")
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   `((title . "Mine") (body . ,techo-sync-test-markdown)
+                     (content_type . "text/markdown") (tags . []))))))
+
+;; Kept read-only in a buffer (R1 to R5).
+
+(ert-deftest techo-sync-test-a-visited-block-is-read-only ()
+  "A block that is not Org, in a buffer visiting its enrolled file, is read-only.
+From its `#+begin_src' line to its `#+end_src' line's end: typing in it
+is refused with Techo's words; text typed before it or after it is
+not, nor anywhere in a file of Org, or one not enrolled."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (should (equal (mapcar (lambda (needle) (techo-sync-test-read-only-at buffer needle))
+                             '("#+begin_src" "Ripe" "#+end_src\n#+end_src" "#+title"))
+                     (list techo-note-read-only-words techo-note-read-only-words
+                           techo-note-read-only-words nil)))
+      (with-current-buffer buffer
+        (goto-char (point-min))
+        (search-forward "Ripe")
+        (should (equal (cdr (should-error (insert "x") :type 'text-read-only))
+                       (list techo-note-read-only-words)))
+        (goto-char (point-max))
+        (insert "after\n")
+        (goto-char (point-min))
+        (search-forward "#+begin_src")
+        (goto-char (match-beginning 0))
+        (insert "\n")
+        (should (string-suffix-p "#+end_src\nafter\n" (buffer-string)))))
+    (techo-sync-test-write-file "o.org" (techo-sync-test-markdown-text))
+    (let ((other (find-file-noselect "o.org")))
+      (unwind-protect (should-not (techo-sync-test-read-only-at other "Ripe"))
+        (kill-buffer other)))))
+
+(ert-deftest techo-sync-test-delete-trailing-whitespace-passes-a-block-over ()
+  "R1: `delete-trailing-whitespace' at a save leaves a read-only block as it is.
+Its hard-break spaces stay, a tag saved with them goes, the server's
+body exact, and the Note is not held: no error leaves the save.  The
+spaces it may delete elsewhere go."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (with-current-buffer buffer
+        (add-hook 'before-save-hook #'delete-trailing-whitespace nil t)
+        (goto-char (point-min))
+        (re-search-forward ":TECHO_TAGS: \\[\\]")
+        (replace-match ":TECHO_TAGS: [\"fruit\"]   " t t))
+      (techo-sync-test-person-saves buffer))
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (techo-sync-precheck-hold (techo-sync-test-record)))
+                   (list (techo-sync-test-markdown-text nil "[\"fruit\"]") nil)))
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   `((title . "Shopping") (body . ,techo-sync-test-markdown)
+                     (content_type . "text/markdown") (tags . ["fruit"]))))))
+
+(ert-deftest techo-sync-test-edit-special-writes-nothing-into-a-block ()
+  "R2: Org's `C-c \\=' on a read-only block writes nothing back into it.
+Its exit, edited or not, is refused with Techo's words, the buffer as it
+was and unmodified; the Note is not held, and nothing is sent."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown "plain words  \n" "text/plain")
+    (techo-sync-test-visiting buffer
+      (let ((org-src-window-setup 'current-window)
+            (text (with-current-buffer buffer (buffer-string))))
+        (dolist (edit '(nil t))
+          (save-window-excursion
+            (with-current-buffer buffer
+              (goto-char (point-min))
+              (search-forward "plain words")
+              (org-edit-special)
+              (should-not (eq (current-buffer) buffer))
+              (when edit (goto-char (point-max)) (insert "more words\n"))
+              (should (equal (cdr (should-error (org-edit-src-exit) :type 'text-read-only))
+                             (list techo-note-read-only-words)))))
+          (with-current-buffer buffer
+            (should (equal (list edit (buffer-string) (buffer-modified-p)) (list edit text nil)))))
+        (techo-sync-test-person-saves buffer)))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire (techo-sync-precheck-hold (techo-sync-test-record)))
+                   '(nil nil)))))
+
+(ert-deftest techo-sync-test-techo-s-writes-keep-a-block-read-only ()
+  "R3: Techo's own writes go into a buffer with a read-only block, and keep it so.
+A newer version of the other device's, written into the open buffer:
+the buffer holds the file, and the new block is read-only.  An edit
+made anyway, saved and held; then `techo-sync-revert-body' puts the
+block back into the buffer, read-only again."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (techo-sync-test-made-markdown "# Figs\n\nall gone\n" nil 3)
+      (should (equal (list (with-current-buffer buffer (buffer-string))
+                           (techo-sync-test-read-only-at buffer "all gone"))
+                     (list (techo-sync-test-bytes "n.org") techo-note-read-only-words)))
+      (should (string-search "all gone" (techo-sync-test-bytes "n.org")))
+      (with-current-buffer buffer
+        (goto-char (point-min))
+        (search-forward "all gone")
+        (let ((inhibit-read-only t)) (insert ", or not")))
+      (techo-sync-test-person-saves buffer)
+      (should (eq (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule)
+                  'read-only-body))
+      (techo-sync-revert-body "n.org")
+      (should (equal (list (with-current-buffer buffer (buffer-string))
+                           (with-current-buffer buffer (buffer-modified-p))
+                           (techo-sync-test-read-only-at buffer "all gone")
+                           (techo-sync-precheck-hold (techo-sync-test-record)))
+                     (list (techo-sync-test-bytes "n.org") nil techo-note-read-only-words nil)))
+      (should (string-search "all gone\n#+end_src" (techo-sync-test-bytes "n.org"))))))
+
+(ert-deftest techo-sync-test-a-type-changed-in-an-open-buffer-moves-the-read-only ()
+  "R3: a type changed elsewhere, written into an open buffer, moves its read-only.
+Made Markdown, the block Techo writes into the buffer is read-only;
+made Org again, the Org text that replaces it is not, a line both
+share among it, and the person types in it."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-visiting buffer
+      (techo-sync-test-made-markdown)
+      (should (equal (list (with-current-buffer buffer (buffer-string))
+                           (techo-sync-test-read-only-at buffer "Ripe"))
+                     (list (techo-sync-test-bytes "n.org") techo-note-read-only-words)))
+      (techo-sync-test-made-markdown "* figs\nRipe now,  \n" "text/org" 3)
+      (with-current-buffer buffer
+        (should (equal (list (buffer-string)
+                             (text-property-not-all (point-min) (point-max) 'read-only nil))
+                       (list (techo-sync-test-bytes "n.org") nil)))
+        (goto-char (point-min))
+        (search-forward "Ripe")
+        (insert "x")))))
+
+(ert-deftest techo-sync-test-a-block-is-read-only-again-at-a-revert-or-a-visit ()
+  "R4: a block is read-only again at each visit and each revert.
+Text properties are not saved.
+Its read-only taken off by hand, a revert puts it back, and so does a
+visit after its buffer was killed; with the session closed, a visit
+does not."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (with-current-buffer buffer
+        (with-silent-modifications
+          (remove-list-of-text-properties (point-min) (point-max)
+                                          '(read-only techo-note-read-only)))
+        (should-not (techo-sync-test-read-only-at buffer "Ripe"))
+        (revert-buffer t t)
+        (should (equal (techo-sync-test-read-only-at buffer "Ripe") techo-note-read-only-words))))
+    (techo-sync-test-visiting buffer
+      (should (equal (techo-sync-test-read-only-at buffer "Ripe") techo-note-read-only-words)))
+    (techo-sync--close)
+    (techo-sync-test-visiting buffer
+      (should-not (techo-sync-test-read-only-at buffer "Ripe")))))
+
+(ert-deftest techo-sync-test-text-copied-out-of-a-block-is-not-read-only ()
+  "R5: text killed or copied out of a read-only block is not read-only.
+A kill of the whole buffer is refused for the block, the text copied
+to the kill ring all the same; that copy, inserted elsewhere as
+`org-paste-subtree' inserts one, is text the person edits there, and
+so is a yank of it."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (let ((kill-ring nil) (kill-ring-yank-pointer nil)
+            (text (with-current-buffer buffer (buffer-string))))
+        (with-current-buffer buffer
+          (should-error (kill-region (point-min) (point-max)) :type 'text-read-only)
+          (should (equal (buffer-string) text)))
+        (should (equal (substring-no-properties (car kill-ring)) text))
+        (should-not (text-property-not-all 0 (length (car kill-ring)) 'read-only nil
+                                           (car kill-ring)))
+        (with-temp-buffer
+          (org-mode)
+          (insert (car kill-ring))
+          (yank)
+          (goto-char (point-min))
+          (search-forward "Ripe")
+          (insert "x")
+          (search-forward "Ripe")
+          (insert "y")
+          (should (= 2 (how-many "Ripe[xy]" (point-min) (point-max)))))))))
+
+;; The other paths: undo, promotion, enrolment, a new ID, arrivals.
+
+(ert-deftest techo-sync-test-a-merge-that-takes-another-type-is-said-and-undone ()
+  "A title saved here, the Note made Markdown elsewhere: merged from the fields.
+The head's body and type are taken, the title kept; the file holds the
+block, the person is told so and the way back, and the merge goes, the
+server's body exact.  Undone, the file holds its Org text again, in
+review, and nothing is sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text "Mine"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (setq techo-sync-log nil)
+    (techo-sync-test-head-read 2 `((body . ,techo-sync-test-markdown)
+                                   (content_type . "text/markdown")))
+    (techo-sync-push)
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (string-replace ":TECHO_TAGS: []\n" "" (techo-sync-test-markdown-text "Mine"))))
+    (techo-sync-test-told-once "\\`n\\.org is text/markdown on the server since its revision 2: \
+the merge wrote its body as a source block Emacs keeps read-only; M-x techo-sync-undo-merge puts \
+back what the file held\\'")
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-header put "If-Match") (techo-sync-test-body put))
+                     `("\"2\"" ((title . "Mine") (body . ,techo-sync-test-markdown)
+                                (content_type . "text/markdown"))))))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      `((title . "Mine")
+                                                        (body . ,techo-sync-test-markdown)
+                                                        (content_type . "text/markdown")))))
+    (techo-sync-undo-merge "n.org")
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind)
+                         techo-sync-test-wire)
+                   (list (techo-sync-test-text "Mine") 'undone nil)))))
 
 (defconst techo-sync-test-typed-todos
   '("* TODO Call the plumber\n:PROPERTIES:\n:TECHO_CONTENT_TYPE: Text/Org\n:END:\nAbout the sink.\n"
     "* TODO Call the plumber\n:PROPERTIES:\n:TECHO_CONTENT_TYPE: text/markdown\n:END:\n#+begin_src markdown\nAbout the sink.\n#+end_src\n")
-  "The plumber's TODO, its own drawer naming a type outside the slice.")
+  "The plumber's TODO, its own drawer naming an Org variant, then Markdown.")
 
-(ert-deftest techo-sync-test-a-todo-of-another-type-is-not-promoted ()
-  "A TODO whose own drawer names a type outside the slice is not promoted.
-As before slice M3d1: the promotion is refused, saying so, and neither
-the Note nor the capture file is written; no promotion is kept."
-  (dolist (todo techo-sync-test-typed-todos)
-    (techo-sync-test-promoting
-      (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-plumber-body todo)))
+(ert-deftest techo-sync-test-a-todo-not-org-is-not-promoted ()
+  "A TODO whose own drawer names a type that is not Org is not promoted.
+Refused `content-type-changed', as a new node of that type's save is,
+saying so; neither the Note nor the capture file is written, and no
+promotion is kept.  One of an Org variant is promoted, its Task made as
+text/org."
+  (techo-sync-test-promoting
+    (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-plumber-body
+                                                     (cadr techo-sync-test-typed-todos))))
+    (techo-sync-test-serve-nodes)
+    (let ((note (techo-sync-test-bytes "n.org")) (capture (techo-sync-test-bytes "t.org")))
+      (should (string-match-p "\\`Techo: the TODO was not promoted: .*content-type-changed"
+                              (cadr (should-error (techo-sync-test-promote) :type 'user-error))))
       (techo-sync-test-serve-nodes)
-      (let ((note (techo-sync-test-bytes "n.org")) (capture (techo-sync-test-bytes "t.org")))
-        (should (string-match-p "\\`Techo: the TODO was not promoted: "
-                                (cadr (should-error (techo-sync-test-promote) :type 'user-error))))
-        (techo-sync-test-serve-nodes)
-        (should (equal (list todo (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
-                             (plist-get (techo-sync-test-record) :promotion))
-                       (list todo note capture nil)))))))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
+                           (plist-get (techo-sync-test-record) :promotion))
+                     (list note capture nil)))))
+  (techo-sync-test-promoting
+    (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-plumber-body
+                                                     (car techo-sync-test-typed-todos))))
+    (techo-sync-test-serve-nodes)
+    (techo-sync-test-promote)
+    (techo-sync-test-serve-nodes)
+    (let ((create (seq-find (lambda (request)
+                              (and (string-search techo-sync-test-promoted (plist-get request :url))
+                                   (techo-sync-test-header request "If-None-Match")))
+                            techo-sync-test-sent)))
+      (should (equal (alist-get 'content_type (techo-sync-test-body create)) "text/org")))))
 
-(ert-deftest techo-sync-test-a-heading-of-another-type-is-not-enrolled ()
-  "A heading whose drawer names a type outside the slice is not enrolled.
-As before slice M3d1: refused as its projection is, the buffer left as
-it was.  One of text/org is."
-  (should (equal (mapcar (lambda (todo)
-                           (techo-sync--heading-enrol-text (concat "#+TODO: TODO | DONE\n" todo) 20))
-                         techo-sync-test-typed-todos)
-                 '((:refused foreign-body-malformed :detail nil)
-                   (:refused outside-slice :detail "TECHO_CONTENT_TYPE"))))
-  (should (plist-get (techo-sync--heading-enrol-text
-                      (concat "#+TODO: TODO | DONE\n"
-                              (string-replace "Text/Org" "text/org" (car techo-sync-test-typed-todos)))
-                      20)
-                     :text))
-  (techo-sync-test-session
-    (techo-sync-test-task-file)
-    (let ((text (concat "#+TODO: TODO | DONE\n" (car techo-sync-test-typed-todos))))
-      (let ((coding-system-for-write 'utf-8-unix))
-        (write-region text nil "t.org" nil 'silent))
-      (techo-sync-test-at-task "Call the plumber"
-                               (lambda (at)
-                                 (should (string-match-p
-                                          "cannot be a Task this build syncs: foreign-body-malformed"
-                                          (cadr (should-error (techo-sync-enrol nil at)
-                                                              :type 'user-error))))))
-      (should (equal (techo-sync-test-bytes "t.org") text)))))
+(ert-deftest techo-sync-test-a-todo-in-a-block-is-not-promoted ()
+  "A TODO line in a body that is not Org is in its read-only block: no heading.
+Promoting at it is refused, saying so, and nothing is written."
+  (techo-sync-test-promoting
+    (techo-sync-test-made-markdown "* TODO Call the plumber\nAbout the sink.\n")
+    (let ((note (techo-sync-test-bytes "n.org")) (capture (techo-sync-test-bytes "t.org")))
+      (should (string-match-p "\\`Techo: "
+                              (cadr (should-error (techo-sync-test-promote) :type 'user-error))))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
+                           (plist-get (techo-sync-test-record) :promotion))
+                     (list note capture nil))))))
 
-(ert-deftest techo-sync-test-forget-in-review-identity-of-another-type-gives-no-new-id ()
-  "Forget in the review `identity' gives no new ID to a Task of another type.
-As before slice M3d1: a heading whose content type was edited to one
-outside the slice is not given a new ID, `unrepresentable'; the Task
-stays synced, its heading and record as they were."
+(ert-deftest techo-sync-test-a-heading-not-org-is-enrolled-and-held ()
+  "A heading whose drawer names a type that is not Org is enrolled, and held.
+Emacs makes Org nodes only: its create is not sent, and the person is
+told why.  One of an Org variant is sent, as text/org."
+  (dolist (case (list (list (cadr techo-sync-test-typed-todos) 'content-type-changed nil)
+                      (list (car techo-sync-test-typed-todos) nil "text/org")))
+    (techo-sync-test-session
+      (techo-sync-test-task-file)
+      (techo-sync-test-write-file "t.org" (concat "#+TODO: TODO | DONE\n" (car case)))
+      (setq techo-sync-log nil)
+      (techo-sync-test-at-task "Call the plumber" (lambda (at) (techo-sync-enrol nil at)))
+      (let* ((id (car (techo-sync-test-task-ids (techo-sync-test-bytes "t.org"))))
+             (record (techo-sync-record id)))
+        (should (equal (list (plist-get (techo-sync-precheck-hold record) :rule)
+                             (and techo-sync-test-wire
+                                  (alist-get 'content_type
+                                             (techo-sync-test-body (techo-sync-test-request)))))
+                       (cdr case)))))))
+
+(ert-deftest techo-sync-test-forget-in-review-identity-of-an-org-variant-gives-a-new-id ()
+  "Forget in the review `identity' gives a new ID to a Task of an Org variant.
+Since slice M3d2 its type is no reason to keep the ID: the heading
+takes a new one, and the record of the old is forgotten."
   (techo-sync-test-session
     (techo-sync-test-tasks-created)
     (techo-sync-test-at-task "Milk" (lambda (at) (techo-sync-forget "t.org" nil at)))
@@ -30634,26 +31297,476 @@ stays synced, its heading and record as they were."
                    "\\(:ID: 019ae000-0000-7000-8000-00000000000a\n\\(?:.*\n\\)*?\\):TECHO_CONTENT_TYPE: text/org"
                    "\\1:TECHO_CONTENT_TYPE: Text/Org" (techo-sync-test-bytes "t.org") t)))
       (should (string-search "Text/Org" edited))
-      (let ((coding-system-for-write 'utf-8-unix))
-        (write-region edited nil "t.org" nil 'silent))
-      (setq techo-sync-log nil)
+      (techo-sync-test-write-file "t.org" edited)
       (techo-sync-test-at-task "Milk" (lambda (at) (techo-sync-forget "t.org" nil at)))
-      (should (techo-sync-test-logged "its heading was not given a new ID: unrepresentable"))
-      (should (techo-sync-record techo-sync-test-task-a))
-      (should (equal (techo-sync-test-task-ids (techo-sync-test-bytes "t.org"))
-                     (techo-sync-test-task-ids edited))))))
+      (should-not (techo-sync-record techo-sync-test-task-a))
+      (should-not (member techo-sync-test-task-a
+                          (techo-sync-test-task-ids (techo-sync-test-bytes "t.org")))))))
 
-(ert-deftest techo-sync-test-a-task-of-another-type-made-elsewhere-does-not-arrive ()
-  "A Task made elsewhere arrives only when its content type is exactly text/org.
-The shell's own check (`techo-sync--arrival-p', slice M3c8c), which
-alone stops it since M3d1: the core would now write a Markdown Task as
-a block, and an Org variant as Org."
-  (should (equal (mapcar (lambda (type)
-                           (and (techo-sync--arrival-p (list :kind "task" :state "active"
-                                                             :content-type type))
-                                t))
-                         '("text/org" "text/markdown" "Text/Org; charset=utf-8"))
-                 '(t nil nil))))
+(ert-deftest techo-sync-test-a-task-not-org-made-elsewhere-arrives-as-a-block ()
+  "A Task made elsewhere whose body is not Org arrives as its read-only block.
+Appended to the capture file, its type line the server's, its bytes
+agreed, nothing sent; an Org variant arrives as Org."
+  (techo-sync-test-arriving
+    (techo-sync-test-polled (techo-sync-test-arrival-item 1 techo-sync-test-task-a 1
+                                                          '(content_type . "text/markdown")))
+    (techo-sync-test-reply (techo-sync-test-arrival-read techo-sync-test-task-a 1
+                                                         '(content_type . "text/markdown")))
+    (should (string-suffix-p ":TECHO_CONTENT_TYPE: text/markdown\n:END:\n#+begin_src markdown\n\
+Two litres.\n#+end_src\n"
+                             (techo-sync-test-bytes "t.org")))
+    (techo-sync-test-arrival-agreed)))
+
+(defun techo-sync-test-replay-of (rid revision &optional fields)
+  "Return a replay of the request RID: the change at REVISION, its node bodyless.
+FIELDS, an alist, change the node."
+  (techo-sync-test-answer
+   200 `((seq . ,revision) (op . "update") (id . ,techo-sync-test-id) (revision . ,revision)
+         (created . 1) (request . ,rid)
+         (node . ,(cl-remove-if (lambda (cell) (eq (car cell) 'body))
+                                (techo-sync-test-node techo-sync-test-id revision fields))))
+   rid '("techo-replayed" . "true")))
+
+(ert-deftest techo-sync-test-a-replayed-replace-rests-on-the-body-it-sent ()
+  "A replace whose answer was lost, replayed, rests on the body it put on the wire.
+The base's body and type are what went, the server's exactly, never the
+block's text read back with a final newline: the next replace sends the
+Markdown body byte for byte."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text nil "[\"fruit\"]"))
+    (let ((rid (techo-sync-test-rid (techo-sync-test-request))))
+      (techo-sync-test-reply '(:error timeout))
+      (should (equal (techo-sync-test-rid (techo-sync-test-request)) rid))
+      (techo-sync-test-reply (techo-sync-test-replay-of rid 3 '((content_type . "text/markdown")
+                                                              (tags . ["fruit"]))))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :body)
+                           (plist-get (plist-get (techo-sync-test-record) :base) :content-type))
+                     (list techo-sync-test-markdown "text/markdown")))
+      (techo-sync-test-save (techo-sync-test-markdown-text "Fruit" "[\"fruit\"]"))
+      (should (equal (techo-sync-test-body (techo-sync-test-request))
+                     `((title . "Fruit") (body . ,techo-sync-test-markdown)
+                       (content_type . "text/markdown") (tags . ["fruit"])))))))
+
+(ert-deftest techo-sync-test-a-given-up-replace-taken-at-rest-rests-on-the-body-it-sent ()
+  "A given-up replace taken at rest, by a replay, rests on what it put on the wire.
+The request kept: its body and type are those of the base it was frozen
+on, the server's exactly, never its value's block read back."
+  (let* ((was (list :revision 2 :body "a  \nb" :content-type "Text/Markdown; charset=utf-8"
+                    :tags [] :props nil))
+         (value (list :id techo-sync-test-id :kind "note" :title "T" :body "a  \nb\n"
+                      :content-type "Text/Markdown; charset=utf-8" :tags ["x"] :props nil))
+         (record (list :machine 'upload :state 'idle :save value :base was
+                       :agreed value
+                       :given-up '((:rid "g" :if-match 2 :landed nil))
+                       :kept (list (list :value value :rid "g" :hash "k" :was was))))
+         (context (list :event 'replayed :facts '(given-up at-rest at-revision) :rid-sent "g"
+                        :answer (techo-sync-test-replay-of
+                                 "g" 3 '((content_type . "Text/Markdown; charset=utf-8")
+                                         (tags . ["x"])))))
+         (base (plist-get (car (techo-sync-apply-effects record '(set-base) context)) :base)))
+    (should (equal (list (plist-get base :body) (plist-get base :content-type)
+                         (plist-get base :revision))
+                   '("a  \nb" "Text/Markdown; charset=utf-8" 3)))))
+
+(ert-deftest techo-sync-test-an-org-type-respelled-is-sent-as-text-org ()
+  "An Org type written another Org way holds nothing; the save goes as text/org.
+`text/org' written `Text/Org' in an Org Note, and an Org variant's Note
+written with the bare `text/org' the guide asks for: neither is held,
+and each replace sends text/org (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-typed "Text/Org" (techo-sync-test-text "Groceries")))
+    (should (equal (list (techo-sync-precheck-hold (techo-sync-test-record))
+                         (techo-sync-test-body (techo-sync-test-request)))
+                   '(nil ((title . "Groceries") (body . "* apples\n")
+                          (content_type . "text/org"))))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown "* plums\n" "Text/Org; charset=utf-8")
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-save (string-replace "Text/Org; charset=utf-8" "text/org"
+                                            (string-replace "* plums" "* plums\n* figs" bytes))))
+    (should (equal (list (techo-sync-precheck-hold (techo-sync-test-record))
+                         (techo-sync-test-body (techo-sync-test-request)))
+                   '(nil ((title . "Shopping") (body . "* plums\n* figs\n")
+                          (content_type . "text/org") (tags . [])))))))
+
+(ert-deftest techo-sync-test-org-mode-restarted-keeps-copies-free-of-the-read-only ()
+  "Org restarted in a buffer keeps the block read-only, and copies free of it.
+`org-mode' run again, as a keyword line's refresh does, kills the
+buffer's local variables, the copy filter among them; the session puts
+the protection on again from `org-mode-hook', so text copied out of the
+block is plain, and typed into where it is put (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (with-current-buffer buffer
+        (org-mode)
+        (should (equal (techo-sync-test-read-only-at buffer "Ripe") techo-note-read-only-words))
+        (let ((kill-ring nil) (kill-ring-yank-pointer nil))
+          (copy-region-as-kill (point-min) (point-max))
+          (should-not (text-property-not-all 0 (length (car kill-ring)) 'read-only nil
+                                             (car kill-ring))))))))
+
+(ert-deftest techo-sync-test-a-replace-sends-the-base-s-type-string-exactly ()
+  "A replace of a body that is not Org sends the base's content type, as given.
+A parameter and capitals kept, `Text/Markdown; charset=utf-8', never
+made bare or lower case: the guide keeps a parameter as part of the
+string (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown nil "Text/Markdown; charset=utf-8")
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (should (string-search "#+begin_src markdown\n" bytes))
+      (techo-sync-test-save (string-replace ":TECHO_TAGS: []" ":TECHO_TAGS: [\"fruit\"]" bytes)))
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   `((title . "Shopping") (body . ,techo-sync-test-markdown)
+                     (content_type . "Text/Markdown; charset=utf-8") (tags . ["fruit"]))))))
+
+(ert-deftest techo-sync-test-taking-a-type-over-an-unsent-edit-says-it-is-gone ()
+  "Taking a version not Org over an Org edit the server refused says it is gone.
+Taking the server's version is the person's choice, and discards the
+edit as it does for Org; the words say the text the file held is not
+on the server, for its replace met a 412, and is gone from the file,
+and name no revision as holding it (slice M3d2's reviews)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine, unsent\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n") (content_type . "text/markdown")))
+    (setq techo-sync-log nil)
+    (techo-sync-resolve "n.org" t)
+    (should-not (string-search "mine, unsent" (techo-sync-test-bytes "n.org")))
+    (techo-sync-test-told-once "\\`n\\.org is text/markdown on the server since its revision 2, \
+not Org: its body is now a source block Emacs keeps read-only\\.  The text the file held is \
+not on the server, and is gone from the file\\'")
+    (should (= 0 (techo-sync-test-told "revision 1 on the server")))))
+
+(ert-deftest techo-sync-test-a-held-block-edit-meeting-a-412-is-said-as-it-is ()
+  "A block edited while a replace is out, refused 412: the review says so.
+The review `content-type' holds it, nothing written or sent, and its
+words say the block was edited here, read-only, and never sent, not
+that the type changed, for it did not (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text nil "[\"fruit\"]"))
+    (should (techo-sync-test-puts))
+    (techo-sync-test-save (techo-sync-test-markdown-text nil "[\"fruit\"]"
+                                                         techo-sync-test-edited-block))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m0
+                            (techo-sync-test-answer 200 (techo-sync-test-node
+                                                         techo-sync-test-id 3
+                                                         `((title . "Theirs")
+                                                           (body . ,techo-sync-test-markdown)
+                                                           (content_type . "text/markdown"))))))
+    (let ((record (techo-sync-test-record)) (why (techo-sync-behind "n.org")))
+      (should (equal (list (plist-get (techo-sync-review-of record) :kind) (techo-sync-test-puts))
+                     '(content-type nil)))
+      (should (string-search "holds an edit of its text/markdown block, which Emacs keeps \
+read-only and never sends" why))
+      (should-not (string-search "is text/markdown on the server since" why)))))
+
+(defun techo-sync-test-head-changed-the-block ()
+  "Make n.org a Markdown Note in review `title', its head's body changed too.
+The other device made it Markdown at rest; the person saved the title
+Mine; its replace met a 412, and the head, revision 3, holds the title
+Theirs and the body \"# Figs\\nall gone\", no final newline."
+  (techo-sync-test-made-markdown)
+  (techo-sync-test-save (techo-sync-test-markdown-text "Mine"))
+  (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+  (techo-sync-test-reply (techo-sync-test-marked
+                          techo-sync-test-m0
+                          (techo-sync-test-answer 200 (techo-sync-test-node
+                                                       techo-sync-test-id 3
+                                                       '((title . "Theirs")
+                                                         (body . "# Figs\nall gone")
+                                                         (content_type . "text/markdown"))))))
+  (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'title)))
+
+(ert-deftest techo-sync-test-a-keep-takes-the-head-s-block-with-the-person-s-fields ()
+  "Kept, a Markdown Note whose head changed its block takes that block, and sends.
+The file's block, unedited, is the old one: no edit of it.  The keep
+writes the head's block into the file, the person's title kept, and
+sends that title with the head's body and type exactly (slice M3d2's
+review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-head-changed-the-block)
+    (techo-sync-resolve "n.org")
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (techo-sync-test-markdown-text "Mine" nil "# Figs\nall gone\n")))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-header put "If-Match") (techo-sync-test-body put))
+                     '("\"3\"" ((title . "Mine") (body . "# Figs\nall gone")
+                                (content_type . "text/markdown") (tags . []))))))))
+
+(ert-deftest techo-sync-test-a-keep-of-an-edited-block-is-refused-though-the-head-s-changed ()
+  "A block the person edited is no keep's to write over, whatever the head's.
+Refused, saying so, nothing written or sent; put back, the keep goes,
+the head's block in the file (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-head-changed-the-block)
+    (let ((edited (techo-sync-test-markdown-text "Mine" nil techo-sync-test-edited-block)))
+      (techo-sync-test-save edited)
+      (setq techo-sync-log nil)
+      (techo-sync-resolve "n.org")
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                           (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind))
+                     (list edited nil 'title)))
+      (should (techo-sync-test-logged "\\`n\\.org cannot be resolved keeping the file: its body \
+is text/markdown, not Org, which Emacs keeps read-only, and it was edited (read-only-body); M-x \
+techo-sync-revert-body puts its body back")))
+    (techo-sync-revert-body "n.org")
+    (techo-sync-resolve "n.org")
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (techo-sync-test-markdown-text "Mine" nil "# Figs\nall gone\n")))
+    (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                   "# Figs\nall gone"))))
+
+(ert-deftest techo-sync-test-an-undone-merge-into-org-says-what-works ()
+  "An undone merge that made a Markdown Note Org says what works, never the revert.
+The other device made the Note Org while a title was saved here: the
+merge wrote Org text and went.  Undone, the file holds its block
+again, which is never sent as Org, and the agreement is Org, so
+`techo-sync-revert-body' has nothing to put back: the review, a keep's
+refusal and a save's hold say to take the server's version, or write
+the body as Org, and none names the revert (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text "Mine"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m0
+                            (techo-sync-test-answer 200 (techo-sync-test-node
+                                                         techo-sync-test-id 3
+                                                         '((body . "* x\n")
+                                                           (content_type . "text/org"))))))
+    (techo-sync-push)
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 4
+                                                      '((title . "Mine") (body . "* x\n")))))
+    (setq techo-sync-log nil)
+    (techo-sync-undo-merge "n.org")
+    (should (string-search "#+begin_src markdown" (techo-sync-test-bytes "n.org")))
+    (techo-sync-resolve "n.org")
+    (techo-sync-test-save (string-replace "#+title: Mine" "#+title: Mine again"
+                                          (techo-sync-test-bytes "n.org")))
+    (should (equal (list (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind)
+                         techo-sync-test-wire)
+                   '(undone nil)))
+    (should (= 0 (techo-sync-test-told "revert-body")))
+    (should (= 0 (techo-sync-test-told "keeps the file and sends it on top")))
+    (should (= 3 (techo-sync-test-told "a block is never sent as Org")))))
+
+(ert-deftest techo-sync-test-a-type-change-recovered-is-said-as-written ()
+  "A write that changed the body's kind, cut before it was acknowledged, is said.
+Said at its recovery.
+The feed's write of a Markdown head over Org text, and a merge's of an
+Org head over a block, each killed after the file holds it: the
+recovery acknowledges it and tells the person what it did, as the
+write would have (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (should (techo-sync-test-killed-at 'techo-sync--acknowledge 1 'before
+                                       (lambda () (techo-sync-test-made-markdown))))
+    (should (plist-get (techo-sync-test-record) :intent))
+    (setq techo-sync-log nil)
+    (techo-sync--recover-intents)
+    (should-not (plist-get (techo-sync-test-record) :intent))
+    (techo-sync-test-told-once "\\`n\\.org is text/markdown on the server since its revision 2, \
+not Org: its body is now a source block Emacs keeps read-only\\.  Its Org text is revision 1 on \
+the server\\'"))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-save (techo-sync-test-markdown-text "Mine"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should (techo-sync-test-killed-at
+             'techo-sync--applied 1 'before
+             (lambda ()
+               (techo-sync-test-reply (techo-sync-test-marked
+                                       techo-sync-test-m0
+                                       (techo-sync-test-answer
+                                        200 (techo-sync-test-node techo-sync-test-id 3
+                                                                  '((body . "* x\n")
+                                                                    (content_type . "text/org"))))))
+               (techo-sync-push))))
+    (should (plist-get (plist-get (techo-sync-test-record) :intent) :apply))
+    (setq techo-sync-log nil)
+    (techo-sync--recover-intents)
+    (should-not (plist-get (techo-sync-test-record) :intent))
+    (techo-sync-test-told-once "\\`n\\.org is text/org on the server since its revision 3: the merge \
+wrote its body as Org text; M-x techo-sync-undo-merge puts back what the file held\\'")))
+
+(ert-deftest techo-sync-test-a-block-visited-in-another-mode-is-read-only ()
+  "A block is read-only in a buffer visiting its file in a mode other than Org.
+The visit puts it on (`find-file-hook'), whatever the buffer's mode, as
+Org's own hook does in Org mode (slice M3d2's review)."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (let* ((auto-mode-alist nil) (buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (should-not (with-current-buffer buffer (derived-mode-p 'org-mode)))
+            (should (equal (techo-sync-test-read-only-at buffer "Ripe")
+                           techo-note-read-only-words)))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-keep-never-writes-a-block-over-an-edit-made-since-it-judged ()
+  "A block edited after the keep judged the file is no keep's to write over.
+Another program edits the block once the keep judged the file, before
+the keep writes the head's block: the write is judged again on the
+read it is made from, so it is refused as an edited block, the edit
+kept, nothing sent (slice M3d2's second review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-head-changed-the-block)
+    (let* ((edited (techo-sync-test-markdown-text "Mine" nil techo-sync-test-edited-block))
+           (edit (lambda (&rest _)
+                   (let ((coding-system-for-write 'utf-8-unix))
+                     (write-region edited nil "n.org" nil 'silent)))))
+      (setq techo-sync-log nil)
+      (advice-add 'techo-sync--keep-takes-block :before edit)
+      (unwind-protect (techo-sync-resolve "n.org")
+        (advice-remove 'techo-sync--keep-takes-block edit))
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                           (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind))
+                     (list edited nil 'title)))
+      (should (techo-sync-test-logged "\\`n\\.org cannot be resolved keeping the file: its body \
+is text/markdown, not Org, which Emacs keeps read-only, and it was edited (read-only-body)")))))
+
+(ert-deftest techo-sync-test-a-keep-never-writes-a-block-over-a-file-made-org-since-it-judged ()
+  "A file made Org after the keep judged it is no keep's to write a block over.
+Another program rewrites the file as Org, its type line text/org, once
+the keep judged its block: the block write is judged again on its own
+read, which holds no block now, so the keep is refused, the Org text
+kept byte for byte, nothing sent, the review still open; neither is
+it sent as text/org, a change of type no one judged (slice M3d2's
+third review)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-head-changed-the-block)
+    (let* ((org (techo-sync-test-text "Mine" "* my org notes, written elsewhere\n"))
+           (edit (lambda (&rest _)
+                   (let ((coding-system-for-write 'utf-8-unix))
+                     (write-region org nil "n.org" nil 'silent)))))
+      (setq techo-sync-log nil)
+      (advice-add 'techo-sync--keep-takes-block :before edit)
+      (unwind-protect (techo-sync-resolve "n.org")
+        (advice-remove 'techo-sync--keep-takes-block edit))
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                           (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind))
+                     (list org nil 'title)))
+      (should (techo-sync-test-logged "\\`n\\.org's review was not resolved: its file changed \
+as the keep read it")))))
+
+(ert-deftest techo-sync-test-a-keep-meeting-a-third-status-writes-no-block ()
+  "A keep that meets a third status writes no block, for no keep follows.
+Milk is Markdown; the server changed its status, title and block, the
+person its title and status: the keep turns the review into the review
+`status', and writes nothing, the file's block the one agreed, so the
+next save holds nothing (slice M3d2's second review)."
+  (techo-sync-test-session
+    (techo-sync-test-milk-at "TODO")
+    (techo-sync-test-bump :content-type "text/markdown" :body "# md\nv1")
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-task-a 2 nil
+                                                  '((kind . "task")
+                                                    (content_type . "text/markdown"))))
+    (techo-sync-test-strict)
+    (should (string-search "#+begin_src markdown\n# md\nv1" (techo-sync-test-bytes "t.org")))
+    (techo-sync-test-bump :status "DONE" :title "Theirs" :body "# md\nv2")
+    (techo-sync-test-save (string-replace "TODO Milk" "TODO Mine" (techo-sync-test-bytes "t.org"))
+                          "t.org")
+    (techo-sync-test-strict)
+    (techo-sync-test-save (string-replace "TODO Mine" "CANCELLED Mine"
+                                          (techo-sync-test-bytes "t.org"))
+                          "t.org")
+    (let ((bytes (techo-sync-test-bytes "t.org")))
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect (progn (goto-char (point-min)) (search-forward "Mine")
+                               (techo-sync-resolve "t.org" nil (point)))
+          (kill-buffer)))
+      (should (equal (list (plist-get (techo-sync-review-of (techo-sync-test-milk-says)) :kind)
+                           (techo-sync-test-bytes "t.org"))
+                     (list 'status bytes))))
+    (techo-sync-test-save (techo-sync-test-bytes "t.org") "t.org")
+    (should-not (techo-sync-precheck-hold (techo-sync-test-milk-says)))))
+
+(ert-deftest techo-sync-test-org-mode-in-an-indirect-buffer-keeps-the-block-read-only ()
+  "Org mode in an indirect buffer of a protected file keeps its block read-only.
+An indirect buffer visits no file, but shares its base buffer's text,
+Techo's read-only with it, as `org-capture' makes one: Org's hook there
+protects it by its base buffer's file, and never takes the read-only
+off; text copied out of it is plain (slice M3d2's second review)."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (let ((indirect (make-indirect-buffer buffer " *techo-sync-test indirect*")))
+        (unwind-protect
+            (with-current-buffer indirect
+              (org-mode)
+              (should (equal (techo-sync-test-read-only-at buffer "Ripe")
+                             techo-note-read-only-words))
+              (let ((kill-ring nil) (kill-ring-yank-pointer nil))
+                (copy-region-as-kill (point-min) (point-max))
+                (should-not (text-property-not-all 0 (length (car kill-ring)) 'read-only nil
+                                                   (car kill-ring)))))
+          (kill-buffer indirect))))))
+
+(ert-deftest techo-sync-test-an-export-of-a-protected-buffer-goes ()
+  "Org exports a buffer holding a read-only block, and leaves it read-only.
+Org exports a copy of the buffer, Techo's read-only in it, and Babel
+rewrites its source blocks there: the session takes Techo's read-only
+off that copy first (`org-export-before-processing-functions'), the
+buffer's own block still read-only after; the hook goes with the
+session (slice M3d2's second review)."
+  (require 'ox-ascii)
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-made-markdown)
+    (techo-sync-test-visiting buffer
+      (with-current-buffer buffer
+        (let ((org-export-use-babel t))
+          (should (string-search "Ripe" (org-export-as 'ascii))))
+        (should (equal (list (techo-sync-test-read-only-at buffer "Ripe") (buffer-modified-p))
+                       (list techo-note-read-only-words nil))))))
+  (should-not (memq #'techo-sync--export-unprotected
+                    (default-value 'org-export-before-processing-functions))))
+
+(ert-deftest techo-sync-test-a-type-taken-over-a-status-not-sent-names-the-revision ()
+  "A type taken over a Task whose keyword only waits to go names its revision.
+DONE saved, its command waiting: the file's bytes are not those agreed,
+but its body is the server's revision 1's, so the words name that
+revision as holding the Org text, and never call it gone (slice M3d2's
+second review)."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-serve)
+    (techo-store-put-record techo-sync--store techo-sync-test-task-a
+                            (plist-put (techo-sync-record techo-sync-test-task-a) :settle t))
+    (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org")
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-bump :content-type "text/markdown" :body "# md\n")
+    (setq techo-sync-log nil)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m0
+                                                   (techo-sync-test-answer
+                                                    200 (techo-sync-test-served))))
+    (should (string-search "#+begin_src markdown\n# md\n" (techo-sync-test-bytes "t.org")))
+    (should (string-search "DONE Milk" (techo-sync-test-bytes "t.org")))
+    (techo-sync-test-told-once "\\`t\\.org: Milk is text/markdown on the server since its \
+revision 2, not Org: its body is now a source block Emacs keeps read-only\\.  Its Org text is \
+revision 1 on the server\\'")))
 
 (provide 'techo-sync-test)
 
