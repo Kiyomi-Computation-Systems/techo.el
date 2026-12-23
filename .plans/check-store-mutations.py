@@ -106,8 +106,10 @@ MUTANTS = (
      '  (if t', 'a-sync-record-with-no-mark-has-a-sync-due'),
     (STORE, 'unheld-sync-due-in-its-own-round', '(plist-put :round (1+ (or (plist-get sync :round) 0)))',
      '(plist-put :round (or (plist-get sync :round) 0))', 'a-sync-record-with-no-mark-has-a-sync-due'),
-    (STORE, 'schema-not-checked', '(unless (eql version techo-store-schema)',
-     '(unless (or t (eql version techo-store-schema))', 'a-store-of-another-schema-is-refused-by-name'),
+    # M3d5: re-pointed; schema 2's tables and version are judged together.
+    (STORE, 'schema-not-checked',
+     '((not (and (equal tables techo-store--tables) (eql (funcall version) techo-store-schema)))',
+     '((not (equal tables techo-store--tables))', 'a-store-of-another-schema-is-refused-by-name'),
     # The shell: one transaction per event, the send after its commit, the restore's holds in its commit.
     (SYNC, 'sent-before-the-commit',
      '    (if techo-sync--in-event\n        (push send techo-sync--event-sends)\n      (funcall send))',
@@ -127,12 +129,14 @@ MUTANTS = (
      'the-round-trip-survives-a-kill-at-every-commit'),
     (SYNC, 'cursor-replaced-at-login', "  (let ((outcome 'signed-in))\n    (unless (techo-sync-field :cursor)",
      "  (let ((outcome 'signed-in))\n    (progn", 'a-later-session-keeps-the-store'),
+    # M3d5: re-pointed; the page's reads of links go before its items.
     (SYNC, 'cursor-before-the-items',
      "                         :items (append (alist-get 'items json) nil)))\n"
-     "             (techo-sync--feed-next)))))",
+     "             ;; The reads of links its items ask for first (slice M3d5).\n"
+     "             (techo-sync--links-next)))))",
      "                         :items (append (alist-get 'items json) nil)))\n"
      "             (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor json))\n"
-     "             (techo-sync--feed-next)))))",
+     "             (techo-sync--links-next)))))",
      'the-round-trip-survives-a-kill-at-every-commit'),
     (SYNC, 'key-kept-in-the-store', '(techo-store-set-field techo-sync--store :key-user user)))',
      '(techo-store-set-field techo-sync--store :key-user key)))',
@@ -175,8 +179,11 @@ MUTANTS = (
      'CREATE TABLE fields (name TEXT PRIMARY KEY, value TEXT NOT NULL); '
      'CREATE TABLE records (id TEXT PRIMARY KEY, record TEXT NOT NULL);")\n',
      'only-the-stores-helpers-touch-sqlite'),
-    (STORE, 'extra-table-accepted', "((not (equal tables '(\"fields\" \"meta\" \"records\")))",
-     "((not (cl-subsetp '(\"fields\" \"meta\" \"records\") tables :test #'equal))",
+    # M3d5: re-pointed; a store of either schema's tables, and no other.
+    (STORE, 'extra-table-accepted',
+     '((not (or (equal tables techo-store--tables) (equal tables techo-store--tables-1)))',
+     "((not (or (cl-subsetp techo-store--tables tables :test #'equal)\n"
+     "                  (cl-subsetp techo-store--tables-1 tables :test #'equal)))",
      'a-store-of-another-schema-is-refused-by-name'),
     (STORE, 'wal-set-before-the-schema',
      '          (techo-store--schema store)\n          (when file (techo-store--set-pragma store "journal_mode" "wal"))\n',
@@ -265,6 +272,28 @@ MUTANTS = (
      '                   (techo-sync--stop id why :in-flight nil)', 'a-lock-lost-while-an-answer-is-taken-writes-no-stop'),
     (SYNC, 'retry-goes-on-after-the-close', '           while techo-sync--store\n', '',
      'the-pending-retry-stops-once-the-store-is-closed'),
+    # M3d5: schema 2 and the server's links, each killed by the named spec.
+    (STORE, 'upgrade-loses-a-record',
+     '  (techo-store--make-edge-tables store)\n  (techo-store--exec store "UPDATE meta SET value = ? WHERE name = \'schema\'"',
+     '  (techo-store--make-edge-tables store)\n'
+     '  (techo-store--exec store "DELETE FROM records WHERE rowid = (SELECT MIN(rowid) FROM records)")\n'
+     '  (techo-store--exec store "UPDATE meta SET value = ? WHERE name = \'schema\'"',
+     'a-schema-1-store-is-upgraded-with-its-records-intact'),
+    (STORE, 'upgrade-owes-no-replay',
+     '  (techo-store--put-replay store\n'
+     '                           (techo-store-replay-from-start (techo-store-field store :seq))))',
+     '  (ignore store))', 'a-schema-1-store-is-upgraded-with-its-records-intact'),
+    (STORE, 'old-item-undoes-a-newer-one', '\\\nWHERE edges.seq < excluded.seq"', '"',
+     'an-edge-is-kept-by-the-newest-item-that-set-it'),
+    (STORE, 'old-item-links-a-purged-node',
+     "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM heads WHERE purged = 1 AND id IN (?, ?))",
+     "SELECT ?, ?, ?, ?, ? WHERE 1 OR NOT EXISTS (SELECT 1 FROM heads WHERE purged = 1 AND id IN (?, ?))",
+     'a-purged-node-keeps-no-edge-and-no-head'),
+    # M3d5's review: an item older than a read of its source's whole links.
+    (STORE, 'old-item-outlives-a-newer-read',
+     "AND NOT EXISTS (SELECT 1 FROM heads WHERE id = ? AND read >= ?) \\",
+     "AND NOT EXISTS (SELECT 1 FROM heads WHERE id = ? AND read >= ? AND 0) \\",
+     'a-read-of-links-outranks-every-older-item-of-its-source'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

@@ -85,6 +85,13 @@ no landing of ours on it waits for a page ([below](#our-own-writes-in-the-feed))
 
 ## Links
 
+**Built otherwise in M3d5**
+([one-note.md](one-note.md#edges-from-the-feed-and-the-replay-m3d5)):
+each edge keeps the seq that set it and a read is stamped with its
+page's `latest.seq`, in place of the fence and the touched set; a
+source is read only for `link: null` and for an edge's `:read-due`;
+purges leave tombstones, a read's `404` from Techo too.
+
 The edge cache holds `(source, type, target)`. A `link` or `unlink` item
 applies in seq order whatever revision is held (rule 2). A link to a node
 the feed purged is not taken. A source **owes its links** (a read of

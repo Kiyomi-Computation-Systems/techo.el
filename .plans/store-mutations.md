@@ -7,10 +7,10 @@ against a fake server, the round trip killed at every commit among them. Each mu
 the spec written to kill it ([store.md](store.md)). The end-to-end kill sweep and its breakages
 are [one-note.md](one-note.md)'s.
 
-70 mutants: 70 killed, 0 survived.
+75 mutants: 75 killed, 0 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-69 met only the tests the previous record names for them, and one of
+74 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 1 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -18,7 +18,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `store-ert` 42 tests.
+Baseline: `store-ert` 48 tests.
 
 ## Killed
 
@@ -94,3 +94,8 @@ Baseline: `store-ert` 42 tests.
 | `worker-write-unchecked` | `techo-sync.el` | killed | store-ert: `a-lock-lost-just-before-a-workers-write-writes-no-file` (its recorded tests, run alone) |
 | `answer-stop-outside-an-event` | `techo-sync.el` | killed | store-ert: `a-lock-lost-while-an-answer-is-taken-writes-no-stop` (its recorded tests, run alone) |
 | `retry-goes-on-after-the-close` | `techo-sync.el` | killed | store-ert: `the-pending-retry-stops-once-the-store-is-closed` (its recorded tests, run alone) |
+| `upgrade-loses-a-record` | `techo-store.el` | killed | store-ert: `a-kill-before-the-upgrade-s-commit-leaves-schema-1`, `a-schema-1-store-is-upgraded-with-its-records-intact` (its recorded tests, run alone) |
+| `upgrade-owes-no-replay` | `techo-store.el` | killed | store-ert: `a-kill-before-the-upgrade-s-commit-leaves-schema-1`, `a-schema-1-store-is-upgraded-with-its-records-intact` (its recorded tests, run alone) |
+| `old-item-undoes-a-newer-one` | `techo-store.el` | killed | store-ert: `an-edge-is-kept-by-the-newest-item-that-set-it` (its recorded tests, run alone) |
+| `old-item-links-a-purged-node` | `techo-store.el` | killed | store-ert: `a-purged-node-keeps-no-edge-and-no-head` (its recorded tests, run alone) |
+| `old-item-outlives-a-newer-read` | `techo-store.el` | killed | store-ert: `a-read-of-links-outranks-every-older-item-of-its-source` (its recorded tests, run alone) |

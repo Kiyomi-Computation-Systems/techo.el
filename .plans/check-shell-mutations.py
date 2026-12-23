@@ -1335,8 +1335,8 @@ MUTANTS = (
      "((and base (>= (plist-get base :revision) (alist-get 'revision item)))"),
     (SYNC, 'feed-null-node-judged-after-link',
      "          ((null node)\n           (cons 'gone (format \"its node was deleted on the server (%s)\" op)))\n"
-     "          ((member op '(\"link\" \"unlink\"))\n           '(skip . \"a link changed; links are not in this slice\"))\n",
-     "          ((member op '(\"link\" \"unlink\"))\n           '(skip . \"a link changed; links are not in this slice\"))\n"
+     "          ((member op '(\"link\" \"unlink\"))\n           '(skip . \"a link changed, kept with the server's links\"))\n",
+     "          ((member op '(\"link\" \"unlink\"))\n           '(skip . \"a link changed, kept with the server's links\"))\n"
      "          ((null node)\n           (cons 'gone (format \"its node was deleted on the server (%s)\" op)))\n"),
     (SYNC, 'feed-no-snapshot-not-read', '(or (null snapshot)', '(and snapshot'),
     (SYNC, 'feed-snapshot-unchecked', '((and snapshot (not (and (natnump snapshot)', '((and nil (not (and (natnump snapshot)'),
@@ -3998,8 +3998,8 @@ MUTANTS = (
      '             (techo-sync--step id \'capture (list :value value))\n             ;; Every member of its link sets is new (slice M3d4, A5).\n             (techo-sync--links-saved id value)',
      '             (techo-sync--step id \'capture (list :value value))'),
     (SYNC, 'link-never-stalls',
-     '      ((and (or \'send \'look) (guard (>= (or (plist-get edge :sends) 0) techo-queue-attempt-budget)))',
-     '      ((and (or \'send \'look) (guard nil))'),
+     '      ((and (or \'send \'look \'read)\n            (guard (>= (or (plist-get edge :sends) 0) techo-queue-attempt-budget)))',
+     '      ((and (or \'send \'look \'read)\n            (guard nil))'),
     # M3d4's first review: two ways to get stuck, two link-intent gaps, four unpinned guards.
     (SYNC, 'link-refused-sent-again-without-a-retry',
      '                        (techo-queue-no-rule (techo-queue-edge-refused edge (cdr decoded)))',
@@ -4057,6 +4057,66 @@ MUTANTS = (
     (SYNC, 'link-answer-without-its-echo-taken',
      '          ((or (plist-get answer :error) (techo-sync-failure answer)\n               (not (techo-sync--echo-p answer rid)))',
      '          ((or (plist-get answer :error) (techo-sync-failure answer))'),
+    # M3d5: edges from the feed, and the replay, each killed by the named spec.
+    # a-link-item-keeps-its-edge-whatever-its-source
+    (SYNC, 'link-item-skipped',
+     '           (techo-store-edge-put techo-sync--store id type target (equal op "link")\n'
+     "                                 (alist-get 'seq item)))",
+     '           (ignore id type target op))'),
+    # a-null-link-reads-the-source-s-links-before-the-cursor
+    (SYNC, 'cursor-kept-before-the-links-read',
+     "    (if source\n        (techo-sync--send-links-read 'feed source nil nil)",
+     "    (if source\n        (progn (techo-store-set-field techo-sync--store :cursor\n"
+     "                                      (alist-get 'cursor (plist-get techo-sync--feed :page)))\n"
+     "               (techo-sync--send-links-read 'feed source nil nil))"),
+    # the-replay-applies-links-and-heads-up-to-its-end-alone, both
+    (SYNC, 'replay-ends-one-item-early', "(lambda (item) (<= (alist-get 'seq item) end))",
+     "(lambda (item) (< (alist-get 'seq item) end))"),
+    (SYNC, 'replay-ends-one-item-late', "(lambda (item) (<= (alist-get 'seq item) end))",
+     "(lambda (item) (<= (alist-get 'seq item) (1+ end)))"),
+    # an-item-carrying-the-link-s-request-is-its-landing
+    (SYNC, 'landing-settles-nothing',
+     '                                                                 :rid (and (stringp rid) rid))',
+     '                                                                 :rid nil)'),
+    # the-replay-applies-links-and-heads-up-to-its-end-alone: a record changed, a step queued
+    (SYNC, 'replay-takes-held-edges',
+     "        (techo-sync--edges-apply items (plist-get memory :reads)\n"
+     "                                 (alist-get 'seq (alist-get 'latest page)))",
+     "        (techo-sync--edges-apply items (plist-get memory :reads)\n"
+     "                                 (alist-get 'seq (alist-get 'latest page)))\n"
+     "        (techo-sync--edges-taken items)"),
+    # the-replay-applies-links-and-heads-up-to-its-end-alone: a node read, a file written
+    (SYNC, 'replay-applied-as-a-live-page',
+     '             (techo-sync--replay-next)))))',
+     "             (setq techo-sync--feed (list :wanted t :page json\n"
+     "                                          :items (append (alist-get 'items json) nil)))\n"
+     '             (techo-sync--links-next)))))'),
+    # the-replay-applies-links-and-heads-up-to-its-end-alone: its position never kept
+    (SYNC, 'replay-position-not-kept',
+     "(list :after (alist-get 'cursor page) :end end :at last)", 'replay'),
+    # a-peer-s-unlink-drops-a-wish-the-server-held
+    (SYNC, 'peer-undo-sent-again',
+     '                               (techo-queue-edge-item edge (list :op (intern op)\n'
+     '                                                                 :rid (and (stringp rid) rid))\n'
+     '                                                      state)',
+     '                               (plist-put (copy-sequence edge) :ack state)'),
+    # the-replay-ends-where-the-live-cursor-was: the old history's links kept past a start again
+    (SYNC, 'start-again-keeps-the-links', '  (techo-store-clear-edges techo-sync--store)\n', ''),
+    # an-item-met-while-a-link-is-out-reads-the-links-first: nothing ever goes for it again
+    (SYNC, 'read-due-never-read', "          ((techo-queue-edge-read-due-p edge context) 'read)\n", ''),
+    # M3d5's review.  a-404-without-techo-s-not-found-is-no-node-gone: a proxy's 404 drops a live node
+    (SYNC, 'links-read-404-taken-as-gone',
+     "          ((and (eql status 404) (equal (alist-get 'code json) \"not_found\"))\n"
+     "           (techo-sync--links-read for source 'gone))",
+     "          ((eql status 404)\n           (techo-sync--links-read for source 'gone))"),
+    # the-replay-reads-a-null-link-s-links-before-it-keeps-its-place
+    (SYNC, 'replay-reads-no-links',
+     "    (if source\n        (techo-sync--send-links-read 'replay source nil nil)",
+     "    (if nil\n        (techo-sync--send-links-read 'replay source nil nil)"),
+    # an-edge-s-read-from-a-replaced-database-settles-nothing: a late read sets `:ack'
+    (SYNC, 'edge-read-from-a-replaced-database-taken',
+     "edge listed (list :mark-facts (techo-sync--note-mark-facts sync answer nil))",
+     "edge listed (list :mark-facts nil)"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

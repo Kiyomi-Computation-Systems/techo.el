@@ -136,8 +136,8 @@ close-out under **Close-outs**, newest first.
   `99b1b40` since 2026-12-22. M3d1 (2026-12-22): a body that is
   not Org, pure. M3d2 (2026-12-22): the same in the shell.
   M3d3 (2026-12-23): edges, pure. M3d4 (2026-12-23): link steps
-  in the shell. **Next:** M3d5, edges from the feed and the
-  replay.
+  in the shell. M3d5 (2026-12-23): edges from the feed and the
+  replay. **Next:** M3d6, `techo-links`.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -269,6 +269,31 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d5: edges from the feed, and the replay (2026-12-23)
+
+- **Delivers:** links made or removed on any device are kept in
+  the store, read from the feed and filled once by a replay from
+  its start
+  ([one-note.md](one-note.md#edges-from-the-feed-and-the-replay-m3d5)).
+  The store's schema is 2, a schema-1 store upgraded in place.
+  The round trip links each way and purges; every kill trip ends
+  with the store's links equal to the server's. Nothing shows
+  them yet. No model, table or trace changed.
+- **Two reviews, three rounds. Neither found a way to lose text. The first: a proxy's bare `404` to a links read hid a live node for good; a replay page's `410` retried for ever; an old replayed item could outlive a newer read; a read stalled unsent; about ten guards had no spec. The second: the `410` fix looped with no poll between. All fixed, each with a spec. The last round was not reviewed again.**
+- **Decided on the way** (told to the owner): the option
+  `techo-sync-replay-limit`; a page's edges commit with its
+  cursor; order by each edge's seq, not 0h's fence; the replay
+  changes no record; removed edges keep a row.
+- **Five guide gaps** went to the owner.
+- **An older test leak fixed:** an M3a4 spec left the missing
+  list open, and a restore spec failed when run after it.
+- **The gate:** `make check-slice` 953 s; the round trip 157 s
+  (664 checks); the three kill trips, merge sampled, 1242 s.
+- **Under the gate:** build 122 minutes, its gate runs in them;
+  fixes 16 and 12; reviews 25 and 17.
+- **Evidence:** 1667 ERT tests; fourteen new shell mutants and
+  five new store mutants, each killed by name.
 
 ### M3 slice M3d4: link steps in the shell (2026-12-23)
 

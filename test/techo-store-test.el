@@ -418,7 +418,7 @@ it.  SQLite's own tables (an `ANALYZE' leaves one) are not judged."
       (dolist (each (list file more analyzed))
         (techo-store-test-open store each (techo-store-put-record store "a" '(:n 1))))
       (let ((db (sqlite-open file)))
-        (sqlite-execute db "UPDATE meta SET value = 2 WHERE name = 'schema'")
+        (sqlite-execute db "UPDATE meta SET value = 3 WHERE name = 'schema'")
         (sqlite-close db))
       (let ((db (sqlite-open other)))
         (sqlite-execute db "CREATE TABLE notes(id)")
@@ -433,8 +433,8 @@ it.  SQLite's own tables (an `ANALYZE' leaves one) are not judged."
                            (techo-store-test-error (lambda () (techo-store-open other)))
                            (techo-store-test-error (lambda () (techo-store-open more))))
                      (list (list 'techo-store-schema
-                                 (format "%s has schema version 2; this Techo reads version 1 only"
-                                         file))
+                                 (format "%s has schema version 3; this Techo reads version 2, \
+and version 1 by upgrading it" file))
                            (list 'techo-store-schema
                                  (format "%s holds tables this Techo did not make: notes" other))
                            (list 'techo-store-schema
@@ -445,7 +445,7 @@ it.  SQLite's own tables (an `ANALYZE' leaves one) are not judged."
                        '((("delete")) ("o.sqlite"))))
         (sqlite-close db))
       (let ((db (sqlite-open file)))
-        (should (equal (sqlite-select db "SELECT value FROM meta WHERE name = 'schema'") '((2))))
+        (should (equal (sqlite-select db "SELECT value FROM meta WHERE name = 'schema'") '((3))))
         (sqlite-close db))
       (should (equal (techo-store-test-error
                       (lambda ()
@@ -789,6 +789,8 @@ The commits are counted, and a run can be killed at one."
           (techo-sync-backoff 0) (techo-http-timeout 1) (techo-sync-poll-interval nil)
           ;; No client-wide wait: the trip's offline creates are each Note's own.
           (techo-sync-backoff-most nil)
+          ;; No replay (slice M3d5): the trip's specs of it turn it on.
+          (techo-sync-replay-limit nil)
           (auth-sources (list (expand-file-name "authinfo" dir)))
           (auth-source-save-behavior t)
           (make-backup-files nil) (create-lockfiles nil) (auto-mode-alist nil)
@@ -1828,6 +1830,195 @@ opening the store again and taking a new lock."
                              (file-exists-p (expand-file-name "lock.db" scope)))
                        '(nil nil nil nil nil)))
         (should (= (techo-store-test-told "lost the lock") 1))))))
+
+;;;; Schema 1 upgraded, and the server's links (slice M3d5)
+
+(defconst techo-store-test-schema-1
+  '("CREATE TABLE meta (name TEXT PRIMARY KEY, value)"
+    "CREATE TABLE fields (name TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    "CREATE TABLE records (id TEXT PRIMARY KEY, record TEXT NOT NULL)"
+    "INSERT INTO meta VALUES ('schema', 1)")
+  "The statements slice M1a's store made, schema 1, before slice M3d5.")
+
+(defun techo-store-test-old-store (file count &optional fields)
+  "Make FILE a store of schema 1 holding COUNT records, FIELDS and a sync record.
+As a build before slice M3d5 kept it.  FIELDS is a plist of the
+server's fields.  Return the records, by ID, as kept."
+  (let ((db (sqlite-open file)) (records nil))
+    (dolist (statement techo-store-test-schema-1) (sqlite-execute db statement))
+    (dotimes (i count)
+      (let ((id (format "019ae000-0000-7000-8000-%012d" i))
+            (record (list :machine 'upload :state 'idle :n i
+                          :base (list :revision (1+ i) :title (format "Note %d café" i)))))
+        (sqlite-execute db "INSERT INTO records VALUES (?, ?)"
+                        (list id (prin1-to-string record)))
+        (push (cons id record) records)))
+    (cl-loop for (name value) on fields by #'cddr
+             do (sqlite-execute db "INSERT INTO fields VALUES (?, ?)"
+                                (list (symbol-name name) (prin1-to-string value))))
+    (sqlite-execute db "INSERT INTO meta VALUES ('sync', ?)"
+                    (list (prin1-to-string '(:synced "00000000000000a0" :left nil :suspect nil
+                                                     :sends 0 :round 2 :stalled nil))))
+    (sqlite-close db)
+    (nreverse records)))
+
+(defun techo-store-test-tables (file)
+  "Return the tables of the store FILE and its schema version, read raw."
+  (let ((db (sqlite-open file)))
+    (prog1 (list (mapcar #'car (sqlite-select db "SELECT name FROM sqlite_master \
+WHERE type = 'table' ORDER BY name"))
+                 (caar (sqlite-select db "SELECT value FROM meta WHERE name = 'schema'")))
+      (sqlite-close db))))
+
+(ert-deftest techo-store-test-a-schema-1-store-is-upgraded-with-its-records-intact ()
+  "A store an earlier build kept, schema 1, opens as schema 2, nothing of it lost.
+Its records, fields and sync record are as they were; the tables
+`edges' and `heads' are new and empty; and the replay that fills them
+is owed up to the feed's position its seq names (slice M3d5, D6), none
+when the feed held nothing, and one whose end the next page fixes when
+no seq was kept.  Opened again, it is as it was: no second upgrade."
+  (techo-store-test-in-dir
+    (pcase-dolist (`(,name ,fields ,replay)
+                   '(("s.sqlite" (:cursor "c41" :seq 41 :account "acct") (:after nil :end 41 :at 0))
+                     ("z.sqlite" (:cursor "c0" :seq 0) nil)
+                     ("n.sqlite" (:cursor "c9") (:after nil :end nil :at 0))))
+      (let* ((file (expand-file-name name dir))
+             (records (techo-store-test-old-store file 3 fields)))
+        (should (equal (techo-store-test-tables file) '(("fields" "meta" "records") 1)))
+        (dotimes (_ 2)
+          (techo-store-test-open store file
+            (should (equal (list (mapcar (lambda (entry) (techo-store-record store (car entry)))
+                                         records)
+                                 (techo-store-ids store) (techo-store-fields store)
+                                 (techo-store-sync store) (techo-store-replay store)
+                                 (techo-store-links-out store (car (car records)))
+                                 (techo-store-head store (car (car records))))
+                           (list (mapcar #'cdr records) (mapcar #'car records) fields
+                                 '(:synced "00000000000000a0" :left nil :suspect nil :sends 0
+                                           :round 2 :stalled nil)
+                                 replay nil nil))))
+          (should (equal (techo-store-test-tables file)
+                         '(("edges" "fields" "heads" "meta" "records") 2))))))))
+
+(ert-deftest techo-store-test-a-kill-before-the-upgrade-s-commit-leaves-schema-1 ()
+  "A kill in the upgrade, before its one commit, leaves the store as it was.
+Schema 1, three tables, every record; the next open upgrades it whole.
+The upgrade is one transaction (`techo-store--upgrade'): a kill
+between its new tables and its new version would otherwise leave a
+store no build reads."
+  (techo-store-test-in-dir
+    (let* ((file (expand-file-name "s.sqlite" dir))
+           (records (techo-store-test-old-store file 2 '(:cursor "c5" :seq 5)))
+           (techo-store-test-kill '(before . 1)) (techo-store-test-commits 0)
+           (techo-store-test-points nil))
+      (advice-add 'techo-store-call-in-transaction :around #'techo-store-test--transaction)
+      (advice-add 'techo-store--exec :before #'techo-store-test--wrote)
+      (unwind-protect
+          (should (equal (catch 'techo-store-test-killed (techo-store-open file) 'opened)
+                         '(before . 1)))
+        (advice-remove 'techo-store-call-in-transaction #'techo-store-test--transaction)
+        (advice-remove 'techo-store--exec #'techo-store-test--wrote))
+      (should (equal (techo-store-test-tables file) '(("fields" "meta" "records") 1)))
+      (techo-store-test-open store file
+        (should (equal (list (mapcar (lambda (entry) (techo-store-record store (car entry))) records)
+                             (techo-store-replay store))
+                       (list (mapcar #'cdr records) '(:after nil :end 5 :at 0)))))
+      (should (equal (techo-store-test-tables file)
+                     '(("edges" "fields" "heads" "meta" "records") 2))))))
+
+(ert-deftest techo-store-test-an-edge-is-kept-by-the-newest-item-that-set-it ()
+  "An edge changes only for an item after the one that last set it.
+A link item then an older unlink: still there; a newer unlink removes
+it; the same item again changes nothing.  So a page applied twice, or
+an old item of the replay applied after a live one, undoes nothing
+\(slice M3d5, D6).  A read of the source's links sets every edge out of
+it kept from the page's latest or before: listed, present; not listed,
+absent; one kept from a later item stays."
+  (techo-store-test-open store nil
+    (techo-store-transaction store
+      (should (techo-store-edge-put store "a" "related" "b" t 5))
+      (should-not (techo-store-edge-put store "a" "related" "b" nil 4))
+      (should-not (techo-store-edge-put store "a" "related" "b" nil 5))
+      (should (equal (techo-store-edge store "a" "related" "b") '(t . 5)))
+      (should (techo-store-edge-put store "a" "related" "b" nil 7))
+      (should (equal (techo-store-edge store "a" "related" "b") '(nil . 7)))
+      (should-not (techo-store-edge-put store "a" "related" "b" t 6))
+      (should (techo-store-edge-put store "a" "mentions" "c" t 2))
+      (should (techo-store-edge-put store "a" "blocks" "d" t 9))
+      (should (equal (techo-store-links-out store "a") '(("blocks" . "d") ("mentions" . "c"))))
+      ;; A read after the page whose latest is 8: c gone, e new, d's item 9 stands.
+      (techo-store-edges-read store "a" '(("mentions" . "e") ("related" . "b")) 8)
+      (should (equal (list (techo-store-links-out store "a") (techo-store-links-in store "e")
+                           (techo-store-edge store "a" "mentions" "c"))
+                     '((("blocks" . "d") ("mentions" . "e") ("related" . "b"))
+                       (("mentions" . "a")) (nil . 8)))))))
+
+(ert-deftest techo-store-test-a-read-of-links-outranks-every-older-item-of-its-source ()
+  "No item of a source at or before a read of its links changes its edges.
+The read, after the page whose latest is 10, holds every change of the
+source up to 10, the links it does not list among them: an item at 5
+or 10 linking the source to a node the read did not list is not kept,
+nor one removing a link it listed; one at 11 is.  The stamp is the
+source's alone, and no head: a start again forgets it with the rest
+\(slice M3d5's review)."
+  (techo-store-test-open store nil
+    (techo-store-transaction store
+      (techo-store-edges-read store "s" '(("related" . "t")) 10)
+      (should-not (techo-store-edge-put store "s" "mentions" "u" t 5))
+      (should-not (techo-store-edge-put store "s" "mentions" "u" t 10))
+      (should-not (techo-store-edge-put store "s" "related" "t" nil 7))
+      (should (equal (list (techo-store-links-out store "s") (techo-store-head store "s"))
+                     '((("related" . "t")) nil)))
+      (should (techo-store-edge-put store "o" "mentions" "u" t 5))
+      (should (techo-store-edge-put store "s" "mentions" "u" t 11))
+      (should (equal (techo-store-links-out store "s") '(("mentions" . "u") ("related" . "t"))))
+      (techo-store-clear-edges store)
+      (should (techo-store-edge-put store "s" "blocks" "u" t 5)))))
+
+(ert-deftest techo-store-test-a-read-stamped-lower-keeps-the-higher-stamp ()
+  "A read of a source's links stamped lower than an earlier one keeps the higher.
+Pages are applied in the order they were read, but a stamp never goes
+back: an item between the two stays refused (the second review)."
+  (techo-store-test-open store nil
+    (techo-store-transaction store
+      (techo-store-edges-read store "s" nil 20)
+      (techo-store-edges-read store "s" nil 10)
+      (should-not (techo-store-edge-put store "s" "related" "u" t 15))
+      (should (techo-store-edge-put store "s" "related" "u" t 21)))))
+
+(ert-deftest techo-store-test-a-purged-node-keeps-no-edge-and-no-head ()
+  "A node the feed showed purged loses every edge, and never gets one back.
+Its edges to and from it go; an older item linking to it, as the
+replay meets one after a live purge, is not kept, nor a read listing
+it; nor a head of it from an older item.  Its last head stays, marked,
+for naming it.  A head is kept by the newest revision.  Clearing the
+copy, as a start again does, forgets tombstones too."
+  (techo-store-test-open store nil
+    (techo-store-transaction store
+      (techo-store-head-put store "p" '(:kind "note" :title "Gone soon" :state "active"
+                                              :revision 3))
+      (should-not (techo-store-head-put store "p" '(:kind "note" :title "Older" :state "active"
+                                                          :revision 2)))
+      (techo-store-edge-put store "a" "related" "p" t 4)
+      (techo-store-edge-put store "p" "mentions" "a" t 5)
+      (techo-store-purge store "p")
+      (should (equal (list (techo-store-links-out store "a") (techo-store-links-in store "a")
+                           (techo-store-edge store "a" "related" "p"))
+                     '(nil nil nil)))
+      (should-not (techo-store-edge-put store "a" "blocks" "p" t 2))
+      (should-not (techo-store-edge-put store "p" "blocks" "a" t 9))
+      (techo-store-edges-read store "a" '(("related" . "p")) 10)
+      (should-not (techo-store-head-put store "p" '(:kind "note" :title "Back" :state "active"
+                                                          :revision 9)))
+      (should (equal (list (techo-store-links-out store "a") (techo-store-head store "p")
+                           (techo-store-purged-p store "p"))
+                     '(nil (:id "p" :kind "note" :title "Gone soon" :state "active" :revision 3
+                                :purged t)
+                           t)))
+      (techo-store-clear-edges store)
+      (should (techo-store-edge-put store "a" "related" "p" t 1))
+      (should (equal (list (techo-store-purged-p store "p") (techo-store-head store "p"))
+                     '(nil nil))))))
 
 (provide 'techo-store-test)
 
