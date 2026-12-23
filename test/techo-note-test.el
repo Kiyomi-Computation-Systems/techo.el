@@ -36,6 +36,7 @@
                   (text value &optional config))
 (declare-function techo-body-merge "body-contract" (base local remote))
 (declare-function techo-body-org-type-p "body-contract" (type))
+(declare-function techo-body-contact-problems "body-contract" (props base))
 
 (defconst techo-note-test-text
   (concat "# -*- mode: org -*-\n"
@@ -2191,8 +2192,9 @@ the subtree's end: projected, written into or spliced, nothing is."
 A Note, a Project or a Journal is a file, never a heading, and a Task
 never a file (`kind-misplaced').  An Org ID that is no v7 UUID is
 `id-not-v7' (A1), one with none `no-id', listed all the same.  An
-enrolled Org ID (TECHO_ID) and a Contact are outside the slice; a link
-to the heading itself is `links-invalid' (slice M3d3).
+enrolled Org ID (TECHO_ID) is outside the slice; a link to the heading
+itself is `links-invalid' (slice M3d3).  A Contact is read since slice
+M3d7, its props :keep with no block.
 A heading whose drawer Org does not read is no managed heading."
   (let ((with (lambda (drawer &optional heading)
                 (techo-note-test-tasks (or heading "* TODO T") "\n:PROPERTIES:\n" drawer ":END:\nx\n"))))
@@ -2213,7 +2215,7 @@ A heading whose drawer Org does not read is no managed heading."
                                                        ":TECHO_TAGS: [1]\n"))
                                  (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
                                                        ":TECHO_PARENT: winter\n"))))
-                   '(kind-misplaced kind-unknown id-not-v7 no-id outside-slice links-invalid outside-slice
+                   '(kind-misplaced kind-unknown id-not-v7 no-id outside-slice links-invalid none
                                     property-invalid tags-invalid parent-invalid)))
     (should (equal (techo-note-test-rule (techo-note-test-projected
                                           (techo-note-test-tasks (techo-note-test-task-at 1 "#+title: In a task\n"))))
@@ -5320,6 +5322,345 @@ sets a value carries (body-contract.md, \"Links and the parent\")."
         (should (equal (list (string-match-p "TECHO_\\(MENTIONS\\|RELATED\\|BLOCKS\\)" new)
                              (techo-note-test-projected (techo-note-test-tasks new)))
                        (list nil (techo-note--without-links value))))))))
+
+;;;; A Contact (slice M3d7)
+
+(defconst techo-note-test-contact-json
+  (concat "{\"name\":{\"components\":[{\"kind\":\"given\",\"value\":\"Maya\"},"
+          "{\"kind\":\"surname\",\"value\":\"Chen\"}]},"
+          "\"emails\":{\"e1\":{\"address\":\"maya@example.com\",\"pref\":1}},\"x-future\":true}")
+  "The prototype's Contact block's JSON, `x-future' a member no guide lists.")
+
+(defun techo-note-test-contact (&optional json body drawer before)
+  "Return a Contact heading, the prototype's `techo-bc-contact' by default.
+JSON is its block's text, `techo-note-test-contact-json' when nil,
+:none for no block; BODY its prose, \"Met at the fair.\\n\" by default;
+DRAWER more lines for its property drawer; BEFORE text between the
+drawer and the block, local text at its log position."
+  (concat "* Maya Chen\n:PROPERTIES:\n:ID: " (techo-note-test-id "6") "\n:TECHO_KIND: contact\n"
+          ":TECHO_TAGS: [\"friends\"]\n:TECHO_CONTENT_TYPE: text/org\n" (or drawer "") ":END:\n"
+          (or before "")
+          (if (eq json :none) "" (concat ":TECHO_CONTACT:\n" (or json techo-note-test-contact-json)
+                                         "\n:END:\n"))
+          (or body "Met at the fair.\n")))
+
+(defconst techo-note-test-contact-props
+  '((name (components . [((kind . "given") (value . "Maya")) ((kind . "surname") (value . "Chen"))]))
+    (emails (e1 (address . "maya@example.com") (pref . 1)))
+    (x-future . t))
+  "What `techo-note-test-contact''s block holds, in its order.")
+
+(defconst techo-note-test-contact-fixtures
+  (list (techo-note-test-contact)
+        ;; Nested objects and arrays, a member no guide lists holding one.
+        (techo-note-test-contact
+         (concat "{\"addresses\":{\"a1\":{\"components\":[{\"kind\":\"locality\",\"value\":\"Town\"}],"
+                 "\"contexts\":{\"work\":true}}},\"x-later\":{\"deep\":[[1,2],{\"k\":null}],\"f\":false}}"))
+        ;; Not ASCII, written raw and escaped.
+        (techo-note-test-contact "{\"name\":{\"components\":[{\"kind\":\"given\",\"value\":\"Élise 日本\"}]},\"x\":\"\\u00e9\"}")
+        ;; Odd spacing, on several lines.
+        (techo-note-test-contact "  {  \"kind\" :\"org\" ,\n\t\"emails\": {\"e1\" : {\"address\":\"a@b.c\"}}  }  ")
+        ;; An empty Contact, and a big whole number.
+        (techo-note-test-contact "{}")
+        (techo-note-test-contact "{\"x-big\":123456789012345678901234567890,\"x-f\":1.5}")
+        ;; Local text before the block, and after it; prose with a drawer of the block's name.
+        (techo-note-test-contact
+         nil (concat ":LOGBOOK:\nCLOCK: [2026-11-29 Sun 09:00]--[2026-11-29 Sun 09:30] =>  0:30\n:END:\n"
+                     "Prose.\n:TECHO_CONTACT:\n{}\n:END:\n** Child\nMore.\n")
+         nil ":LOGBOOK:\n- Note taken on [2026-12-01 Tue] \\\\\n  met\n:END:\n")
+        ;; No block at all.
+        (techo-note-test-contact :none "Prose only.\n")
+        ;; A child heading's drawer of the block's name is body, with the
+        ;; Contact's own block or without one (M3d7's review).
+        (techo-note-test-contact :none "Prose.\n** Child\n:TECHO_CONTACT:\n{\"kind\":\"org\"}\n:END:\nmore\n")
+        (techo-note-test-contact nil "Prose.\n** Child\n:TECHO_CONTACT:\n{\"kind\":\"org\"}\n:END:\nmore\n"))
+  "Contact headings, each projecting to a value.")
+
+(defun techo-note-test-contact-value (text)
+  "Return what the Contact TEXT projects to, or the rule refusing it."
+  (techo-note-test-projected text))
+
+(ert-deftest techo-note-test-contact-projects-exactly ()
+  "A Contact projects as the prototype's does: its block's every member.
+The prototype's `techo-body-contact-projects-exactly'.  Its heading is
+its title; its props what its block holds, `x-future' too, which no
+guide lists; no keyword or planning line.  The port's value leaves out
+what the prototype's carries for every node: the Org ID, a nil parent
+and empty link sets."
+  (let ((ours (techo-note-test-contact-value (techo-note-test-contact)))
+        (theirs (plist-get (techo-body-project (techo-note-test-contact)) :value)))
+    (should (equal ours (list :id (techo-note-test-id "6") :kind "contact" :title "Maya Chen"
+                              :body "Met at the fair.\n" :content-type "text/org" :tags ["friends"]
+                              :props techo-note-test-contact-props)))
+    (should (equal (techo-note-test-pick ours) (techo-note-test-pick theirs)))))
+
+(ert-deftest techo-note-test-contact-block ()
+  "The block is the first TECHO_CONTACT drawer at the log position.
+The prototype's `techo-body-contact-block'.  No block keeps the props,
+:keep; a drawer of its name after the prose is prose, and so is one
+at a child heading's log position; a block put in
+reads as the fixture; a block on several lines reads the same; a block
+that is no JSON object is `contact-invalid', `{}' is none, and a value
+with none writes `{}'; a block put into a heading with a logged note
+goes after the note, the note kept."
+  (let* ((value (techo-note-test-contact-value (techo-note-test-contact)))
+         (without (techo-note-test-contact :none)))
+    (should (equal (plist-get (techo-note-test-contact-value without) :props) :keep))
+    (let ((late (techo-note-test-contact-value (concat without ":TECHO_CONTACT:\n{}\n:END:\n"))))
+      (should (equal (list (plist-get late :props) (plist-get late :body))
+                     '(:keep "Met at the fair.\n:TECHO_CONTACT:\n{}\n:END:\n"))))
+    ;; A child heading's own drawer of that name is body, not the block.
+    (let ((child (techo-note-test-contact-value
+                  (concat without "** Child\n:TECHO_CONTACT:\n{\"kind\":\"org\"}\n:END:\n"))))
+      (should (equal (list (plist-get child :props) (plist-get child :body))
+                     '(:keep "Met at the fair.\n* Child\n:TECHO_CONTACT:\n{\"kind\":\"org\"}\n:END:\n"))))
+    (should (equal (techo-note-test-injected without value) (techo-note-test-contact)))
+    (should (equal (techo-note-test-contact-value
+                    (techo-note-test-contact (string-replace "},\"emails\"" "},\n  \"emails\""
+                                                             techo-note-test-contact-json)))
+                   value))
+    (should (equal (mapcar (lambda (json)
+                             (techo-note-test-rule
+                              (techo-note-test-contact-value
+                               (replace-regexp-in-string ":TECHO_CONTACT:\n.*\n:END:\n"
+                                                         (concat ":TECHO_CONTACT:\n" json ":END:\n")
+                                                         (techo-note-test-contact) t t))))
+                           '("[]\n" "null\n" "{\n" "{}\n" ""))
+                   '(contact-invalid contact-invalid contact-invalid none contact-invalid)))
+    (let ((emptied (techo-note-test-injected (techo-note-test-contact)
+                                             (techo-note-test-change value :props nil))))
+      (should (equal emptied (techo-note-test-contact "{}")))
+      (should (equal (plist-get (techo-note-test-contact-value emptied) :props) nil)))
+    (let ((noted (concat "* Ada\n:PROPERTIES:\n:ID: " (techo-note-test-id "ac")
+                         "\n:TECHO_KIND: contact\n:TECHO_TAGS: []\n"
+                         ":END:\n:LOGBOOK:\n- Note taken on [2026-12-01 Tue] \\\\\n  met\n:END:\nProse.\n")))
+      (should (equal (techo-note-test-injected
+                      noted (techo-note-test-change (techo-note-test-contact-value noted)
+                                                    :props '((kind . "org"))))
+                     (string-replace ":END:\nProse." ":END:\n:TECHO_CONTACT:\n{\"kind\":\"org\"}\n:END:\nProse."
+                                     noted))))))
+
+(ert-deftest techo-note-test-contact-reads-as-the-prototype ()
+  "Each Contact fixture's props are what the prototype reads in its block."
+  (dolist (text techo-note-test-contact-fixtures)
+    (should (equal (list text (plist-get (techo-note-test-contact-value text) :props))
+                   (list text (plist-get (plist-get (techo-body-project text) :value) :props))))))
+
+(ert-deftest techo-note-test-contact-round-trips-byte-for-byte ()
+  "A Contact's text takes its own value back unchanged, every byte.
+Law 1 on every Contact fixture: unknown members, nested objects, not
+ASCII, odd spacing, `{}', a big number, local text around the block,
+a later drawer of its name, no block.  So does its value with every
+object's members in the reverse order: one JSON value, written only
+when it differs, the Contact half of the prototype's
+`techo-body-props-are-owned-members-in-any-order'."
+  (dolist (text techo-note-test-contact-fixtures)
+    (let* ((value (techo-note-test-contact-value text))
+           (props (plist-get value :props)))
+      (should (equal (list text (techo-note-test-injected text value)) (list text text)))
+      (unless (eq props :keep)
+        (should (equal (list text (techo-note-test-injected
+                                   text (techo-note-test-change
+                                         value :props (techo-note-test-reversed props))))
+                       (list text text)))))))
+
+(defun techo-note-test-reversed (json)
+  "Return the JSON value JSON with every object's members in the reverse order.
+Arrays keep their order."
+  (cond ((vectorp json) (vconcat (mapcar #'techo-note-test-reversed json)))
+        ((consp json) (reverse (mapcar (lambda (member)
+                                         (cons (car member) (techo-note-test-reversed (cdr member))))
+                                       json)))
+        (t json)))
+
+(ert-deftest techo-note-test-contact-written-value-projects-back ()
+  "A Contact takes a changed value and reads back as it, its local text kept.
+Law 2 on every Contact fixture: new props, every member the client
+does not know among them kept as given, a new title and a new body;
+the logged note and the clock stay where they were, each byte."
+  (let ((props '((emails (e2 (address . "m@example.com") (contexts (work . t))))
+                 (x-new . [1 :null :false "日本"]))))
+    (dolist (text techo-note-test-contact-fixtures)
+      (let* ((value (techo-note-test-change (techo-note-test-contact-value text)
+                                            :title "Maya L. Chen" :props props :body "New prose.\n"))
+             (written (techo-note-test-injected text value)))
+        (should (equal (list text (techo-note-test-contact-value written)) (list text value)))
+        (should (equal (list text (techo-note-test-task-local written))
+                       (list text (techo-note-test-task-local text))))))))
+
+(ert-deftest techo-note-test-contact-block-kept-through-a-body-edit ()
+  "A new body leaves the block where it is, each byte, with or without local text.
+The block is no body line: a write that makes the body anew keeps it
+after the drawer, before the prose."
+  (dolist (text (list (techo-note-test-contact (string-replace "\"pref\":1" "\"pref\": 1"
+                                                               techo-note-test-contact-json))
+                      (techo-note-test-contact nil nil nil ":LOGBOOK:\nCLOCK: [2026-11-29 Sun 09:00]--[2026-11-29 Sun 09:30] =>  0:30\n:END:\n")))
+    (should (equal (techo-note-test-edited text :body "Other.\n")
+                   (string-replace "Met at the fair.\n" "Other.\n" text)))))
+
+(ert-deftest techo-note-test-contact-malformed-block-is-kept ()
+  "A block that is no JSON object, or one Emacs cannot hold exactly, is refused.
+`contact-invalid', at the projection and at a write into it, so its
+text stays as the person wrote it: a member named twice, which
+`json-serialize' would write once; a number written otherwise than
+Emacs writes it, `1e2', `1.50', `-0', or past a double's digits.  A
+whole number of any size and `1.0' are held exactly."
+  (dolist (json '("{\"a\":" "[1]" "{\"emails\":{\"e1\":{}},\"emails\":{}}" "{\"x\":{\"a\":1,\"a\":2}}"
+                  "{\"pref\":1e2}" "{\"pref\":1.50}" "{\"pref\":-0}" "{\"x\":0.1000000000000000055511151231257827}"))
+    (let ((text (techo-note-test-contact json)))
+      (should (equal (list json (techo-note-test-rule (techo-note-test-contact-value text)))
+                     (list json 'contact-invalid)))
+      (should (equal (list json (techo-note-test-injected
+                                 text (list :id (techo-note-test-id "6") :kind "contact" :title "Maya Chen"
+                                            :body "" :content-type "text/org" :tags [] :props nil)))
+                     (list json 'contact-invalid)))))
+  (should (equal (mapcar (lambda (json)
+                           (plist-get (techo-note-heading-project (techo-note-test-contact json) 0
+                                                                  (length (techo-note-test-contact json)))
+                                      :detail))
+                         '("{\"a\":1,\"a\":2}" "{\"pref\":1e2}" "{\"a\":"))
+                 '(:duplicate-member :number-form nil)))
+  (dolist (json '("{\"x\":123456789012345678901234567890}" "{\"x\":1.0}" "{\"x\":-1}"))
+    (let ((props (plist-get (techo-note-test-contact-value (techo-note-test-contact json)) :props)))
+      (should (equal (decode-coding-string (json-serialize props) 'utf-8) json)))))
+
+(ert-deftest techo-note-test-contact-big-or-deep-block ()
+  "A block of a long string reads; one Emacs cannot write back is refused.
+A string member of 200,000 characters is read and kept, each byte.  A
+block nested deeper than `json-serialize' writes, 50 levels, is
+`contact-invalid', the detail `:unreadable', at the projection and at
+a write into it, its text kept; nothing signals (M3d7's review)."
+  (let* ((nested (lambda (depth) (techo-note-test-contact
+                                  (concat "{\"x-deep\":" (make-string depth ?\[) (make-string depth ?\]) "}"))))
+         (long (techo-note-test-contact (concat "{\"x-photo\":\"" (make-string 200000 ?A) "\"}")))
+         (value (techo-note-test-contact-value long)))
+    (should (equal (length (alist-get 'x-photo (plist-get value :props))) 200000))
+    (should (equal (techo-note-test-injected long (techo-note-test-change value :title "Maya L. Chen"))
+                   (string-replace "* Maya Chen" "* Maya L. Chen" long)))
+    (should (equal (plist-get (techo-note-test-contact-value (funcall nested 49)) :kind) "contact"))
+    (dolist (depth '(50 600))
+      (let ((text (funcall nested depth)))
+        (should (equal (list depth (techo-note-heading-project text 0 (length text)))
+                       (list depth '(:refused contact-invalid :detail :unreadable))))
+        (should (equal (list depth (techo-note-test-injected
+                                    text (techo-note-test-change value :props nil)))
+                       (list depth 'contact-invalid)))))))
+
+(ert-deftest techo-note-test-contact-keyword-and-planning ()
+  "A Contact's heading may hold a keyword, local text; a planning line is refused.
+As the prototype reads them: the keyword is no part of its title, and
+a title Org would read as a keyword is `unrepresentable'; a planning
+line is `planning-not-task'."
+  (let* ((text (string-replace "* Maya Chen" "* TODO Maya Chen" (techo-note-test-contact)))
+         (value (techo-note-test-contact-value text)))
+    (should (equal (plist-get value :title) "Maya Chen"))
+    (should (equal (techo-note-test-injected text (techo-note-test-change value :title "Maya L. Chen"))
+                   (string-replace "* TODO Maya Chen" "* TODO Maya L. Chen" text)))
+    (should (equal (list (techo-note-test-injected (techo-note-test-contact)
+                                                   (techo-note-test-change
+                                                    (techo-note-test-contact-value (techo-note-test-contact))
+                                                    :title "TODO call"))
+                         (plist-get (techo-body-inject (techo-note-test-contact)
+                                                       (techo-note-test-change
+                                                        (plist-get (techo-body-project (techo-note-test-contact))
+                                                                   :value)
+                                                        :title "TODO call"))
+                                    :refused))
+                   '(unrepresentable unrepresentable)))
+    (should (equal (techo-note-test-contact-value
+                    (string-replace "* Maya Chen\n" "* Maya Chen\nSCHEDULED: <2026-12-01 Tue>\n"
+                                    (techo-note-test-contact)))
+                   'planning-not-task))))
+
+(ert-deftest techo-note-test-contact-block-beside-org-s-own-log ()
+  "Org's own note and clock under a Contact go by its block, which still reads.
+A note logged into a drawer, or not, and a clock, each by Org itself:
+each is local text, and the Contact's value is as it was."
+  (let* ((text (techo-note-test-contact))
+         (value (techo-note-test-contact-value text)))
+    (dolist (into '(t nil))
+      (let* ((org-log-into-drawer into)
+             (logged (techo-note-test-org-logs text "* Maya Chen" "a remark")))
+        (should-not (equal logged text))
+        (should (equal (list into (techo-note-test-contact-value logged)) (list into value)))
+        (should (equal (list into (length (techo-note-test-task-local logged))) (list into 1)))))
+    (let ((clocked (techo-note-test-org-clocks text "* Maya Chen")))
+      (should (equal (techo-note-test-contact-value clocked) value))
+      (should (techo-note-test-task-local clocked)))))
+
+(ert-deftest techo-note-test-contact-problems ()
+  "What today's guide refuses in a Contact's props, in the members changed.
+The prototype's `techo-body-contact-problems', and the port gives what
+it gives.  A member the agreed props hold with its members in another
+order is unchanged, and not looked at; a map that is no object is the
+server's to judge."
+  (let ((base '((emails (e1 (address . "a@example.com"))) (x-future . t)))
+        (props '((emails (e1 (address . "a@example.com")) (e2 (label . "work")))
+                 (phones (p1 (number . "+1") (pref . 0)))
+                 (name (components . []))
+                 (titles (bad\ id (name . "Boss")))
+                 (addresses (a1 (full . "1 Road\nTown")))
+                 (links (l1 (uri . "https://x\n"))) (nickname . "Mo") (x-future . t))))
+    (should (equal (techo-note-contact-problems base base) nil))
+    (should (equal (techo-note-contact-problems props base)
+                   '((emails missing) (phones pref) (name empty) (titles entry-id) (links control)
+                     (nickname unknown-member))))
+    (should (equal (techo-note-contact-problems props base) (techo-body-contact-problems props base)))
+    (should (equal (techo-note-contact-problems
+                    '((x-later (b . 2) (a . 1)) (emails (e1 (pref . 1) (address . "a@b.c"))))
+                    '((x-later (a . 1) (b . 2)) (emails (e1 (address . "a@b.c") (pref . 1)))))
+                   nil))
+    (should (equal (techo-note-contact-problems '((emails . "x") (phones (p1 . "y"))) nil) nil))
+    (should (equal (techo-note-contact-problems '((emails)) '((x . 1))) '((emails empty))))))
+
+(ert-deftest techo-note-test-contact-save-refused-for-its-problems ()
+  "A Contact save whose changed members the guide refuses is `contact-invalid'.
+Its detail the problems; members the server sent are not judged, and
+a missing block, :keep, sends no props to judge."
+  (let* ((value (techo-note-test-contact-value (techo-note-test-contact)))
+         (bad (techo-note-test-change value :props '((nickname . "Mo") (x-future . t)))))
+    (should-not (techo-note-save-refusal value value))
+    (should-not (techo-note-save-refusal (techo-note-test-change value :props '((x-future . t)))
+                                         (techo-note-test-change value :props '((x-future . t)))))
+    (should (equal (techo-note-save-refusal value bad)
+                   '(:refused contact-invalid :detail ((nickname unknown-member)))))
+    (should (equal (techo-note-save-refusal nil value)
+                   '(:refused contact-invalid :detail ((x-future unknown-member)))))
+    (should-not (techo-note-save-refusal value (techo-note-test-change value :props :keep)))))
+
+(ert-deftest techo-note-test-contact-enrolled-and-made-with-an-empty-block ()
+  "A heading enrolled as a Contact, or made new, has a block `{}', or its own.
+Enrolled, the block goes after the drawer and the local text at the
+log position; a heading holding a block there keeps it, each byte; a
+planning line is refused.  A new Contact heading has no keyword, and
+its block holds its props, `{}' for none."
+  (let* ((id (techo-note-test-id "7"))
+         (drawer (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: contact\n:TECHO_TAGS: []\n"
+                         ":TECHO_CONTENT_TYPE: text/org\n:END:\n"))
+         (logged ":LOGBOOK:\n- Note taken on [2026-12-01 Tue] \\\\\n  met\n:END:\n"))
+    (should (equal (techo-note-heading-enrol-text "* Ada\nProse.\n" 0 id "contact")
+                   (list :text (concat "* Ada\n" drawer ":TECHO_CONTACT:\n{}\n:END:\nProse.\n") :id id)))
+    (should (equal (techo-note-heading-enrol-text (concat "* Ada\n" logged "Prose.\n") 0 id "contact")
+                   (list :text (concat "* Ada\n" drawer logged ":TECHO_CONTACT:\n{}\n:END:\nProse.\n")
+                         :id id)))
+    (should (equal (techo-note-heading-enrol-text "* Ada\n:TECHO_CONTACT:\n{ \"kind\": \"org\" }\n:END:\n"
+                                                  0 id "contact")
+                   (list :text (concat "* Ada\n" drawer ":TECHO_CONTACT:\n{ \"kind\": \"org\" }\n:END:\n")
+                         :id id)))
+    (should (equal (plist-get (techo-note-heading-enrol-text "* Ada\nSCHEDULED: <2026-12-01 Tue>\n" 0 id
+                                                             "contact")
+                              :refused)
+                   'planning-not-task))
+    (should (equal (techo-note-heading-enrol-text "* TODO Call\nProse.\n" 0 id)
+                   (list :text (concat "* TODO Call\n" (string-replace "contact" "task" drawer) "Prose.\n")
+                         :id id)))
+    (let ((value (list :id id :kind "contact" :title "Ada" :body "Prose.\n" :content-type "text/org"
+                       :tags [])))
+      (should (equal (techo-note-heading-new (append value '(:props nil)) 1 (techo-note-file-context ""))
+                     (list :text (concat "* Ada\n" drawer ":TECHO_CONTACT:\n{}\n:END:\nProse.\n"))))
+      (should (equal (techo-note-heading-new (append value '(:props ((kind . "org")))) 2
+                                             (techo-note-file-context ""))
+                     (list :text (concat "** Ada\n" drawer ":TECHO_CONTACT:\n{\"kind\":\"org\"}\n:END:\nProse.\n")))))))
 
 (provide 'techo-note-test)
 

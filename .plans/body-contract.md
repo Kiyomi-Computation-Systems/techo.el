@@ -432,6 +432,9 @@ Met at the fair.
   client does not know stay in it ("send back what you do not know").
   Members are compared in any order, so the server's own order never
   rewrites the block.
+  Production (M3d7) differs: one element per block line; a block
+  Emacs cannot write back exactly is `contact-invalid`
+  ([one-note.md](one-note.md#a-contact-pure-m3d7)).
 - No block on an existing Contact keeps the agreed props and is restored,
   as for tags. `{}` is a Contact with no details.
 - The summary line (preferred email and phone above the prose) is display

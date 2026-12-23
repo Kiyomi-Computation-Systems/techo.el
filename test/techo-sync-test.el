@@ -34255,6 +34255,196 @@ holds it, so no save is pending for it."
     (should (memq :edges techo-sync--hand-off-keys))
     (should-not (techo-sync-pending-p record))))
 
+;;;; A Contact heading stays outside the shell (slice M3d7's guard)
+
+(defun techo-sync-test-contact (&optional drawer body block)
+  "Return the subtree of Maya, a Contact heading of ID `techo-sync-test-task-b'.
+DRAWER more lines of its drawer; BLOCK its block's JSON, an email by
+default; BODY what follows the block."
+  (concat "* Maya Chen\n:PROPERTIES:\n:ID: " techo-sync-test-task-b "\n:TECHO_KIND: contact\n"
+          ":TECHO_TAGS: []\n" (or drawer ":TECHO_CONTENT_TYPE: text/org\n") ":END:\n"
+          ":TECHO_CONTACT:\n" (or block "{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}")
+          "\n:END:\n" (or body "")))
+
+(defun techo-sync-test-with-contact (&optional contact)
+  "Return a Task file's text: its keywords, Milk, then CONTACT, Maya by default."
+  (concat "#+TODO: TODO | DONE\n" (techo-sync-test-task techo-sync-test-task-a "Milk" :body "x\n")
+          (or contact (techo-sync-test-contact))))
+
+(defconst techo-sync-test-contact-logbook
+  ":LOGBOOK:\n- Note taken on [2026-12-01 Tue] \\\\\n  met\n:END:\nProse.\n"
+  "A logged note, then prose: local text at a heading's log position.")
+
+(ert-deftest techo-sync-test-a-contact-heading-is-refused-on-every-path ()
+  "A Contact heading is refused wherever the core refused it before slice M3d7.
+The core reads one since M3d7; the shell sends none till M3d8.  The
+seam's read and write are `outside-slice', the detail \"contact\"; a new
+ID at forget is `unrepresentable'; it has no local text of its own,
+though it holds a logged note.  Milk, beside it, is read and written."
+  (let* ((text (techo-sync-test-with-contact
+                (techo-sync-test-contact nil techo-sync-test-contact-logbook)))
+         (maya (list :id techo-sync-test-task-b :shape 'heading))
+         (milk (list :id techo-sync-test-task-a :shape 'heading))
+         (node (seq-find (lambda (node) (equal (plist-get node :id) techo-sync-test-task-b))
+                         (techo-note-file-nodes text)))
+         (read (techo-note-heading-project text (plist-get node :start) (plist-get node :end)))
+         (value (plist-get read :value)))
+    (should (equal (plist-get value :kind) "contact"))
+    (should (techo-note-heading-local-text-p text (plist-get node :start) (plist-get node :end)))
+    (should (equal (techo-sync--node-project maya text) '(:refused outside-slice :detail "contact")))
+    (should (equal (techo-sync--node-inject maya text (plist-put (copy-sequence value) :title "Maya L."))
+                   '(:refused outside-slice :detail "contact")))
+    (should (equal (techo-sync--node-new-id maya text techo-sync-test-id)
+                   '(:refused unrepresentable :detail :changed)))
+    (should-not (techo-sync--node-local-text-p maya text))
+    (should (plist-get (techo-sync--node-project milk text) :value))
+    (should (string-search "* TODO Oat milk\n"
+                           (plist-get (techo-sync--node-inject
+                                       milk text (plist-put (copy-sequence
+                                                             (plist-get (techo-sync--node-project milk text)
+                                                                        :value))
+                                                            :title "Oat milk"))
+                                      :text)))))
+
+(ert-deftest techo-sync-test-a-contact-heading-is-refused-by-the-old-rules ()
+  "A Contact heading is refused by the rule that refused it before slice M3d7.
+One whose heading, planning line or drawer the core refuses is refused
+so, a planning line `planning-not-task'; past them, `outside-slice'
+for any other rule the core now finds, tags that are no list or a
+block that is no JSON; a write of a title its line cannot hold is
+`unrepresentable', refused before the heading was read."
+  (let ((maya (list :id techo-sync-test-task-b :shape 'heading))
+        (value (list :id techo-sync-test-task-b :kind "contact" :title "Maya" :body ""
+                     :content-type "text/org" :tags [] :props nil)))
+    (dolist (case (list (cons (string-replace "* Maya Chen\n" "* Maya Chen\nSCHEDULED: <2026-12-01 Tue>\n"
+                                              (techo-sync-test-contact))
+                              'planning-not-task)
+                        (cons (techo-sync-test-contact ":TECHO_TAGS+: [1]\n") 'property-invalid)
+                        (cons (techo-sync-test-contact ":TECHO_PARENT: winter\n") 'outside-slice)
+                        (cons (techo-sync-test-contact nil nil "[1]") 'outside-slice)
+                        (cons (techo-sync-test-contact nil "#+title: In a heading\n") 'outside-slice)))
+      (let ((text (techo-sync-test-with-contact (car case))))
+        (should (equal (list (cdr case) (plist-get (techo-sync--node-project maya text) :refused))
+                       (list (cdr case) (cdr case))))
+        (should (equal (list (cdr case) (plist-get (techo-sync--node-inject maya text value) :refused))
+                       (list (cdr case) (cdr case))))))
+    (should (equal (techo-sync--node-inject maya (techo-sync-test-with-contact)
+                                            (plist-put (copy-sequence value) :title "a\nb"))
+                   '(:refused unrepresentable :detail :title)))))
+
+(ert-deftest techo-sync-test-a-contact-heading-is-not-enrolled-or-taken ()
+  "A Contact heading is never enrolled, and nothing arriving makes one.
+Enrolment refuses it as a heading managed already, and makes a plain
+heading a Task, never a Contact; a promotion into a capture file
+whose last heading is a Contact goes; a node of kind contact is no
+Task that may arrive."
+  (let ((text (techo-sync-test-with-contact)))
+    (should (equal (techo-sync--heading-enrol-text text (string-search "* Maya" text))
+                   '(:refused outside-slice :detail managed)))
+    (let* ((plain (concat text "* Ada\nProse.\n"))
+           (enrolled (plist-get (techo-sync--heading-enrol-text plain (string-search "* Ada" plain))
+                                :text)))
+      (should (string-search "* Ada\n:PROPERTIES:\n:ID: " enrolled))
+      (should (string-search ":TECHO_KIND: task\n" (substring enrolled (string-search "* Ada" enrolled))))
+      (should-not (string-search ":TECHO_CONTACT:\n{}" enrolled)))
+    (let* ((note (techo-sync-test-text nil "* TODO Call\n" "[]"))
+           (cut (techo-sync--promote-cut note (string-search "* TODO" note) text
+                                         "019ae000-0000-7000-8000-0000000000aa")))
+      (should-not (plist-get cut :refused))
+      (should (string-prefix-p text (plist-get cut :capture-after))))
+    (should-not (techo-sync--arrival-p (list :id techo-sync-test-task-b :kind "contact"
+                                             :state "active")))))
+
+(defconst techo-sync-test-arrived
+  (list :id "019ae000-0000-7000-8000-0000000000ab" :kind "task" :title "Arrived" :body "b\n"
+        :content-type "text/org" :tags [] :props '((status . "TODO")))
+  "A Task made elsewhere, as an item gives it, to arrive in a capture file.")
+
+(defun techo-sync-test-promoted-into (capture)
+  "Return (PROMOTION ARRIVAL) into CAPTURE, each its refusal's rule, or `ok'."
+  (let* ((note (techo-sync-test-text nil "* TODO Call\nring\n" "[]"))
+         (cut (techo-sync--promote-cut note (string-search "* TODO" note) capture
+                                       "019ae000-0000-7000-8000-0000000000aa"))
+         (arrival (techo-sync--arrival-target capture techo-sync-test-arrived)))
+    (list (or (plist-get cut :refused) 'ok) (or (plist-get arrival :refused) 'ok))))
+
+(ert-deftest techo-sync-test-a-big-or-deep-contact-signals-nowhere ()
+  "A Task file holding a Contact of a long or a deep block works as before M3d7.
+Its block a string of 200,000 characters, or nested 600 deep: the
+seam's read and write refuse the Contact `outside-slice'; its
+neighbour Task keeps its read-only block, and the Contact has none; a
+promotion and an arrival into the file go.  Nothing signals (M3d7's
+review: the core signalled on both, and the shell with it)."
+  (dolist (json (list (concat "{\"x-photo\":\"" (make-string 200000 ?A) "\"}")
+                      (concat "{\"x-deep\":" (make-string 600 ?\[) (make-string 600 ?\]) "}")))
+    (let* ((bread (techo-sync-test-task techo-sync-test-task-a "Bread"
+                                        :body "#+begin_src markdown\nSour\n#+end_src\n"))
+           (text (concat "#+TODO: TODO | DONE\n"
+                         (string-replace ":TECHO_CONTENT_TYPE: text/org" ":TECHO_CONTENT_TYPE: text/markdown"
+                                         bread)
+                         (techo-sync-test-contact ":TECHO_CONTENT_TYPE: text/markdown\n"
+                                                  "#+begin_src markdown\nRipe\n#+end_src\n" json)))
+           (maya (list :id techo-sync-test-task-b :shape 'heading))
+           (spans (techo-sync--contact-spans-out text (techo-note-read-only-spans text t))))
+      (should (equal (techo-sync--node-project maya text) '(:refused outside-slice :detail "contact")))
+      (should (equal (techo-sync--node-inject maya text (append techo-sync-test-arrived nil))
+                     '(:refused outside-slice :detail "contact")))
+      (should (equal (mapcar (lambda (span) (substring text (car span) (cdr span))) spans)
+                     '("#+begin_src markdown\nSour\n#+end_src\n")))
+      (should (equal (techo-sync-test-promoted-into text) '(ok ok))))))
+
+(ert-deftest techo-sync-test-a-contact-last-in-a-capture-file-takes-a-task ()
+  "A promotion or an arrival goes into a capture file that ends in a Contact.
+As before slice M3d7, whatever the Contact holds, though it ends in a
+title line with no newline after it, which the core refuses alike with
+the Task after it or not (M3d7's review).  A Task so ended is refused
+`unrepresentable', as before."
+  (let ((ended (lambda (kind tail)
+                 (concat "* " (if (equal kind "task") "TODO " "") "Maya\n:PROPERTIES:\n:ID: "
+                         techo-sync-test-task-b "\n:TECHO_KIND: " kind "\n:END:\n" tail))))
+    (dolist (tail '("#+title: x" "#+title: x\n" "Prose." ":TECHO_CONTACT:\n{}\n:END:"))
+      (should (equal (list tail (techo-sync-test-promoted-into (funcall ended "contact" tail)))
+                     (list tail '(ok ok)))))
+    (should (equal (techo-sync-test-promoted-into (funcall ended "task" "#+title: x"))
+                   '(unrepresentable unrepresentable)))
+    (should (equal (techo-sync-test-promoted-into (funcall ended "task" "#+title: x\n"))
+                   '(ok ok)))))
+
+(ert-deftest techo-sync-test-a-contact-heading-in-a-task-file-sends-nothing ()
+  "A Task file's save takes its Tasks, and of a Contact heading in it nothing.
+Milk's create goes, alone; Maya has no record, its heading is read as
+the core read it before slice M3d7, refused `outside-slice'; the file
+is as the person wrote it.  A Contact's block that is not Org, kept
+read-only in a Task's, is not."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (let ((text (techo-sync-test-with-contact
+                 (techo-sync-test-contact ":TECHO_CONTENT_TYPE: text/markdown\n"
+                                          "#+begin_src markdown\nRipe\n#+end_src\n"))))
+      (techo-sync-test-save text "t.org")
+      (should (equal (mapcar (lambda (request) (plist-get request :url)) techo-sync-test-sent)
+                     (list (techo-sync-test-node-url-of techo-sync-test-task-a))))
+      (should-not (techo-sync-record techo-sync-test-task-b))
+      (should (equal (techo-sync-test-bytes "t.org") text))
+      (should (> (techo-sync-test-told "contact") 0))
+      (let ((marked (concat "#+TODO: TODO | DONE\n"
+                            (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                  :body "#+begin_src markdown\nSour\n#+end_src\n")
+                            (techo-sync-test-contact ":TECHO_CONTENT_TYPE: text/markdown\n"
+                                                     "#+begin_src markdown\nRipe\n#+end_src\n"))))
+        (techo-sync-test-write-file "t.org" (string-replace ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+begin"
+                                                            ":TECHO_CONTENT_TYPE: text/markdown\n:END:\n#+begin"
+                                                            marked))
+        (let ((buffer (find-file-noselect "t.org")))
+          (unwind-protect
+              (progn
+                (techo-sync--protect buffer)
+                (should (equal (list (techo-sync-test-read-only-at buffer "Sour")
+                                     (techo-sync-test-read-only-at buffer "Ripe"))
+                               (list techo-note-read-only-words nil))))
+            (with-current-buffer buffer (set-buffer-modified-p nil))
+            (kill-buffer buffer)))))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

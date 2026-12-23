@@ -137,8 +137,8 @@ close-out under **Close-outs**, newest first.
   not Org, pure. M3d2 (2026-12-22): the same in the shell.
   M3d3 (2026-12-23): edges, pure. M3d4 (2026-12-23): link steps
   in the shell. M3d5 (2026-12-23): edges from the feed and the
-  replay. M3d6 (2026-12-23): `techo-links`. **Next:** M3d7,
-  Contact, pure.
+  replay. M3d6 (2026-12-23): `techo-links`. M3d7 (2026-12-23):
+  Contact, pure. **Next:** M3d8, Contact files in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -270,6 +270,29 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d7: a Contact, pure (2026-12-23)
+
+- **Delivers:** the pure core reads and writes a Contact heading,
+  its props whole in a `:TECHO_CONTACT:` drawer
+  ([one-note.md](one-note.md#a-contact-pure-m3d7)). Nothing a
+  person can use yet: a guard keeps the shell refusing a Contact.
+  No model, table or trace changed.
+- **One review, two rounds. No text lost or sent. Two shell paths differed from main: JSON very large or very deep made the core signal, so a neighbouring Task lost its read-only span and an arrival failed; a Contact last in a capture file refused a promoted Task. One guard had no spec: a child heading's drawer read as the parent's props. Fixed, each with a spec; the new shell specs pass on main's code too. The fix round was not reviewed again.**
+- **Decided on the way** (told to the owner): a block Emacs cannot
+  write back exactly is refused and kept, not sent; the guard, as
+  in M3d1 and M3d3.
+- **Asked of the owner:** whether the empty list and map check,
+  stricter than the guide, stays for M3d8.
+- **Three guide gaps on props** go to the owner with M3d8's.
+- **A trap recorded:** Emacs's JSON does not write back all it
+  reads ([traps.md](traps.md)).
+- **The gate:** `make check-slice` 1008 s; the round trip 159 s
+  (671 checks); the two shorter kill trips 852 s.
+- **Under the gate:** build 51 minutes, its gate run after; review
+  33; fixes 14.
+- **Evidence:** 1709 ERT tests; eighteen new shell-record
+  mutants, each killed by name.
 
 ### M3 slice M3d6: the links view (2026-12-23)
 
