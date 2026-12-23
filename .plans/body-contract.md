@@ -434,7 +434,11 @@ Met at the fair.
   rewrites the block.
   Production (M3d7) differs: one element per block line; a block
   Emacs cannot write back exactly is `contact-invalid`
-  ([one-note.md](one-note.md#a-contact-pure-m3d7)).
+  ([one-note.md](one-note.md#a-contact-pure-m3d7)). In the shell
+  (M3d8) the server's own form of the props is acknowledged, not
+  written over the block, and server props Emacs cannot write
+  back hold the Contact
+  ([one-note.md](one-note.md#contact-files-in-the-shell-m3d8)).
 - No block on an existing Contact keeps the agreed props and is restored,
   as for tags. `{}` is a Contact with no details.
 - The summary line (preferred email and phone above the prose) is display

@@ -53,6 +53,11 @@ Note round trip against a disposable server (`make check-e2e`).
 - `M-x techo-links` shows the links of the Note or Task at point:
   links out with their state, links in, and Notes whose text
   links here. `RET` visits; `g` refreshes.
+- Contacts. Enrol a file of Contacts with `C-u` and the kind
+  "contacts": each heading is a person, its details JSON in a
+  `:TECHO_CONTACT:` drawer. They sync as Tasks do, offline too.
+  Details the client does not know are sent back untouched.
+  Contacts made on another device do not arrive yet.
 - Links made on any device are now kept in the local store,
   filled once by reading the feed from its start. New option `techo-sync-replay-limit` sets that
   reading's page size; `nil` holds it back.

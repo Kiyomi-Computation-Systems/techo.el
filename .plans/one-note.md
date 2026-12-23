@@ -1711,8 +1711,8 @@ by itself.
 
 ## A Contact, pure (M3d7)
 
-Pure code (`techo-note.el`); the shell refuses a Contact as
-before, until M3d8.
+Pure code (`techo-note.el`); the shell syncs a Contact since M3d8
+([below](#contact-files-in-the-shell-m3d8)).
 
 - **The heading** is the name. A `:TECHO_CONTACT:` drawer at the
   heading's log position, after any local text there, holds the
@@ -1738,12 +1738,8 @@ before, until M3d8.
   text.
 - **Enrolment text** carries a block of `{}`; a block already
   there is kept byte for byte.
-- **The shell's guard, until M3d8** (`techo-sync--contact-refusal`):
-  `outside-slice` on the seam's read and write, the new ID, the
-  local-text check and the read-only spans, as before this slice.
-  A Contact last in a capture file still takes a promoted or
+- **A Contact last in a capture file** still takes a promoted or
   arriving Task: two refusals of one rule count as equal there.
-  Old against new over 2,800 files by the review.
 - **Production differs from the prototype:** one element per
   block line; members compared as JSON values; the exactness
   refusal; a map that is not an object left to the server.
@@ -1756,12 +1752,86 @@ before, until M3d8.
     before it.
   - `CLOSED:` written by `org-log-done` makes a Contact
     `planning-not-task`.
-- **For M3d8:** the shell's check base carries no `:props`, so
-  every member would count as changed; the server's props may
-  be a value Emacs cannot write back (too deep, a number form),
-  which must be held, not written; no words yet for
-  `contact-invalid`; the empty list and map check is stricter
-  than the guide (asked of the owner).
+
+## Contact files in the shell (M3d8)
+
+M3d7's guard is gone. A Contact heading in a Contact file is
+created, replaced, merged and recovered as a Task is.
+
+- **A Contact file** is enrolled with `C-u` and the kind
+  "contacts"; a heading in it is enrolled as a Contact at point.
+  The file is in `:task-files` and in `:contact-files`
+  ([store.md](store.md#what-is-kept-and-where)), so the seam,
+  the save, the feed, the merge, the missing list and forget are
+  the Task file's.
+- **The wrong kind for its file** (a Contact in a Task file, a
+  Task in a Contact file) is refused at a save and at enrolment
+  with words: no record, nothing sent. A Contact file as
+  `techo-capture-file` refuses promotion and holds arrivals.
+- **Props go whole** (A10): the block's value, never rebuilt from
+  members the client knows. A create carries them; a replace
+  only when the block is not the base's props
+  (`techo-sync--props-at-base-p`). The check base carries
+  `:props`, so only members changed here are judged.
+- **No block** reads as the props the record holds last
+  (`techo-sync--contact-kept`): the agreement's, the base's, a
+  create's while it is out; `{}` for a new heading. Taking the
+  block out sends no props; the next feed write puts it back. A
+  refused create's props are not read back: the heading is taken
+  again as a save and goes with `{}`.
+- **The acknowledgment** (`:props-ack`, `(SENT . STORED)`): what
+  the block sent and the form the server's answer stored. While
+  the base holds STORED, a block holding SENT is at the base: no
+  props in a replace, no edit seen by a merge, and a write of
+  STORED keeps the block's bytes (`techo-sync--props-written`).
+  It is never cleared and holds nothing back: a feed write goes
+  on. None is made from props that cannot be read.
+- **What this build rewrites** (not a promise): it drops
+  `"kind":"individual"` and a nested `@type`.
+- **Held props** (`:props-held`): the server's props missing,
+  null, not an object, too deep to serialize, naming a member
+  twice, or holding any float. On a node, a feed item, a `412`'s
+  head, a `201`, a `200` and a revision copy. They are never
+  written to a file and never sent back: the write is refused
+  `props-inexact`, the Contact falls behind with words, the file
+  is untouched, other nodes and the feed go on.
+- **Review `props-held`:** a `412` whose head is held, with an
+  edit unsent. Keep and take are refused with the way on. A
+  later version the client can hold, at a poll or a settle read,
+  ends the review (`techo-sync--props-held-release`): the edit
+  goes on its old base, meets a `412`, and is merged as any.
+  Forget is the other way out; enrolled again it stops in review
+  `identity`.
+- **The merge.** Server's props unchanged since the base: the
+  block is kept. Block at the base: the server's are taken. The
+  same change both sides: kept. Both changed: review `contact`,
+  resolved either way. A base whose props could not be read:
+  merged only when the block equals the head's, else review
+  `contact` saying it cannot tell which side changed. A create's
+  Decide does not count props as `meta-changed`.
+- **Task-only readers leave a Contact alone:** `at`, dates,
+  `finished`, closed, status and its rebase. A member named
+  `status` is no Task status.
+- **The empty list and map check** is behind
+  `techo-note--contact-empty-refused` (asked of the owner).
+- **The round trip:** a Contact made here read there; a member
+  Techo does not list refused `400`; nested members the client
+  never reads kept; a phone added there written here; both
+  changed, resolved each way; the server's rewrite causes no
+  second replace. The 0k and merge kill trips each hold a
+  Contact phase.
+- **Known:**
+  - A server `-0` reads as `0`.
+  - Contacts made elsewhere do not arrive until M3d8b.
+  - Promotion out of a Contact file says "Task file".
+  - A stopped Contact released from `props-held` waits for its
+    resume, and is told so.
+  - Undo then keep sends the block from before the merge, as
+    for every other field.
+- **The guide is silent** (sent to the owner): a member named
+  twice; a whole number's form and size; that Techo's stored
+  form is stable and means what was sent; that `props` is an
+  object in every answer; that a revision copy holds the props.
 
 ## Pre-checks
 
