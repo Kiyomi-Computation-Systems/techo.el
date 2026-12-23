@@ -35,6 +35,7 @@
 (declare-function techo-body-inject "body-contract"
                   (text value &optional config))
 (declare-function techo-body-merge "body-contract" (base local remote))
+(declare-function techo-body-org-type-p "body-contract" (type))
 
 (defconst techo-note-test-text
   (concat "# -*- mode: org -*-\n"
@@ -100,6 +101,7 @@
    (concat
     (techo-note-test-drawer
      ":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000007\"]") "x\n")
+   ;; A body that is not Org, in the slice since M3d1.
    (concat (techo-note-test-drawer ":TECHO_CONTENT_TYPE: text/markdown")
            "#+begin_src markdown\n# Hi\n#+end_src\n")
    ;; A parent, since slice M3b3.
@@ -165,11 +167,16 @@ M3b3)."
                               (list text (plist-get theirs :refused)))))))))
 
 (ert-deftest techo-note-test-names-each-slice-limit ()
-  "A text the slice cannot write back is refused, naming what it holds."
+  "A text the slice cannot write back is refused, naming what it holds.
+A body that is not Org is in the slice since M3d1."
   (should (equal (mapcar (lambda (text)
                            (plist-get (techo-note-project text) :detail))
                          (seq-subseq techo-note-test-texts 13 17))
-                 '(title-not-first "TECHO_ID" "TECHO_RELATED" "TECHO_CONTENT_TYPE"))))
+                 '(title-not-first "TECHO_ID" "TECHO_RELATED" nil)))
+  (should (equal (techo-note-project (nth 16 techo-note-test-texts))
+                 (list :value (list :id "019ae000-0000-7000-8000-000000000002" :kind "note"
+                                    :title "" :body "# Hi\n" :content-type "text/markdown"
+                                    :tags :keep :props nil)))))
 
 (ert-deftest techo-note-test-contract-refusals ()
   "The contract's own rules, as the prototype names them."
@@ -4808,6 +4815,312 @@ marker, held; absent and no longer able to go in, retired."
       (pcase-let ((`(,intent ,capture ,step) case))
         (should (equal (list capture (techo-note-arrival-recover intent capture))
                        (list capture step)))))))
+
+;;;; A body that is not Org (slice M3d1)
+
+(defconst techo-note-test-markdown
+  (concat ":PROPERTIES:\n:ID: " (techo-note-test-id "7") "\n:TECHO_KIND: note\n"
+          ":TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/markdown\n:END:\n"
+          "#+title: Shopping\n#+begin_src markdown\n,* apples\n- pears\n,#+end_src\n#+end_src\n")
+  "A Note whose body is Markdown, a read-only source block: `techo-bc-markdown'.")
+
+(defconst techo-note-test-plain-task
+  (concat techo-note-test-keywords-line
+          "* TODO Call\nDEADLINE: <2026-12-04 Fri>\n:PROPERTIES:\n:ID: " (techo-note-test-id "a1")
+          "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/plain\n:END:\n"
+          ":LOGBOOK:\nCLOCK: [2026-12-01 Tue 10:00]\n:END:\n#+begin_src text\nplain text\n#+end_src\n")
+  "A Task file whose one Task's body is plain text, after a LOGBOOK.
+The prototype's `techo-body-markdown-task-keeps-its-commands'.")
+
+(defconst techo-note-test-hostile-bodies
+  '("* apples\n- pears" "a\r\nb\r\n" "a\rb\n" "ends in a CR\r" "x\n#+end_src\ny\n"
+    "#+END_SRC\n  #+begin_src x\n" "* heading\n** deeper\n" "#+title: t\n#+TODO: A | B\n"
+    ",* escaped\n,#+end_src\n" ",, two commas\n,,* and a star\n" "" "\n\n\n"
+    "CLOCK: [2026-12-01 Tue 10:00]\n:LOGBOOK:\n:END:\n" ":PROPERTIES:\n:ID: x\n:END:\n")
+  "Bodies of another client's, as hostile to a source block as can be.
+No final newline, CR LF, a lone CR inside and at the end, a block's
+end inside, in upper case and indented, headings, Org keywords, lines
+escaped already, commas, an empty body, newlines alone, local syntax
+and a drawer.")
+
+(defun techo-note-test-org-src (text)
+  "Return Org's own parse of TEXT: its src blocks' values and its headings."
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+    (insert text)
+    (let ((tree (org-element-parse-buffer)))
+      (list (org-element-map tree 'src-block (lambda (b) (org-element-property :value b)))
+            (org-element-map tree 'headline (lambda (h) (org-element-property :raw-value h)))))))
+
+(ert-deftest techo-note-test-org-is-read-by-the-guide-rule ()
+  "A type is Org when its part before any `;', trimmed, is text/org in any case.
+The guide at 99b1b40, \"A link written in a body\", as the prototype
+reads it (`techo-body-org-type-p')."
+  (let ((types '("text/org" "Text/Org" "text/org; charset=utf-8" " text/org " "TEXT/ORG;x"
+                 "text/orgx" "text/markdown; x=y" "application/org" "text/org-x; a")))
+    (should (equal (mapcar #'techo-note-org-type-p types) '(t t t t t nil nil nil nil)))
+    (should (equal (mapcar #'techo-note-org-type-p types) (mapcar #'techo-body-org-type-p types)))
+    (should-not (techo-note-org-type-p nil))
+    (should-not (techo-note-org-type-p :keep))))
+
+(ert-deftest techo-note-test-an-org-variant-is-org-prose ()
+  "An Org type with a parameter, or in another case, is Org prose, kept as written.
+Read as Org: no block, its lines as they are; its type kept in the
+value as the file holds it, and written into the file as the value
+holds it.  Its body is not read-only."
+  (let* ((type "Text/Org; charset=utf-8")
+         (text (string-replace ":TECHO_CONTENT_TYPE: text/org\n"
+                               (concat ":TECHO_CONTENT_TYPE: " type "\n") techo-note-test-text))
+         (value (plist-put (copy-sequence techo-note-test-value) :content-type type))
+         (written (plist-get (techo-note-inject techo-note-test-text value) :text)))
+    (should (equal (techo-note-project text) (list :value value)))
+    (should (equal written text))
+    (should (equal (techo-note-project written) (list :value value)))
+    (should (equal (techo-note-inject text (plist-put (copy-sequence value) :body "* plums\n"))
+                   (list :text (string-replace "* apples\n- pears\n" "* plums\n" text))))
+    (should-not (techo-note-save-refusal value (plist-put (copy-sequence value) :body "* plums\n")))
+    (should (equal (techo-note-test-projected
+                    (techo-note-test-tasks (string-replace "text/org" type
+                                                           (techo-note-test-task-at 1 "** apples\n"))))
+                   (list :id (techo-note-test-id "c") :kind "task" :title "Task" :body "* apples\n"
+                         :content-type type :tags [] :props '((status . "TODO")))))))
+
+(ert-deftest techo-note-test-markdown-is-a-read-only-source-block ()
+  "A body that is not Org is one source block's, unescaped; Emacs never changes it.
+The prototype's `techo-body-markdown-is-a-read-only-source-block': its
+title and tags change as any node's; an edited body is refused at the
+save, `read-only-body'; another client makes it Org, and it becomes an
+ordinary body; written, it is the block the prototype writes."
+  (let* ((value (plist-get (techo-note-project techo-note-test-markdown) :value))
+         (fresh (concat ":PROPERTIES:\n:ID: " (techo-note-test-id "7") "\n:TECHO_KIND: note\n"
+                        ":TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Shopping\n"))
+         (org (techo-note-test-change value :content-type "text/org" :body "* apples\n")))
+    (should (equal (list (plist-get value :content-type) (plist-get value :body))
+                   '("text/markdown" "* apples\n- pears\n#+end_src\n")))
+    (should (equal (techo-note-test-pick value)
+                   (techo-note-test-pick (plist-get (techo-body-project techo-note-test-markdown) :value))))
+    (should-not (techo-note-save-refusal value (techo-note-test-change value :title "Groceries"
+                                                                       :tags ["food"])))
+    (should (equal (plist-get (techo-note-save-refusal value (techo-note-test-change value :body "* apples\n"))
+                              :refused)
+                   'read-only-body))
+    (let ((written (plist-get (techo-note-inject techo-note-test-markdown org) :text)))
+      (should (string-search ":TECHO_CONTENT_TYPE: text/org\n" written))
+      (should (equal (techo-note-project written) (list :value org))))
+    (should (equal (techo-note-inject fresh value) (list :text techo-note-test-markdown)))
+    (should (equal (techo-note-inject fresh value) (techo-body-inject fresh value)))))
+
+(ert-deftest techo-note-test-markdown-task-keeps-its-commands ()
+  "A Task whose body is plain text: its status and dates go, its block is kept.
+The prototype's `techo-body-markdown-task-keeps-its-commands': a status
+change is no edit of its body; an incoming body and status are written
+with the LOGBOOK kept where it was, the keyword changed alone."
+  (let* ((value (techo-note-test-projected techo-note-test-plain-task))
+         (done (techo-note-test-change value :props '((status . "DONE") (deadline . "2026-12-04"))))
+         (remote (techo-note-test-change done :body "remote edit\n"))
+         (written (techo-note-test-injected techo-note-test-plain-task remote)))
+    (should (equal (list (plist-get value :content-type) (plist-get value :body))
+                   '("text/plain" "plain text\n")))
+    (should-not (techo-note-save-refusal value done))
+    (should (equal written (string-replace "plain text\n" "remote edit\n"
+                                           (string-replace "* TODO Call" "* DONE Call"
+                                                           techo-note-test-plain-task))))
+    (should (equal (techo-note-test-projected written) remote))
+    (should (equal (techo-note-test-task-local written)
+                   (techo-note-test-task-local techo-note-test-plain-task)))))
+
+(ert-deftest techo-note-test-foreign-body-malformed ()
+  "A body that is not Org must be exactly one source block, or it is refused.
+The prototype's `techo-body-foreign-body-malformed', for a file and a heading."
+  (let ((bodies '("#+begin_src text\nx\n#+end_src\n" "Prose.\n#+begin_src text\nx\n#+end_src\n"
+                  "#+begin_src text\nx\n#+end_src\nAfter.\n" "#+begin_example\nx\n#+end_example\n"
+                  "#+begin_src text\nx\n" ""))
+        (want '(none foreign-body-malformed foreign-body-malformed foreign-body-malformed
+                     foreign-body-malformed foreign-body-malformed)))
+    (should (equal (mapcar (lambda (body)
+                             (techo-note-test-rule
+                              (plist-get (techo-note-project
+                                          (concat (techo-note-test-drawer ":TECHO_TAGS: []"
+                                                                          ":TECHO_CONTENT_TYPE: text/plain")
+                                                  "#+title: N\n" body))
+                                         :refused)))
+                           bodies)
+                   want))
+    (should (equal (mapcar (lambda (body)
+                             (techo-note-test-rule
+                              (techo-note-test-projected
+                               (techo-note-test-tasks
+                                (string-replace "text/org" "text/plain" (techo-note-test-task-at 1 body))))))
+                           bodies)
+                   want))))
+
+(ert-deftest techo-note-test-content-type-invalid ()
+  "A content type outside the guide's rule is refused, `content-type-invalid'.
+The prototype's `techo-body-content-type-invalid': no `/', a tab, 256
+characters."
+  (should (equal (mapcar (lambda (type)
+                           (techo-note-test-rule
+                            (plist-get (techo-note-project
+                                        (concat (techo-note-test-drawer
+                                                 ":TECHO_TAGS: []" (concat ":TECHO_CONTENT_TYPE: " type))
+                                                "#+begin_src text\n#+end_src\n"))
+                                       :refused)))
+                         (list "text/org" "markdown" "text/x\tmd" (concat "text/" (make-string 251 ?x))
+                               (concat "text/" (make-string 250 ?x))))
+                 '(none content-type-invalid content-type-invalid content-type-invalid none))))
+
+(ert-deftest techo-note-test-a-missing-content-type-keeps-the-agreed-one ()
+  "A deleted TECHO_CONTENT_TYPE is the agreed type, never a conversion.
+The prototype's `techo-body-missing-content-type-keeps-the-agreed-one':
+read as Org, its block is read again under the agreed type at the
+save, so a title change is no edit of the body, and an edited block
+is; the next write restores the line.  An edited type is refused,
+`content-type-changed', and so is a new node that is not Org."
+  (let* ((base (plist-get (techo-note-project techo-note-test-markdown) :value))
+         (deleted (string-replace ":TECHO_CONTENT_TYPE: text/markdown\n" "" techo-note-test-markdown))
+         (local (plist-get (techo-note-project deleted) :value))
+         (rule (lambda (base value) (plist-get (techo-note-save-refusal base value) :refused))))
+    (should (eq (plist-get local :content-type) :keep))
+    (should-not (funcall rule base local))
+    (should-not (funcall rule base (techo-note-test-change local :title "Groceries")))
+    (should (eq (funcall rule base (plist-get (techo-note-project (string-replace "- pears" "- plums" deleted))
+                                              :value))
+                'read-only-body))
+    (should (eq (funcall rule base (techo-note-test-change local :body "no block\n")) 'read-only-body))
+    (should (equal (techo-note-inject deleted base) (list :text techo-note-test-markdown)))
+    (should (equal (mapcar (lambda (type)
+                             (funcall rule base (plist-get (techo-note-project
+                                                            (string-replace "text/markdown" type
+                                                                            techo-note-test-markdown))
+                                                           :value)))
+                           '("text/org" "text/plain" "Text/Markdown"))
+                   '(content-type-changed content-type-changed content-type-changed)))
+    (should (equal (techo-note-save-refusal base (techo-note-test-change base :content-type "text/org"))
+                   '(:refused content-type-changed :detail "text/org")))
+    ;; A new node is Org: with no property, or an Org one, and never with another.
+    (should (equal (mapcar (lambda (type) (funcall rule nil (techo-note-test-change base :content-type type)))
+                           '(:keep "text/org" "Text/Org; charset=utf-8" "text/markdown"))
+                   '(nil nil nil content-type-changed)))
+    ;; An Org node's type edited, even to an Org variant, is an edit of it.
+    (should (eq (funcall rule techo-note-test-value
+                         (techo-note-test-change techo-note-test-value :content-type "Text/Org"))
+                'content-type-changed))
+    (should-not (funcall rule techo-note-test-value
+                         (techo-note-test-change techo-note-test-value :body "* plums\n")))))
+
+(ert-deftest techo-note-test-a-final-newline-is-no-edit-of-a-block ()
+  "A body's final newline is no edit of a block, nor of the server's body.
+The prototype's `techo-body-steps-compare-normal-forms': a source block
+cannot show a body with no final newline, so the projection gives the
+body normalised, as an Org body's, and the save compares normal forms."
+  (let ((value (plist-get (techo-note-project techo-note-test-markdown) :value)))
+    (should-not (techo-note-save-refusal (techo-note-test-change value :body "* apples\n- pears\n#+end_src")
+                                         value))
+    (should (equal (techo-note-inject techo-note-test-markdown
+                                      (techo-note-test-change value :body "* apples\n- pears\n#+end_src"))
+                   (list :text techo-note-test-markdown)))))
+
+(ert-deftest techo-note-test-hostile-bodies-make-the-round-trip ()
+  "Law 1 on another client's hostile bodies, in a Note file and a Task heading.
+Each written into the block projects back to it, normalised; the text
+written projects to a value which, written back, leaves it as it is;
+Org's own parser reads the block's value as the body and no heading in
+it; the agreed body is no edit of it.  Escaped, no line in it is read
+as a heading or ends the block."
+  (let ((note (plist-get (techo-note-project techo-note-test-markdown) :value))
+        (task (techo-note-test-projected techo-note-test-plain-task)))
+    (dolist (body techo-note-test-hostile-bodies)
+      (let* ((value (techo-note-test-change note :body body))
+             (text (plist-get (techo-note-inject techo-note-test-markdown value) :text))
+             (back (plist-get (techo-note-project text) :value)))
+        (should (equal (list body back) (list body (techo-note-normal value))))
+        (should (equal (list body (techo-note-inject text back)) (list body (list :text text))))
+        (should (equal (list body (techo-note-test-org-src text))
+                       (list body (list (list (plist-get back :body)) nil))))
+        (should-not (techo-note-save-refusal value back)))
+      (let* ((value (techo-note-test-change task :body body))
+             (text (techo-note-test-injected techo-note-test-plain-task value))
+             (back (techo-note-test-projected text)))
+        (should (equal (list body back) (list body (techo-note-normal value))))
+        (should (equal (list body (techo-note-test-injected text back)) (list body text)))
+        (should (equal (list body (techo-note-test-org-src text))
+                       (list body (list (list (plist-get back :body)) '("Call")))))
+        (should (equal (list body (techo-note-test-task-local text))
+                       (list body (techo-note-test-task-local techo-note-test-plain-task))))))))
+
+(ert-deftest techo-note-test-the-block-is-written-escaped ()
+  "The block is written escaped as Org escapes one, its language by the type.
+The language is the type's part before any `;', in lower case, from
+the prototype's table, else `text'; a block's own first and last
+lines are kept."
+  (let ((value (plist-get (techo-note-project techo-note-test-markdown) :value)))
+    (should (string-suffix-p "#+begin_src markdown\n,* a\n,,* b\n  ,#+end_src\n#+end_src\n"
+                             (plist-get (techo-note-inject techo-note-test-markdown
+                                                           (techo-note-test-change
+                                                            value :body "* a\n,* b\n  #+end_src\n"))
+                                        :text)))
+    (should (equal (mapcar (lambda (type)
+                             (let ((text (plist-get (techo-note-inject
+                                                     techo-note-test-text
+                                                     (techo-note-test-change
+                                                      techo-note-test-value :content-type type :body "x\n"))
+                                                    :text)))
+                               (and text (string-match "^#\\+begin_src \\(.*\\)$" text) (match-string 1 text))))
+                           '("text/markdown" "Text/Markdown; charset=utf-8" "application/json" "image/png"))
+                   '("markdown" "markdown" "json" "text")))
+    (let ((own (string-replace "#+begin_src markdown\n" "#+BEGIN_SRC markdown :eval no\n"
+                               (string-replace "#+end_src\n#+end_src\n" "#+end_src\n#+END_SRC\n"
+                                               techo-note-test-markdown))))
+      (should (string-suffix-p "#+BEGIN_SRC markdown :eval no\nnew\n#+END_SRC\n"
+                               (plist-get (techo-note-inject own (techo-note-test-change value :body "new\n"))
+                                          :text))))))
+
+(ert-deftest techo-note-test-local-text-stays-around-a-block ()
+  "Local-only text around a block stays where it is, as around an Org body.
+A LOGBOOK above the block keeps its place through a new body and a
+change to Org; a clock after the block follows the block's end line,
+and when that line goes, as the body becomes Org, the write is
+refused, `local-anchor-lost', as for an Org body whose anchor goes."
+  (let* ((above (string-replace "#+begin_src markdown\n" (concat techo-note-test-logbook "#+begin_src markdown\n")
+                                techo-note-test-markdown))
+         (below (concat techo-note-test-markdown techo-note-test-clock))
+         (value (plist-get (techo-note-project techo-note-test-markdown) :value))
+         (new (techo-note-test-change value :body "new\n"))
+         (org (techo-note-test-change value :content-type "text/org" :body "* new\n")))
+    (dolist (text (list above below))
+      (should (equal (plist-get (techo-note-project text) :value) value))
+      (let ((written (plist-get (techo-note-inject text new) :text)))
+        (should (equal (techo-note-test-local written) (techo-note-test-local text)))
+        (should (equal (plist-get (techo-note-project written) :value) new))))
+    (should (equal (techo-note-test-local (plist-get (techo-note-inject above org) :text))
+                   (techo-note-test-local above)))
+    (should (eq (plist-get (techo-note-inject below org) :refused) 'local-anchor-lost))))
+
+(ert-deftest techo-note-test-a-value-with-no-content-type-is-unrepresentable ()
+  "A value with no content type is refused, `unrepresentable', as before M3d1.
+A node the server gave no `content_type' (a restore, an agreement):
+written as Org, its type line goes, and it reads back as none."
+  (let ((value (techo-note-test-change techo-note-test-value :content-type nil))
+        (tasks (techo-note-test-tasks (techo-note-test-task-at 1 "Body.\n"))))
+    (should (equal (techo-note-inject techo-note-test-text value)
+                   '(:refused unrepresentable :detail :changed)))
+    (should (equal (techo-note-test-injected
+                    tasks (techo-note-test-change (techo-note-test-projected tasks) :content-type nil))
+                   'unrepresentable))))
+
+(ert-deftest techo-note-test-what-a-block-cannot-show ()
+  "A body or type that cannot read back as itself is refused, `unrepresentable'.
+A NUL, as for an Org body; a type with spaces at an end, which a
+property line cannot hold."
+  (let ((value (plist-get (techo-note-project techo-note-test-markdown) :value)))
+    (should (equal (techo-note-inject techo-note-test-markdown (techo-note-test-change value :body "a\0b\n"))
+                   '(:refused unrepresentable :detail :nul)))
+    (should (equal (techo-note-inject techo-note-test-markdown
+                                      (techo-note-test-change value :content-type " text/markdown"))
+                   '(:refused unrepresentable :detail :changed)))
+    (should (equal (techo-note-inject techo-note-test-markdown
+                                      (techo-note-test-change value :content-type "text/org "))
+                   '(:refused unrepresentable :detail :changed)))))
 
 (provide 'techo-note-test)
 

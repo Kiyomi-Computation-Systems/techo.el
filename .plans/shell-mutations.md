@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1459 mutants: 1455 killed, 4 survived.
+1474 mutants: 1470 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1452 met only the tests the previous record names for them, and one of
+1467 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 7 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1275 tests.
+Baseline: `shell-ert` 1297 tests.
 
 ## Survivors
 
@@ -69,6 +69,11 @@ Baseline: `shell-ert` 1275 tests.
 | `local-anchors-early-match-only` | `techo-note.el` | killed | shell-ert: `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
 | `anchor-match-past-its-bound` | `techo-note.el` | killed | shell-ert: `note-test-anchor-match-is-the-line-tables-pair`, `note-test-local-text-past-the-bound-is-unrepresentable`, `sync-test-anchors-past-the-bound-hold-the-note` (its recorded tests, run alone) |
 | `local-heading-chain-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-fuzz-agrees-with-org`, `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
+| `block-content-not-unescaped` | `techo-note.el` | killed | shell-ert: `note-test-a-final-newline-is-no-edit-of-a-block`, `note-test-a-missing-content-type-keeps-the-agreed-one`, `note-test-hostile-bodies-make-the-round-trip` (its recorded tests, run alone) |
+| `block-written-unescaped` | `techo-note.el` | killed | shell-ert: `note-test-a-final-newline-is-no-edit-of-a-block`, `note-test-a-missing-content-type-keeps-the-agreed-one`, `note-test-hostile-bodies-make-the-round-trip` (its recorded tests, run alone) |
+| `read-only-body-not-raised` | `techo-note.el` | killed | shell-ert: `note-test-a-missing-content-type-keeps-the-agreed-one`, `note-test-markdown-is-a-read-only-source-block` (its recorded tests, run alone) |
+| `content-type-change-not-raised` | `techo-note.el` | killed | shell-ert: `note-test-a-missing-content-type-keeps-the-agreed-one` (its recorded tests, run alone) |
+| `org-type-compared-exactly` | `techo-note.el` | killed | shell-ert: `note-test-a-missing-content-type-keeps-the-agreed-one`, `note-test-an-org-variant-is-org-prose`, `note-test-org-is-read-by-the-guide-rule` (its recorded tests, run alone) |
 | `heading-splice-touches-a-sibling` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers`, `note-test-a-body-that-would-change-the-file-s-keywords`, `note-test-a-splice-over-a-changed-subtree-is-refused` (its recorded tests, run alone) |
 | `heading-splice-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-bounds-that-are-no-subtree-are-refused` (its recorded tests, run alone) |
 | `heading-bounds-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-bounds-that-are-no-subtree-are-refused` (its recorded tests, run alone) |
@@ -1173,7 +1178,7 @@ Baseline: `shell-ert` 1275 tests.
 | `resume-says-no-hold` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-save-is-said-and-kept-by-resume-and-restore` (its recorded tests, run alone) |
 | `resolve-keeps-a-file-past-a-limit` | `techo-sync.el` | killed | shell-ert: `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
 | `take-theirs-of-a-version-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-another-content-type-is-reviewed`, `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
-| `keep-mine-agrees-a-version-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-another-content-type-is-reviewed`, `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
+| `keep-mine-agrees-a-version-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-another-content-type-is-reviewed`, `sync-test-keeping-the-file-takes-no-agreement-from-another-type`, `sync-test-what-a-resolve-refuses` (its recorded tests, run alone) |
 | `at-not-held` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-save-then-a-techo-at-change-is-sent`, `sync-test-holds-compares-every-sent-field`, `sync-test-techo-at-is-compared` (its recorded tests, run alone) |
 | `at-not-at-base` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-at-is-compared` (its recorded tests, run alone) |
 | `at-not-pending` | `techo-sync.el` | killed | shell-ert: `sync-test-a-techo-at-change-is-sent`, `sync-test-both-sides-changed-techo-at`, `sync-test-techo-at-is-compared` (its recorded tests, run alone) |
@@ -1496,4 +1501,14 @@ Baseline: `shell-ert` 1275 tests.
 | `arrival-marker-taken-back-though-the-file-changed` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-failed-write-on-a-changed-file-keeps-its-marker` (its recorded tests, run alone) |
 | `arrival-recovered-though-it-stands-here` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-recovery-never-appends-a-task-standing-here` (its recorded tests, run alone) |
 | `arrival-append-swallows-a-lost-lock` | `techo-sync.el` | killed | shell-ert: `sync-test-an-arrival-s-lost-lock-stops-the-session` (its recorded tests, run alone) |
+| `type-guard-takes-org-variants` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write`, `sync-test-a-head-of-an-org-variant-at-rest-is-not-written`, `sync-test-a-save-of-another-type-sends-nothing` (its recorded tests, run alone) |
+| `type-guard-save-sends-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write`, `sync-test-a-save-of-another-type-sends-nothing` (its recorded tests, run alone) |
+| `type-guard-writes-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-not-org-at-rest-is-not-written`, `sync-test-a-head-of-an-org-variant-at-rest-is-not-written` (its recorded tests, run alone) |
+| `type-guard-writes-over-an-edited-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write` (its recorded tests, run alone) |
+| `type-guard-promotes-from-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write` (its recorded tests, run alone) |
+| `type-guard-recovers-a-promotion-into-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-of-another-type-takes-no-write` (its recorded tests, run alone) |
+| `arrival-of-a-task-not-org` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-of-another-type-made-elsewhere-does-not-arrive` (its recorded tests, run alone) |
+| `type-guard-promotes-a-todo-of-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-todo-of-another-type-is-not-promoted` (its recorded tests, run alone) |
+| `type-guard-enrols-a-heading-of-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-of-another-type-is-not-enrolled` (its recorded tests, run alone) |
+| `type-guard-new-id-for-another-type` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-in-review-identity-of-another-type-gives-no-new-id` (its recorded tests, run alone) |
 | `arrival-into-a-file-not-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-tasks-made-elsewhere-wait-for-a-capture-task-file` (its recorded tests, run alone) |

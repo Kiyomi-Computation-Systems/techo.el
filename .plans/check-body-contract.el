@@ -888,6 +888,28 @@ text is unchanged; otherwise the refusal's rule or what came back."
                                (concat "text/" (make-string 250 ?x))))
                  '(none content-type-invalid content-type-invalid content-type-invalid none))))
 
+(ert-deftest techo-body-org-is-read-by-the-guide-rule ()
+  "A type is Org when its part before any `;' is text/org, in any case.
+The guide at 99b1b40 (\"A link written in a body\").  An Org variant is
+Org prose, never a block, kept as written and never refused as a new
+node's; a type with a parameter that is not Org is a block, its
+language by the part before the `;'."
+  (should (equal (mapcar #'techo-body-org-type-p
+                         '("text/org" "Text/Org" "text/org; charset=utf-8" " text/org " "TEXT/ORG;x"
+                           "text/orgx" "text/markdown; x=y" "application/org" :keep nil))
+                 '(t t t t t nil nil nil nil nil)))
+  (let* ((variant (techo-bc-value (string-replace "text/markdown" "Text/Org; charset=utf-8" techo-bc-markdown)))
+         (fresh (techo-bc-value (string-replace "text/org" "text/org; charset=utf-8" techo-bc-project))))
+    (should (equal (list (plist-get variant :content-type) (string-prefix-p "#+begin_src" (plist-get variant :body)))
+                   '("Text/Org; charset=utf-8" t)))
+    (should (equal (techo-body-steps variant (techo-bc-change variant :body "* apples\n")) '((replace))))
+    (should (equal (caar (techo-body-steps nil fresh)) 'create))
+    (should (string-search "\n#+begin_src markdown\n,* plums\n#+end_src\n"
+                           (techo-bc-inject techo-bc-project
+                                            (techo-bc-change (techo-bc-value techo-bc-project)
+                                                             :content-type "Text/Markdown; x=y"
+                                                             :body "* plums\n"))))))
+
 ;;; Contacts
 
 (ert-deftest techo-body-contact-block ()

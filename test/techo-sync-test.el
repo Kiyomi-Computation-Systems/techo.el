@@ -30453,6 +30453,208 @@ nothing at the marker, Milk at the acknowledgment."
                      (list at nil (if (eq at 'techo-sync--arrival-marked) techo-sync-test-inbox
                                     (techo-sync-test-arrived))))))))
 
+;;;; Content types the shell does not take yet (slice M3d1's guard; M3d2 lifts it)
+
+(defun techo-sync-test-typed (type text)
+  "Return TEXT, a Note file's, with TYPE in place of its text/org."
+  (string-replace ":TECHO_CONTENT_TYPE: text/org" (concat ":TECHO_CONTENT_TYPE: " type) text))
+
+(defun techo-sync-test-head-at-rest-not-written (type)
+  "Check that a newer revision of content TYPE, at rest, is not written.
+As before slice M3d1: the Note falls behind, the server's version
+unrepresentable; its file keeps its bytes and nothing is sent.  A save
+then sends the file, as text/org, on its own base."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2)))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-id 2
+                                                        `((body . "* apples\n- pears")
+                                                          (content_type . ,type)))))
+      (should (equal (list type (techo-sync-test-bytes "n.org") (techo-sync-test-puts))
+                     (list type bytes nil)))
+      (should (string-match-p "unrepresentable foreign-body-malformed"
+                              (plist-get (plist-get (techo-sync-test-record) :behind) :why)))
+      (techo-sync-test-save (string-replace "#+title: Shopping" "#+title: Groceries" bytes))
+      (should (equal (list type (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           (techo-sync-test-body (techo-sync-test-request)))
+                     (list type "\"1\"" '((title . "Groceries") (body . "* apples\n")
+                                          (content_type . "text/org"))))))))
+
+(ert-deftest techo-sync-test-a-head-not-org-at-rest-is-not-written ()
+  "A Markdown head at rest is not written into its Org file, as before M3d1.
+The core can write it as a source block since M3d1; the shell does not
+take it till M3d2 (`techo-sync--type-outside-slice-p'), so a save never
+sends the block's text back."
+  (techo-sync-test-head-at-rest-not-written "text/markdown"))
+
+(ert-deftest techo-sync-test-a-head-of-an-org-variant-at-rest-is-not-written ()
+  "An Org head written otherwise, at rest, is not written, as before M3d1.
+`Text/Org; charset=utf-8' is Org to the core since M3d1, but a replace
+of it is the shell's to decide in M3d2."
+  (techo-sync-test-head-at-rest-not-written "Text/Org; charset=utf-8"))
+
+(ert-deftest techo-sync-test-a-save-of-another-type-sends-nothing ()
+  "A save whose TECHO_CONTENT_TYPE is not exactly text/org sends nothing.
+As before slice M3d1, for a Note sent and a new one: a type not Org,
+its body one source block, is `outside-slice'; an Org type written
+otherwise, `foreign-body-malformed'.  The person is told it was not
+sent, and why."
+  (dolist (case '(("text/markdown" "#+begin_src markdown\n,* apples\n#+end_src\n"
+                   "outside-slice TECHO_CONTENT_TYPE")
+                  ("Text/Org; charset=utf-8" "* apples\n" "foreign-body-malformed")))
+    (pcase-let ((`(,type ,body ,why) case))
+      (techo-sync-test-session
+        (techo-sync-test-created)
+        (let ((record (techo-sync-test-record)) (sent (length techo-sync-test-sent)))
+          (setq techo-sync-log nil)
+          (techo-sync-test-save (techo-sync-test-typed type (techo-sync-test-text "Groceries" body)))
+          (should (equal (list type (nthcdr sent techo-sync-test-sent) (techo-sync-test-record))
+                         (list type nil record)))
+          (techo-sync-test-told-once (concat "\\`n\\.org was not sent: " why))))
+      (techo-sync-test-session
+        (techo-sync-test-save (techo-sync-test-typed type (techo-sync-test-text nil body)))
+        (should (equal (list type techo-sync-test-sent (techo-sync-record techo-sync-test-id))
+                       (list type nil nil)))))))
+
+(ert-deftest techo-sync-test-keeping-the-file-takes-no-agreement-from-another-type ()
+  "Keeping the file over a version not exactly text/org agrees nothing with it.
+As before slice M3d1 (`techo-sync-resolved'): the file is an edit to
+send, as text/org, even when its title, body and tags are that
+version's, which the file would hold only as a block."
+  (techo-sync-test-session
+    (techo-sync-test-created "[]")
+    (techo-sync-test-save (techo-sync-test-text "Groceries" nil "[]"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 2 '((title . "Groceries") (body . "* apples\n")
+                                   (content_type . "text/markdown")))
+    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'content-type))
+    (techo-sync-resolve "n.org")
+    (should (equal (list (plist-get (techo-sync-test-record) :agreed)
+                         (techo-sync-test-body (techo-sync-test-request)))
+                   '(nil ((title . "Groceries") (body . "* apples\n") (content_type . "text/org")
+                          (tags . [])))))))
+
+(ert-deftest techo-sync-test-a-file-of-another-type-takes-no-write ()
+  "A file whose own TECHO_CONTENT_TYPE is not exactly text/org takes no write.
+As before slice M3d1, whatever is written into it: the seam refuses as
+its projection is refused, so an edit of the type is never written
+over.  Nor does such a file hold its ID, give up a TODO to a promotion
+\(`not-a-note'), or read, edited, as the Note a promotion's recovery
+cuts (`source-diverged')."
+  (let* ((value (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* plums\n"
+                      :content-type "text/org" :tags [] :props nil))
+         (org (techo-sync-test-text nil "* TODO Call\n" "[]"))
+         (variant (techo-sync-test-typed "Text/Org" org))
+         (start (string-search "* TODO" org))
+         (task "019ae000-0000-7000-8000-0000000000aa"))
+    (should (plist-get (techo-sync--node-inject nil org value) :text))
+    (should (equal (techo-sync--node-inject nil variant value)
+                   '(:refused foreign-body-malformed :detail nil)))
+    (should-not (plist-get (techo-sync--promote-cut org start nil task) :refused))
+    (should (equal (techo-sync--promote-cut variant start nil task)
+                   '(:refused not-a-note :detail foreign-body-malformed)))
+    ;; A promotion's recovery reads a Note edited to such a type as no Note of its own.
+    (let ((intent (techo-sync--promote-intent (techo-sync--promote-cut org start nil task) "/c.org"))
+          (edited (string-replace "#+title: Shopping" "#+title: Other" org)))
+      (should (eq (plist-get (techo-sync--promote-decide intent edited nil) :step) 'write-target))
+      (should (equal (techo-sync--promote-decide intent (techo-sync-test-typed "Text/Org" edited) nil)
+                     '(:step review :reason source-diverged :detail nil))))
+    (techo-sync-test-session
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region variant nil "v.org" nil 'silent)
+        (write-region org nil "o.org" nil 'silent))
+      (should (equal (list (techo-sync--file-holds-p "o.org" techo-sync-test-id nil)
+                           (techo-sync--file-holds-p "v.org" techo-sync-test-id nil))
+                     '(t nil))))))
+
+(defconst techo-sync-test-typed-todos
+  '("* TODO Call the plumber\n:PROPERTIES:\n:TECHO_CONTENT_TYPE: Text/Org\n:END:\nAbout the sink.\n"
+    "* TODO Call the plumber\n:PROPERTIES:\n:TECHO_CONTENT_TYPE: text/markdown\n:END:\n#+begin_src markdown\nAbout the sink.\n#+end_src\n")
+  "The plumber's TODO, its own drawer naming a type outside the slice.")
+
+(ert-deftest techo-sync-test-a-todo-of-another-type-is-not-promoted ()
+  "A TODO whose own drawer names a type outside the slice is not promoted.
+As before slice M3d1: the promotion is refused, saying so, and neither
+the Note nor the capture file is written; no promotion is kept."
+  (dolist (todo techo-sync-test-typed-todos)
+    (techo-sync-test-promoting
+      (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-plumber-body todo)))
+      (techo-sync-test-serve-nodes)
+      (let ((note (techo-sync-test-bytes "n.org")) (capture (techo-sync-test-bytes "t.org")))
+        (should (string-match-p "\\`Techo: the TODO was not promoted: "
+                                (cadr (should-error (techo-sync-test-promote) :type 'user-error))))
+        (techo-sync-test-serve-nodes)
+        (should (equal (list todo (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
+                             (plist-get (techo-sync-test-record) :promotion))
+                       (list todo note capture nil)))))))
+
+(ert-deftest techo-sync-test-a-heading-of-another-type-is-not-enrolled ()
+  "A heading whose drawer names a type outside the slice is not enrolled.
+As before slice M3d1: refused as its projection is, the buffer left as
+it was.  One of text/org is."
+  (should (equal (mapcar (lambda (todo)
+                           (techo-sync--heading-enrol-text (concat "#+TODO: TODO | DONE\n" todo) 20))
+                         techo-sync-test-typed-todos)
+                 '((:refused foreign-body-malformed :detail nil)
+                   (:refused outside-slice :detail "TECHO_CONTENT_TYPE"))))
+  (should (plist-get (techo-sync--heading-enrol-text
+                      (concat "#+TODO: TODO | DONE\n"
+                              (string-replace "Text/Org" "text/org" (car techo-sync-test-typed-todos)))
+                      20)
+                     :text))
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (let ((text (concat "#+TODO: TODO | DONE\n" (car techo-sync-test-typed-todos))))
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region text nil "t.org" nil 'silent))
+      (techo-sync-test-at-task "Call the plumber"
+                               (lambda (at)
+                                 (should (string-match-p
+                                          "cannot be a Task this build syncs: foreign-body-malformed"
+                                          (cadr (should-error (techo-sync-enrol nil at)
+                                                              :type 'user-error))))))
+      (should (equal (techo-sync-test-bytes "t.org") text)))))
+
+(ert-deftest techo-sync-test-forget-in-review-identity-of-another-type-gives-no-new-id ()
+  "Forget in the review `identity' gives no new ID to a Task of another type.
+As before slice M3d1: a heading whose content type was edited to one
+outside the slice is not given a new ID, `unrepresentable'; the Task
+stays synced, its heading and record as they were."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-at-task "Milk" (lambda (at) (techo-sync-forget "t.org" nil at)))
+    (techo-sync-test-at-task "Milk" (lambda (at) (techo-sync-enrol nil at)))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should (eq (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :review) :reason)
+                'identity))
+    (let ((edited (replace-regexp-in-string
+                   "\\(:ID: 019ae000-0000-7000-8000-00000000000a\n\\(?:.*\n\\)*?\\):TECHO_CONTENT_TYPE: text/org"
+                   "\\1:TECHO_CONTENT_TYPE: Text/Org" (techo-sync-test-bytes "t.org") t)))
+      (should (string-search "Text/Org" edited))
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region edited nil "t.org" nil 'silent))
+      (setq techo-sync-log nil)
+      (techo-sync-test-at-task "Milk" (lambda (at) (techo-sync-forget "t.org" nil at)))
+      (should (techo-sync-test-logged "its heading was not given a new ID: unrepresentable"))
+      (should (techo-sync-record techo-sync-test-task-a))
+      (should (equal (techo-sync-test-task-ids (techo-sync-test-bytes "t.org"))
+                     (techo-sync-test-task-ids edited))))))
+
+(ert-deftest techo-sync-test-a-task-of-another-type-made-elsewhere-does-not-arrive ()
+  "A Task made elsewhere arrives only when its content type is exactly text/org.
+The shell's own check (`techo-sync--arrival-p', slice M3c8c), which
+alone stops it since M3d1: the core would now write a Markdown Task as
+a block, and an Org variant as Org."
+  (should (equal (mapcar (lambda (type)
+                           (and (techo-sync--arrival-p (list :kind "task" :state "active"
+                                                             :content-type type))
+                                t))
+                         '("text/org" "text/markdown" "Text/Org; charset=utf-8"))
+                 '(t nil nil))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

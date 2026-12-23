@@ -133,8 +133,8 @@ close-out under **Close-outs**, newest first.
   decided (2026-12-22,
   [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
   M3d0 (2026-12-22): the contract re-cut. The server pin is
-  `99b1b40` since 2026-12-22. **Next:** M3d1, a body that is not
-  Org, pure, built to the guide's reading rule.
+  `99b1b40` since 2026-12-22. M3d1 (2026-12-22): a body that is
+  not Org, pure. **Next:** M3d2, the same in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -266,6 +266,35 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d1: a body that is not Org, pure (2026-12-22)
+
+- **Delivers:** the pure core reads and writes a body that is not
+  Org as one read-only source block, and reads a content type by
+  the guide's rule
+  ([one-note.md](one-note.md#a-body-that-is-not-org-pure-m3d1)).
+  Nothing a person can see yet: the shell refuses such a node as
+  before. No model, table or trace changed.
+- **The builder stopped on its own finding:** with the core alone
+  merged, the shell would write a Markdown Note into a file and
+  send its body back with a newline added. So this slice carries
+  guards in the shell that M3d2 lifts.
+- **Two reviews, three rounds.** No text lost, overwritten or
+  sent, on about 2,300 calls for Org Notes against `main` and
+  4,000 round trips of other bodies. The first found three shell
+  paths the guards missed (promotion of a TODO with its own type
+  line wrote both files, then stuck in review) and an error on a
+  node with no type. The second found the fixes sound.
+- **Decided on the way** (told to the owner): a body with no
+  final newline is read with one; every merged slice is safe by
+  itself, so the guards.
+- **The gate:** `make check-slice` 896 s; the round trip 158 s
+  (622 checks); the kill trips, the merge trip sampled,
+  1,146 s.
+- **Under the gate:** build 63 minutes, its mutation run in them;
+  fixes 34 and 48; reviews 20 and 9.
+- **Evidence:** 1,521 ERT tests; fourteen new shell mutants, each
+  killed by name; the prototype's 84 specs and 163 mutants.
 
 ### The server pin moves to `99b1b40` (2026-12-22)
 

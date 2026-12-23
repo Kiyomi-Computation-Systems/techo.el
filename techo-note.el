@@ -24,8 +24,11 @@
 ;;   is (:refused RULE :detail DETAIL), RULE named as the contract
 ;;   names it.  What the slice cannot write back without the parts it
 ;;   left in the prototype is refused as `outside-slice': a title
-;;   keyword after body text, links, an enrolled Org ID and a body
-;;   that is not Org.  A parent is read and written since slice M3b3.
+;;   keyword after body text, links and an enrolled Org ID.  A parent
+;;   is read and written since slice M3b3.  Since slice M3d1 a body
+;;   that is not Org (`techo-note-org-type-p', the guide's reading
+;;   rule) is one source block, escaped, and a save that edits it, or
+;;   its content type, is refused (`techo-note-save-refusal').
 ;;   Local-only text, a LOGBOOK, a clock, a logged note, and C2's
 ;;   other log drawer and clocktable, is in no value since slice
 ;;   M3c1, and stays in place through every write by its anchors
@@ -58,6 +61,7 @@
 ;; value is set before a drawer's name is read (M3c1's second review).
 (require 'org-clock)
 (require 'org-element)
+(require 'org-src)
 (require 'seq)
 (require 'subr-x)
 (require 'time-date)
@@ -579,6 +583,63 @@ From `techo-body--content-type'."
               (string-search "/" value)) value)
         (t (techo-note--refuse 'content-type-invalid value))))
 
+(defconst techo-note--source-languages
+  '(("text/markdown" . "markdown") ("text/plain" . "text") ("text/html" . "html")
+    ("application/json" . "json"))
+  "The source block language shown for a content type that is not Org.
+Keyed by the type's part before any `;', in lower case; any other type
+is shown as `text'.  From `techo-body--source-languages'.")
+
+(defun techo-note--bare-type (type)
+  "Return the content TYPE's part before any `;', without spaces at its ends."
+  (string-trim (substring type 0 (string-search ";" type)) " +" " +"))
+
+(defun techo-note-org-type-p (type)
+  "Return non-nil when the content TYPE, a string, is Org.
+The guide's reading rule (\"A link written in a body\", at Techo
+`99b1b40'): the type before any `;', without regard to case, so
+`Text/Org; charset=utf-8' is Org.  Any other type is not, and nor is
+anything that is no string.  Slice M3d1, from `techo-body-org-type-p'."
+  (and (stringp type) (string-equal-ignore-case (techo-note--bare-type type) "text/org")))
+
+(defun techo-note--org-body-p (type)
+  "Return non-nil when a body under TYPE is Org prose.
+TYPE is as `techo-note--content-type' reads it: :keep, no type in the
+text, is Org there.  So is a value's TYPE that is no string, as a node
+with no `content_type' gives: written as Org, as before slice M3d1, it
+reads back as :keep, so the write is refused, `unrepresentable'."
+  (or (not (stringp type)) (techo-note-org-type-p type)))
+
+(defun techo-note--block-body (lines)
+  "Return the body the source block LINES hold, unescaped.
+LINES are exactly one block (`techo-note--source-block-p'): its lines
+but the first and the last, unescaped as Org unescapes a source
+block's (`org-unescape-code-in-string').  From
+`techo-body--source-block'."
+  (org-unescape-code-in-string (apply #'concat (butlast (cdr lines)))))
+
+(defun techo-note--body-text-lines (value elements &optional level)
+  "Return the lines VALUE's body is written as, over ELEMENTS' body.
+An Org body's own lines, each heading LEVEL stars deeper when LEVEL.
+Any other body is one source block, escaped as Org escapes one
+\(`org-escape-code-in-string'), so that no line in it is read as a
+heading or ends it: its first and last lines ELEMENTS' when their
+body is one block already, else `#+begin_src LANG' and `#+end_src',
+LANG by `techo-note--source-languages'.  From `techo-body--org-lines'."
+  (let ((type (plist-get value :content-type)) (body (plist-get value :body)))
+    (if (techo-note--org-body-p type)
+        (mapcar (lambda (line) (if level (techo-note--absolute line level) line))
+                (techo-note--lines body))
+      (let* ((old (techo-note--body-lines elements))
+             (reuse (techo-note--source-block-p old)))
+        (append (list (if reuse (car old)
+                        (format "#+begin_src %s\n"
+                                (or (cdr (assoc (downcase (techo-note--bare-type type))
+                                                techo-note--source-languages))
+                                    "text"))))
+                (techo-note--lines (org-escape-code-in-string body))
+                (list (if reuse (car (last old)) "#+end_src\n")))))))
+
 (defun techo-note--source-block-p (lines)
   "Return non-nil when LINES are exactly one source block.
 From `techo-body--block-length' and `techo-body--source-block'."
@@ -628,8 +689,9 @@ A Note, a Project or a Journal, of the kind its drawer says.  From
 `techo-body--value', for a file, checking in its order.  A Note's
 props are its TECHO_AT; a Project and a Journal have none, so their
 TECHO_AT is never read: a local property (slice M3b2).  Then the
-slice's own limits: no `TECHO_ID', links, body that is not Org, or
-title keyword after body text.  TECHO_PARENT is `:parent', last, the
+slice's own limits: no `TECHO_ID', links, or title keyword after body
+text.  A body that is not Org is its one source block's, unescaped
+\(`techo-note--block-body', slice M3d1).  TECHO_PARENT is `:parent', last, the
 node ID it names, when it names one (slice M3b3).  Local-only text is
 in no value, and no limit since slice M3c1: it stays in the file
 \(`techo-note--rebody')."
@@ -646,7 +708,7 @@ in no value, and no limit since slice M3c1: it stays in the file
          (at (and (equal kind "note") (funcall get "TECHO_AT"))))
     (unless (techo-note-v7-p id) (techo-note--refuse 'id-not-v7 id))
     (when (cdr titles) (techo-note--refuse 'title-twice))
-    (unless (or (member type '("text/org" :keep))
+    (unless (or (techo-note--org-body-p type)
                 (techo-note--source-block-p lines))
       (techo-note--refuse 'foreign-body-malformed))
     (let* ((fields (techo-note--fields get))
@@ -654,7 +716,7 @@ in no value, and no limit since slice M3c1: it stays in the file
       (unless (or (null at) (equal at "") (techo-note--when-p at))
         (techo-note--refuse 'when-invalid at))
       ;; The slice's own limits, after every contract rule.
-      (techo-note--limits get type)
+      (techo-note--limits get)
       (when (and titles (not (eq (car (car elements)) 'title)))
         (techo-note--refuse 'outside-slice 'title-not-first))
       (append
@@ -669,7 +731,9 @@ in no value, and no limit since slice M3c1: it stays in the file
                                                            (car titles)))
                                             "[ \t\r]+" "[ \t\r]+"))
                       "")
-             :body (techo-note--normal-body (apply #'concat lines))
+             :body (techo-note--normal-body (if (techo-note--org-body-p type)
+                                                (apply #'concat lines)
+                                              (techo-note--block-body lines)))
              :content-type type
              :tags tags
              :props (and at (not (equal at "")) (list (cons 'at at))))
@@ -693,17 +757,16 @@ when absent.  A file node's and a heading's alike (slice M3c2)."
             (techo-note--refuse 'links-invalid links))))
       (cons tags parent))))
 
-(defun techo-note--limits (get type)
+(defun techo-note--limits (get)
   "Refuse what the slice cannot write back in a node's drawer, read by GET.
-An enrolled Org ID (TECHO_ID), links (TECHO_RELATED, TECHO_BLOCKS) and
-a content TYPE that is not Org are `outside-slice', named in the
-detail.  Checked after every contract rule.  A file node's and a
-heading's alike (slice M3c2)."
+An enrolled Org ID (TECHO_ID) and links (TECHO_RELATED, TECHO_BLOCKS)
+are `outside-slice', named in the detail.  Checked after every
+contract rule.  A file node's and a heading's alike (slice M3c2).  A
+content type that is not Org is in the slice since M3d1: its body is
+one source block (`techo-note--block-body')."
   (dolist (key '("TECHO_ID" "TECHO_RELATED" "TECHO_BLOCKS"))
     (unless (member (funcall get key) '(nil "" "[]"))
-      (techo-note--refuse 'outside-slice key)))
-  (unless (member type '("text/org" :keep))
-    (techo-note--refuse 'outside-slice "TECHO_CONTENT_TYPE")))
+      (techo-note--refuse 'outside-slice key))))
 
 (defun techo-note--parent-field (parent)
   "Return (:parent ID) for PARENT, a TECHO_PARENT value, or nil for none.
@@ -719,7 +782,9 @@ plist of :id :kind :title :body :content-type :tags :props.  :kind is
 the drawer's, \"note\", \"project\" or \"journal\"; a Task or a Contact
 is a heading, never a file (`kind-misplaced').  :tags is :keep when
 the file has no TECHO_TAGS, and :content-type :keep when it has no
-TECHO_CONTENT_TYPE.  :props is a Note's TECHO_AT, and nil for a
+TECHO_CONTENT_TYPE, else the type as written: a body that is not Org
+is its one source block's, unescaped (slice M3d1).  :props is a Note's
+TECHO_AT, and nil for a
 Project or a Journal, which have none.  :parent, last, is the node ID
 TECHO_PARENT names; a value at the top level has none (slice M3b3).
 From `techo-body-project'."
@@ -769,7 +834,7 @@ From `techo-body--apply', for a Note whose title, if any, comes first."
     (setq drawer (techo-note--apply-drawer drawer now value parent-title))
     ;; The body.
     (let ((rebodied (techo-note--apply-body
-                     elements (techo-note--lines (plist-get value :body))
+                     elements (techo-note--body-text-lines value elements)
                      (concat (apply #'concat (plist-get doc :head))
                              (techo-note--drawer-render drawer))
                      drawer nil (plist-get doc :context))))
@@ -876,8 +941,10 @@ the write is refused, `unrepresentable', the detail `:too-large'.  A
 body that holds local-only syntax itself is refused,
 `body-local-syntax': written, it would leave the body.  A TEXT whose
 last line has no newline is read as if it had one, so no run of local
-text there joins the line put after it.  From `techo-body-inject', for
-a Note."
+text there joins the line put after it.  A body that is not Org goes
+in as one source block, escaped as Org escapes one, so that no line in
+it is read as a heading or ends it (slice M3d1).  From
+`techo-body-inject', for a Note."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
            (techo-note--refuse 'unrepresentable :title))
@@ -894,6 +961,40 @@ a Note."
                            :runs (techo-note--runs (plist-get doc :elements)))))))
       (techo-note--read-back want changed back)
       (list :text (techo-note--normal-body new)))))
+
+(defun techo-note-save-refusal (base value)
+  "Return why a save of VALUE on BASE is refused before any step, or nil.
+VALUE is a node's text projected (`techo-note-project',
+`techo-note-heading-project'); BASE is its node as the server last
+gave it, a record's `:base', nil for a node never sent.  BASE's
+content type is the agreed one, Org with no BASE.  A refusal is
+\(:refused RULE :detail DETAIL), and nothing of the save may go:
+- `content-type-changed', DETAIL VALUE's type: a TECHO_CONTENT_TYPE
+  other than the agreed one, as a string, on a node sent; on a new
+  one, a type that is not Org (`techo-note-org-type-p'): Emacs makes
+  no node of another type, and a type edited away from one that is
+  not Org would send the block's text as the body;
+- `read-only-body', DETAIL the agreed type: under an agreed type that
+  is not Org, a body other than BASE's, both normalised, for the
+  block is read-only (decision 7, D2).
+A missing TECHO_CONTENT_TYPE, :keep, is the agreed type, and the body
+read as Org is read again as the block it must be; one that is no
+block is `read-only-body'.  From `techo-body-steps', its local
+refusals but `identity-changed', which the shell checks
+\(`techo-sync--kind-edited').  Pure; slice M3d1."
+  (let* ((agreed (or (plist-get base :content-type) "text/org"))
+         (type (plist-get value :content-type))
+         (body (if (and (eq type :keep) (not (techo-note-org-type-p agreed)))
+                   (let ((lines (techo-note--lines (plist-get value :body))))
+                     (and (techo-note--source-block-p lines)
+                          (techo-note--normal-body (techo-note--block-body lines))))
+                 (techo-note--normal-body (plist-get value :body)))))
+    (cond ((and (not (eq type :keep))
+                (if base (not (equal type agreed)) (not (techo-note-org-type-p type))))
+           (list :refused 'content-type-changed :detail type))
+          ((and base (not (techo-note-org-type-p agreed))
+                (not (equal body (techo-note--normal-body (plist-get base :body)))))
+           (list :refused 'read-only-body :detail agreed)))))
 
 (defun techo-note-enrol-text (text id &optional kind)
   "Return TEXT, a plain Org file, with a drawer for ID, of KIND.
@@ -1730,7 +1831,8 @@ ID, a title keyword in the subtree (`body-has-title', where it would
 be the file's title), the drawer's fields; then the slice's limits.
 Its title is the heading's, without keyword, priority cookie or
 native tags, which are local text (F1); its body the rest of the
-subtree with every heading made relative.  Its props are `status'
+subtree with every heading made relative, or, when it is not Org, its
+one source block's, unescaped (slice M3d1).  Its props are `status'
 from the keyword, then `deadline' and `scheduled' from the planning
 line, each when it has one.  `CLOSED:' is local text (decision 6).
 From `techo-body--value', for a heading."
@@ -1746,17 +1848,19 @@ From `techo-body--value', for a heading."
     (unless (techo-note-v7-p id) (techo-note--refuse 'id-not-v7 id))
     (when (assq 'title elements)
       (techo-note--refuse 'body-has-title (cdr (assq 'title elements))))
-    (unless (or (member type '("text/org" :keep))
+    (unless (or (techo-note--org-body-p type)
                 (techo-note--source-block-p lines))
       (techo-note--refuse 'foreign-body-malformed))
     (let* ((fields (techo-note--fields get))
            (deadline (techo-note--when-at doc "DEADLINE"))
            (scheduled (techo-note--when-at doc "SCHEDULED")))
-      (techo-note--limits get type)
+      (techo-note--limits get)
       (append
        (list :id id :kind (plist-get doc :kind)
              :title (techo-note--normal-title (plist-get head :title))
-             :body (techo-note--normal-body (apply #'concat lines))
+             :body (techo-note--normal-body (if (techo-note--org-body-p type)
+                                                (apply #'concat lines)
+                                              (techo-note--block-body lines)))
              :content-type type
              :tags (car fields)
              :props (append (list (cons 'status (techo-note--status
@@ -1933,8 +2037,7 @@ is as `techo-note--apply''s.  From `techo-body--apply', for a Task."
                                                                now value parent-title)))
     (let ((rebodied (techo-note--apply-body
                      (plist-get doc :elements)
-                     (mapcar (lambda (line) (techo-note--absolute line level))
-                             (techo-note--lines (plist-get value :body)))
+                     (techo-note--body-text-lines value (plist-get doc :elements) level)
                      (techo-note--heading-meta doc) (plist-get doc :drawer) level context)))
       (when rebodied
         (setq doc (plist-put doc :elements (car rebodied)) expected (cdr rebodied))))

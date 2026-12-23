@@ -452,10 +452,18 @@ server's 413.
 Decision 7. Techo stores any content type; another client may make a
 `text/markdown` Note. Emacs never converts it.
 
+**Which types are Org** is the guide's reading rule (at the pin,
+`99b1b40`, "A link written in a body"): "When you read, compare the type
+before any `;`, without regard to case: `Text/Org; charset=utf-8` is
+Org." Spaces at either end of that part are dropped too. Such a body is
+Org prose, never a block, and its type stays as the server gave it.
+Every other type is shown as below.
+
 **What the user sees.** The node is in its usual place, with its title,
 tags, parent and planning line as for any node. Its body is one source
-block, read-only, its language from the content type (`markdown`, `text`,
-`html`, `json`; anything else `text`), escaped as Org escapes a source
+block, read-only, its language from the content type's part before any
+`;`, in lower case (`markdown`, `text`, `html`, `json`; anything else
+`text`), escaped as Org escapes a source
 block (`,* apples`), so no line inside is read as a heading or ends the
 block:
 
@@ -504,8 +512,10 @@ only Org's `id:` link is agreed.
 **What Emacs sends for its own nodes.** `content_type` is `text/org`, and
 `TECHO_CONTENT_TYPE: text/org` is written on every node, so that a
 missing line can be told from an Org node. Emacs never makes a node of
-another type: a new node whose text says another type is refused
-(`content-type-changed`). When another client makes a node Org, its body
+another type: a new node whose text says a type that is not Org is
+refused (`content-type-changed`). On a node already sent, any other
+string than the agreed one is an edit, an Org variant included. When
+another client makes a node Org, its body
 becomes an ordinary body. A value outside the guide's rule (1 to 255
 printable ASCII characters, with a `/`) is refused
 (`content-type-invalid`); a non-Org node whose body is not exactly one
@@ -716,7 +726,7 @@ scripts/guix-env sh -c 'make check-prototypes'        # includes the ERT file be
 scripts/guix-env python3 -B .plans/check-body-contract-mutations.py
 ```
 
-[check-body-contract.el](check-body-contract.el) holds 83 ERT
+[check-body-contract.el](check-body-contract.el) holds 84 ERT
 specifications on [body-contract.el](body-contract.el):
 
 - **Per kind**, the exact value and residue of a Note, a Task, a Contact,
@@ -750,7 +760,9 @@ specifications on [body-contract.el](body-contract.el):
   native, the keyword table and the keyword kept or chosen, planning
   lines read and written, keys in any case, moments at offsets east and
   west with minutes, Whens, `at`, the Markdown Note and a plain-text Task,
-  a missing or edited content type, props in any order and members the
+  which types are Org by the guide's reading rule (an Org variant kept
+  as written, a parameter on a type that is not), a missing or edited
+  content type, props in any order and members the
   client does not know, the Contact block and its checks, the three link
   properties (upper case and the node's own ID refused, kept by an
   inject not given them) and their link and unlink steps, once per
@@ -775,7 +787,7 @@ specifications on [body-contract.el](body-contract.el):
 named specification is failed by no mutant, and fails on a kill by an
 error rather than an assertion; it passes. The [mutation
 record](body-contract-mutations.md) lists each mutant's first failing
-specifications: 162 mutants: 162 killed, 0 survived. They are logic
+specifications: 163 mutants: 163 killed, 0 survived. They are logic
 mutants written from the contract by the author of the specifications,
 each run against the whole suite; ten of them are the blind set's,
 below. Running them this round found six gaps, each closed with a case
@@ -909,11 +921,14 @@ questions stay below as they were asked.
    `24:00` and a leap second are a `400`." The guide says only "a real
    date". The client never sends either and refuses both when read from
    Org.
-5. **Content type parameters.** Add: "`text/org` is Org; a parameter
-   (`text/org; charset=utf-8`) is another content type to Techo." The
-   client compares the string exactly; anything but `text/org` is shown
-   read-only. Today a client that adds a parameter would make the node
-   read-only in Emacs.
+5. **Content type parameters.** Answered at the pin, `99b1b40` ("A link
+   written in a body"): "Write the bare type: `text/org` for Org,
+   `text/markdown` for Markdown, with no parameter. … When you read,
+   compare the type before any `;`, without regard to case:
+   `Text/Org; charset=utf-8` is Org." The pure core reads so since M3d1
+   (`techo-body-org-type-p`, production's `techo-note-org-type-p`); it
+   compared the string exactly before. The shell refuses every type but
+   exactly `text/org`, as before, until M3d2.
 6. **A replace's required fields.** Add: "A replace must send `title`,
    `body` and `content_type`; leaving one out is a `400`." The guide says
    to send the whole content, but not whether a missing body is refused
