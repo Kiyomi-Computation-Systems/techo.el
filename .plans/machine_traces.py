@@ -109,6 +109,17 @@ A trace's state jumps only at a `restore`: where the model restored the
 record after a crash, or a spec set it by hand. Any other jump fails the
 export.
 
+Two of the person's events on a Dead node are not tabled (M3e0, decision
+D3): re-key and keep-local (`QUEUE_UNTABLED`). Neither is projected, in a
+named trace or an explored key, as an edge's request and the tag command
+are not; the steps before and after them are. One sends nothing and leaves
+the sync as it was, or the export fails. One step is left to the upload table
+by its whole key, a save on a Dead node that sends nothing
+(`QUEUE_UPLOAD_SAVE`); any other key is projected. The operations model's untabled
+explorations (its `UNTABLED`) are not walked for the explored keys; `--check`
+and the export each project them and fail unless the queue keys they meet
+outside the named and explored keys are exactly `QUEUE_UNTABLED_GAPS`.
+
 The feed (M2a1b), DIR/feed.json. The incoming core has no machine: each call
 of `accept_page` its named specs in check-feed-contract.py make, for pages,
 heads and purges, is kept for the shell's pure feed functions
@@ -1347,6 +1358,30 @@ QUEUE_COMMANDS = ('move', 'done', 'wontdo', 'reopen', 'archive', 'unarchive', 't
                   'folder-purge')
 # Labels of the world, the edge records and the tag command: no node's own step.
 QUEUE_WORLD = ('peer', 'serve', 'lose', 'crash', 'backup', 'restore')
+# The person's events the tables leave out, as they leave out an edge's and the tag command's (M3e0, D3):
+# re-key and keep-local on a Dead node. Neither is projected; the steps before and after them are.
+QUEUE_UNTABLED = ('rekey', 'keep')
+# One queue step left to another table, by its whole key (M3e0's fix round, the owner's choice): a save on a Dead
+# node, taken and sending nothing. A Note's content runs through the upload table, whose `dead save` row takes
+# it; the queue table has no row and gets none. Any other key, a save on Dead with another fact or effect
+# included, is projected as any step, so a table missing its row still fails `make test`.
+QUEUE_UPLOAD_SAVE = ('dead', 'save', (), 'dead', ('set-save',))
+# The queue keys the operations model's untabled explorations (its `UNTABLED`) meet outside the tables' corpus,
+# held exactly, so that a tenth fails the export (M3e0): eight of a save racing a peer's purge under the faults,
+# which no production step reaches today (operations.md, "Re-key and keep-local"); and a save on a Dead record
+# that had taken a landing, which QUEUE_UPLOAD_SAVE, a key with no fact, does not excuse. M3e3 decides them.
+QUEUE_UNTABLED_GAPS = frozenset({
+    ('dead', 'applied', ('applied-for-us', 'took-landing'), 'dead', ()),
+    ('dead', 'replayed', ('applied-for-us', 'past-revision', 'took-landing'), 'dead', ()),
+    ('dead', 'replayed', ('applied-for-us', 'purged', 'took-landing'), 'dead', ()),
+    ('dead', 'replayed', ('applied-for-us', 'took-landing'), 'dead', ()),
+    ('read', 'not-found', (), 'read', ()),
+    ('read', 'replayed', ('applied-for-us', 'purged', 'took-landing'), 'read', ()),
+    ('stalled', 'not-found', ('copy-step', 'live'), 'dead', ('clear-frozen', 'clear-reason', 'write-queue')),
+    ('stalled', 'replayed', ('applied-for-us', 'copy-step', 'live', 'purged'), 'dead',
+     ('clear-frozen', 'clear-reason', 'write-queue')),
+    ('dead', 'save', ('took-landing',), 'dead', ('set-save',)),
+})
 # What changed a node another node's event touched: the model function that did it.
 QUEUE_CAUSES = {'orphan_waiters': 'orphaned', 'orphan': 'orphaned', 'on_children': 'recheck-queued',
                 'on_bulk': 'carrier-marked', 'sync': 'restore-learned'}
@@ -1871,6 +1906,9 @@ def queue_watch(log_for, sync_for, explored=False):
         cfields = fan | (chain[1] if chain is not None and chain[0] is ca else frozenset())
         # The wire is a multiset: a resend may be a second copy of one still out.
         sent = [m for m in (Counter(v.wire) - Counter(w.wire)).elements() if isinstance(m, M['Req'])]
+        if head == 'user' and cfg.script[cb.script][0] in QUEUE_UNTABLED:
+            assert sync_part(cb) == sync_part(ca) and not sent, f'queue: {label} changed the sync or sent'
+            return
         if label in ('dispatch sync', 'resume sync'):
             assert cb.recs == ca.recs, f'queue: {label} changed a node'
             facts = {'budget-spent'} if head == 'dispatch' and cb.sync_sends >= M['SYNC_BUDGET'] else set()
@@ -1917,7 +1955,11 @@ def queue_watch(log_for, sync_for, explored=False):
             fields = credited.get(n, (frozenset(), frozenset()))[0]
             effects = queue_effects(fields, rb, ra,
                                     [m for m in sent if m.node == n and m.op not in ('link', 'unlink', 'rename')])
-            log_for(n).add(rb.ph if rb else 'none', event, queue_facts(event, w, n, cfg, data),
+            facts = queue_facts(event, w, n, cfg, data)
+            if (rb.ph if rb else 'none', event, tuple(sorted(facts)), ra.ph if ra else 'none',
+                    tuple(effects)) == QUEUE_UPLOAD_SAVE:
+                continue                      # the upload table's step, not the queue's (QUEUE_UPLOAD_SAVE)
+            log_for(n).add(rb.ph if rb else 'none', event, facts,
                            ra.ph if ra else 'none', effects, rb, ra,
                            values=lambda: queue_values(
                                cb, ca, n, answer=data if head == 'deliver' else None,
@@ -2033,6 +2075,32 @@ def queue_explored():
     for cfg in M['EXPLORATIONS']:
         M['explore'](cfg)
     return keys.finished(('check-operations.py',)), sync.keys
+
+
+def queue_untabled_gaps(directory):
+    """M3e0: the queue keys the operations model's untabled explorations meet that neither DIRECTORY's named
+    traces nor its explored keys hold (queue.json, queue-explored.json). Its checks are skipped, as for any
+    explored run: `make check-models` runs them."""
+    keys = Keys('queue')
+    _, M = queue_watch(lambda n: keys, lambda: Keys('sync'), explored=True)
+    for cfg in M['UNTABLED']:
+        M['explore'](cfg)
+
+    def key(s):
+        return s['state'], s['event'], tuple(s['facts']), s['next'], tuple(s['effects'])
+    named = json.loads((directory / 'queue.json').read_text())['traces']
+    corpus = {key(s) for t in named for s in t['steps'] if 'event' in s}
+    corpus |= {key(k) for k in json.loads((directory / 'queue-explored.json').read_text())['keys']}
+    return keys.keys - corpus
+
+
+def check_untabled(directory):
+    """Fail unless the untabled explorations meet exactly QUEUE_UNTABLED_GAPS outside DIRECTORY's corpus."""
+    gaps = queue_untabled_gaps(directory)
+    assert gaps == QUEUE_UNTABLED_GAPS, (
+        f'the untabled explorations meet other queue keys than the {len(QUEUE_UNTABLED_GAPS)} recorded: '
+        f'new {sorted(gaps - QUEUE_UNTABLED_GAPS)}, gone {sorted(QUEUE_UNTABLED_GAPS - gaps)}')
+    return gaps
 
 
 # ------------------------------------------------------------------ the specs that move no machine
@@ -2434,6 +2502,8 @@ def main(argv=None):
                  or (args.directory / f'{n}.json').read_text() != text(data)]
         assert not stale, f'machine traces out of date: {", ".join(stale)}; run make machine-traces'
         print(f'machine traces: {", ".join(sorted(named))} match the models.')
+        print(f'untabled explorations: the {len(check_untabled(args.directory))} queue keys recorded outside '
+              f'the tables, and no other.')
         return
     args.directory.mkdir(parents=True, exist_ok=True)
     for name, data in named.items():
@@ -2443,6 +2513,7 @@ def main(argv=None):
     for name, data in got.items():
         (args.directory / f'{name}-explored.json').write_text(text(data))
     (args.directory / 'sync-explored.json').write_text(text(merged_sync([got[n] for n in EXPLORED])))
+    check_untabled(args.directory)
 
 
 if __name__ == '__main__':

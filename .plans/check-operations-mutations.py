@@ -462,6 +462,58 @@ MARK = (
 )
 
 
+# M3e0: re-key and keep-local (D3), each mutant named with the spec of the four it is a mistake against.
+REKEY = (
+    # 1. N's create carries O's latest save, and lands once whatever is lost or resent.
+    m("rekey-from-the-base",
+      'save=r.save, status0=r.base.status', 'save=content(r.base), status0=r.base.status',
+      'a_rekeyed_create_carries_the_latest_save_and_lands_once'),
+    m("rekey-offered-twice",
+      'r.base is not None and r.rekeyed is None', 'r.base is not None',
+      'a_rekeyed_create_carries_the_latest_save_and_lands_once'),
+    # The fix round's review: O left unmarked and N made from the base. The transition check (m) once took an
+    # unchanged O for a re-key refused at the command and passed it; the re-key exploration now fails it too.
+    m("rekey-unmarked-from-the-base",
+      '        c = setrec(c, o, r._replace(rekeyed=n))\n'
+      '        c = setrec(c, n, Rec(r.kind, save=r.save, status0=r.base.status, mark=c.synced))',
+      '        c = setrec(c, n, Rec(r.kind, save=content(r.base), status0=r.base.status, mark=c.synced))',
+      'a_rekeyed_create_carries_the_latest_save_and_lands_once'),
+    # 2. Nothing is sent for O after either event. A save on a Dead node is taken and sends nothing; the model's
+    # check (k), nothing sent for a node kept or re-keyed, is what kills `kept-save-is-sent`: (l) watches only
+    # the two events, and the save comes after keep-local.
+    m("dead-save-not-written",
+      '            return setrec(c, n, r._replace(save=b))\n', '            return c\n',
+      'nothing_is_sent_for_the_old_id_after_keep_or_rekey'),
+    m("kept-save-is-sent",
+      '            return setrec(c, n, r._replace(save=b))\n',
+      '            return with_slot(setrec(c, n, r._replace(save=b, ph="idle")), n)\n',
+      'nothing_is_sent_for_the_old_id_after_keep_or_rekey'),
+    m("rekey-revives-the-old-node",
+      'c = setrec(c, o, r._replace(rekeyed=n))', 'c = setrec(c, o, r._replace(rekeyed=n, ph="idle"))',
+      'nothing_is_sent_for_the_old_id_after_keep_or_rekey'),
+    m("rekey-drops-the-old-record",
+      'c = setrec(c, o, r._replace(rekeyed=n))', 'c = c._replace(recs=put(c.recs, o, None))',
+      'nothing_is_sent_for_the_old_id_after_keep_or_rekey'),
+    m("keep-sends-the-save",
+      'return setrec(c, ev[1], r._replace(kept=True))',
+      'return with_slot(setrec(c, ev[1], r._replace(kept=True, ph="idle")), ev[1])',
+      'nothing_is_sent_for_the_old_id_after_keep_or_rekey'),
+    # 3. A re-key's create under a lost parent is orphaned, never sent.
+    m("rekey-at-the-top-level",
+      '        parent = r.base.parent\n', '        parent = None\n',
+      'a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent'),
+    # 4. A re-key is not offered on a node that is not Dead.
+    m("rekey-offered-anywhere",
+      'return r is not None and r.ph == "dead" and r.base is not None',
+      'return r is not None and r.base is not None',
+      'rekey_is_not_offered_on_a_node_that_is_not_dead'),
+    m("rekey-offered-on-any-end",
+      'return r is not None and r.ph == "dead" and r.base is not None',
+      'return r is not None and r.ph in OWN_ENDS and r.base is not None',
+      'rekey_is_not_offered_on_a_node_that_is_not_dead'),
+)
+
+
 # None. `task-replay-computes` would give the same outcome here, since the model has no `closed`; the spec
 # that a Task command's replay reads its copy kills it.
 SURVIVORS = {}
@@ -481,7 +533,7 @@ SUITE = Suite(
                   timeout=300),
             Check(MODEL, 'script', (sys.executable, '-B', '{dir}/' + MODEL), timeout=3600)),
     mutants=DEPENDENCIES + QUEUE + ANSWERS + REBASE + FOLDER + CANCEL + LINKS + BULK + RECHECK + SERVER + REVIEW_0D_1
-    + MARK,
+    + MARK + REKEY,
     expected_survivors=SURVIVORS,
 )
 

@@ -569,14 +569,17 @@ unquoted first, since `file-truename' keeps the prefix."
 (ert-deftest techo-lb-scan-skips-lock-backup-and-conflict-files ()
   ;; L7: the names the scan reads.  A copy a sync tool makes in a conflict
   ;; is known by its name; one with a name no tool documents is read, and
-  ;; its ID in two files makes an identity conflict (below).
+  ;; its ID in two files makes an identity conflict (below).  Org's archive
+  ;; file, `note.org_archive' (`%s_archive'), is no longer skipped (M3e0,
+  ;; A3): it is read as one more Org file, and its source is named; that of
+  ;; a file that is not Org is skipped.
   (should (equal (mapcar (lambda (name) (cons name (techo-lb-skip-reason name)))
                          '("note.org" ".#note.org" ".techo-alive-x" "#note.org#" "#note.org" "note.org~" "note.org.~3~"
                            "note.sync-conflict-20261129-101500-ABCDEFG.org"
                            "note (Maya's conflicted copy 2026-11-29).org"
                            "note (conflicted copy 2026-11-29 101500).org"
                            "note (Case Conflict).org" "note (Selective Sync Conflict).org"
-                           "note_conflict-20261129-101500.org" "note.org_archive" "notes.txt"
+                           "note_conflict-20261129-101500.org" "note.org_archive" "notes.txt_archive" "notes.txt"
                            "note (copy).org" "conflict.org"))
                  '(("note.org") (".#note.org" . lock) (".techo-alive-x" . dot) ("#note.org#" . auto-save) ("#note.org")
                    ("note.org~" . backup) ("note.org.~3~" . backup)
@@ -584,8 +587,10 @@ unquoted first, since `file-truename' keeps the prefix."
                    ("note (Maya's conflicted copy 2026-11-29).org" . dropbox)
                    ("note (conflicted copy 2026-11-29 101500).org" . dropbox)
                    ("note (Case Conflict).org" . dropbox) ("note (Selective Sync Conflict).org" . dropbox)
-                   ("note_conflict-20261129-101500.org" . owncloud) ("note.org_archive" . not-org)
-                   ("notes.txt" . not-org) ("note (copy).org") ("conflict.org")))))
+                   ("note_conflict-20261129-101500.org" . owncloud) ("note.org_archive")
+                   ("notes.txt_archive" . not-org) ("notes.txt" . not-org) ("note (copy).org") ("conflict.org"))))
+  (should (equal (mapcar #'techo-lb-archive-source '("note.org_archive" "note.org" "notes.txt_archive" "org_archive"))
+                 '("note.org" nil nil nil))))
 
 (ert-deftest techo-lb-conflict-markers-only-in-git-order ()
   ;; The review's blind mutant B06: git writes `<<<<<<<', `=======' and

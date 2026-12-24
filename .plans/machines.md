@@ -153,6 +153,12 @@ facts summarise:
 - **Edge records and the bulk tag command**: machines of their own in the
   model (`Edge.ph`, `Bulk`), not tabled here. Their effects on node records
   (`carrier-marked`) are.
+- **Re-key and keep-local** (M3e0, D3): two of the person's events on a
+  Dead node. The export passes over both, and does not walk the re-key
+  exploration; the steps around them in the named specs are exported
+  ([operations.md](operations.md#re-key-and-keep-local-m3e0)). A save on
+  a Dead node, taken and sending nothing, is the upload table's: the
+  export leaves its one key out of the queue's.
 
 ## Evidence: named traces and explored keys
 

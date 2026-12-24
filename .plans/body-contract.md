@@ -34,7 +34,7 @@ Their laws, checked on every fixture:
 |---|---|
 | D1, body undecided (Reported; the escape reproduced) | Per kind, the exact title, body and props ([below](#per-kind)). Heading levels are relative; an incoming heading goes under its node, never beside it. Nested managed headings, file keywords, planning lines and LOGBOOK each have a rule. |
 | D2, Task status (Checked) | The keyword maps to `status` (decision 5); a change is a Task command, never content; a replace leaves `status` and `closed` out. `closed` is the server's (decision 6). Repeaters and moments have a rule ([dates](#dates)). |
-| D3, archive (Reproduced) | `org-archive-subtree` queues an archive; the archive file is scanned, so the node is never "missing" ([delete and archive](#delete-and-archive)). |
+| D3, archive (Reproduced) | A heading archived from F to F's archive file wishes an archive at F's save (D7); the archive file is read as F's, so the node is never "missing" when it goes to one of F's archive files ([delete and archive](#delete-and-archive)). |
 | D4, trash does not cascade (Checked) | Org half: a node under a trashed folder keeps its text, stays writable, and is shown as in the trash with its folder. Fetching trashed folders is 0h's (I8): the scan lists all three states ([bootstrap.md](bootstrap.md#two-ways-in)). |
 | D5, existing IDs are v4 (Checked) | Decision 1: an enrolled node keeps its `ID` and gains `TECHO_ID` ([identity](#identity)). |
 | D6, Org half (Reported) | `mentions`, `related` and `blocks` in properties, made on purpose; a body's `id:` links make none, and are backlinks only ([links](#links-and-the-parent)). |
@@ -282,7 +282,10 @@ v4 UUID) keeps it and gains `TECHO_ID`, its node ID. The node's ID is
 Links are never rewritten. A value written into text with another ID or
 kind is refused (`identity-mismatch`), and a save that changed the kind,
 the `ID` or the `TECHO_ID` against the agreed node is a local refusal
-(`identity-changed`) that blocks the node.
+(`identity-changed`) that blocks the node. A re-key writes the same form:
+`ID` O kept, `TECHO_ID: N` added; until M4b the shell takes a `TECHO_ID`
+only for the pair a re-key row names (D1,
+[incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
 
 **Links resolve through Org (L5).** Org's `ID`s go to `org-id`: the
 shell (0i) adds the managed files to `org-id-extra-files`, so a lookup
@@ -583,18 +586,33 @@ Decision 2, closing D3; the Org half of D4.
 - **A killed heading or a deleted file** is missing locally. It is never
   trashed silently: the missing-nodes list shows it with one key to trash
   it, one to restore the local copy (sync.md, "Local removal").
-- **`org-archive-subtree`** archives on the server. It moves the subtree
-  into the archive file (`%s_archive` by default), which the review
-  showed is outside the scan; the client scans each managed file's
-  archive file too, so the node keeps its ID and its place, and a node
-  moved into an archive file queues an archive, one moved back an
-  unarchive. `org-archive-hook` runs in the source buffer with the
-  entry's ID still readable, which can queue it at once. An
-  incoming archive moves nothing: the node shows as archived where it is.
-  **Not built yet:** slice 0i's scan prototype does the opposite. It
-  skips `NAME.org_archive` as `not-org`, and its test
-  `techo-lb-scan-skips-lock-backup-and-conflict-files` holds that. M3e
-  builds the archive scan and the hook and changes that test
+- **What archives is the change, not the place** (D7, the owner,
+  2026-12-23). A managed heading that leaves file F for one of F's
+  archive files (`%s_archive` by default, or what
+  `org-all-archive-files` shows) wishes an archive, judged at F's save;
+  one moved back into F wishes an unarchive. `org-archive-hook` only
+  marks where the heading went, so an undo before the save sends
+  nothing. A location in the same file archives nothing. Where Org's
+  archive files do not show the target, the heading is missing, with
+  words. Org saves the archive file before it cuts the subtree from F,
+  so until F's save the ID is in two files: the heading is held, with
+  words. The archive file is read under F's context (its `#+TODO:` and
+  local drawers), and its headings stay synced: an edit there is an
+  edit, and the node stays archived. An incoming archive moves nothing:
+  the node shows as archived where it is. A file node is archived with
+  `techo-archive` and unarchived with `techo-unarchive`.
+- **The `ARCHIVE_*` properties** Org's archive writes (`ARCHIVE_TIME`,
+  `ARCHIVE_FILE`, `ARCHIVE_OLPATH`, `ARCHIVE_CATEGORY`, `ARCHIVE_TODO`,
+  `ARCHIVE_ITAGS`) are local-only text (A4): never sent, kept in place.
+- **The scan.** Since M3e0 (A3) slice 0i's scan prototype no longer
+  skips `NAME.org_archive` as `not-org`: it lists and reads it as one
+  more Org file, and `techo-lb-scan-skips-lock-backup-and-conflict-files`
+  holds that. `techo-lb-archive-source` names `NAME.org` as its source,
+  but nothing in the prototype reads it under `NAME.org`'s context yet,
+  and an ID in both files is the prototype's identity conflict. Reading
+  it under F's context, and an `x.org_archive` with no `x.org`, are
+  M3e6's to decide and pin. The production scan stays M5a's; M3e6 and
+  M3e7 build the rest
   ([milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
 - **A trashed folder above a node (D4).** The node keeps its file or
   heading and stays writable: it is active ("Trashing a folder does not
@@ -671,7 +689,7 @@ agreed value ([links](#links-and-the-parent)).
 | a keyword that maps to another status | `done`, `wontdo` or `reopen` |
 | a member added to or removed from `TECHO_MENTIONS`, `TECHO_RELATED` or `TECHO_BLOCKS` | a link or unlink per member, and no replace |
 | an `id:` link added or removed in the body | the body's replace only: no link |
-| `org-archive-subtree`, or a heading moved out of the archive file | archive, unarchive (from the scan) |
+| a heading moved from F to F's archive file, or back, judged at F's save (D7); `techo-archive`, `techo-unarchive` for a file node | archive, unarchive |
 | a killed heading or deleted file | none: missing, then the user's one-key trash |
 | `techo-trash`, `techo-untrash`, `techo-purge` | trash, untrash, purge |
 | a keyword change within one status, the priority, native tags, `CLOSED:`, a repeater, a LOGBOOK, a clock, a note, other properties, a props member the client does not know, `org-refile` | nothing |
@@ -841,8 +859,8 @@ warning.
 - **Handed to 0i:** the save policy that writes inject's output (coding,
   final newline, the acknowledgment by bytes), which 0i built. 0i did not
   take the rest (local-boundary.md, "Not done here"); each now has a
-  slice in [milestones.md](milestones.md): the scan of archive files and
-  the `org-archive-hook` queueing (M3e), `org-id` registration and the
+  slice in [milestones.md](milestones.md): archive files and
+  `org-archive-hook`'s mark (M3e6, M3e7), `org-id` registration and the
   `TECHO_ID` lookup hook (M4b), the guarded metadata write that restores
   `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block (M4a), the
   read-only source block (M3d), the marks in the buffer (M4c).

@@ -493,7 +493,8 @@ From each tool's documentation, not run here.")
   "Return why the scan skips the file NAME, a name with no directory, or nil.
 `lock' for an Emacs lock link (.#NAME), `dot' for any other dot file,
 `auto-save' (#NAME#), `backup' (NAME~ and NAME.~N~), the sync tool's
-name for its conflict copy, `not-org' for anything not ending in .org."
+name for its conflict copy, `not-org' for anything not ending in .org
+and no Org file's archive file (`techo-lb-archive-source')."
   (let ((case-fold-search t))
     (cond ((string-prefix-p ".#" name) 'lock)
           ((string-prefix-p "." name) 'dot)
@@ -501,7 +502,19 @@ name for its conflict copy, `not-org' for anything not ending in .org."
           ((string-suffix-p "~" name) 'backup)
           ((cl-loop for (tool . pattern) in techo-lb-conflict-copy-patterns
                     thereis (and (string-match-p pattern name) tool)))
-          ((not (string-suffix-p ".org" name)) 'not-org))))
+          ((not (or (string-suffix-p ".org" name) (techo-lb-archive-source name))) 'not-org))))
+
+(defun techo-lb-archive-source (name)
+  "Return the Org file whose archive file NAME is, or nil.
+NAME is a name with no directory.  Org's default archive location,
+`%s_archive', puts the subtrees archived from NOTE.org in
+NOTE.org_archive, so the scan no longer skips that file (M3e0, A3): it
+lists and reads it as one more Org file.  Nothing here reads it under
+NOTE.org's context yet; that is M3e6's.  Case counts, as it does for
+.org."
+  (let ((case-fold-search nil))
+    (and (string-match "\\`\\(.+\\.org\\)_archive\\'" name)
+         (match-string 1 name))))
 
 (defun techo-lb-listing (tree)
   "List the Org files to scan under TREE, sorted, each once, with its attributes.
