@@ -246,6 +246,11 @@ def main(suite, argv=None):
     parser.add_argument('--quick', type=Path, metavar='RECORD',
                         help=('try first the tests this report names for each mutant; with --report, '
                               'write a quick record, which may replace RECORD'))
+    parser.add_argument('--sites', action='store_true',
+                        help='check that each mutant has one site, and run nothing')
+    parser.add_argument('--no-baseline', action='store_true',
+                        help=('skip the unbroken run; only for checks that count no tests, and only '
+                              'when the same checks have just passed on this tree'))
     args = parser.parse_args(argv)
     # Read whole before any run: the report this run writes may replace it.
     recorded = read_record(args.quick) if args.quick else None
@@ -271,13 +276,20 @@ def main(suite, argv=None):
         if name not in names:
             raise SystemExit(f'{name}: no such mutant')
     mutants = [m for m in suite.mutants if not args.only or m.name in args.only]
+    if args.sites:
+        print(f'{suite.title}: {len(suite.mutants)} mutants, one site each.')
+        return
 
     with tempfile.TemporaryDirectory(prefix='techo-mutations-') as scratch:
         pristine = Path(scratch) / '.baseline'
         pristine.mkdir()
         copy_suite(suite, pristine)
         baseline, named = {}, {}
-        for check in suite.checks:
+        if args.no_baseline:
+            # A check that counts tests then answers a number, not None: invalid, and the run stops.
+            print('No baseline: a kill here is evidence only if these checks just passed on this tree.')
+            baseline = {check.name: None for check in suite.checks}
+        for check in () if args.no_baseline else suite.checks:
             result = run_check(check, pristine, verbose=True)
             if result.verdict != 'pass':
                 raise SystemExit(f'Baseline {check.name} did not pass:\n{result.output}')

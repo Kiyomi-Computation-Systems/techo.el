@@ -2275,9 +2275,9 @@ position, before the body.  From `techo-body--apply'."
 
 (defconst techo-note--contact-empty-refused t
   "Non-nil when an empty list or map in a Contact's block is refused, `empty'.
-As the prototype has it (`techo-body--json-problem'), which the owner
-was asked to keep or drop (slice M3d7): nil drops it, this one line
-\(slice M3d8).  An empty string is refused either way.")
+As the prototype has it (`techo-body--json-problem') and the guide
+says (\"Nothing is ever empty\", a 400).  An empty string is refused
+either way.")
 
 (defun techo-note--json-problem (value key)
   "Return what the guide refuses in the JSON VALUE under KEY, or nil.

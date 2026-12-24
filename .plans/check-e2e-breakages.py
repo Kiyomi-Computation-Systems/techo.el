@@ -79,11 +79,12 @@ BREAKAGES = (
     (SYNC, 'at-change-not-sent', "    (unless (equal at (alist-get 'at base-props))\n", '    (unless t\n'),
     # M3a4: Notes meet the queue core through a seam: a held step sent, a retry under the refused
     # request's ID, a rebase onto an archived or trashed head that drops the person's edit.
+    # M3d9: re-pointed; since M3d2 the content-type clause reads the body.
     (SYNC, 'rebase-drops-the-local-edit',
-     "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n",
+     "       ((null body) '(:fact merge-conflict :reason content-type))\n",
      "       ((not (equal (plist-get head :state) (plist-get base :state)))\n"
      "        (list :fact 'merge-changes :merged (techo-sync--node-value head) :hunks nil))\n"
-     "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n"),
+     "       ((null body) '(:fact merge-conflict :reason content-type))\n"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.
@@ -93,12 +94,15 @@ KILL_BREAKAGES = (
      "         (when nil\n           (techo-sync--log 'step"),
     (SYNC, 'kills-cursor-replaced-at-login', "  (let ((outcome 'signed-in))\n    (unless (techo-sync-field :cursor)",
      "  (let ((outcome 'signed-in))\n    (progn"),
+    # M3d9: re-pointed; since M3d5 a page's link reads go before its items.
     (SYNC, 'kills-cursor-before-the-items',
      "                         :items (append (alist-get 'items json) nil)))\n"
-     "             (techo-sync--feed-next)))))",
+     "             ;; The reads of links its items ask for first (slice M3d5).\n"
+     "             (techo-sync--links-next)))))",
      "                         :items (append (alist-get 'items json) nil)))\n"
      "             (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor json))\n"
-     "             (techo-sync--feed-next)))))"),
+     "             ;; The reads of links its items ask for first (slice M3d5).\n"
+     "             (techo-sync--links-next)))))"),
     # M2d2 round 2: a restore killed after its file is made, its intent dropped at the open as if
     # the file were another program's, leaves rd.org's record on revision 1 under the edit the file holds.
     (SYNC, 'kills-restore-intent-dropped',
@@ -133,12 +137,15 @@ MERGE_WRITE_HANDLERS = '''\
 MERGE_KILL_BREAKAGES = (
     # A merge written, its intent dropped at the open: the merge is made again from the file, which
     # holds it already, so the undo record puts the merge back, not the person's text.
+    # M3d9: re-pointed; since M3d2 the acknowledgement sits in a `let'.
     (SYNC, 'kills-merge-intent-dropped',
-     '        (techo-sync--applied id intent (plist-get read :text) hash)))\n',
-     '        (techo-store-put-record techo-sync--store id (plist-put record :intent nil))))\n'),
+     '          (techo-sync--applied id intent (plist-get read :text) hash)\n',
+     '          (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n'),
     # The apply acknowledged in its intent's place, before the file is written: killed between the
     # two, the record holds a merge the file does not, and the file's next save goes over the other
     # device's line.
+    # M3d9: re-pointed, and the hash is the node's: the file's hash failed a heading's merge
+    # at point 1, before any kill this breakage is about.
     (SYNC, 'kills-merge-acknowledged-before-the-write',
      '''\
                   (lambda ()
@@ -147,12 +154,14 @@ MERGE_KILL_BREAKAGES = (
                                             (plist-put (techo-sync-record id) :intent intent))))
 ''' + MERGE_WRITE_HANDLERS + '''\
         (when receipt
-          (techo-sync--applied id intent text (plist-get receipt :hash))))))))''',
+          (techo-sync--applied id intent text (plist-get receipt :hash))
+''',
      '''\
                   (lambda ()
-                    (techo-sync--applied id intent text (techo-sync--text-hash text))))
+                    (techo-sync--applied id intent text (techo-sync--node-hash merging text))))
 ''' + MERGE_WRITE_HANDLERS + '''\
-        (ignore receipt))))))'''),
+        (when receipt
+'''),
     # The settle read's write skipped after the 410: the Note settles on its base, and the other
     # device's edit never reaches the file.
     (SYNC, 'kills-settle-take-skipped', '       (techo-sync--write-target id node t t)\n',
@@ -236,10 +245,11 @@ CHECKS = (Check('check-e2e', 'script',
                 (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
                  '--trip', 'both', '--transport', 'url'),
                 timeout=1800))
+# The merge trip's whole sweep, 133 points at M3d9, took past 1,200 s alone; its breakages run side by side.
 MERGE_CHECKS = (Check('check-e2e kills merge', 'script',
                       (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
                        '--trip', 'merge', '--transport', 'url'),
-                      timeout=1200),)
+                      timeout=3600),)
 
 SUITE = Suite(
     title="Slice 0k's end-to-end check: deliberate breakages",

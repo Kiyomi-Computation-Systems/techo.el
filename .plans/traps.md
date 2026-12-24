@@ -1621,3 +1621,31 @@ rule that avoids it.
 - **Rule:** a kill trip's merge phase changes a body line on
   both sides; a merge that only takes what the write leaves out
   is checked by a unit spec.
+
+## A search for a name matched a random ID
+
+- **Expected:** `(search-forward "Ada")` in a test finds the
+  heading "* Ada".
+- **Happened:** `case-fold-search` is t, and the file's new
+  UUID held "ada". Point stopped in the ID line, the test
+  failed in CI and passed on every run here.
+- **See it again:** a buffer of `:ID: 0193ada2-1` and then
+  `* Ada`; `(search-forward "Ada")` ends on line 1. Reproduced
+  2026-12-23.
+- **Rule:** a test searches for text a random ID cannot hold:
+  the heading's stars, a space, a line start.
+
+## A breakage's site left the code and no gate said so
+
+- **Expected:** the breakages in `check-e2e-breakages.py` plant
+  their faults at every milestone's exit.
+- **Happened:** M3d2 and M3d5 reworded four sites. A slice's
+  gate never loads the harness, so it stopped at M3d's exit, in
+  two seconds: "expected one mutation site in techo-sync.el,
+  found 0". One of the four had also planted a wrong hash
+  since M3c5, and was caught at the first point for that.
+- **See it again:** at `cf71db5`, `make check-e2e-breakages`.
+  Reproduced 2026-12-23.
+- **Rule:** a breakage is re-pointed in the slice that moves
+  its site, and read for where it is caught, not only that it
+  is.
