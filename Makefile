@@ -240,7 +240,8 @@ check-e2e-kills: ## (host) Kill the round trip after each of its commits and fil
 	scripts/server-env python3 -B test/check-e2e.py --kills --trip $(KILL_TRIPS) --transport $(TRANSPORT) \
 	  --sample $(KILL_SAMPLE) $(if $(KILL_OFFSET),--offset $(KILL_OFFSET)) --sampled $(KILL_SAMPLED)
 
-# Each deliberate breakage of the shell must fail check-e2e: a few minutes.
+# Each deliberate breakage of the shell must fail check-e2e: seventy minutes
+# whole at M3d9, forty-eight of them the baseline.
 # MERGE_TRIP=0 leaves out the merge trip's kill sweep and the breakages only
 # it can catch, as a slice runs them; the default keeps everything.
 MERGE_TRIP ?= 1

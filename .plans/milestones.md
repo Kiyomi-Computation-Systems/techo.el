@@ -629,6 +629,8 @@ kind.
   changed, merged and recovered as a Task is.
 - **M3d8b, done 2026-12-23:** Contacts made elsewhere arrive in
   `techo-contacts-file`.
+- **M3d9, done 2026-12-23:** the exit passed, and the canary
+  with it. M3d is done.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

@@ -139,8 +139,9 @@ close-out under **Close-outs**, newest first.
   in the shell. M3d5 (2026-12-23): edges from the feed and the
   replay. M3d6 (2026-12-23): `techo-links`. M3d7 (2026-12-23):
   Contact, pure. M3d8 (2026-12-23): Contact files in the shell.
-  M3d8b (2026-12-23): Contacts made elsewhere arrive. **Next:**
-  M3d9, the exit.
+  M3d8b (2026-12-23): Contacts made elsewhere arrive. **M3d's
+  exit passed on 2026-12-23** (M3d9); the canary ran with it.
+  **Next:** M3e's plan.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -272,6 +273,50 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3d9: M3d's exit (2026-12-23)
+
+- **M3d is done:** bodies that are not Org, links, and Contacts,
+  also those made elsewhere, in eleven slices over two days
+  ([milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
+  No production code changed in this slice; the breakage harness
+  did.
+- **The exit, each part passing** (the owner's option 2, on
+  M3d8b's tree): `make check-slice` 1,027 s; the round trip
+  159 s on url.el and 172 s on curl (693 checks); the 0k and
+  trash kill trips 1,010 s (118 and 56 points); the merge kill
+  trip, one point in three, 506 s. 2,874 s in all, 48 minutes.
+- **The canary's, each passing:** `make check-canary` 3,702 s;
+  `make check-e2e-breakages`, whole, 4,201 s (29 of 29 caught).
+- **Four breakages had gone stale,** and the harness stopped in
+  two seconds: their sites left `techo-sync.el` at M3d2 and
+  M3d5, and no slice's gate runs the harness
+  ([traps.md](traps.md#a-breakages-site-left-the-code-and-no-gate-said-so)).
+  Each is re-pointed to plant its old fault at one site, and was
+  judged alone before the whole run.
+- **One was caught for the wrong reason.**
+  `kills-merge-acknowledged-before-the-write` acknowledged with
+  the file's hash, which is wrong for a heading: it failed the
+  Task's merge at point 1, before any kill it is about. It now
+  uses the node's hash and fails after a kill at point 15, for
+  its comment's reason. `kills-merge-recovery-takes-the-head` uses the file's hash too; judged alone, it is caught for its own reason (the person's line lost, point 15).
+- **The merge sweep's limit in the harness is an hour,** from
+  twenty minutes: the merge trip is 133 points, and its
+  baseline timed out. No breakage is easier to catch for it.
+- **Both canary runs are past the hour:** the breakages 70
+  minutes, 48 of them the baseline, which the exit's own kill
+  trips already are; the canary 62. For the owner.
+- **Left:** `kills-cursor-before-the-items` is the store suite's
+  `cursor-before-the-items` but for a comment line; a timed-out
+  check leaves its Techo server running (seen once).
+- **A flaky spec met CI at M3d8b**
+  ([traps.md](traps.md#a-search-for-a-name-matched-a-random-id)).
+- **For the owner:** nine guide gaps on Contact props (listed
+  at M3d8 and M3d8b); the empty list and map check on props,
+  kept or dropped; the server pin; a site count for the
+  breakages in `make check-slice`.
+- **Under the gate:** the repair and its two baselines, one
+  agent, 126 minutes.
 
 ### M3 slice M3d8b: Contacts made elsewhere arrive (2026-12-23)
 
