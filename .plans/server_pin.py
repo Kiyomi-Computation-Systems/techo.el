@@ -5,7 +5,7 @@
 # `openapi.yaml` and stays the contract, lists four error codes it had
 # left out, says a 503 has `Retry-After`, and says a write settled under
 # the old mark is not held back after a restore; then its guide PRs to
-# #57, no server code. Moved from d05caf1, 2026-12-22. Move it in one commit with the probe results and every
+# #58, no server code. Moved from 99b1b40, 2026-12-23. Move it in one commit with the probe results and every
 # record check-records.py reads; `make renumber-citations FROM=<old pin>`
 # renumbers the records' line citations.
-SERVER_PIN = '99b1b4093de3a1e9412784a4ae89d3d736ecac71'
+SERVER_PIN = '4891289fe330bafffed03bb22e7f84c78d0d24ec'

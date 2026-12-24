@@ -132,8 +132,8 @@ close-out under **Close-outs**, newest first.
   write halved. The canary ran on 2026-12-21. M3d is planned and
   decided (2026-12-22,
   [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
-  M3d0 (2026-12-22): the contract re-cut. The server pin is
-  `99b1b40` since 2026-12-22. M3d1 (2026-12-22): a body that is
+  M3d0 (2026-12-22): the contract re-cut. The server pin was
+  `99b1b40` from 2026-12-22. M3d1 (2026-12-22): a body that is
   not Org, pure. M3d2 (2026-12-22): the same in the shell.
   M3d3 (2026-12-23): edges, pure. M3d4 (2026-12-23): link steps
   in the shell. M3d5 (2026-12-23): edges from the feed and the
@@ -141,7 +141,8 @@ close-out under **Close-outs**, newest first.
   Contact, pure. M3d8 (2026-12-23): Contact files in the shell.
   M3d8b (2026-12-23): Contacts made elsewhere arrive. **M3d's
   exit passed on 2026-12-23** (M3d9); the canary ran with it.
-  **Next:** M3e's plan.
+  The server pin is `4891289` since 2026-12-23. **Next:** M3e's
+  plan.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -273,6 +274,35 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### The server pin moves to `4891289` (2026-12-23)
+
+- **One guide PR on the server's `main` (#58), no server code.**
+  The guide now says:
+  - a link's `PUT` answered `404` is final once both ends were
+    seen, and a `400` is final for every copy of a request;
+  - a `404` is Techo's only with the code `not_found` or
+    `unknown_request`; another's does not say a node is gone;
+  - a deleted node's ID stays in use, a `412` to a create;
+  - a read sent after a changes answer sees every change up to
+    its `latest.seq`, under the same mark;
+  - a `link` member is on every `link` and `unlink` item and no
+    other, and every `null` one comes before the first that names
+    its edge; following a links list's `next` always ends;
+  - a content type is stored character for character, and a body
+    sent back unedited keeps the type string that was read.
+- **The client is unchanged.** Nothing above is relied on yet;
+  where a rule lets the client do less (a link's `404` and a
+  `400` as final, a proxy's `404`), M3e's plan weighs it.
+- 16 citations renumbered; one read by hand (`api.md:171`, its
+  text extended, still what is cited).
+- **Checked at the pin:** both server probes; `make
+  check-slice`, 1,007 s; the round trip, 160 s (693 checks); the
+  two shorter kill trips, 1,018 s (118 and 56 points). Not run:
+  the merge kill trip and the breakages (no server code changed).
+- **Past the pin already:** the server's branch
+  `guide-props-forms` answers the Contact props gaps; not on its
+  `main` yet.
 
 ### M3 slice M3d9: M3d's exit (2026-12-23)
 
