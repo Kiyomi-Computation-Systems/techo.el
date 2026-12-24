@@ -18742,6 +18742,116 @@ M3b5)."
     ;; an empty page changes no folder (slice M3b5).
     (when (> (length items) 0) (techo-sync--say-trashed-above))))
 
+;;;; Re-key and keep-local, pure (slice M3e1)
+
+;; A node purged on another device while its text here holds what the
+;; server never took is asked about (H1, D4): `k' re-keys it, publishing
+;; its text as a new node N whose drawer keeps `ID' O and gains
+;; `TECHO_ID' N (D1, `techo-note-rekey-text'), and `l' keeps it here
+;; only.  These are the record's side, pure; no command, request or
+;; store row uses them yet (M3e2), and the shell still refuses every
+;; `TECHO_ID' (`techo-note--limits', no index passed).
+
+(defun techo-sync-rekey-offer (record)
+  "Return what RECORD's node is offered, deleted on the server for good.
+A list of `rekey', publishing its text as a new node, and `keep',
+keeping it here only; nil for none (D4, slice M3e1).
+
+Offered only where Techo said the node is gone for good: the feed
+showed it purged (`:purged', rule 4's null node), or a write of ours,
+its request ID echoed, was answered 404 `not_found' and left it Dead
+\(`:state' `dead' with `:write-not-found', which the shell sets from
+M3e2).  Never on a node gone only by a 404 that may not be final
+\(`:gone' alone: a read's, a tombstone the feed's purge confirms), nor
+Dead by a read's 404, nor once re-keyed (`:rekeyed', N).  And only
+while it holds something the server never took
+\(`techo-sync--unsent-p'): a clean node purged goes to its local trash
+as before (`techo-sync-move-owed').  Whatever its upload state
+otherwise: idle with a slot, held, refused, stopped or with a request
+out.
+
+`keep' is not offered once it is kept here (`techo-sync-kept-local-p'):
+a node kept here can still be re-keyed.  `rekey' is not offered for a
+node that is itself a re-key's new node
+\(`:rekey-of', O, which the shell sets on N's record from M3e2): its
+drawer holds `TECHO_ID' N already, and a re-key of a re-key, a chain,
+is not built (D1 does not cover it).  Nor for a node whose content
+type is not Org (`techo-sync--rekey-typed-p'): a node Emacs makes is
+`text/org' (`techo-note-save-refusal').  Pure."
+  (cond ((or (null record) (plist-get record :rekeyed)) nil)
+        ((not (or (plist-get record :purged)
+                  (and (eq (plist-get record :state) 'dead) (plist-get record :write-not-found))))
+         nil)
+        ((not (techo-sync--unsent-p record)) nil)
+        (t (append (and (not (plist-get record :rekey-of)) (not (techo-sync--rekey-typed-p record))
+                        '(rekey))
+                   (and (not (techo-sync-kept-local-p record)) '(keep))))))
+
+(defun techo-sync--unsent-p (record)
+  "Return non-nil when RECORD has something the server never took.
+As the shell's records keep it: a latest save not agreed
+\(`techo-sync-pending-p': with no agreement every save is one, so a
+create whose answer was lost is); a move or a Task command its latest
+save asks for or has out (`techo-sync--move-pending-p',
+`techo-sync--status-wanted'); a request out or given up, its landing
+unknown (`:in-flight', `:given-up'), or held after a restore
+\(`:held'); a create's record (`:machine' `create'), its node never
+answered as made here; or an upload not at rest (`:state' but `idle':
+out, read, refused, stalled, dead among them).  Not a tag
+acknowledgment alone (`:tag-ack'): the server took those tags.
+Pure; slice M3e1."
+  (or (techo-sync-pending-p record)
+      (not (eq (plist-get record :machine) 'upload))
+      (not (eq (plist-get record :state) 'idle))
+      (plist-get record :in-flight) (plist-get record :given-up) (plist-get record :held)
+      (techo-sync--move-pending-p record)
+      (and (techo-sync--status-wanted record) t)))
+
+(defun techo-sync--rekey-typed-p (record)
+  "Return non-nil when RECORD's node has a content type that is not Org.
+Its base's, as the server holds it, or its latest save's TECHO_CONTENT_TYPE
+\(`techo-note-org-type-p'): such a node cannot be re-keyed, for a create
+Emacs sends is `text/org' (`techo-note-save-refusal').  Pure; slice M3e1."
+  (seq-some (lambda (type) (and (stringp type) (not (techo-note-org-type-p type))))
+            (list (plist-get (plist-get record :base) :content-type)
+                  (plist-get (plist-get record :save) :content-type))))
+
+(defun techo-sync-kept-local-p (record)
+  "Return non-nil when RECORD's node is marked kept here only (`:kept-local').
+The person chose to keep its text here, out of sync, and it can be
+re-keyed later (D4, slice M3e1).  The mark alone sends nothing and
+stops nothing: it does not retire a slot or a request out, nor hold a
+save back; the shell does that at the choice from M3e2.  Pure."
+  (and (plist-get record :kept-local) t))
+
+(defun techo-sync-keep-local-mark (record)
+  "Return RECORD marked kept here only, or nil where that is not offered.
+The mark is `:kept-local' (`techo-sync-kept-local-p'); every other key
+stays.  Nil for a record not offered keep-local
+\(`techo-sync-rekey-offer'), one kept already among them.  RECORD is
+not changed.  Pure; slice M3e1."
+  (and (memq 'keep (techo-sync-rekey-offer record))
+       (plist-put (copy-sequence record) :kept-local t)))
+
+(defun techo-sync-rekey-value (record new)
+  "Return the value node NEW is made with, RECORD's node re-keyed to it.
+RECORD's latest save (`:save') with NEW for its ID, every other field
+as saved: its kind, title, body, content type, tags and props, its
+parent the one its file names (TECHO_PARENT), and a Task's status the
+one its keyword showed, with its `closed', as a Task made here takes
+them (slice M3c4): a Task finished here is made finished.  Never its
+base's, as the operations model's re-key takes the status and the
+parent (operations.md, \"Re-key and keep-local\").  Its link sets are
+no part of what a create sends: they are the record's `:links' and
+edges, which M3e2 makes for N as at enrolment.  M3e2 takes N's value
+from the written file, projected under the re-key index
+\(`techo-note-project''s `:index'); this is that value while the file
+holds the latest save.  A node whose content type is not Org cannot be
+re-keyed (`techo-sync--rekey-typed-p'), for a create is `text/org'.
+Nil when RECORD holds no save.  Pure; slice M3e1."
+  (let ((save (plist-get record :save)))
+    (and save (plist-put (copy-sequence save) :id new))))
+
 ;;;; The server's links from the feed (slice M3d5)
 
 ;; Every `link' and `unlink' item is applied, for every source, held

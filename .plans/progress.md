@@ -144,8 +144,9 @@ close-out under **Close-outs**, newest first.
   The server pin is `4891289` since 2026-12-23. M3e is planned
   and decided (the owner, 2026-12-23;
   [milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
-  M3e0 (2026-12-24): the model and the contract. **Next:** M3e1,
-  re-key and keep-local, pure.
+  M3e0 (2026-12-24): the model and the contract. M3e1
+  (2026-12-24): re-key and keep-local, pure. **Next:** M3e2, the
+  same in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -277,6 +278,40 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e1: re-key and keep-local, pure (2026-12-24)
+
+- **Pure code only; the shell still refuses every `TECHO_ID`.** No
+  production caller passes `:index` or calls the new functions.
+- **The projection** takes a `TECHO_ID` only for the pair a re-key
+  index names (`:index` config); with no index nothing changes
+  (the review compared 108 inputs before and after).
+- **The write** (`techo-note-rekey-text`) adds the one
+  `:TECHO_ID: N` line after `:ID: O`, every other byte kept, for a
+  file node or a heading, and reads its own result back.
+- **Recovery** (`techo-note-rekey-recover`) decides by the drawer:
+  N there, acknowledge; no line, write again; another ID, or O
+  twice, stop and name it. It honours the intent's shape.
+- **The offer** (`techo-sync-rekey-offer`): on `:purged`, or Dead
+  with `:write-not-found`; never on `:gone` alone or Dead by a
+  read; only while something is unsent; keep-local alone for a
+  re-key's own N (no chains) and for a node that is not Org.
+- **A finished Task stays done at a re-key:** N's status is the
+  file's keyword, not the last agreed version.
+- **The review found no way to lose, overwrite or send text
+  twice.** Fixed from it: a clean purged node was offered; a
+  re-key's N was offered a re-key the write refuses; recovery
+  guessed file or heading from the text; one check no test could
+  fail; three guards with no mutant.
+- 9 new ERT tests (1,766); 15 shell mutants, all killed.
+- **Left for M3e2:** set `:write-not-found`, `:rekey-of` and
+  `:kept-local`; thread `:index` through inject, new-id and the
+  read-only spans; retire O's slot and any request out at the
+  choice. **For M3e4:** our own purge is never offered a re-key.
+- **Checked:** `make check-slice`, 996 s; the round trip, 159 s
+  (693 checks); the two shorter kill trips, 1,008 s (118 and 56
+  points). Not run: the merge kill trip (no shell code changed).
+  One review, one fix round; the fix round was not reviewed again.
 
 ### M3 slice M3e0: the model and the contract (2026-12-24)
 
