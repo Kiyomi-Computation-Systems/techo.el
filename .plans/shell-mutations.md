@@ -19,9 +19,9 @@ No Techo server: the end-to-end run and its deliberate breakages are
 1575 mutants: 1571 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1565 met only the tests the previous record names for them, and one of
+1567 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 10 met the whole suite and stopped
+only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
@@ -1610,6 +1610,6 @@ Baseline: `shell-ert` 1494 tests.
 | `contact-arrival-into-a-task-file` | `techo-sync.el` | killed | shell-ert: `sync-test-contacts-made-elsewhere-wait-for-a-contacts-file`, `sync-test-tasks-and-contacts-made-elsewhere-keep-to-their-files` (its recorded tests, run alone) |
 | `contact-arrival-into-the-capture-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-made-elsewhere-is-appended-to-the-contacts-file`, `sync-test-a-contact-made-elsewhere-names-its-parent`, `sync-test-a-contact-made-elsewhere-s-words-say-each-cause-and-the-way-on` (its recorded tests, run alone) |
 | `contact-arrival-writes-props-it-cannot-hold` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-made-elsewhere-whose-props-emacs-cannot-hold-waits` (its recorded tests, run alone) |
-| `arrivals-bound-counted-over-both-kinds` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-made-elsewhere-waits-beside-100-of-the-other-kind`, `sync-test-each-kind-made-elsewhere-waits-100-at-most` |
-| `arrival-read-of-another-node-appended` | `techo-sync.el` | killed | shell-ert: `sync-test-a-read-of-another-node-made-elsewhere-appends-nothing` |
+| `arrivals-bound-counted-over-both-kinds` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-made-elsewhere-waits-beside-100-of-the-other-kind`, `sync-test-each-kind-made-elsewhere-waits-100-at-most` (its recorded tests, run alone) |
+| `arrival-read-of-another-node-appended` | `techo-sync.el` | killed | shell-ert: `sync-test-a-read-of-another-node-made-elsewhere-appends-nothing` (its recorded tests, run alone) |
 | `arrival-record-without-props` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-made-elsewhere-is-appended-to-the-contacts-file`, `sync-test-a-contact-made-elsewhere-names-its-parent`, `sync-test-a-contact-made-elsewhere-whose-props-emacs-cannot-hold-waits` (its recorded tests, run alone) |

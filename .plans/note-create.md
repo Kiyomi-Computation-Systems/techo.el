@@ -16,7 +16,7 @@ rescan after a crash between the file save and the SQLite transaction must
 recover the saved ID.
 
 Server facts are cited as in [the upload](note-upload.md): by file and line
-at the pin, Techo `main` `99b1b40` (first read at `eec26de`; slices 0g
+at the pin, Techo `main` `4891289` (first read at `eec26de`; slices 0g
 and M1r1, and the move of 2026-12-06, moved the pin and re-checked each
 line), and, for the request ID,
 the server's **slice 10**, which is at the pin, from its plan
@@ -245,10 +245,10 @@ shell sends none until M1r3. The 401, 503, 500 and 504 rows of [the upload's tab
 |---|---|---|---|---|
 | 201 | | Applied at revision 1 | Trust | `node-routes.sls:784-786`, `node-store.sls:1198-1206` |
 | 200, replayed | | Our create made the node (slice 10) | Adopt, or read revision 1 and the head | the plan, "A replay's answer" |
-| 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:106-128`, `api.md:1519-1535` |
-| 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:106-128`, `api.md:1514-1515` |
+| 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:106-128`, `api.md:1527-1543` |
+| 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:106-128`, `api.md:1522-1523` |
 | 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:807-814`, `api.md:395-399`; the plan, rule 2 |
-| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:225-228`, `api.md:1560-1561`; the plan, rule 4 |
+| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:225-228`, `api.md:1568-1569`; the plan, rule 4 |
 | 412 | `restored` | The mark sent is not the database's: nothing written, no ID kept; not final (slice 11) | Hold the create: read the node, then the lookup ([restore-mark.md](restore-mark.md)) | the guide, "The restore mark" |
 | Any but a 401, without the echo | | Nothing: not Techo's word | A fault: send it again ([below](#an-answer-that-is-not-techos)) | the guide, "The echo" |
 
@@ -277,7 +277,7 @@ no header: its own code is its proof, and a 404 whose code is not
 ## Agreement
 
 - **A 201 and a replay are trusted.** The server fills defaults and rewrites
-  props (`node-routes.sls:71-72`, `props.sls:14`, `api.md:607-609`);
+  props (`node-routes.sls:71-72`, `props.sls:14`, `api.md:609-611`);
   comparing the answer would review a Task created as `TODO` (O4).
 - **Revision 1 always has a copy** (`node-store.sls:1202`). A copy has no
   state or parent (`node-routes.sls:67-68`): ours was active, under the
@@ -465,7 +465,7 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
 
 ## Open
 
-- **The request ID is at our pin,** `99b1b40` (since slice 0g's `453cf48`;
+- **The request ID is at our pin,** `4891289` (since slice 0g's `453cf48`;
   moved again in M1r1 and on 2026-12-06). The guide describes no Techo
   older than its first release, and this client runs against none: an
   answer without the echo is a fault ([above](#an-answer-that-is-not-techos)).
