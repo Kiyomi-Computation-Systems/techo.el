@@ -2742,16 +2742,24 @@ def against(cfg, *quirks):
     return cfg._replace(name=f"{cfg.name.split(':')[0]}, against a server with {', '.join(quirks)}", seeds=seeds)
 
 
+# M3e3: the production steps that can meet a node purged under them are a move and a Task command, which run on
+# the queue table (operations.md, "Re-key and keep-local"). T's done races a peer's edit (a 412, or a replay past
+# its revision: the copy read), trash (held, or refused wrong_state) and purge (a 404, or a replay of a purged
+# node: Dead), under a loss, a crash and slow links.
+TASK_RACE = Config(
+    "a Task command racing a peer's edit, trash and purge, one loss, one crash, resends",
+    seeds=(seed({"T": TASK_NODE}),),
+    script=(("done", "T"),),
+    peer=(("edit", "T"), ("trash", "T"), ("purge", "T")), peers=3, losses=1, crashes=1, resends=True)
+
+# Every exploration is walked by the trace export: the tables' evidence (machines.md). Re-key's two events are
+# not tabled (D3: the trace export passes over them, its QUEUE_UNTABLED); its steps before and after
+# them are, and since M3e3 its run is walked with the others, so the keys its save racing a peer's purge meets
+# have rows (M3e0 found nine no other run met).
 EXPLORATIONS = (TREE, LATE_MOVE, WAITS, DEPENDED, ORPHANS, LOOP, TASKS, FOLDER, LINKS, BULK, CANCEL, REVIEWS,
                 against(LOOP, "loop-first"), against(WAITS, "no-trashed-children"),
                 against(LINKS, "link-state-first"), RESTORED, RESTORED_LOOK, STRIPPED, RESTORED_CREATE) + RESTORED_KINDS \
-    + (EVERYWHERE, ORPHAN_SENT)
-# Run here, and not walked by the trace export, whose explorations are the tables' evidence (machines.md):
-# re-key is not tabled (D3). Its save racing a peer's purge, under the faults, also meets eight keys of the queue
-# machine that no exploration above meets and the table has no row for, and a ninth, a save on a Dead record that
-# had taken a landing (M3e0; operations.md). The export's check holds them to exactly those nine; M3e3 walks this
-# run in the export and deletes this tuple.
-UNTABLED = (REKEY,)
+    + (EVERYWHERE, ORPHAN_SENT, REKEY, TASK_RACE)
 
 
 def counts(counter):
@@ -2763,7 +2771,7 @@ def main():
           f"frozen request between resumes; move-children moves {CHILD_CAP} child a call, a tag command changes "
           f"{TAG_CAP} node a call; every state drained to a named end within {DRAIN_BOUND} steps, each step checked.")
     covered = Counter()
-    for cfg in EXPLORATIONS + UNTABLED:
+    for cfg in EXPLORATIONS:
         states, transitions = explore(cfg)
         covered += COVER
         print(f"{cfg.name[0].upper() + cfg.name[1:]}: {states:,} distinct states, {transitions:,} transitions; "

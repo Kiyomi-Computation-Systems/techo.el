@@ -1300,6 +1300,22 @@ sent, whatever a server would answer."
                                 :stop)))
     (should (stringp (plist-get (techo-queue-test-take cancelled 'cancel) :stop)))))
 
+(ert-deftest techo-queue-test-a-dead-node-takes-a-save-and-queues-nothing ()
+  "A save on a Dead node is its latest save, and queues nothing (M3e0, D4).
+Nothing is sent for a Dead node; a re-key carries the latest save, so
+the save is taken whole, a landing it took before or not, and the
+queue table has the row (slice M3e3)."
+  (dolist (took (list nil (techo-queue-test-request 'replace)))
+    (let* ((dead (techo-queue-test-record :state 'dead :landing-taken took))
+           (taken (techo-queue-test-take dead 'save
+                                         :command (list :op 'save
+                                                        :save (techo-queue-test-content "n2")))))
+      (should (equal (list (and took t) (plist-get taken :next)
+                           (plist-get (plist-get taken :record) :save)
+                           (plist-get (plist-get taken :record) :queue)
+                           (plist-get taken :sends))
+                     (list (and took t) 'dead (techo-queue-test-content "n2") nil nil))))))
+
 (ert-deftest techo-queue-test-a-create-cancelled-in-flight-runs-to-its-answer ()
   "A create cancelled with a copy out runs to its answer: cancelled, its content slot gone."
   (let* ((record (techo-queue-test-record
@@ -2075,6 +2091,330 @@ trash.  A create at the top level waits on nothing."
                                         (plist-get techo-machine-queue :states))
                                   t))
                        (list machine state t)))))))
+
+;;;; A Note's lifecycle step (slice M3e3): the twins of the model's lifecycle and purge specs
+
+;; Each twin is named for the model's spec in
+;; `.plans/check-operations-specs.py' it follows, `test_' left out, as
+;; the edges' are.  A Note's lifecycle step runs in its move's
+;; queue-table record, after its content, its move and its Task command
+;; (A1): the view (`techo-queue-note-view') says what may go, and the
+;; move's record (`techo-queue-note-move'), handed the Note's base and
+;; mark at each take, takes the person's command, the dispatch and the
+;; answer through the table, as the shell takes a move's.
+
+(defun techo-queue-test-upload (&rest fields)
+  "Return n.org's upload record at rest, with FIELDS: its base at revision 2."
+  (let ((record (list :id "N" :machine 'upload :state 'idle :base (techo-queue-test-note)
+                      :base-mark "m0")))
+    (while fields (setq record (plist-put record (pop fields) (pop fields))))
+    record))
+
+(defun techo-queue-test-life-sent (record op &rest context)
+  "Return RECORD, a Note's upload record, once its lifecycle step OP is sent.
+OP is the person's command on its move's record handed its base and
+mark (`techo-queue-note-move'), then the dispatch freezes it with the
+ID N9, through the table, as the shell takes a move; the move's record
+kept on RECORD as the shell keeps it (`techo-queue-note-move-kept').
+CONTEXT as `techo-queue-test-take' has it.  Fail on a stop."
+  (let* ((move (or (techo-queue-note-move record nil nil (list op))
+                   (techo-queue-note-move-new record)))
+         (queued (apply #'techo-queue-test-take move 'command :command (list :op op) context))
+         (frozen (apply #'techo-queue-test-take (plist-get queued :record) 'dispatch context)))
+    (should-not (plist-get queued :stop))
+    (should-not (plist-get frozen :stop))
+    (should (eql (length (plist-get frozen :sends)) 1))
+    (plist-put (copy-sequence record) :move
+               (techo-queue-note-move-kept (plist-get frozen :record)))))
+
+(defun techo-queue-test-life-answered (record answer &rest context)
+  "Return the take of ANSWER, decoded, on RECORD's move record, as the shell's.
+The record handed RECORD's base and mark (`techo-queue-note-move'),
+the event the answer's (`techo-queue-answer-event').  CONTEXT as
+`techo-queue-test-take' has it."
+  (apply #'techo-queue-test-take (techo-queue-note-move record)
+         (techo-queue-answer-event answer) :answer answer context))
+
+(defun techo-queue-test-bodiless (node)
+  "Return NODE with no `:text', as a lifecycle step's answer has no body."
+  (let ((out (copy-sequence node)))
+    (cl-remf out :text)
+    out))
+
+(defun techo-queue-test-life-view (record pending &optional life status)
+  "Return RECORD's view with PENDING content, the lifecycle step LIFE and STATUS.
+LIFE and STATUS, an op or nil, as the shell's judgements give them."
+  (techo-queue-note-view record pending nil (and status (list status)) (and life (list life))))
+
+(ert-deftest techo-queue-test-a-note-s-lifecycle-step-follows-its-content ()
+  "A Note's lifecycle step goes after its content (A1, operations.md C).
+Content, then a Task command, then the step: each waits for the one
+before it, and nothing passes a move waiting on its new parent."
+  (let* ((parent "019ae000-0000-7000-8000-0000000000f0")
+         (record (techo-queue-test-upload
+                  :base (techo-queue-test-note :kind "task" :props '((status . "TODO")))))
+         (waiting (list :records (list (techo-queue-note-view
+                                        (list :id parent :machine 'create :state 'queued
+                                              :save (list :id parent :kind "project"))
+                                        nil)))))
+    (should (equal (plist-get (techo-queue-test-life-view record t 'trash 'done) :queue)
+                   (list (techo-queue-note-step 'replace) (techo-queue-note-step 'done)
+                         (techo-queue-note-step 'trash))))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view record t 'trash) nil)
+                   (list (techo-queue-note-step 'replace))))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view record nil 'trash 'done) nil)
+                   (list (techo-queue-note-step 'done))))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view record nil 'archive) nil)
+                   (list (techo-queue-note-step 'archive))))
+    (should (equal (techo-queue-eligible (techo-queue-note-view record nil (list parent) nil
+                                                                '(trash))
+                                         waiting)
+                   (cons nil parent)))))
+
+(ert-deftest techo-queue-test-twin-archived-base-still-takes-writes ()
+  "The twin of AnswerRows.test_archived_base_still_takes_writes.
+Archived on the server, a Note's edit goes: an archived base holds no
+step (the guide, \"Putting a node away\"), and its archive's 200 gives
+the base its revision and state."
+  (let* ((record (techo-queue-test-life-sent (techo-queue-test-upload) 'archive))
+         (taken (techo-queue-test-life-answered
+                 record (techo-queue-test-answer
+                         :rid "N9" :revision 3
+                         :node (techo-queue-test-bodiless
+                               (techo-queue-test-node :revision 3 :state "archived"))))))
+    (should (eq (plist-get taken :next) 'idle))
+    (let ((base (plist-get (plist-get taken :record) :base)))
+      (should (equal (list (plist-get base :revision) (plist-get base :state)) '(3 "archived")))
+      (should (equal (techo-queue-eligible
+                      (techo-queue-test-life-view (techo-queue-test-upload
+                                                   :base (techo-queue-test-note :revision 3
+                                                                                :state "archived"))
+                                                  t)
+                      nil)
+                     (list (techo-queue-note-step 'replace)))))))
+
+(ert-deftest techo-queue-test-twin-each-if-match-is-the-previous-answer-revision ()
+  "The twin of Queue.test_each_if_match_is_the_previous_answer_revision.
+A lifecycle step goes on the revision the step before it made: its
+`If-Match' the base's revision when it is frozen."
+  (let ((record (techo-queue-test-life-sent
+                 (techo-queue-test-upload :base (techo-queue-test-note :revision 5)) 'trash)))
+    (should (equal (list (plist-get (plist-get (plist-get record :move) :attempt) :if-match)
+                         (plist-get (plist-get (plist-get record :move) :attempt) :rid)
+                         (plist-get (plist-get (plist-get (plist-get record :move) :attempt) :step)
+                                    :op))
+                   '(5 "N9" trash)))))
+
+(ert-deftest techo-queue-test-twin-purge-204-ends-purged ()
+  "The twin of AnswerRows.test_purge_204_ends_purged.
+Our DELETE's 204 ends the record Purged: nothing more is queued or sent."
+  (let* ((record (techo-queue-test-life-sent
+                  (techo-queue-test-upload :base (techo-queue-test-note :state "trashed")) 'purge))
+         (taken (techo-queue-test-life-answered
+                 record (techo-queue-test-answer :rid "N9" :status 204 :revision nil))))
+    (should (eq (plist-get taken :next) 'purged))
+    (should-not (plist-get (plist-get taken :record) :queue))
+    (should-not (plist-get taken :sends))))
+
+(ert-deftest techo-queue-test-twin-purge-replay-of-a-purged-node-ends-purged ()
+  "The twin of AnswerRows.test_purge_replay_of_a_purged_node_ends_purged.
+The DELETE's replay names no node, for it is gone: Purged."
+  (let ((record (techo-queue-test-life-sent
+                 (techo-queue-test-upload :base (techo-queue-test-note :state "trashed")) 'purge)))
+    (should (eq (plist-get (techo-queue-test-life-answered
+                            record (techo-queue-test-answer :rid "N9" :replayed t :revision 3
+                                                            :node nil))
+                           :next)
+                'purged))))
+
+(ert-deftest techo-queue-test-twin-purge-404-when-a-peer-purged-first-ends-purged-not-dead ()
+  "The twin of the model's spec of this name, in its class AnswerRows.
+A peer purged first: our DELETE's echoed 404 is our purge's effect
+reached, Purged, never Dead.  A trash's 404 is Dead: the node was
+purged elsewhere, and not by a request of ours."
+  (let ((answer (techo-queue-test-answer :rid "N9" :status 404 :code "not_found" :revision nil)))
+    (should (eq (plist-get (techo-queue-test-life-answered
+                            (techo-queue-test-life-sent
+                             (techo-queue-test-upload :base (techo-queue-test-note :state "trashed"))
+                             'purge)
+                            answer)
+                           :next)
+                'purged))
+    (should (eq (plist-get (techo-queue-test-life-answered
+                            (techo-queue-test-life-sent (techo-queue-test-upload) 'trash)
+                            answer)
+                           :next)
+                'dead))))
+
+(ert-deftest techo-queue-test-twin-an-echoed-404-to-a-delete-ends-purged-final-or-not ()
+  "The twin of Silent.test_an_echoed_404_to_a_delete_ends_purged_final_or_not.
+Whether the guide makes a DELETE's 404 final or not, and whatever its
+code, the purge's effect is reached: Purged, as after its 204.  Purged,
+the record takes no later answer."
+  (let ((record (techo-queue-test-life-sent
+                 (techo-queue-test-upload :base (techo-queue-test-note :state "trashed")) 'purge)))
+    (dolist (code '("not_found" nil))
+      (let ((taken (techo-queue-test-life-answered
+                    record (techo-queue-test-answer :rid "N9" :status 404 :code code
+                                                    :revision nil))))
+        (should (equal (list code (plist-get taken :next)) (list code 'purged)))
+        (let ((after (plist-get taken :record)))
+          (should (equal (car (techo-queue-test-own-step
+                               after 'applied
+                               :answer (techo-queue-test-answer :rid "N9" :status 204
+                                                                :revision nil)))
+                         after)))))))
+
+(ert-deftest techo-queue-test-twin-lifecycle-replay-past-its-revision-computes-its-effect ()
+  "The twin of the model's spec of this name, in its class AnswerRows.
+An archive's replay past the revision it made keeps no copy (the
+guide, \"The numbers can skip\"): its true base is the base's state
+archived, at the revision the archive made (e+1, operations.md B), to
+be read: no copy is asked for.  The shell's upload reads the head
+from it (`techo-sync--move-rereadable-p')."
+  (let* ((record (techo-queue-test-life-sent (techo-queue-test-upload) 'archive))
+         (taken (techo-queue-test-life-answered
+                 record (techo-queue-test-answer
+                         :rid "N9" :replayed t :revision 3
+                         :node (techo-queue-test-bodiless
+                                (techo-queue-test-node :revision 4 :state "archived")))))
+         (read (plist-get taken :record))
+         (true-base (plist-get read :true-base)))
+    (should (eq (plist-get taken :next) 'read))
+    (should (equal (list (plist-get true-base :revision) (plist-get true-base :state)
+                         (plist-get true-base :text) (plist-get read :copy))
+                   (list 3 "archived" (plist-get (techo-queue-note-node (techo-queue-test-note)) :text)
+                         nil)))))
+
+(ert-deftest techo-queue-test-twin-precheck-refuses-a-move-after-a-queued-trash ()
+  "The twin of Queue.test_precheck_refuses_a_move_after_a_queued_trash.
+While a Note's trash is out, its node is trashed as the queue projects
+it: a move is refused at the command, nothing queued."
+  (let* ((record (techo-queue-test-life-sent (techo-queue-test-upload) 'trash))
+         (taken (techo-queue-test-take (techo-queue-note-move record) 'command
+                                       :command (list :op 'move :arg nil))))
+    (should (eq (techo-queue-precheck (techo-queue-note-move record) 'move nil nil) 'trashed))
+    (should (equal (list (plist-get taken :next) (plist-get (plist-get taken :record) :queue))
+                   '(out nil)))))
+
+(ert-deftest techo-queue-test-twin-nothing-is-queued-after-a-purge ()
+  "The twin of Queue.test_nothing_is_queued_after_a_purge.
+While a Note's purge is out, every command is refused, an untrash among them."
+  (let ((move (techo-queue-note-move
+               (techo-queue-test-life-sent
+                (techo-queue-test-upload :base (techo-queue-test-note :state "trashed")) 'purge))))
+    (should (equal (mapcar (lambda (op) (techo-queue-precheck move op nil nil))
+                           '(move untrash trash archive purge))
+                   (make-list 5 'purge-queued)))))
+
+(ert-deftest techo-queue-test-twin-a-step-on-a-trashed-base-is-held-and-untrash-releases-it ()
+  "The twin of Queue.test_a_step_on_a_trashed_base_is_held_and_untrash_releases_it.
+On a base in the server's trash a Note's edit is held, and its Task
+command; an untrash behind them passes them and goes, and so does a
+purge, for a Note holds no move-children of its own (operations.md C).
+Nothing else passes them.  Once the untrash is answered the edit goes."
+  (let ((trashed (techo-queue-test-upload
+                  :base (techo-queue-test-note :kind "task" :state "trashed"
+                                               :props '((status . "TODO"))))))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view trashed t) nil) '(nil . held)))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view trashed t nil 'done) nil)
+                   '(nil . held)))
+    (dolist (op '(archive unarchive trash))
+      (should (equal (list op (techo-queue-eligible (techo-queue-test-life-view trashed t op 'done)
+                                                    nil))
+                     (list op '(nil . held)))))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view trashed t 'untrash 'done) nil)
+                   (list (techo-queue-note-step 'untrash))))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view trashed t 'purge 'done) nil)
+                   (list (techo-queue-note-step 'purge))))
+    (let* ((sent (techo-queue-test-life-sent trashed 'untrash))
+           (taken (techo-queue-test-life-answered
+                   sent (techo-queue-test-answer
+                         :rid "N9" :revision 3
+                         :node (techo-queue-test-bodiless
+                                 (techo-queue-test-node :kind "task" :revision 3
+                                                        :status "TODO"))))))
+      (should (eq (plist-get taken :next) 'idle))
+      (should (equal (plist-get (plist-get (plist-get taken :record) :base) :state) "active"))
+      (should (equal (techo-queue-eligible
+                      (techo-queue-test-life-view
+                       (techo-queue-test-upload :base (techo-queue-test-note :kind "task"
+                                                                             :revision 3
+                                                                             :props '((status . "TODO"))))
+                       t)
+                      nil)
+                     (list (techo-queue-note-step 'replace)))))))
+
+(ert-deftest techo-queue-test-twin-purged-elsewhere-with-our-purge-queued-is-purged ()
+  "The twin of Rebase.test_purged_elsewhere_with_our_purge_queued_is_purged.
+Our DELETE meets a 412, for a peer untrashed and trashed the node
+again; a peer then purges it.  The head read after the 412 is gone,
+and our purge's effect is reached: Purged, not Dead."
+  (let* ((record (techo-queue-test-life-sent
+                  (techo-queue-test-upload :base (techo-queue-test-note :state "trashed")) 'purge))
+         (refused (techo-queue-test-life-answered
+                   record (techo-queue-test-answer :rid "N9" :status 412
+                                                   :code "precondition_failed" :revision nil)))
+         (read (plist-get refused :record)))
+    (should (eq (plist-get refused :next) 'read))
+    (should (equal (mapcar (lambda (step) (plist-get step :op)) (plist-get read :queue)) '(purge)))
+    (should (eq (plist-get (techo-queue-test-take read 'read :head nil :copy nil :found nil) :next)
+                'purged))))
+
+(ert-deftest techo-queue-test-twin-a-child-waits-while-our-trash-of-its-parent-is-queued-or-out ()
+  "The twin of the model's spec of this name, in its class Dependencies.
+A Note's create into P waits while P's own trash is queued or out (E,
+finding 4): P's view holds its lifecycle step."
+  (let* ((parent "019ae000-0000-7000-8000-0000000000f0")
+         (folder (techo-queue-test-upload :id parent
+                                          :base (techo-queue-test-note :kind "project"
+                                                                       :revision 1)))
+         (child (techo-queue-note-view
+                 (list :id "C" :machine 'create :state 'queued
+                       :save (list :id "C" :kind "note" :title "" :body "" :parent parent))
+                 t)))
+    (should (equal (techo-queue-eligible child (list :records (list (techo-queue-note-view
+                                                                     folder nil))))
+                   (list (techo-queue-note-step 'create parent))))
+    (should (equal (techo-queue-eligible child (list :records (list (techo-queue-test-life-view
+                                                                     folder nil 'trash))))
+                   (cons nil parent)))
+    (should (equal (techo-queue-eligible
+                    child (list :records (list (techo-queue-note-view
+                                                (techo-queue-test-life-sent folder 'trash) nil))))
+                   (cons nil parent)))))
+
+(ert-deftest techo-queue-test-twin-a-folder-trash-waits-for-our-create-into-it ()
+  "The twin of Dependencies.test_a_folder_trash_waits_for_our_create_into_it.
+P's trash waits while a create of ours into P is out, and names it:
+sent before the answer, the server could trash P first and refuse the
+child (E, finding 4)."
+  (let* ((parent "019ae000-0000-7000-8000-0000000000f0")
+         (folder (techo-queue-test-upload :id parent
+                                          :base (techo-queue-test-note :kind "project"
+                                                                       :revision 1)))
+         (child (techo-queue-note-view
+                 (list :id "C" :machine 'create :state 'creating :rid "c1"
+                       :frozen (list :id "C" :kind "note" :title "" :body "" :parent parent)
+                       :save (list :id "C" :kind "note" :title "" :body "" :parent parent))
+                 nil)))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view folder nil 'trash)
+                                         (list :records (list child)))
+                   '(nil . "C")))
+    (should (equal (techo-queue-eligible (techo-queue-test-life-view folder nil 'trash) nil)
+                   (list (techo-queue-note-step 'trash))))))
+
+(ert-deftest techo-queue-test-a-refused-lifecycle-step-is-the-one-the-wish-asks-for ()
+  "A refused lifecycle step goes as the wish says now, when it says one.
+As a refused move goes where the latest save says, and a refused
+command as its keyword does (slice M3e3, A1)."
+  (let* ((record (techo-queue-test-upload
+                  :move (list :id "N" :state 'refused :reason 'wrong_state
+                              :queue (list (techo-queue-note-step 'trash)) :sends 0))))
+    (should (equal (plist-get (techo-queue-note-move record nil nil '(archive)) :queue)
+                   (list (techo-queue-note-step 'archive))))
+    (should (equal (plist-get (techo-queue-note-move record) :queue)
+                   (list (techo-queue-note-step 'trash))))))
 
 ;;;; Edges (slice M3d3): the twins of the model's named link specs
 

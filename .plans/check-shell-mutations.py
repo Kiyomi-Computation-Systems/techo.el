@@ -3544,9 +3544,12 @@ MUTANTS = (
      '      `(("If-Match" . ,(concat "\\"" (number-to-string (plist-get attempt :if-match)) "\\""))',
      '                                      (symbol-name (plist-get (plist-get attempt :step) :op))))\n'
      '      `(("If-Match" . ,(concat "\\"" (number-to-string (1- (plist-get attempt :if-match))) "\\""))'),
+    # M3e3: re-pointed; a lifecycle step's request ends the same way.
     (SYNC, 'command-sent-without-a-request-id',
-     "\\\"\"))\n        (\"Techo-Request-Id\" . ,(plist-get attempt :rid)))\n      nil)",
-     "\\\"\")))\n      nil)"),
+     "\\\"\"))\n        (\"Techo-Request-Id\" . ,(plist-get attempt :rid)))\n      nil)\n"
+     "     (plist-get attempt :mark))))\n\n(defun techo-sync--op-status",
+     "\\\"\")))\n      nil)\n"
+     "     (plist-get attempt :mark))))\n\n(defun techo-sync--op-status"),
     (SYNC, 'command-sent-again-under-a-given-up-id',
      "          (let ((frozen (techo-sync--move-take record (plist-get taken :record) 'dispatch\n"
      "                                               (list :rid-new (techo-sync-uuid)))))",
@@ -4457,7 +4460,65 @@ MUTANTS = (
      "    (and (eq (plist-get taken :next) 'dead)\n"
      "         (eql (plist-get answer :status) 404)\n"
      "         (equal (alist-get 'code (techo-sync--json answer)) \"not_found\")\n"),
-
+    # M3e3: a lifecycle step, pure.  Its request goes on the revision it was frozen on, with its own
+    # request ID; a purge only from the server's trash; a wish once made asks for nothing more, and
+    # goes at its landing; while its step is out, the state that step leaves counts; its landing gives
+    # the base its state.
+    (SYNC, 'life-request-without-if-match',
+     "      `((\"If-Match\" . ,(concat \"\\\"\" (number-to-string (plist-get attempt :if-match)) \"\\\"\"))\n"
+     "        (\"Techo-Request-Id\" . ,(plist-get attempt :rid)))\n"
+     "      nil)\n"
+     "     (plist-get attempt :mark))))\n\n"
+     "(defun techo-sync--life-step-words",
+     "      `((\"Techo-Request-Id\" . ,(plist-get attempt :rid)))\n"
+     "      nil)\n"
+     "     (plist-get attempt :mark))))\n\n"
+     "(defun techo-sync--life-step-words"),
+    (SYNC, 'life-request-without-its-id',
+     "        (\"Techo-Request-Id\" . ,(plist-get attempt :rid)))\n"
+     "      nil)\n"
+     "     (plist-get attempt :mark))))\n\n"
+     "(defun techo-sync--life-step-words",
+     "        )\n"
+     "      nil)\n"
+     "     (plist-get attempt :mark))))\n\n"
+     "(defun techo-sync--life-step-words"),
+    (SYNC, 'life-purge-wanted-off-the-trash',
+     '           (and (if (eq op \'purge)\n                    (equal state "trashed")\n',
+     "           (and (if (eq op 'purge)\n                    t\n"),
+    (SYNC, 'life-wish-asked-again-once-made',
+     '                  (member (cons state op) techo-queue-life-steps))\n                (list op))))))',
+     '                  t)\n                (list op))))))'),
+    (SYNC, 'life-step-out-not-counted',
+     "    (if (memq op techo-queue-life-ops)\n        (alist-get op techo-queue-targets)\n"
+     "      (plist-get (plist-get record :base) :state))))",
+     "    (if nil\n        (alist-get op techo-queue-targets)\n"
+     "      (plist-get (plist-get record :base) :state))))"),
+    (SYNC, 'life-wish-kept-once-made',
+     "          (setq record (plist-put record :life nil)))\n", "          (ignore record))\n"),
+    # M3e3's review: the shell's view holds the wish; a trash is a POST; the wish goes only at a
+    # landing of its own target; neither request is built for another step, so a lifecycle step
+    # never goes as a move to the top level.
+    (SYNC, 'life-wish-not-in-the-shell-s-view',
+     "(techo-sync--status-wanted record) (techo-sync--life-wanted record)))",
+     "(techo-sync--status-wanted record)))"),
+    (SYNC, 'life-trash-sent-as-a-delete',
+     "(if (eq op 'purge) \"DELETE\" \"POST\")", "(if (memq op '(purge trash)) \"DELETE\" \"POST\")"),
+    (SYNC, 'life-wish-cleared-at-any-landing',
+     "                   (equal (alist-get (plist-get record :life) techo-queue-targets)\n"
+     "                          (plist-get landed :state)))\n",
+     "                   t)\n"),
+    (SYNC, 'life-request-for-another-step',
+     "    (unless (memq op techo-queue-life-ops)\n      (error \"Techo: %s's step frozen, %S, is no lifecycle step\"",
+     "    (when nil\n      (error \"Techo: %s's step frozen, %S, is no lifecycle step\""),
+    (SYNC, 'move-request-for-another-step',
+     "    (unless (eq (plist-get (plist-get attempt :step) :op) 'move)\n      (error \"Techo: %s's step frozen, %S, is no move\"",
+     "    (when nil\n      (error \"Techo: %s's step frozen, %S, is no move\""),
+    (SYNC, 'life-landing-keeps-the-old-state',
+     "                                              (plist-put :state\n"
+     "                                                         (or (plist-get landed :state)\n",
+     "                                              (plist-put :state\n"
+     "                                                         (or nil\n"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

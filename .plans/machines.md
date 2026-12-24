@@ -154,11 +154,20 @@ facts summarise:
   model (`Edge.ph`, `Bulk`), not tabled here. Their effects on node records
   (`carrier-marked`) are.
 - **Re-key and keep-local** (M3e0, D3): two of the person's events on a
-  Dead node. The export passes over both, and does not walk the re-key
-  exploration; the steps around them in the named specs are exported
+  Dead node. The export passes over both; the steps around them, in the
+  named specs and, since M3e3, in the re-key exploration, which the
+  export walks as any other, are exported
   ([operations.md](operations.md#re-key-and-keep-local-m3e0)). A save on
-  a Dead node, taken and sending nothing, is the upload table's: the
-  export leaves its one key out of the queue's.
+  a Dead node, taken and sending nothing, has its queue row since M3e3,
+  as it has its upload row. That walk, and the run of a Task command
+  racing a peer's purge, took the queue table from 516 rows to 521, and
+  changed the guards of eight rows, their outcomes kept: five
+  `not-found` rows now refuse `took-landing` keys they took before,
+  three rows (two of those among them) now take `copy-step` keys they
+  refused, and two `dead` rows take `took-landing` keys. None is reachable by a Note today: its move
+  record holds no `:landing-taken` at rest, out or stalled, and the
+  answer to a stalled request, or to one not out, is never delivered
+  ([operations.md](operations.md#re-key-and-keep-local-m3e0)).
 
 ## Evidence: named traces and explored keys
 
@@ -278,7 +287,7 @@ both has its row. These are outside.
 - **What the explorations do not reach.** They are bounded. Create's runs
   go four to seven events deep (one Note, one or two peer actions, the
   seeds note-create.md lists); upload's three to seven (one Note, at most
-  three peer actions); the queue's twenty-four
+  three peer actions); the queue's twenty-eight
   scripted runs go to a fixpoint, so each script is whole, but nothing
   beyond its nodes, commands and peer actions is in. An event in a state
   with facts no key of either corpus has together signals
@@ -325,7 +334,7 @@ both has its row. These are outside.
     `If-None-Match` keeps from making a second node (for the owner).
   - **The queue** (M3a2, M3a3,
     [techo-queue-trace-test.el](../test/techo-queue-trace-test.el)):
-    all 866 named steps replay through `techo-queue-take`: the
+    all 894 named steps replay through `techo-queue-take`: the
     facts as a set, the state, the record after field by field,
     and the ported step whole. Every read, lookup, ask and
     resolution is taken again on only the data `techo-queue-reads`

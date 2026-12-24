@@ -1427,13 +1427,17 @@ unchecked (operations.md E).  The model's `user', for `make' and for
 The content slot is made whole at SEQ.  A watched create, cancelled by
 the person, keeps the save in its file and takes nothing: RECORD is as
 it was, so the watch keeps its one job, a trash if a copy of the create
-landed.  A node with no record, or dead, purged, stopped or cancelled,
-takes no save: signal `techo-queue-no-rule'.  The model's `user', for
-`save'."
+landed.  A Dead node takes the save as its latest and queues nothing,
+for nothing is sent for it; a re-key carries it (M3e0, D4; the queue
+table's row since M3e3).  A node with no record, or purged, stopped or
+cancelled, takes no save: signal `techo-queue-no-rule'.  The model's
+`user', for `save'."
   (let ((command (techo-queue--command context)))
     (cond
      ((and record (eq (plist-get record :state) 'watch)) (cons record seq))
-     ((or (null record) (memq (plist-get record :state) '(dead purged stopped))
+     ((and record (eq (plist-get record :state) 'dead))
+      (cons (techo-queue--put record :save (techo-queue--given command :save 'command)) seq))
+     ((or (null record) (memq (plist-get record :state) '(purged stopped))
           (plist-get record :cancelled))
       (signal 'techo-queue-no-rule (list 'save (plist-get record :state))))
      (t (techo-queue-with-slot (techo-queue--put record :save
@@ -2274,7 +2278,9 @@ a read and a lookup after a 412 or a restore are the queue's `read'
 and `look'; a merge waiting for its file, as a review, sends nothing.")
 
 (defun techo-queue-note-step (op &optional parent)
-  "Return a Note's step OP, `create', `replace' or `move', at no counter.
+  "Return a Note's step OP at no counter.
+OP is `create', `replace' or `move', a Task command (slice M3c6) or
+one of `techo-queue-life-ops' (slice M3e3).
 A create names its PARENT, nil at the top level (slice M3b3), and so
 does a move (slice M3b4a).  A Note keeps no queue of its own: its
 steps are worked out each time (`techo-queue-note-view'), so they hold
@@ -2302,7 +2308,12 @@ is returned as it is.  Pure."
             :content-type (plist-get node :content-type) :props (plist-get node :props))
     node))
 
-(defun techo-queue-note-view (record pending &optional moving status)
+(defconst techo-queue-life-ops '(archive unarchive trash untrash purge)
+  "A node's lifecycle steps: the four that change its state, and its purge.
+A Note's runs in its move's record, after its content, its move and its
+Task command (slice M3e3, A1): `techo-queue-note-view'.")
+
+(defun techo-queue-note-view (record pending &optional moving status life)
   "Return RECORD, a Note's record in the shell, as a queue record.
 RECORD runs on the create or the upload machine (`:machine'); the
 queue table steps no Note's content (the owner's decision 2,
@@ -2331,7 +2342,14 @@ refused step goes there too.  A Task's status step (slice M3c6, the
 owner's decision C6) runs in that same record, after the move: STATUS,
 \(OP) or nil, the Task command the latest save's keyword asks for
 \(`techo-sync--status-wanted'), so a move waiting on its new parent lets
-it pass, and a base in the server's trash holds it.  A Note a TODO was
+it pass, and a base in the server's trash holds it.  A lifecycle step
+\(slice M3e3, A1) runs there too, last: LIFE, (OP) or nil, OP one of
+`techo-queue-life-ops', the one the record's wish asks for
+\(`techo-sync--life-wanted'), so content, a move and a Task command go
+first; no step passes a move waiting for it, and on a base in the
+server's trash an untrash, or a purge, passes the steps held there
+\(operations.md C).  A refused lifecycle step is the one LIFE asks for
+now, when it asks for one.  A Note a TODO was
 promoted out of (slice M3c8b) names the Task its next content step
 waits for, the record's `:dependency', till that Task's create is
 applied (operations.md E, D9): its replace waits then, and its create,
@@ -2346,7 +2364,7 @@ Pure."
                       (plist-get (or (plist-get record :frozen) (plist-get record :save))
                                  :parent)))
          (attempt (plist-get record :attempt))
-         (move (and (not create) (techo-queue-note-move record moving status)))
+         (move (and (not create) (techo-queue-note-move record moving status life)))
          (busy (and move (not (eq (plist-get move :state) 'idle)))))
     (list :id (plist-get record :id)
           :kind (plist-get (or base (plist-get record :save)) :kind)
@@ -2357,7 +2375,8 @@ Pure."
                                (pending (list (techo-queue-note-step 'replace))))
                          (or (plist-get move :queue)
                              (append (and moving (list (techo-queue-note-step 'move (car moving))))
-                                     (and status (list (techo-queue-note-step (car status)))))))
+                                     (and status (list (techo-queue-note-step (car status))))
+                                     (and life (list (techo-queue-note-step (car life)))))))
           :state (if busy (plist-get move :state) state)
           :attempt (cond (busy (plist-get move :attempt))
                          ((eq state 'out)
@@ -2369,7 +2388,7 @@ Pure."
           :base-mark (plist-get record :base-mark) :held (plist-get record :held)
           :dependency (plist-get record :dependency))))
 
-(defun techo-queue-note-move (record &optional moving status)
+(defun techo-queue-note-move (record &optional moving status life)
   "Return the queue record of the move of RECORD, a Note's upload record; or nil.
 The owner's decision O5 (slice M3b4a): the queue table runs a Note's
 move, its content stays on the create and upload tables, and the two
@@ -2388,7 +2407,10 @@ A refused step goes to MOVING's parent when the save asks for one.
 The same record runs a Task's status step (slice M3c6, the owner's
 decision C6): STATUS, (OP) or nil, the Task command the latest save's
 keyword asks for (`techo-sync--status-wanted'), and a refused status
-step is that command when the save asks for one.
+step is that command when the save asks for one.  So does a
+lifecycle step (slice M3e3, A1): LIFE, (OP) or nil, the one the
+record's wish asks for (`techo-sync--life-wanted'), and a refused one
+is that step when the wish asks for one.
 With nothing frozen or given up at rest, nil: handed back.  Nil when
 RECORD has none.  Pure."
   (let ((move (plist-get record :move)))
@@ -2402,6 +2424,8 @@ RECORD has none.  Pure."
                                             (techo-queue--put step :arg (car moving)))
                                            ((and status (memq op '(done wontdo reopen)))
                                             (techo-queue--put step :op (car status)))
+                                           ((and life (memq op techo-queue-life-ops))
+                                            (techo-queue--put step :op (car life)))
                                            (t step))))
                                  (plist-get move :queue))))
                 (given (if (memq state '(idle refused))

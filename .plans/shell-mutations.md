@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1619 mutants: 1615 killed, 4 survived.
+1631 mutants: 1627 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1611 met only the tests the previous record names for them, and one of
+1623 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1531 tests.
+Baseline: `shell-ert` 1540 tests.
 
 ## Survivors
 
@@ -1657,3 +1657,15 @@ Baseline: `shell-ert` 1531 tests.
 | `rekey-first-write-unjudged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rekey-not-offered-says-why`, `sync-test-a-rekey-recovery-writes-only-where-the-first-write-would` (its recorded tests, run alone) |
 | `rekey-old-record-still-the-file-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rekey-sends-the-file-as-a-new-node` (its recorded tests, run alone) |
 | `rekey-write-not-found-on-a-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-read-back-404-reads-the-node-to-tell`, `sync-test-a-dead-note-resumed-stays-stopped-saying-why`, `sync-test-a-write-s-404-not-found-offers-the-choice` (its recorded tests, run alone) |
+| `life-request-without-if-match` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-request-carries-if-match-its-id-and-the-mark`, `sync-test-twin-purge-404-when-a-peer-purged-first-ends-purged-in-the-pure-parts` (its recorded tests, run alone) |
+| `life-request-without-its-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-request-carries-if-match-its-id-and-the-mark` (its recorded tests, run alone) |
+| `life-purge-wanted-off-the-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-wish-asks-for-its-step-from-a-state-that-takes-it`, `sync-test-a-purge-is-asked-for-only-from-the-server-s-trash` (its recorded tests, run alone) |
+| `life-wish-asked-again-once-made` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-wish-asks-for-its-step-from-a-state-that-takes-it` (its recorded tests, run alone) |
+| `life-step-out-not-counted` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-wish-asks-for-its-step-from-a-state-that-takes-it`, `sync-test-a-purge-is-asked-for-only-from-the-server-s-trash` (its recorded tests, run alone) |
+| `life-wish-kept-once-made` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-landing-gives-the-base-its-state-and-makes-the-wish` (its recorded tests, run alone) |
+| `life-wish-not-in-the-shell-s-view` | `techo-sync.el` | killed | shell-ert: `sync-test-the-shell-s-view-holds-the-lifecycle-wish` (its recorded tests, run alone) |
+| `life-trash-sent-as-a-delete` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-request-carries-if-match-its-id-and-the-mark` (its recorded tests, run alone) |
+| `life-wish-cleared-at-any-landing` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-landing-gives-the-base-its-state-and-makes-the-wish` (its recorded tests, run alone) |
+| `life-request-for-another-step` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-request-carries-if-match-its-id-and-the-mark` (its recorded tests, run alone) |
+| `move-request-for-another-step` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-request-is-built-for-a-move-alone` (its recorded tests, run alone) |
+| `life-landing-keeps-the-old-state` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-landing-gives-the-base-its-state-and-makes-the-wish` (its recorded tests, run alone) |

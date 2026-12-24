@@ -146,8 +146,8 @@ close-out under **Close-outs**, newest first.
   [milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
   M3e0 (2026-12-24): the model and the contract. M3e1
   (2026-12-24): re-key and keep-local, pure. M3e2 (2026-12-24):
-  the same in the shell. **Next:** M3e3, the lifecycle steps,
-  pure.
+  the same in the shell. M3e3 (2026-12-24): the lifecycle steps,
+  pure. **Next:** M3e4, trash, untrash and purge in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -279,6 +279,44 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e3: the lifecycle steps, pure (2026-12-24)
+
+- **Pure code only: no command sets a wish yet.** Trash, untrash,
+  archive, unarchive and purge are queue steps: the wish
+  (`:life`) rides the Note's view after the content slot, the
+  move and the Task command; `techo-sync-life-request` builds
+  the `POST` or the `DELETE` with `If-Match`, the request ID and
+  the mark. A `DELETE`'s `204`, its replay and an echoed `404`
+  all end Purged.
+- **The queue table is regenerated, 516 to 521 rows:** five
+  added, eight changed in guard only, none removed, no next
+  state or effect changed (the review checked it row by row).
+  Five `not-found` rows now refuse keys they took and three take
+  keys they refused; none is reachable, and
+  [operations.md](operations.md) says why.
+- **One new tabled exploration** (a Task command racing a peer's
+  edit, trash and purge: 2,603 states), and the re-key
+  exploration is now walked. The nine keys M3e0 found have rows;
+  the gaps list and its check are gone, since no run is untabled.
+- **A save on a Dead node has its queue row**; the export's
+  excuse is deleted. Production gives the queue no save.
+- **A move request refuses a step that is not a move**, so a
+  lifecycle step cannot go out as a move to the top level.
+- **The review found nothing reachable today.** What M3e4 must
+  do when it connects the commands is listed on its line in
+  [milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key).
+- **For the owner, asked 2026-12-24:** after a `412`, a purge
+  goes again whenever the head is still trashed, whatever its
+  content, so it can delete a peer's edit made in between.
+  Recommended: ask again when the content changed.
+- 26 new ERT tests (1,820); 16 mutants, all killed.
+- **Checked:** `make check-models`, 1,306 s, and the whole
+  operations suite, 149 of 149 (the builder's runs). `make
+  check-slice`, 1,075 s; the round trip, 162 s (716 checks); the
+  two shorter kill trips, 1,273 s (118 and 84 points). Not run:
+  the merge kill trip, the breakages. One review, one fix round;
+  the fix round was not reviewed again.
 
 ### M3 slice M3e2: re-key and keep-local in the shell (2026-12-24)
 

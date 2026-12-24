@@ -421,12 +421,13 @@ holds the local side). Two of the person's events take a Dead node O:
   re-key stays possible.
 - **A save on a Dead node** is taken as the latest save and queues
   nothing, before the choice or after keep-local, as the shell's upload
-  table takes it; a re-key carries it. Once O is re-keyed, saves are N's. The queue table has no row for
-  that step and gets none: the export leaves its one key,
-  `(dead, save, (), dead, (set-save))`, to the upload table
-  (`QUEUE_UPLOAD_SAVE` in [machine_traces.py](machine_traces.py), the
-  owner's choice in M3e0's fix round). Any other key of a save on Dead is
-  projected as any step.
+  table takes it; a re-key carries it. Once O is re-keyed, saves are N's.
+  Since M3e3 the queue table has the row too, one row, `(dead save
+  ((not base-mark-stale)) dead (set-save))`, which takes both keys, with
+  and without `took-landing`, and the core takes it as the model does:
+  M3e0 left the first key to the upload table whole
+  (`QUEUE_UPLOAD_SAVE`, gone). No shell step gives the queue a save, so
+  the row costs production nothing.
 - **Offered, in the model, on Dead alone**, on a node the client knew
   (it has a base), not re-keyed already. Never on a node gone only by a
   `404` it did not take as its end (a late copy's, or a link's, whose
@@ -477,24 +478,38 @@ script gave it, not the record's field the code reads; it kills
 **Not tabled (D3).** The trace export passes over both events
 (`QUEUE_UNTABLED` in [machine_traces.py](machine_traces.py)); the steps
 before and after them are exported as any, and replay through the core.
-The re-key exploration is not walked by the export (`UNTABLED` in the
-model): its save racing a peer's purge, under a loss, a crash and slow
-links, meets eight keys of the queue machine that no tabled exploration
-meets, and the table has no row for them. Four are a late answer to a
-Dead record that had taken a landing; two a `404` or a purged replay to a
-record in `read`; two a stalled replace's `404` or purged replay. They
-are the queue's, not the re-key's: in the model the save alone meets all
-eight. A ninth is a save on a Dead record that had taken a landing,
-`(dead, save, (took-landing), dead, (set-save))`, which the export's
-excuse, a key with no fact, does not take. Production cannot reach them today: one request is on the wire at
-a time, each answered once and closed at its timeout, and a move's or a
-Task command's `read` is handed to the upload in the same event. A
-Note's content save runs through the upload table, not the queue's, so
-the production steps that could meet them are moves and Task commands.
-If one is met, the core returns `:stop`: nothing is written, and a resume
-carries on. The export holds the nine exactly (`QUEUE_UNTABLED_GAPS`,
-checked by `machine_traces.py --check`, which `make test` runs): a tenth
-fails it. M3e3 decides them (milestones.md).
+Since M3e3 the export walks the re-key exploration too, and the model
+has no untabled run (its `UNTABLED`, and the export's
+`QUEUE_UNTABLED_GAPS` with its check, are gone: with no run left to
+walk, the check could fail on nothing). M3e0 found that its save racing
+a peer's purge, under a loss, a crash and slow links, met nine keys of
+the queue machine no tabled run met: four a late answer to a Dead record
+that had taken a landing; two a `404` or a purged replay to a record in
+`read`; two a stalled replace's `404` or purged replay; and a save on a
+Dead record that had taken a landing. They are the queue's, not the
+re-key's, and each is taken now: the queue table went from 516 rows to
+521. Five are new: two in `read` (a `404` and a purged replay that
+change nothing) and three in `dead` (the save, and two replays split by
+the closure). Eight rows already there changed guard: five `not-found` rows (in
+`idle`, three in `out`, in `stalled`) now refuse keys with
+`took-landing` they took before, for `not-found` now has keys that hold
+it; three rows (`stalled not-found`, `stalled replayed`, and `out
+not-found` not live; two of them among the five) now take `copy-step`
+keys they refused, and `dead
+applied` and `dead precondition-failed` take `took-landing` keys: their
+next states and effects are the same. None of the changed guards is
+reachable by a Note today: its move record holds no `:landing-taken` at
+rest, out or stalled (a read is handed to the upload and the record put
+back at rest), and the answer to a stalled request, or to one not out,
+is never delivered: one request is on the wire at a time, closed at its
+timeout. A new run meets the same keys from
+the production side, a Task command racing a peer's edit, trash and
+purge (below): eight of the nine, all but the save, for a `done`, which
+keeps a copy as a replace does. Production cannot reach them
+today: one request is on the wire at a time, each answered once and
+closed at its timeout, and a move's or a Task command's `read` is
+handed to the upload in the same event. If one were met, the core takes
+it as the model does.
 
 ## This build, where the guide is silent
 
@@ -693,6 +708,16 @@ A head the shell cannot rule out as purged must be given as
 review. **For a later exploration:** a late landing while refused,
 past the base, has no row and stops.
 
+**A Note's lifecycle step** (M3e3, A1): a wish on the record
+(`:life`), the step last in the Note's view, after its content slot,
+its move and its Task command, run on the move's queue-table record;
+on a trashed base an untrash, or a purge, passes the steps held there,
+and nothing passes a move waiting on its parent. A purge is asked for
+only from the server's trash. Its request, its answers and its words
+are the shell's pure parts
+([one-note.md](one-note.md#a-nodes-lifecycle-step-pure-m3e3)); no
+command makes a wish yet (M3e4).
+
 Run `python3 -B .plans/check-operations.py` (in `make check-models`), its
 named specs `python3 -B .plans/check-operations-specs.py` (in `make test`),
 and its mutants `python3 -B .plans/check-operations-mutations.py` (in `make
@@ -743,6 +768,7 @@ loss) reaches a named end, every step checked. It prints:
 | Everywhere: a save and a cancel in every state a moved node meets | 74,547 states, 222,514 transitions | 3,695 done, 248 refused, 302 review |
 | Orphan that sent: a create refused, retried, orphaned by a peer's purge, cancelled, then commanded and saved | 13,093 states, 37,200 transitions | 286 dead, 655 done, 210 held, 777 refused, 272 review, 853 waiting, 35 watch |
 | Re-key: a Note purged elsewhere with its save unsent, kept here only, saved, then re-keyed; alone or in a Project | 3,626 states, 8,302 transitions | 54 dead, 251 done, 16 held, 108 kept, 62 re-keyed |
+| A Task command racing a peer's edit, trash and purge, one loss, one crash, resends | 2,603 states, 6,643 transitions | 85 dead, 78 done, 24 held |
 
 What each run reached, as printed (a count per transition):
 
@@ -775,6 +801,7 @@ What each run reached, as printed (a count per transition):
 | Everywhere | 968 a given-up ID marked landed while a request is out, 256 a late applied answer for a given-up ID taken at rest, 1,759 a replay past its revision: the copy read, 805 a replay past its revision: the effect computed, 850 rebase: parent steps kept, 2,414 refused invalid_parent, 1,889 review prose, 802 stalled, 1,924 the give-up rule: a lookup settled a given-up ID |
 | Orphan that sent | 229 a replay past its revision: the copy read, 1,425 dead, 835 rebase: state adopted from the head, 6,352 refused invalid_parent, 1,125 review orphaned, 7 watch orphaned |
 | Re-key | 98 a replay past its revision: the copy read, 174 dead, 186 kept here only, 186 re-keyed: the new node's create queued, 54 rebase: state adopted from the head, 48 stalled |
+| A Task command racing a peer's edit, trash and purge | 275 a replay past its revision: the copy read, 353 dead, 100 rebase: state adopted from the head, 56 rebase: status steps kept, 47 stalled |
 
 What a restore's sync met, over every restore run (`COVER`, printed by the model; every required cell
 reached):
@@ -808,11 +835,13 @@ reached):
 | stalled | move | 66 |
 | stalled | replace | 48 |
 
-All checks passed in every run. The twenty-seven run to a fixpoint, with no
-depth cut, in about nine minutes in the container; the last, re-key's, is not
-tabled ([above](#re-key-and-keep-local-m3e0)) and takes under a second. Three run the client against a
+All checks passed in every run. The twenty-eight run to a fixpoint, with no
+depth cut, in about nine minutes in the container; the last two, re-key's
+and a Task command's race (M3e3), take under a second each, and since M3e3
+every run is the tables' evidence, re-key's two events aside
+([above](#re-key-and-keep-local-m3e0)). Three run the client against a
 server with a quirk, the other way from this build where the guide is silent
-([above](#this-build-where-the-guide-is-silent)). The last nine, M1r2's, hold
+([above](#this-build-where-the-guide-is-silent)). Nine, M1r2's (the restore runs), hold
 the restore mark: after a restore each transition is held to the mark's checks
 (restore-mark.md, "Verification") and each drained node to a named end with
 nothing held or out, not to the one lineage's checks below. Round 3's puts a
@@ -925,10 +954,11 @@ N's replace landed, its 200 late, a peer's edit after it; P's
 create landed with C waiting on it, its 201 late or lost; a person
 resolves; one peer act, one loss); the loop, the waits and the links
 again, against a server that judges a loop first, refuses move-children on a
-trashed folder, and judges a link's trashed end first; and re-key (O alone
+trashed folder, and judges a link's trashed end first; re-key (O alone
 or in P; O saved, kept here only, saved again, re-keyed as N; a peer's trash
-and purge of O; one loss, one crash, slow links). Each runs to a fixpoint, with no depth
-cut.
+and purge of O; one loss, one crash, slow links); and a Task command's race
+(T done; a peer's edit, trash and purge of T; one loss, one crash, slow
+links). Each runs to a fixpoint, with no depth cut.
 
 **Named specs.** 154 named operations specifications in
 [check-operations-specs.py](check-operations-specs.py), each a trace with

@@ -438,8 +438,9 @@ MUTANTS = (
      '                                                (list (techo-queue--put step :seq seq))))\n        seq))'),
     ('m3-queue-step-first', '  (cons (techo-queue--put record :queue (append (plist-get record :queue)\n                                                (list (techo-queue--put step :seq seq))))',
      '  (cons (techo-queue--put record :queue (append (list (techo-queue--put step :seq seq))\n                                                (plist-get record :queue)))'),
-    ('m3-save-to-a-cancelled-node', "     ((or (null record) (memq (plist-get record :state) '(dead purged stopped))\n          (plist-get record :cancelled))",
-     "     ((or (null record) (memq (plist-get record :state) '(dead purged stopped)))"),
+    # M3e3: re-pointed; a Dead node takes its save before this clause.
+    ('m3-save-to-a-cancelled-node', "     ((or (null record) (memq (plist-get record :state) '(purged stopped))\n          (plist-get record :cancelled))",
+     "     ((or (null record) (memq (plist-get record :state) '(purged stopped)))"),
     ('m3-save-no-slot', "     (t (techo-queue-with-slot (techo-queue--put record :save\n                                                 (techo-queue--given command :save 'command))\n                               seq)))))",
      "     (t (cons (techo-queue--put record :save\n                                                 (techo-queue--given command :save 'command))\n                               seq)))))"),
     ('m3-promote-waits-on-nothing', "                                             :dependency (techo-queue--given command :task 'command))",
@@ -901,6 +902,20 @@ MUTANTS = (
     ('m3d4-refused-link-sent-again',
      "        (techo-queue--put edge :out nil :kept nil :phase 'moot\n                          :unchanged (append",
      "        (techo-queue--put edge :out nil :kept nil :phase 'idle\n                          :unchanged (append"),
+    # M3e3: a Note's lifecycle step, pure.  Only an untrash, or a purge with no loop ahead, passes a
+    # held step; the step goes after the content slot, the move and the Task command; a refused one
+    # is the step the wish asks for now; a save on a Dead node is its latest, for a re-key to carry.
+    ('m3e3-held-passed-by-any-step', "               (when (or (eq (plist-get next :op) 'untrash)",
+     "               (when (or (memq (plist-get next :op) techo-queue-commands)"),
+    ('m3e3-life-ahead-of-content',
+     "          :queue (append (cond ((eq state 'out) nil)\n",
+     "          :queue (append (and life (not (eq state 'out)) (list (techo-queue-note-step (car life))))\n"
+     "                         (cond ((eq state 'out) nil)\n"),
+    ('m3e3-refused-life-step-kept', "                                           ((and life (memq op techo-queue-life-ops))",
+     "                                           ((and nil life (memq op techo-queue-life-ops))"),
+    ('m3e3-dead-save-dropped',
+     "      (cons (techo-queue--put record :save (techo-queue--given command :save 'command)) seq))",
+     "      (cons record seq))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
