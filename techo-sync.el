@@ -4415,7 +4415,10 @@ gives the upload's base the revision and the parent it has, nothing
 else, for a move changes nothing else (the guide, \"Folders\"), and a
 Task's props, the server's at that revision, for a Task command sets
 its `status' and `closed' alone and its answer has no body (the guide,
-\"A Task\"; slice M3c6): the base keeps its prose.  Under the mark the
+\"A Task\"; slice M3c6): the base keeps its prose.  Its state, too,
+the server's at that revision, for a lifecycle step sets it (slice
+M3e3); and a lifecycle wish (`:life') the landing shows made goes, so
+that no later change elsewhere sends it again.  Under the mark the
 answer was judged under, MOVE's; and its agreement: the latest save,
 when its content is the agreed one, it names that parent and its
 keyword shows that status, is the file agreeing with the node, else
@@ -4436,7 +4439,17 @@ handed back.  Pure."
         (setq record (plist-put record :base
                                 (thread-first (copy-sequence (plist-get record :base))
                                               (plist-put :revision (plist-get landed :revision))
-                                              (plist-put :parent parent))))
+                                              (plist-put :parent parent)
+                                              ;; A lifecycle step sets the state (slice M3e3).
+                                              (plist-put :state
+                                                         (or (plist-get landed :state)
+                                                             (plist-get (plist-get record :base)
+                                                                        :state))))))
+        ;; The wish made: it goes (slice M3e3).
+        (when (and (plist-get record :life)
+                   (equal (alist-get (plist-get record :life) techo-queue-targets)
+                          (plist-get landed :state)))
+          (setq record (plist-put record :life nil)))
         (when task
           (setq record (plist-put record :base (plist-put (plist-get record :base) :props
                                                           (plist-get landed :props)))))
@@ -4598,9 +4611,16 @@ is on the server again" (techo-sync--name record))))))
 Its body names the parent.
 `{\"parent\": ID}', or null for the top level (the guide, \"Folders\");
 `If-Match' the revision it was frozen on, its request ID and the mark
-its base was read under, as every write carries them."
+its base was read under, as every write carries them.  A step frozen
+that is no move is an error: nothing is sent for it, so another step,
+a lifecycle step's, never goes as a move to the top level."
   (let* ((attempt (plist-get (plist-get record :move) :attempt))
          (parent (plist-get (plist-get attempt :step) :arg)))
+    ;; Never another step as a move: a lifecycle step's would go to the
+    ;; top level (slice M3e3's review).
+    (unless (eq (plist-get (plist-get attempt :step) :op) 'move)
+      (error "Techo: %s's step frozen, %S, is no move" (plist-get record :id)
+             (plist-get (plist-get attempt :step) :op)))
     (techo-http-with-mark
      (techo-http-make-request
       "POST" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id) "/move"))
@@ -4729,7 +4749,8 @@ request ID used twice: a client bug.  CONTEXT is the step's."
          (attempt (plist-get (plist-get before :move) :attempt))
          (where (techo-sync--parent-words (plist-get (plist-get attempt :step) :arg))))
     (pcase (plist-get move :state)
-      ('dead (format "%sthe node is gone on the server; re-keying is not in this slice" said))
+      ('dead (format "%sthe node is gone on the server; once the feed shows it purged, M-x \
+techo-rekey or M-x techo-keep-local keeps your text (M-x techo-missing lists it)" said))
       ('stopped (format "%sa request ID was used for another request, a client bug" said))
       (_ (format "%sits move %s met a newer version on the server than the one it was sent on.  \
 Nothing was written and nothing more is sent; the file keeps your text and its TECHO_PARENT.  \
@@ -4956,11 +4977,128 @@ twice: a client bug.  CONTEXT is the step's."
                  ""))
          (op (techo-sync--step-op (or (plist-get before :move) move))))
     (pcase (plist-get move :state)
-      ('dead (format "%sthe node is gone on the server; re-keying is not in this slice" said))
+      ('dead (format "%sthe node is gone on the server; once the feed shows it purged, M-x \
+techo-rekey or M-x techo-keep-local keeps your text (M-x techo-missing lists it)" said))
       ('stopped (format "%sa request ID was used for another request, a client bug" said))
       (_ (format "%sits %s met a newer version on the server than the one it was sent on.  \
 Nothing was written and nothing more is sent; the file keeps its keyword.  M-x techo-sync-resume \
 reads the server's version and decides again" said op)))))
+
+;;;; A node's lifecycle step, pure (slice M3e3)
+
+;; A1 (the owner, 2026-12-23): a lifecycle wish lives on the record,
+;; `:life', the step the person asked for last, one of
+;; `techo-queue-life-ops'.  It runs on the node's one queue-table record,
+;; the move's (`:move'), handed over at rest and handed back exactly as
+;; a move and a Task command are.  It is asked for while the node, once
+;; its lifecycle step out is made, is in a state the server takes that
+;; step from (`techo-sync--life-wanted'): a purge from the trash alone,
+;; and none once the wish is made.  The queue sees it last, after the
+;; content slot, the move and the Task command (`techo-queue-note-view'):
+;; on a base in the server's trash an untrash, or a purge with no
+;; move-children of its own ahead, passes the steps held there, and
+;; nothing passes a move waiting on its new parent (operations.md C, E).
+;; Its request has no body (`techo-sync-life-request'), and is answered
+;; as a move is (`techo-sync-move-answer'): a POST's 200, which has no
+;; body either, gives the base its revision and state, the wish made
+;; (`techo-sync--move-taken'); a replay past the revision it was sent on
+;; computes the base's state at that revision's next (the queue core's
+;; `techo-queue--recover'); a DELETE's 204, its replay and an echoed 404
+;; end the record Purged, never Dead (operations.md B).  The words are
+;; `techo-sync--life-step-words'.  No command sets the wish yet: M3e4's.
+
+(defconst techo-sync--life-made
+  '((archive . "archived") (unarchive . "unarchived") (trash . "trashed")
+    (untrash . "untrashed") (purge . "purged"))
+  "What each lifecycle step makes of a node, in a person's words.")
+
+(defun techo-sync--life-out (record)
+  "Return the state RECORD's node will be in once its lifecycle step out is made.
+The state the step out or stalled leaves, whose request may land
+\(`techo-queue-targets'); else its base's.  A refused step holds no
+state: it goes as the wish says, when it is retried.  Pure."
+  (let* ((move (plist-get record :move))
+         (op (and (memq (plist-get move :state) '(out stalled))
+                  (plist-get (plist-get (plist-get move :attempt) :step) :op))))
+    (if (memq op techo-queue-life-ops)
+        (alist-get op techo-queue-targets)
+      (plist-get (plist-get record :base) :state))))
+
+(defun techo-sync--life-wanted (record)
+  "Return (OP) when RECORD's lifecycle wish asks for the step OP now; or nil.
+An upload's record, its node on the server, its wish `:life' OP, one
+of `techo-queue-life-ops'; the node, once its lifecycle step out is
+made (`techo-sync--life-out'), in a state the server takes OP from:
+the guide's pairs (`techo-queue-life-steps'), and a purge from the
+trash alone (the guide, \"Putting a node away\").  So a wish made asks
+for nothing, nor does one the server would refuse, as the queue's
+pre-check refuses it (operations.md C).  Pure."
+  (let ((op (plist-get record :life)))
+    (and (eq (plist-get record :machine) 'upload) (plist-get record :base)
+         (memq op techo-queue-life-ops)
+         (let ((state (techo-sync--life-out record)))
+           (and (if (eq op 'purge)
+                    (equal state "trashed")
+                  (member (cons state op) techo-queue-life-steps))
+                (list op))))))
+
+(defun techo-sync-life-request (record)
+  "Return the lifecycle step RECORD's queue-table record froze, as a request.
+`POST .../OP' for `archive', `unarchive', `trash' and `untrash', and
+`DELETE /v1/nodes/{id}' for a purge (the guide, \"Putting a node
+away\"), each with no body: `If-Match' the revision it was frozen on,
+its request ID and the mark its base was read under, as every write
+carries them.  A step frozen that is no lifecycle step is an error:
+nothing is sent for it."
+  (let* ((attempt (plist-get (plist-get record :move) :attempt))
+         (op (plist-get (plist-get attempt :step) :op))
+         (path (concat "/v1/nodes/" (plist-get record :id))))
+    (unless (memq op techo-queue-life-ops)
+      (error "Techo: %s's step frozen, %S, is no lifecycle step" (plist-get record :id) op))
+    (techo-http-with-mark
+     (techo-http-make-request
+      (if (eq op 'purge) "DELETE" "POST")
+      (techo-sync--url (if (eq op 'purge) path (concat path "/" (symbol-name op))))
+      `(("If-Match" . ,(concat "\"" (number-to-string (plist-get attempt :if-match)) "\""))
+        ("Techo-Request-Id" . ,(plist-get attempt :rid)))
+      nil)
+     (plist-get attempt :mark))))
+
+(defun techo-sync--life-step-words (before move after context)
+  "Return in words what a step took BEFORE's lifecycle step to: AFTER, from MOVE.
+Made: where the node now is on the server.  Purged: by our own
+`DELETE', for good, the text here kept (D5); never Dead, whatever
+answer ended it, its 204, its replay or an echoed 404 (operations.md
+B).  Refused: by the server, with its code; nothing more is sent, and
+both ways out, `techo-sync-retry' and `techo-sync-cancel'.  Stalled:
+its budget spent, and the way on.  Gone: Dead, a POST's echoed 404, the
+node purged elsewhere.  A newer version met, a 412 or a replay past
+the revision it was sent on: read before anything more goes.  A
+request ID used twice: a client bug.  CONTEXT is the step's.  Nil for
+any other step.  Pure."
+  (let* ((name (techo-sync--name before))
+         (op (plist-get (plist-get (plist-get move :attempt) :step) :op))
+         (decoded (plist-get context :answer))
+         (said (if decoded
+                   (techo-sync--status-words (plist-get decoded :status) (plist-get decoded :code))
+                 "no answer")))
+    (and (memq op techo-queue-life-ops) (eq (plist-get move :state) 'out)
+         (pcase (plist-get after :state)
+           ('idle (format "%s is %s on the server" name (alist-get op techo-sync--life-made)))
+           ('purged (format "%s is purged on the server, for good, as asked; its text here is kept"
+                            name))
+           ('refused
+            (format "%s was not %s: the server refused its %s (%s).  Nothing more is sent.  \
+M-x techo-sync-retry sends it again; M-x techo-sync-cancel drops it"
+                    name (alist-get op techo-sync--life-made) op said))
+           ('stalled (format "%s: its %s got no answer after %d requests; resume to send it again"
+                             name op techo-queue-attempt-budget))
+           ('dead (format "%s: %s: the node is gone on the server, purged elsewhere, not by its %s"
+                          name said op))
+           ('read (format "%s: its %s met a newer version on the server than the one it was sent \
+on; that version is read before anything more goes" name op))
+           ('stopped (format "%s: %s: a request ID was used for another request, a client bug"
+                             name said))))))
 
 ;;;; A Task command's 412 read, and the review `status' (slice M3c7)
 
@@ -6853,11 +6991,12 @@ A request ID made for it and never sent is made anew."
   "Return RECORD, a Note's, as the queue sees it (`techo-queue-note-view').
 Its content slot is queued while its latest save is not agreed
 \(`techo-sync-pending-p'), a move after it while that save asks for
-one (`techo-sync--move-wanted', slice M3b4a), and a Task command after
+one (`techo-sync--move-wanted', slice M3b4a), a Task command after
 that while its keyword asks for one (`techo-sync--status-wanted', slice
-M3c6)."
+M3c6), and a lifecycle step last while its wish asks for one
+\(`techo-sync--life-wanted', slice M3e3; no command makes a wish yet)."
   (techo-queue-note-view record (techo-sync-pending-p record) (techo-sync--move-wanted record)
-                         (techo-sync--status-wanted record)))
+                         (techo-sync--status-wanted record) (techo-sync--life-wanted record)))
 
 (defun techo-sync--node-view (id)
   "Return node ID's record as the queue sees it, or nil when none is held here.

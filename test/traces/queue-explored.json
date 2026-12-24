@@ -11,6 +11,16 @@
   },
   {
    "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "took-landing"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
    "event": "command",
    "facts": [
     "refused-at-command"
@@ -27,8 +37,26 @@
   },
   {
    "effects": [],
+   "event": "not-found",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
    "event": "precondition-failed",
    "facts": [],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "took-landing"
+   ],
    "next": "dead",
    "state": "dead"
   },
@@ -56,7 +84,59 @@
    "event": "replayed",
    "facts": [
     "applied-for-us",
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
     "purged"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "purged",
+    "took-landing"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "took-landing"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [
+    "took-landing"
    ],
    "next": "dead",
    "state": "dead"
@@ -3127,6 +3207,15 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "clear-reason",
@@ -5756,6 +5845,22 @@
   },
   {
    "effects": [],
+   "event": "not-found",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
    "event": "precondition-failed",
    "facts": [],
    "next": "read",
@@ -7071,6 +7176,17 @@
    "facts": [
     "applied-for-us",
     "past-revision",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "purged",
     "took-landing"
    ],
    "next": "read",
@@ -8867,6 +8983,20 @@
    ],
    "event": "not-found",
    "facts": [
+    "copy-step",
+    "live"
+   ],
+   "next": "dead",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "not-found",
+   "facts": [
     "live"
    ],
    "next": "dead",
@@ -9273,6 +9403,22 @@
     "past-revision"
    ],
    "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "purged"
+   ],
+   "next": "dead",
    "state": "stalled"
   },
   {

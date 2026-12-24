@@ -66529,6 +66529,83 @@
       ],
       "sends": 2
      },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kept": true,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "command": [
+      "save",
+      "O",
+      [
+       "o2",
+       [],
+       []
+      ]
+     ],
+     "effects": [
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "dead",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "dead"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kept": true,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o2",
+       [],
+       []
+      ],
+      "sends": 2
+     },
      "answer": {
       "arg": [
        "o1",

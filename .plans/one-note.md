@@ -1957,6 +1957,46 @@ at point, or `k` and `l` on its row of `M-x techo-missing`.
     its own: no link step goes for a held node anyway
     (`techo-sync--link-due` asks `techo-sync--may-step-p`).
 
+## A node's lifecycle step, pure (M3e3)
+
+Pure code only: no command makes a wish, and nothing sends one, till
+M3e4. A1: a wish lives on the record, `:life`, the step the person
+asked for last (`archive`, `unarchive`, `trash`, `untrash`, `purge`),
+and runs on the node's one queue-table record, the move's.
+
+- **Asked for** (`techo-sync--life-wanted`) while the node, once its
+  lifecycle step out is made, is in a state the server takes the step
+  from: the guide's pairs, a purge from the trash alone. A wish made
+  asks for nothing more. The wish is cleared only at our own step's
+  landing, when it shows the wish's target (`techo-sync--move-taken`);
+  a base that reaches the target otherwise, by a feed write or a read
+  after a `412`, leaves it, and a later change elsewhere could ask for
+  it again. M3e4 clears it whenever the base shows its target, and at
+  a cancel.
+- **Its place:** last in the Note's view (`techo-queue-note-view`),
+  after the content slot, the move and the Task command. Nothing passes
+  a move waiting on its parent; on a trashed base an untrash, or a
+  purge, passes the held steps. A refused step is the one the wish asks
+  for now.
+- **The request** (`techo-sync-life-request`): `POST .../OP`, or
+  `DELETE /v1/nodes/{id}` for a purge, no body, with `If-Match` from
+  the base it was frozen on, its request ID and the base's mark.
+- **The answers**, decoded as a move's (`techo-sync-move-answer`): a
+  POST's 200 gives the base its revision and state, its prose kept; a
+  replay past computes the state at the revision the step made (the
+  core's `recover`), to be read; a DELETE's 204, its replay and an
+  echoed 404 end the record Purged, never Dead; a 404 without the echo
+  sends the same DELETE again.
+- **The words** (`techo-sync--life-step-words`): made, purged, refused
+  with retry and cancel, stalled, gone, a newer version, a client bug.
+- **Wired, inert:** the shell's view (`techo-sync--queue-view`) passes
+  the wish to the core, so a child waits on its parent's trash wish as
+  on a trash queued; with no `:life` set it is as before.
+- **Left for M3e4:** the commands and their dispatch, a purge's end in
+  the shell (D5), a lifecycle step's read after a 412 or a replay past
+  through the upload (`techo-sync--move-reread`), retry and cancel of a
+  refused step, and its words logged.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -2206,8 +2246,9 @@ the slice named ([milestones.md](milestones.md)).
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. A read-only buffer, read-only text or a file in another encoding holds the Note back the same way, in words naming the cause, tried again at each poll: the owner accepted this as final (2026-12-17), and no durable review is built | Closed (M2c1) |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
-| An edit brings a Note out of the archive (the owner, 2026-12-18) | The edit goes into the archived Note, which stays archived; the words promise no un-archive | M3e |
-| A held edit goes by itself at the untrash | Told at the untrash; sent at the next save or resume, on its old base, through a `412` | M3e |
+| An edit brings a Note out of the archive (the owner, 2026-12-18) | The edit goes into the archived Note, which stays archived; the words promise no un-archive | M3e8 (D8) |
+| A held edit goes by itself at the untrash | Told at the untrash; sent at the next save or resume, on its old base, through a `412` | M3e8 (D9) |
+| A lifecycle wish on the record, run on its move's record (A1) | Pure parts only: the view, the request, the answers and the words (M3e3); no command makes a wish | M3e4 |
 | Decide asks the queue's rebase (M3a's plan) | A Note's only step sets no field, so the rebase always keeps it: Decide does not ask. The seam gates dispatch only | M3b, with the move |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
 | Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |

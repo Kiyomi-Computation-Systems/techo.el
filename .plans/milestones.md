@@ -707,7 +707,7 @@ kind.
     value here; it retires nothing.
   - M3e2, done 2026-12-24: re-key and keep-local in the shell, the same offer end to
     end, and it retires O's slot and any request out at the choice.
-  - M3e3: the lifecycle steps, pure. It regenerates the queue table
+  - M3e3, done 2026-12-24: the lifecycle steps, pure. It regenerates the queue table
     anyway, so it adds a tabled exploration, "a Task command racing a
     peer's edit, trash and purge, one loss, one crash, resends", then
     walks the re-key exploration in the export (`QUEUE_UNTABLED` still
@@ -717,7 +717,26 @@ kind.
     its reason: decide there.
   - M3e4: trash, untrash and purge in the shell. Our own purge is never
     offered a re-key (D5): `techo-sync-rekey-offer` has no clause for it
-    yet, so M3e4 adds one with the purge's record.
+    yet, so M3e4 adds one with the purge's record. Left by M3e3's
+    review, M3e4 must also:
+    - route a frozen lifecycle step by its op to
+      `techo-sync-life-request` (the owed `move` request builds a move
+      or a Task command alone; `techo-sync-move-request` refuses any
+      other step);
+    - make `techo-sync--moved-parent` read only a `move` attempt;
+    - give a lifecycle step a due-p at least as strict as
+      `techo-sync--status-due-p`: the upload idle, no `:given-up`, no
+      `:intent`, no newer version waiting, and the view's eligible
+      step that op;
+    - put `purged` among `techo-sync--move-rests`, and end the upload
+      record Purged;
+    - clear `:life` whenever the base shows its target, and at a
+      cancel;
+    - drop a refused lifecycle step once the wish no longer asks for
+      it;
+    - name the step in its words, not "move";
+    - say, when a purge passes a held unsent edit, that the edit stays
+      only in the file.
   - M3e5: a folder's purge.
   - M3e6: archive, pure.
   - M3e7: archive in the shell.

@@ -10,10 +10,10 @@ traces, and the events a step raises on other nodes).
 Each breaks one guard or one value; none touches the table, which
 [machine-mutations.md](machine-mutations.md) mutates.
 
-425 mutants: 424 killed, 1 survived.
+429 mutants: 428 killed, 1 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-424 met only the tests the previous record names for them, and one of
+428 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 1 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -21,7 +21,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `queue-ert` 158 tests.
+Baseline: `queue-ert` 175 tests.
 
 ## Survivors
 
@@ -457,3 +457,7 @@ Baseline: `queue-ert` 158 tests.
 | `m3d4-retry-reopens-a-moot-edge-to-a-lost-end` | `techo-queue.el` | killed | queue-ert: `test-edge-a-retry-ends-a-hold-or-a-moot` (its recorded tests, run alone) |
 | `m3d4-cancel-drops-a-wish-whose-request-is-out` | `techo-queue.el` | killed | queue-ert: `test-edge-a-cancel-drops-an-unmet-wish-with-nothing-out` (its recorded tests, run alone) |
 | `m3d4-refused-link-sent-again` | `techo-queue.el` | killed | queue-ert: `test-edge-an-answer-no-rule-takes-rests-it-moot` (its recorded tests, run alone) |
+| `m3e3-held-passed-by-any-step` | `techo-queue.el` | killed | queue-ert: `test-eligible-a-held-step-lets-an-untrash-or-a-purge-pass`, `test-twin-a-purge-does-not-pass-a-held-step-with-its-own-loop-ahead`, `test-twin-a-step-on-a-trashed-base-is-held-and-untrash-releases-it` (its recorded tests, run alone) |
+| `m3e3-life-ahead-of-content` | `techo-queue.el` | killed | queue-ert: `test-a-note-s-lifecycle-step-follows-its-content` (its recorded tests, run alone) |
+| `m3e3-refused-life-step-kept` | `techo-queue.el` | killed | queue-ert: `test-a-refused-lifecycle-step-is-the-one-the-wish-asks-for` (its recorded tests, run alone) |
+| `m3e3-dead-save-dropped` | `techo-queue.el` | killed | queue-ert: `test-a-dead-node-takes-a-save-and-queues-nothing`, `trace-test-a-save-on-a-dead-node-replays`, `trace-test-outcomes` (its recorded tests, run alone) |

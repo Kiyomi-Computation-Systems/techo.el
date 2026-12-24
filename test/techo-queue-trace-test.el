@@ -638,6 +638,24 @@ differences there are and the first five."
                                techo-queue-trace-test-slice)
                    nil))))
 
+(ert-deftest techo-queue-trace-test-a-save-on-a-dead-node-replays ()
+  "The named traces hold a save on a Dead node, and the core takes it as the model.
+M3e0 left that step to the upload table; since slice M3e3 the queue
+table has its row, and the step replays as any other: its state, its
+record after, the save taken and nothing queued."
+  (pcase-let ((`(,steps ,differences ,_) (techo-queue-trace-test-replay)))
+    (let ((dead (seq-filter (lambda (step) (and (equal (plist-get step :event) "save")
+                                                (equal (plist-get step :state) "dead")))
+                            steps)))
+      (should (< 0 (length dead)))
+      (should (seq-every-p (lambda (step) (equal (plist-get step :next) "dead")) dead))
+      (should-not (seq-filter (lambda (difference)
+                                (seq-some (lambda (step)
+                                            (and (equal (plist-get step :trace) (nth 0 difference))
+                                                 (eql (plist-get step :index) (nth 1 difference))))
+                                          dead))
+                              differences)))))
+
 ;;;; Across nodes
 
 (defun techo-queue-trace-test-run (step)

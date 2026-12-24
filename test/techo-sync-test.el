@@ -26124,7 +26124,8 @@ Other specs assert only why each is said."
                      "412 precondition_failed: its done met a newer version on the server than the \
 one it was sent on.  Nothing was written and nothing more is sent; the file keeps its keyword.  \
 M-x techo-sync-resume reads the server's version and decides again"
-                     "the node is gone on the server; re-keying is not in this slice"
+                     "the node is gone on the server; once the feed shows it purged, M-x \
+techo-rekey or M-x techo-keep-local keeps your text (M-x techo-missing lists it)"
                      "t.org: Milk is in the server's trash: its status here, DONE, is kept in its \
 keyword, and its done goes once the Task is out of the trash"))))))
 
@@ -37065,6 +37066,296 @@ Kept here only: the words name that it is kept, not a save that sends."
       (should (cl-some (lambda (l) (string-match-p "\\`n\\.org changed since .*kept here only" l))
                        told))
       (should-not (cl-some (lambda (l) (string-match-p "to send it\\'" l)) told)))))
+
+;;;; A node's lifecycle step, pure (slice M3e3)
+
+(defun techo-sync-test-life-record (&rest fields)
+  "Return n.org's upload record at rest, its base at revision 2, with FIELDS.
+Its base as the shell keeps a node (`techo-sync--node'), read under
+the mark m0."
+  (let ((record (list :id techo-sync-test-id :machine 'upload :state 'idle :file "n.org"
+                      :base (techo-sync--node (techo-sync-test-node techo-sync-test-id 2))
+                      :base-mark techo-sync-test-m0)))
+    (while fields (setq record (plist-put record (pop fields) (pop fields))))
+    record))
+
+(defun techo-sync-test-life-base (state &optional revision)
+  "Return n.org's base, a shell's node, in STATE at REVISION (2 unless given)."
+  (techo-sync--node (techo-sync-test-node techo-sync-test-id (or revision 2)
+                                          `((state . ,state)))))
+
+(defun techo-sync-test-life-out (op &optional if-match)
+  "Return a move record, its lifecycle step OP out as r1 at IF-MATCH (2)."
+  (list :id techo-sync-test-id :state 'out :sends 1 :queue nil :given-up nil
+        :attempt (list :rid "r1" :step (techo-queue-note-step op) :if-match (or if-match 2)
+                       :mark techo-sync-test-m0)))
+
+(defun techo-sync-test-life-sent (record op)
+  "Return RECORD once its lifecycle step OP is frozen as r1, through the table.
+The person's command on its move's record, handed the base and mark,
+then the dispatch, as `techo-sync--move-dispatch' takes a move's: the
+core's take on a context of no other node, the sync at rest on m0."
+  (let* ((context (list :sync (list :synced techo-sync-test-m0 :left nil :suspect nil) :seq 1))
+         (move (or (techo-queue-note-move record nil nil (list op))
+                   (techo-queue-note-move-new record)))
+         (queued (techo-queue-take move 'command (append (list :command (list :op op)) context)))
+         (frozen (techo-queue-take (plist-get queued :record) 'dispatch
+                                   (append (list :rid-new "r1") context))))
+    (should-not (plist-get frozen :stop))
+    (plist-put (copy-sequence record) :move
+               (techo-queue-note-move-kept (plist-get frozen :record)))))
+
+(defun techo-sync-test-life-taken (record answer)
+  "Return the core's take of ANSWER, off the wire, on RECORD's lifecycle step.
+Decoded as a move's (`techo-sync-move-answer'), the request ID r1."
+  (let ((decoded (techo-sync-move-answer answer "r1")))
+    (techo-queue-take (techo-queue-note-move record) (car decoded)
+                      (list :answer (cdr decoded) :seq 1
+                            :sync (list :synced techo-sync-test-m0 :left nil :suspect nil)))))
+
+(ert-deftest techo-sync-test-a-lifecycle-wish-asks-for-its-step-from-a-state-that-takes-it ()
+  "A lifecycle wish asks for its step only from a state the server takes it from.
+The guide's pairs, \"Putting a node away\": archive and trash from
+active, unarchive and trash from archived, untrash and purge from the
+trash.  So a wish made asks for nothing more, and while a step is out
+the state it leaves counts.  No wish, a create, or no base: nothing."
+  (let ((ops '(archive unarchive trash untrash purge)))
+    (should (equal (mapcar (lambda (state)
+                             (cons state
+                                   (seq-filter (lambda (op)
+                                                 (techo-sync--life-wanted
+                                                  (techo-sync-test-life-record
+                                                   :base (techo-sync-test-life-base state)
+                                                   :life op)))
+                                               ops)))
+                           '("active" "archived" "trashed"))
+                   '(("active" archive trash) ("archived" unarchive trash)
+                     ("trashed" untrash purge)))))
+  (should (equal (techo-sync--life-wanted (techo-sync-test-life-record :life 'trash)) '(trash)))
+  (dolist (record (list (techo-sync-test-life-record)
+                        (techo-sync-test-life-record :life 'move)
+                        (techo-sync-test-life-record :life 'trash :machine 'create)
+                        (techo-sync-test-life-record :life 'trash :base nil)))
+    (should-not (techo-sync--life-wanted record)))
+  (let ((out (techo-sync-test-life-record :move (techo-sync-test-life-out 'trash))))
+    (should-not (techo-sync--life-wanted (plist-put (copy-sequence out) :life 'trash)))
+    (should (equal (techo-sync--life-wanted (plist-put (copy-sequence out) :life 'purge))
+                   '(purge)))))
+
+(ert-deftest techo-sync-test-a-purge-is-asked-for-only-from-the-server-s-trash ()
+  "A purge wish asks for a DELETE only while the node is in the server's trash.
+Anywhere else the server refuses it, `409 wrong_state' (the guide,
+\"Putting a node away\"), and our purge would end the server's copy for
+good once it is in the trash: so nothing is asked for till then."
+  (dolist (state '("active" "archived"))
+    (should-not (techo-sync--life-wanted (techo-sync-test-life-record
+                                          :base (techo-sync-test-life-base state) :life 'purge))))
+  (should-not (techo-sync--life-wanted
+               (techo-sync-test-life-record :base (techo-sync-test-life-base "trashed") :life 'purge
+                                            :move (techo-sync-test-life-out 'untrash))))
+  (should (equal (techo-sync--life-wanted (techo-sync-test-life-record
+                                           :base (techo-sync-test-life-base "trashed")
+                                           :life 'purge))
+                 '(purge))))
+
+(ert-deftest techo-sync-test-a-lifecycle-request-carries-if-match-its-id-and-the-mark ()
+  "A lifecycle step's request: `POST .../OP', or `DELETE' for a purge, no body.
+`If-Match' the revision it was frozen on, the request ID it was frozen
+with and the mark its base was read under (the guide, \"Putting a node
+away\": all five need `If-Match' and take no body).  A frozen step that
+is no lifecycle step builds no request."
+  (let ((techo-sync-server "http://techo.test/"))
+    (dolist (op '(archive unarchive trash untrash purge))
+      (let ((request (techo-sync-life-request
+                      (techo-sync-test-life-record :move (techo-sync-test-life-out op 5)))))
+        (should (equal (list op (plist-get request :method) (plist-get request :url)
+                             (techo-sync-test-header request "If-Match")
+                             (techo-sync-test-header request "Techo-Request-Id")
+                             (techo-sync-test-header request "Techo-Mark")
+                             (plist-get request :body)
+                             (techo-sync-test-header request "Content-Type"))
+                       (list op (if (eq op 'purge) "DELETE" "POST")
+                             (concat (techo-sync-test-node-url)
+                                     (if (eq op 'purge) "" (format "/%s" op)))
+                             "\"5\"" "r1" techo-sync-test-m0 nil nil)))))
+    (should-error (techo-sync-life-request
+                   (techo-sync-test-life-record :move (techo-sync-test-life-out 'move))))))
+
+(ert-deftest techo-sync-test-a-lifecycle-answer-is-the-queue-s-event ()
+  "A lifecycle step's answer is decoded as a move's, its event the queue's.
+A POST's 200 is the node without its body; a DELETE's 204 has none; a
+replay of a purged node names no node; an echoed 404 `not_found' is
+Techo's word that the node is gone; a 409 `wrong_state' a refusal.  An
+answer that does not carry the request ID back is no word of Techo's:
+the same request goes again (the guide, \"The echo\")."
+  (cl-flet ((decoded (status &optional json headers echo)
+              (techo-sync-move-answer
+               (apply #'techo-sync-test-answer status json (if (eq echo 'none) nil "r1") headers)
+               "r1")))
+    (let ((ok (decoded 200 (assq-delete-all 'body (techo-sync-test-node
+                                                   techo-sync-test-id 3 '((state . "trashed")))))))
+      (should (equal (list (car ok) (plist-get (plist-get (cdr ok) :node) :state)
+                           (plist-get (plist-get (cdr ok) :node) :revision)
+                           (plist-member (plist-get (cdr ok) :node) :text))
+                     '(applied "trashed" 3 nil))))
+    (should (equal (let ((gone (decoded 204))) (list (car gone) (plist-get (cdr gone) :node)))
+                   '(applied nil)))
+    (let ((replay (decoded 200 '((seq . 9) (op . "purge") (revision . 3) (node . :null))
+                           '(("techo-replayed" . "true")))))
+      (should (equal (list (car replay) (plist-get (cdr replay) :replayed)
+                           (plist-get (cdr replay) :node))
+                     '(replayed t nil))))
+    (should (eq (car (decoded 404 '((code . "not_found")))) 'not-found))
+    (should (eq (car (decoded 409 '((code . "wrong_state")))) 'refused))
+    (should (equal (decoded 404 '((code . "not_found")) nil 'none) '(timeout)))))
+
+(ert-deftest techo-sync-test-a-lifecycle-landing-gives-the-base-its-state-and-makes-the-wish ()
+  "A lifecycle step's 200 gives the base the revision and the state it shows.
+The base keeps its prose, for the answer has no body, and the wish it
+made goes, so a later change elsewhere sends nothing again; a landing
+of another step keeps a wish it did not make (slice M3e3)."
+  (let* ((record (techo-sync-test-life-record :life 'trash))
+         (landed (techo-queue-note-node (techo-sync-test-life-base "trashed" 3)))
+         (after (techo-sync--move-taken record (techo-queue-note-move-new record) landed))
+         (base (plist-get after :base)))
+    (should (equal (list (plist-get base :revision) (plist-get base :state) (plist-get base :body)
+                         (plist-get after :life))
+                   '(3 "trashed" "* apples\n" nil)))
+    (should (eq (plist-get (techo-sync--move-taken
+                            (techo-sync-test-life-record :life 'archive)
+                            (techo-queue-note-move-new record) landed)
+                           :life)
+                'archive))))
+
+(ert-deftest techo-sync-test-the-lifecycle-words ()
+  "The words of a lifecycle step's ends: made, purged, refused, stalled and more.
+This family's one spec of the words themselves."
+  (let ((record (techo-sync-test-life-record))
+        (out (techo-sync-test-life-out 'trash)))
+    (cl-flet ((said (state &optional status code)
+                (techo-sync--life-step-words record out (list :state state)
+                                        (and status (list :answer (list :status status
+                                                                        :code code))))))
+      (should (equal (list (said 'idle 200)
+                           (techo-sync--life-step-words record (techo-sync-test-life-out 'purge)
+                                                   '(:state purged) '(:answer (:status 204)))
+                           (said 'refused 409 "wrong_state")
+                           (said 'stalled)
+                           (said 'dead 404 "not_found")
+                           (said 'read 412 "precondition_failed")
+                           (said 'stopped 409 "request_id_reused"))
+                     (list "n.org is trashed on the server"
+                           "n.org is purged on the server, for good, as asked; its text here is kept"
+                           "n.org was not trashed: the server refused its trash \
+\(409 wrong_state).  Nothing more is sent.  M-x techo-sync-retry sends it again; M-x techo-sync-cancel \
+drops it"
+                           "n.org: its trash got no answer after 4 requests; resume to send it again"
+                           "n.org: 404 not_found: the node is gone on the server, purged elsewhere, \
+not by its trash"
+                           "n.org: its trash met a newer version on the server than the one it \
+was sent on; that version is read before anything more goes"
+                           "n.org: 409 request_id_reused: a request ID was used for another \
+request, a client bug")))
+      (should-not (techo-sync--life-step-words record (list :state 'idle) (list :state 'idle) nil))
+      (should-not (techo-sync--life-step-words record (techo-sync-test-life-out 'move)
+                                          (list :state 'idle) nil)))))
+
+(ert-deftest techo-sync-test-the-shell-s-view-holds-the-lifecycle-wish ()
+  "The shell's view of a node holds its lifecycle step, after its edit.
+A trash wish on a Project with an edit not yet agreed is the queue
+`(replace trash)', content first (A1); and a child's create into it
+waits, named for it, while that trash is wished, as on a trash queued
+\(operations.md E, finding 4), its record read from the store
+\(`techo-sync--queue-context').  With no wish the create goes."
+  (techo-sync-test-session
+    (let* ((parent techo-sync-test-parent)
+           (child "019ae000-0000-7000-8000-0000000000c1")
+           (folder (list :id parent :machine 'upload :state 'idle :file "p.org"
+                         :base (techo-sync--node (techo-sync-test-node
+                                                  parent 1 '((kind . "project")
+                                                             (body . ""))))
+                         :save (list :id parent :kind "project" :title "Shopping" :body "p1"
+                                     :parent nil :tags [])
+                         :base-mark techo-sync-test-m0 :life 'trash))
+           (create (list :id child :machine 'create :state 'queued :file "c.org"
+                         :save (list :id child :kind "note" :title "" :body "" :parent parent))))
+      (techo-store-put-record techo-sync--store parent folder)
+      (techo-store-put-record techo-sync--store child create)
+      (should (equal (mapcar (lambda (step) (plist-get step :op))
+                             (plist-get (techo-sync--queue-view folder) :queue))
+                     '(replace trash)))
+      (let ((view (techo-sync--queue-view create)))
+        (should (equal (techo-queue-eligible view (techo-sync--queue-context view))
+                       (cons nil parent)))
+        (techo-store-put-record techo-sync--store parent (plist-put (copy-sequence folder)
+                                                                    :life nil))
+        (should (equal (techo-queue-eligible view (techo-sync--queue-context view))
+                       (list (techo-queue-note-step 'create parent))))))))
+
+(ert-deftest techo-sync-test-a-move-request-is-built-for-a-move-alone ()
+  "A move record's request is built for a move alone: `POST .../move'.
+A lifecycle step, or any other, frozen there is refused, never sent as
+a move, whose body would name the top level (slice M3e3's review)."
+  (let ((techo-sync-server "http://techo.test"))
+    (let ((move (techo-sync-test-life-out 'move)))
+      (setq move (plist-put move :attempt
+                            (plist-put (copy-sequence (plist-get move :attempt)) :step
+                                       (techo-queue-note-step 'move techo-sync-test-parent))))
+      (should (equal (techo-sync-test-move-of
+                      (techo-sync-move-request (techo-sync-test-life-record :move move)))
+                     (list "POST" (techo-sync-test-move-url) "\"2\"" techo-sync-test-m0
+                           `((parent . ,techo-sync-test-parent))))))
+    (dolist (op '(trash purge done))
+      (should-error (techo-sync-move-request
+                     (techo-sync-test-life-record :move (techo-sync-test-life-out op)))))))
+
+(ert-deftest techo-sync-test-twin-purge-404-when-a-peer-purged-first-ends-purged-in-the-pure-parts ()
+  "The pure parts' twin of a spec of AnswerRows: a peer purged first.
+The spec is test_purge_404_when_a_peer_purged_first_ends_purged_not_dead.
+A purge wish on a node in the server's trash goes as a DELETE, on the
+base's revision; a peer purged first, and its echoed 404 is the event
+`not-found', which ends the queue-table record Purged, told so, never
+as a node gone elsewhere.  Its 204 is `applied', its replay of a node
+since purged `replayed', and each ends it Purged too.  A 404 without
+the echo is no word of Techo's, final or not: `timeout', and the same
+DELETE goes again, under the same ID, to meet one that is
+\(Silent.test_an_echoed_404_to_a_delete_ends_purged_final_or_not).
+It holds the wish, the request, the decoding, the core's take and the
+words; not the shell's step on the answer (`techo-sync--move-answer'),
+which sends no wish yet and keeps no Purged end: M3e4's."
+  (let* ((techo-sync-server "http://techo.test")
+         (record (techo-sync-test-life-record :base (techo-sync-test-life-base "trashed")
+                                              :life 'purge))
+         (sent (techo-sync-test-life-sent record (car (techo-sync--life-wanted record))))
+         (request (techo-sync-life-request sent)))
+    (should (equal (list (plist-get request :method) (plist-get request :url)
+                         (techo-sync-test-header request "If-Match"))
+                   (list "DELETE" (techo-sync-test-node-url) "\"2\"")))
+    (should (equal (techo-sync-move-answer (techo-sync-test-answer 404 '((code . "not_found")))
+                                           "r1")
+                   '(timeout)))
+    (let ((again (techo-queue-take (techo-queue-note-move sent) 'timeout
+                                   (list :seq 1 :sync (list :synced techo-sync-test-m0 :left nil
+                                                            :suspect nil)))))
+      (should (equal (list (plist-get again :next)
+                           (mapcar (lambda (attempt) (plist-get attempt :rid))
+                                   (plist-get again :sends)))
+                     '(out ("r1")))))
+    (dolist (case (list (cons 'not-found (techo-sync-test-answer 404 '((code . "not_found")) "r1"))
+                        (cons 'applied (techo-sync-test-answer 204 nil "r1"))
+                        (cons 'replayed (techo-sync-test-answer
+                                         200 '((revision . 3) (node . :null)) "r1"
+                                         '("techo-replayed" . "true")))))
+      (let* ((answer (cdr case))
+             (decoded (techo-sync-move-answer answer "r1"))
+             (taken (techo-sync-test-life-taken sent answer)))
+        (should (equal (list (car case) (plist-get taken :next))
+                       (list (car decoded) 'purged)))
+        (let ((words (techo-sync--life-step-words sent (techo-queue-note-move sent)
+                                                  (plist-get taken :record)
+                                                  (list :answer (cdr decoded)))))
+          (should (string-match-p "purged on the server" words))
+          (should-not (string-match-p "gone\\|elsewhere" words)))))))
 
 (provide 'techo-sync-test)
 
