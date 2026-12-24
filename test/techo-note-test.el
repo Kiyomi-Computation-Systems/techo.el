@@ -5662,6 +5662,247 @@ its block holds its props, `{}' for none."
                                              (techo-note-file-context ""))
                      (list :text (concat "** Ada\n" drawer ":TECHO_CONTACT:\n{\"kind\":\"org\"}\n:END:\nProse.\n")))))))
 
+;;;; Re-key, pure (slice M3e1)
+
+(defconst techo-note-test-rekey-old (techo-note-test-id "e1")
+  "The ID of a node purged elsewhere, O, that a re-key keeps as its Org `ID'.")
+
+(defconst techo-note-test-rekey-new (techo-note-test-id "f1")
+  "The new node's ID, N, that a re-key adds as `TECHO_ID'.")
+
+(defconst techo-note-test-rekey-other (techo-note-test-id "f2")
+  "Another ID than N, N2, which no re-key of O names.")
+
+(defconst techo-note-test-rekey-index
+  (list :index (list (cons techo-note-test-rekey-old techo-note-test-rekey-new)
+                     (cons (techo-note-test-id "e2") (techo-note-test-id "f9"))))
+  "A projection's configuration naming O's re-key, and another node's.")
+
+(defun techo-note-test-rekey-note (&rest lines)
+  "Return a Note file, LINES in its drawer, then its kind."
+  (concat ":PROPERTIES:\n" (mapconcat (lambda (line) (concat line "\n")) lines "")
+          ":TECHO_KIND: note\n:END:\n#+title: T\nx\n"))
+
+(defun techo-note-test-rekey-task (&rest lines)
+  "Return a Task file of one Task, LINES in its drawer, then its kind."
+  (techo-note-test-tasks "* TODO T\n:PROPERTIES:\n"
+                         (mapconcat (lambda (line) (concat line "\n")) lines "")
+                         ":TECHO_KIND: task\n:END:\nx\n"))
+
+(defun techo-note-test-rekeyed (text &optional indent)
+  "Return TEXT with `:TECHO_ID: N' after the line of O's ID, in INDENT."
+  (let ((old techo-note-test-rekey-old))
+    (string-replace (concat old "\n")
+                    (concat old "\n" (or indent "") ":TECHO_ID: " techo-note-test-rekey-new "\n")
+                    text)))
+
+(defun techo-note-test-as-new (value)
+  "Return VALUE, a projection's (:value V), with N for V's ID."
+  (list :value (plist-put (copy-sequence (plist-get value :value)) :id techo-note-test-rekey-new)))
+
+(ert-deftest techo-note-test-a-rekey-adds-one-techo-id-line ()
+  "A re-key adds one line, `:TECHO_ID: N', after the drawer's `:ID: O' (D1).
+Every other byte stays: the comment head, the ID line as Org aligned
+it, the rest of the drawer, the title and the body, a last line with no
+newline too.  A file node's and a heading's alike: a Task's, its
+planning line and its indented drawer kept, the line in the ID line's
+indentation, and a Contact's.  What it writes projects, under an index
+naming the pair, to the node it held, N its ID."
+  (let* ((old techo-note-test-rekey-old) (new techo-note-test-rekey-new)
+         (note (concat "# -*- mode: org -*-\n:PROPERTIES:\n:ID:       " old
+                       "\n:TECHO_KIND: note\n:TECHO_TAGS: [\"a\"]\n:CUSTOM:   kept\n:END:\n"
+                       "#+title: Shopping\n* apples\n- pears"))
+         (task (concat "** DONE [#A] Buy milk :errand:\n"
+                       "DEADLINE: <2026-12-04 Fri +1w> CLOSED: [2026-11-30 Mon 10:00]\n"
+                       "  :PROPERTIES:\n  :ID:       " old "\n  :TECHO_KIND: task\n"
+                       "  :TECHO_TAGS: []\n  :END:\nBody prose.\n*** Shop list\n"))
+         (context (techo-note-file-context (techo-note-test-tasks "* Errands\n" task)))
+         (contact (concat "* Ada Lovelace\n:PROPERTIES:\n:ID: " old "\n:TECHO_KIND: contact\n"
+                          ":TECHO_TAGS: []\n:END:\n:TECHO_CONTACT:\n{\"kind\":\"individual\"}\n"
+                          ":END:\nMet at the fair.\n"))
+         (contacts (techo-note-file-context contact)))
+    (should (equal (techo-note-rekey-text note old new 'file)
+                   (list :text (techo-note-test-rekeyed note))))
+    (should (equal (techo-note-project (techo-note-test-rekeyed note) techo-note-test-rekey-index)
+                   (techo-note-test-as-new (techo-note-project note))))
+    (should (equal (techo-note-rekey-text task old new 'heading context)
+                   (list :text (techo-note-test-rekeyed task "  "))))
+    (let ((written (techo-note-test-rekeyed task "  ")))
+      (should (equal (techo-note-heading-project written 0 (length written) context
+                                                 techo-note-test-rekey-index)
+                     (techo-note-test-as-new
+                      (techo-note-heading-project task 0 (length task) context))))
+      (should (equal (alist-get 'status (plist-get (plist-get (techo-note-heading-project
+                                                               written 0 (length written) context
+                                                               techo-note-test-rekey-index)
+                                                              :value)
+                                                   :props))
+                     "DONE")))
+    (should (equal (techo-note-rekey-text contact old new 'heading contacts)
+                   (list :text (techo-note-test-rekeyed contact))))
+    (should (equal (techo-note-heading-project (techo-note-test-rekeyed contact) 0
+                                               (length (techo-note-test-rekeyed contact)) contacts
+                                               techo-note-test-rekey-index)
+                   (techo-note-test-as-new
+                    (techo-note-heading-project contact 0 (length contact) contacts))))))
+
+(ert-deftest techo-note-test-a-rekey-is-written-only-over-its-own-id ()
+  "A re-key's write refuses a drawer it would not leave one node's (D1).
+An ID other than O, `identity-mismatch', naming the ID it holds; a
+TECHO_ID already, N's, another's or empty, `techo-id-present', naming
+it: never a second line.  N no v7 UUID, or O itself; a text that does
+not project, by its rule; one that would read otherwise, a link of O's
+to N among them, `unrepresentable'.  Its shape is the caller's: a
+`file' text that is a heading's is no file node, a `heading' text
+that is a file's no subtree, any other shape `shape-unknown'.
+Nothing written."
+  (let ((old techo-note-test-rekey-old) (new techo-note-test-rekey-new)
+        (other techo-note-test-rekey-other))
+    (should (equal (techo-note-rekey-text (techo-note-test-rekey-note (concat ":ID: " other)) old new 'file)
+                   (list :refused 'identity-mismatch :detail other)))
+    ;; A drawer with no ID is no node's, whatever the intent names.
+    (should (equal (techo-note-rekey-text (techo-note-test-rekey-note) nil new 'file)
+                   (list :refused 'identity-mismatch :detail nil)))
+    (dolist (held (list new other ""))
+      (should (equal (techo-note-rekey-text
+                      (techo-note-test-rekey-note (concat ":ID: " old)
+                                                  (string-trim-right (concat ":TECHO_ID: " held)))
+                      old new 'file)
+                     (list :refused 'techo-id-present :detail held)))
+      (let ((text (techo-note-test-rekey-task (concat ":ID: " old)
+                                              (string-trim-right (concat ":TECHO_ID: " held)))))
+        (should (equal (techo-note-rekey-text (substring text (length techo-note-test-keywords-line))
+                                              old new 'heading (techo-note-file-context text))
+                       (list :refused 'techo-id-present :detail held)))))
+    (should (equal (techo-note-test-rule
+                    (plist-get (techo-note-rekey-text (techo-note-test-rekey-note (concat ":ID: " old))
+                                                      old "019AE000-0000-7000-8000-0000000000F1" 'file)
+                               :refused))
+                   'id-not-v7))
+    (should (equal (plist-get (techo-note-rekey-text (techo-note-test-rekey-note (concat ":ID: " old))
+                                                     old old 'file)
+                              :refused)
+                   'identity-mismatch))
+    (should (equal (plist-get (techo-note-rekey-text
+                               (techo-note-test-rekey-note (concat ":ID: " old) ":TECHO_TAGS: [1]")
+                               old new 'file)
+                              :refused)
+                   'tags-invalid))
+    (should (equal (plist-get (techo-note-rekey-text "#+title: Plain\n" old new 'file) :refused)
+                   'not-managed))
+    ;; O linking to N: written, N would link to itself.
+    (should (equal (techo-note-rekey-text
+                    (techo-note-test-rekey-note (concat ":ID: " old)
+                                                (concat ":TECHO_RELATED: [\"" new "\"]"))
+                    old new 'file)
+                   '(:refused unrepresentable :detail :changed)))
+    ;; The shape is the caller's, never guessed from the text.
+    (let ((task (substring (techo-note-test-rekey-task (concat ":ID: " old))
+                           (length techo-note-test-keywords-line))))
+      (should (equal (list (plist-get (techo-note-rekey-text task old new 'file) :refused)
+                           (plist-get (techo-note-rekey-text (techo-note-test-rekey-note (concat ":ID: " old))
+                                                             old new 'heading)
+                                      :refused)
+                           (techo-note-rekey-text task old new nil)
+                           (techo-note-rekey-text task old new 'task))
+                     '(not-managed not-a-subtree (:refused shape-unknown :detail nil)
+                                   (:refused shape-unknown :detail task)))))))
+
+(ert-deftest techo-note-test-a-techo-id-projects-only-for-a-rekey-s-pair ()
+  "A drawer's TECHO_ID is taken only for the pair a re-key index names (D1).
+`ID' O and `TECHO_ID' N, under an index naming (O . N): the node N.
+Any other pair is `outside-slice', as with no index: N under another
+ID, another TECHO_ID under O, and the ID itself as its TECHO_ID, even
+under an index naming (O . O).  A file node's and a heading's alike."
+  (let* ((old techo-note-test-rekey-old) (new techo-note-test-rekey-new)
+         (index techo-note-test-rekey-index)
+         (heading (lambda (text config)
+                    (let ((node (techo-note-test-node text)))
+                      (techo-note-heading-project text (plist-get node :start) (plist-get node :end)
+                                                  nil config))))
+         (pairs (list (list old new)
+                      ;; N under another ID, whose own re-key the index names.
+                      (list (techo-note-test-id "e2") new)
+                      ;; Another TECHO_ID under O.
+                      (list old techo-note-test-rekey-other))))
+    (should (equal (techo-note-project (techo-note-test-rekey-note (concat ":ID: " old)
+                                                                   (concat ":TECHO_ID: " new))
+                                       index)
+                   (list :value (list :id new :kind "note" :title "T" :body "x\n" :content-type :keep
+                                      :tags :keep :props nil))))
+    (should (equal (plist-get (plist-get (funcall heading (techo-note-test-rekey-task
+                                                           (concat ":ID: " old)
+                                                           (concat ":TECHO_ID: " new))
+                                                  index)
+                                         :value)
+                              :id)
+                   new))
+    (dolist (pair pairs)
+      (let ((note (techo-note-test-rekey-note (concat ":ID: " (car pair))
+                                              (concat ":TECHO_ID: " (cadr pair))))
+            (task (techo-note-test-rekey-task (concat ":ID: " (car pair))
+                                              (concat ":TECHO_ID: " (cadr pair)))))
+        (should (equal (list pair (techo-note-project note) (funcall heading task nil))
+                       (list pair '(:refused outside-slice :detail "TECHO_ID")
+                             '(:refused outside-slice :detail "TECHO_ID"))))
+        (unless (equal pair (list old new))
+          (should (equal (list pair (techo-note-project note index) (funcall heading task index))
+                         (list pair '(:refused outside-slice :detail "TECHO_ID")
+                               '(:refused outside-slice :detail "TECHO_ID")))))))
+    (should (equal (techo-note-project (techo-note-test-rekey-note (concat ":ID: " old)
+                                                                   (concat ":TECHO_ID: " old))
+                                       (list :index (list (cons old old))))
+                   '(:refused outside-slice :detail "TECHO_ID")))))
+
+(ert-deftest techo-note-test-a-rekey-recovers-by-what-the-drawer-shows ()
+  "A re-key cut by a crash goes on by what the drawer shows (D1).
+`TECHO_ID' N: acknowledged, whatever else changed.  None: the line
+written, as the first write makes it.  Another N2: stopped, naming
+N2, nothing written: never a second line, and N2 never taken for N.
+No file, no heading holding O or two, an ID other than O: stopped.
+A heading's drawer the contract refuses stops by its rule.  A file
+node's and a heading's alike, by the intent's shape alone: a `file'
+intent never writes into a heading, nor a `heading' one into a file
+node, and one with no shape stops, written or not.  Asked again of
+what it wrote, it acknowledges."
+  (let* ((old techo-note-test-rekey-old) (new techo-note-test-rekey-new)
+         (other techo-note-test-rekey-other)
+         (file (list :old old :new new :shape 'file))
+         (heading (list :old old :new new :shape 'heading))
+         (note (techo-note-test-rekey-note (concat ":ID: " old)))
+         (task (techo-note-test-rekey-task (concat ":ID: " old)))
+         (two (concat task (substring task (length techo-note-test-keywords-line)))))
+    (dolist (case (list (list file note) (list heading task)))
+      (let* ((intent (car case)) (text (cadr case)) (written (techo-note-test-rekeyed text)))
+        (should (equal (techo-note-rekey-recover intent text) (list :step 'write :text written)))
+        (should (equal (techo-note-rekey-recover intent written) '(:step acknowledge)))
+        (should (equal (techo-note-rekey-recover intent (concat written "Edited since.\n"))
+                       '(:step acknowledge)))
+        (should (equal (techo-note-rekey-recover
+                        intent (string-replace (concat ":TECHO_ID: " new) (concat ":TECHO_ID: " other)
+                                               written))
+                       (list :step 'stop :reason 'techo-id-present :detail other)))
+        (should (equal (techo-note-rekey-recover intent nil) '(:step stop :reason missing :detail nil)))))
+    (should (equal (techo-note-rekey-recover file (techo-note-test-rekey-note (concat ":ID: " other)))
+                   (list :step 'stop :reason 'identity-mismatch :detail other)))
+    (should (equal (techo-note-rekey-recover heading (techo-note-test-rekey-task (concat ":ID: " other)))
+                   (list :step 'stop :reason 'node-missing :detail old)))
+    (should (equal (techo-note-rekey-recover heading two) (list :step 'stop :reason 'id-twice :detail old)))
+    ;; Its ID twice in one drawer: that drawer's rule, not a heading missing.
+    (should (equal (plist-get (techo-note-rekey-recover
+                               heading (techo-note-test-rekey-task (concat ":ID: " old) (concat ":ID: " old)))
+                              :reason)
+                   'property-invalid))
+    ;; The shape is the intent's.
+    (should (equal (plist-get (techo-note-rekey-recover
+                               file (substring task (length techo-note-test-keywords-line)))
+                              :reason)
+                   'not-managed))
+    (should (equal (plist-get (techo-note-rekey-recover heading note) :reason) 'node-missing))
+    (dolist (text (list note (techo-note-test-rekeyed note)))
+      (should (equal (techo-note-rekey-recover (list :old old :new new) text)
+                     '(:step stop :reason shape-unknown :detail nil))))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

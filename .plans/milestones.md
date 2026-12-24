@@ -700,12 +700,13 @@ kind.
     more; the pin at `4891289` first.
 - **Slices:**
   - M3e0, done 2026-12-24: the model and the contract.
-  - M3e1: re-key and keep-local, pure. It offers at `:purged` whatever
-    O's upload state (idle with a slot, held, a `PUT` out), and retires
-    O's slot and any request out at the choice: the model, which holds
-    no feed, has neither.
-  - M3e2: re-key and keep-local in the shell, the same offer and
-    retirement end to end.
+  - M3e1, done 2026-12-24: re-key and keep-local, pure. It offers at `:purged`, while O
+    holds something unsent, whatever O's upload state (idle with a slot,
+    held, a `PUT` out): the model,
+    which holds no feed, has no such offer. Keep-local's mark is a
+    value here; it retires nothing.
+  - M3e2: re-key and keep-local in the shell, the same offer end to
+    end, and it retires O's slot and any request out at the choice.
   - M3e3: the lifecycle steps, pure. It regenerates the queue table
     anyway, so it adds a tabled exploration, "a Task command racing a
     peer's edit, trash and purge, one loss, one crash, resends", then
@@ -714,7 +715,9 @@ kind.
     nine queue keys M3e0 found get rows. The queue table gets the `dead
     save` row, or the export's excuse (`QUEUE_UPLOAD_SAVE`) stays with
     its reason: decide there.
-  - M3e4: trash, untrash and purge in the shell.
+  - M3e4: trash, untrash and purge in the shell. Our own purge is never
+    offered a re-key (D5): `techo-sync-rekey-offer` has no clause for it
+    yet, so M3e4 adds one with the purge's record.
   - M3e5: a folder's purge.
   - M3e6: archive, pure.
   - M3e7: archive in the shell.

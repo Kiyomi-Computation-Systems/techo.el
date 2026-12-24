@@ -4294,6 +4294,57 @@ MUTANTS = (
      '         ((not (and t (techo-sync--arrival-p node)'),
     (SYNC, 'arrival-record-without-props',
      ':node node :mark mark :started nil', ':node (plist-put (copy-sequence node) :props nil) :mark mark :started nil'),
+    # M3e1: re-key and keep-local, pure.  Offered only where Techo said the node is gone for good
+    # (D4): never on a 404 that may not be final, nor on Dead by a read's 404; only while
+    # something is unsent, as incoming.md has it; never again once re-keyed.
+    (SYNC, 'rekey-offered-on-gone',
+     '        ((not (or (plist-get record :purged)\n',
+     '        ((not (or (plist-get record :purged) (plist-get record :gone)\n'),
+    (SYNC, 'rekey-offered-on-dead-by-a-read',
+     "(and (eq (plist-get record :state) 'dead) (plist-get record :write-not-found))",
+     "(eq (plist-get record :state) 'dead)"),
+    (SYNC, 'rekey-offered-on-a-clean-purged-node',
+     '        ((not (techo-sync--unsent-p record)) nil)\n', '        ((ignore record) nil)\n'),
+    (SYNC, 'rekey-offered-once-rekeyed',
+     '  (cond ((or (null record) (plist-get record :rekeyed)) nil)\n', '  (cond ((null record) nil)\n'),
+    # A TECHO_ID is taken for the pair the re-key index names, and no other (D1).
+    (NOTE, 'rekey-techo-id-under-another-org-id',
+     '(equal (cdr (assoc org-id index)) techo-id)))', '(rassoc techo-id index)))'),
+    (NOTE, 'rekey-techo-id-other-than-the-pair-s',
+     '(equal (cdr (assoc org-id index)) techo-id)))', '(assoc org-id index)))'),
+    # The write adds one line, and changes no other byte: the projection reads a last line
+    # given a newline as it was, so only the bytes show it.
+    (NOTE, 'rekey-write-ends-the-text-in-a-newline',
+     '(written (concat (substring text 0 at) line (substring text at)))',
+     '(written (techo-note--normal-body (concat (substring text 0 at) line (substring text at))))'),
+    # The write is read back: O's link to N would make N link to itself.
+    (NOTE, 'rekey-write-unread-back',
+     '        (if (and now (equal (plist-get now :id) new)\n',
+     '        (if (or t now (equal (plist-get now :id) new)\n'),
+    # N is never O.  The read-back would refuse it too, as no index pair is an ID with itself:
+    # this guard is what says why.
+    (NOTE, 'rekey-written-to-its-own-id',
+     '(unless (and id (equal id old) (not (equal new old)))', '(unless (and id (equal id old))'),
+    # The shape is the intent's, never guessed from the text; an intent with none stops.
+    (NOTE, 'rekey-shape-guessed-from-the-text',
+     "(let* ((subtree-p (eq shape 'heading))", '(let* ((subtree-p (techo-note--heading-level text))'),
+    (NOTE, 'rekey-recovery-without-a-shape',
+     "    (cond ((not (memq shape '(file heading))) (funcall stop 'shape-unknown shape))\n",
+     "    (cond ((ignore shape) (funcall stop 'shape-unknown shape))\n"),
+    # Recovery by what the drawer shows: N acknowledged, never written again; another N never
+    # taken for it; O's ID under two headings, neither written.
+    (NOTE, 'rekey-recovery-not-acknowledged',
+     '(equal (techo-note--drawer-get drawer "TECHO_ID") new))', 'nil)'),
+    (NOTE, 'rekey-recovery-takes-another-id',
+     '(equal (techo-note--drawer-get drawer "TECHO_ID") new))', '(techo-note--drawer-get drawer "TECHO_ID"))'),
+    (NOTE, 'rekey-recovery-takes-one-of-two',
+     "          ((cdr nodes) (funcall stop 'id-twice old))\n", "          ((ignore nodes) (funcall stop 'id-twice old))\n"),
+    # N is made from the latest save: a Task's status its keyword's, as a Task made here, never
+    # the base's as the model's re-key takes it.
+    (SYNC, 'rekey-task-status-from-the-base',
+     '    (and save (plist-put (copy-sequence save) :id new))))',
+     '    (and save (plist-put (plist-put (copy-sequence save) :id new)\n'
+     '                         :props (plist-get (plist-get record :base) :props)))))'),
 
 )
 

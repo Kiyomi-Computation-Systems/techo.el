@@ -359,6 +359,11 @@ re-keys it and `l` keeps it here only; at point, `techo-rekey` and
    from before its purge), it is a different node from N, and the row
    keeps O's items off N's heading: the person is told once. Not
    modelled.
+7. **No chains.** N purged in its turn with unsent edits is offered
+   keep-local only: its drawer holds `TECHO_ID` N already, and a re-key
+   of a re-key is not built (D1 does not cover it). N's record is
+   marked `:rekey-of` O for that (M3e1, `techo-sync-rekey-offer`; set
+   from M3e2).
 
 **Keep local only**: the heading stays with its text, out of sync: no
 outgoing state, its drawer unchanged, and a durable local-only mark,

@@ -411,7 +411,9 @@ holds the local side). Two of the person's events take a Dead node O:
   (`status0`), as its parent does: a `done` queued when O died went with
   its queue, so a Task finished here is re-keyed open. A create in the
   shell takes its status from the file's keyword (M3c4), which the model
-  does not hold; M3e1 decides which the re-key follows.
+  does not hold. The shell's re-key follows the file, as a create does
+  (decided for M3e1, `techo-sync-rekey-value`): N is made from the
+  latest save, so a Task finished here stays done.
 - **`keep O`** leaves O Dead, marked kept. It sends nothing, and a
   re-key stays possible.
 - **A save on a Dead node** is taken as the latest save and queues
@@ -431,11 +433,18 @@ holds the local side). Two of the person's events take a Dead node O:
   0c models take it straight to Dead, standing for a read tombstone then
   the feed's purge row ([note-upload.md](note-upload.md)). D4 does not
   offer on a read's `404` alone, so the shell's twin must not copy "Dead
-  is offered" for that path.
+  is offered" for that path. It does not (M3e1,
+  `techo-sync-rekey-offer`): Dead is offered only with
+  `:write-not-found`, a write's echoed `not_found`, which the shell sets
+  from M3e2; a bare `404` is never one, as an answer without the echo
+  is a fault. The shell adds a clause the model has no need of: it
+  offers only while the record holds something the server never took
+  (incoming.md's rule), so a clean node purged goes to its local trash
+  as before.
 - **D4's feed clause is not modelled.** D4 also offers on the feed's
   null item, the common path in production: the Note is then idle with
   a slot, held, or with a `PUT` out, not Dead. M3e1 and M3e2 offer at
-  `:purged` whatever O's upload state, and retire O's slot and any
+  `:purged` whatever O's upload state; M3e2 retires O's slot and any
   request out at the choice. In the model "nothing is sent for O" holds
   because `gone()` cleared the queue.
 - **What names O stays lost (D2(a)).** O stays Dead, so a child waiting

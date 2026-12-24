@@ -897,6 +897,113 @@ A local edit does not hold it: the trash file sends nothing."
   (should-not (techo-sync-move-owed (techo-sync-test-at-rest :trash '(:from "/n/n.org")
                                                              :purged t :gone "deleted"))))
 
+(defconst techo-sync-test-unsent-edit '(:save (:body "mine\n" :title "t" :tags []))
+  "An edit `techo-sync-test-at-rest' was never sent: its save is not agreed.")
+
+(ert-deftest techo-sync-test-rekey-offered-only-on-a-final-deletion ()
+  "Re-key and keep-local are offered on a node Techo says is gone for good (D4).
+The feed's purge (`:purged'), or a write's 404 `not_found' with its
+request ID echoed, which left it Dead (`:write-not-found').  Never on
+a node gone only by a 404 that may not be final (`:gone' alone), nor
+Dead by a read's 404, nor once re-keyed.  Kept here only, it is
+offered the re-key alone."
+  (let ((purged (apply #'techo-sync-test-at-rest :gone "deleted" :purged t
+                       techo-sync-test-unsent-edit))
+        (dead (techo-sync-test-at-rest :state 'dead :refusal-code "not_found" :write-not-found t)))
+    (dolist (record (list purged dead))
+      (should (equal (techo-sync-rekey-offer record) '(rekey keep)))
+      (should (equal (techo-sync-rekey-offer (plist-put (copy-sequence record) :kept-local t)) '(rekey)))
+      (should-not (techo-sync-rekey-offer (plist-put (copy-sequence record) :rekeyed "n"))))
+    (dolist (record (list (apply #'techo-sync-test-at-rest :gone "its node read answered 404 not_found"
+                                 techo-sync-test-unsent-edit)
+                          (techo-sync-test-at-rest :state 'dead :refusal-code "not_found")
+                          (techo-sync-test-at-rest :state 'waiting :write-not-found t)
+                          (techo-sync-test-at-rest)
+                          nil))
+      (should (equal (list record (techo-sync-rekey-offer record)) (list record nil))))))
+
+(ert-deftest techo-sync-test-rekey-offered-only-while-something-is-unsent ()
+  "A purged node is asked about only while it holds what the server never took.
+A save not agreed, a Task's keyword not yet sent, a request out, given
+up or held, a create never answered, an upload not at rest: whatever
+the upload state.  A clean node purged, or one whose only difference
+is a tag acknowledgment, is offered nothing: it goes to its local
+trash as before."
+  (let ((task-base '(:revision 3 :state "active" :parent nil :kind "task" :props ((status . "TODO")))))
+    (dolist (unsent `(,techo-sync-test-unsent-edit (:in-flight 7) (:given-up ((:rid "r"))) (:held t)
+                      (:state refused) (:state stalled)
+                      (:machine create :state stalled :agreed nil :base nil)
+                      (:base ,task-base
+                       :save (:kind "task" :body "b\n" :title "t" :tags [] :props ((status . "DONE")))
+                       :agreed (:kind "task" :body "b\n" :title "t" :tags [] :props ((status . "DONE"))))))
+      (should (equal (list unsent (techo-sync-rekey-offer
+                                   (apply #'techo-sync-test-at-rest :gone "deleted" :purged t unsent)))
+                     (list unsent '(rekey keep)))))
+    (dolist (clean '(() (:tag-ack (["a"] . ["a"]))
+                     (:base (:revision 3 :state "active" :parent nil :kind "task" :props ((status . "DONE")))
+                      :save (:kind "task" :body "b\n" :title "t" :tags [] :props ((status . "DONE"))))))
+      (should (equal (list clean (techo-sync-rekey-offer
+                                  (apply #'techo-sync-test-at-rest :gone "deleted" :purged t clean)))
+                     (list clean nil))))))
+
+(ert-deftest techo-sync-test-rekey-not-offered-where-it-cannot-be-made ()
+  "Keep-local alone is offered where a re-key could not be made.
+A re-key's own new node (`:rekey-of'): its drawer holds its TECHO_ID
+already, and a chain is not built (D1).  A node of a content type that
+is not Org, the server's or its file's: a create is `text/org'.  Kept
+here as well, nothing is offered."
+  (let ((purged (apply #'techo-sync-test-at-rest :gone "deleted" :purged t
+                       techo-sync-test-unsent-edit)))
+    (dolist (record (list (plist-put (copy-sequence purged) :rekey-of "o")
+                          (plist-put (copy-sequence purged) :base
+                                     '(:revision 3 :state "active" :parent nil
+                                       :content-type "text/markdown"))
+                          (plist-put (copy-sequence purged) :save
+                                     '(:body "mine\n" :title "t" :tags [] :content-type "text/plain"))))
+      (should (equal (list record (techo-sync-rekey-offer record)) (list record '(keep))))
+      (should (equal (list record (techo-sync-rekey-offer (plist-put (copy-sequence record) :kept-local t)))
+                     (list record nil))))
+    (dolist (type '("text/org" "Text/Org; charset=utf-8" :keep))
+      (should (equal (techo-sync-rekey-offer
+                      (plist-put (copy-sequence purged) :save
+                                 (list :body "mine\n" :title "t" :tags [] :content-type type)))
+                     '(rekey keep))))))
+
+(ert-deftest techo-sync-test-keep-local-marks-the-node-kept-here-only ()
+  "Keep-local marks the record kept here only, where it is offered (D4).
+Marked, it is offered the re-key alone, for a node kept here can be
+re-keyed later; marked again, or never offered, it is not marked.  The
+record it was given is not changed."
+  (let* ((purged (apply #'techo-sync-test-at-rest :gone "deleted" :purged t
+                        techo-sync-test-unsent-edit))
+         (kept (techo-sync-keep-local-mark purged)))
+    (should-not (techo-sync-kept-local-p purged))
+    (should (techo-sync-kept-local-p kept))
+    (should (equal (plist-put (copy-sequence kept) :kept-local nil)
+                   (plist-put (copy-sequence purged) :kept-local nil)))
+    (should (equal (techo-sync-rekey-offer kept) '(rekey)))
+    (should-not (techo-sync-keep-local-mark kept))
+    (should-not (techo-sync-keep-local-mark (apply #'techo-sync-test-at-rest :gone "a 404"
+                                                   techo-sync-test-unsent-edit)))))
+
+(ert-deftest techo-sync-test-rekey-makes-the-new-node-from-the-latest-save ()
+  "A re-key's new node is the latest save under its new ID (M3e1).
+A Task's status is the one its keyword showed, as a Task made here
+takes it: one finished here is made finished, with its `closed', though
+its base is open.  Its parent is the one its file names, not its
+base's.  No save, no value."
+  (let* ((save (list :id "o" :kind "task" :title "Milk" :body "b\n" :content-type :keep :tags []
+                     :props '((status . "DONE") (closed . 1764496800000)) :parent "p2"))
+         (record (techo-sync-test-at-rest
+                  :gone "deleted" :purged t :save save
+                  :base '(:revision 3 :state "active" :parent "p1" :kind "task" :title "Milk"
+                          :props ((status . "TODO")))))
+         (value (techo-sync-rekey-value record "n")))
+    (should (equal value (plist-put (copy-sequence save) :id "n")))
+    (should (equal (list (alist-get 'status (plist-get value :props)) (plist-get value :parent))
+                   '("DONE" "p2")))
+    (should-not (techo-sync-rekey-value (techo-sync-test-at-rest :save nil) "n"))))
+
 (ert-deftest techo-sync-test-trash-name-beside-the-file ()
   "The trash file is NAME_trash beside the file, as Org's `_archive'."
   (should (equal (techo-sync-trash-name "/n/todo.org" "id" #'ignore) "/n/todo.org_trash"))

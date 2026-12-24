@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1575 mutants: 1571 killed, 4 survived.
+1590 mutants: 1586 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1567 met only the tests the previous record names for them, and one of
+1582 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1494 tests.
+Baseline: `shell-ert` 1503 tests.
 
 ## Survivors
 
@@ -1613,3 +1613,18 @@ Baseline: `shell-ert` 1494 tests.
 | `arrivals-bound-counted-over-both-kinds` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-made-elsewhere-waits-beside-100-of-the-other-kind`, `sync-test-each-kind-made-elsewhere-waits-100-at-most` (its recorded tests, run alone) |
 | `arrival-read-of-another-node-appended` | `techo-sync.el` | killed | shell-ert: `sync-test-a-read-of-another-node-made-elsewhere-appends-nothing` (its recorded tests, run alone) |
 | `arrival-record-without-props` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-made-elsewhere-is-appended-to-the-contacts-file`, `sync-test-a-contact-made-elsewhere-names-its-parent`, `sync-test-a-contact-made-elsewhere-whose-props-emacs-cannot-hold-waits` (its recorded tests, run alone) |
+| `rekey-offered-on-gone` | `techo-sync.el` | killed | shell-ert: `sync-test-keep-local-marks-the-node-kept-here-only`, `sync-test-rekey-offered-only-on-a-final-deletion` (its recorded tests, run alone) |
+| `rekey-offered-on-dead-by-a-read` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-offered-only-on-a-final-deletion` (its recorded tests, run alone) |
+| `rekey-offered-on-a-clean-purged-node` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-offered-only-while-something-is-unsent` (its recorded tests, run alone) |
+| `rekey-offered-once-rekeyed` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-offered-only-on-a-final-deletion` (its recorded tests, run alone) |
+| `rekey-techo-id-under-another-org-id` | `techo-note.el` | killed | shell-ert: `note-test-a-techo-id-projects-only-for-a-rekey-s-pair` (its recorded tests, run alone) |
+| `rekey-techo-id-other-than-the-pair-s` | `techo-note.el` | killed | shell-ert: `note-test-a-techo-id-projects-only-for-a-rekey-s-pair` (its recorded tests, run alone) |
+| `rekey-write-ends-the-text-in-a-newline` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-adds-one-techo-id-line` (its recorded tests, run alone) |
+| `rekey-write-unread-back` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-is-written-only-over-its-own-id` (its recorded tests, run alone) |
+| `rekey-written-to-its-own-id` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-is-written-only-over-its-own-id` (its recorded tests, run alone) |
+| `rekey-shape-guessed-from-the-text` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-is-written-only-over-its-own-id` (its recorded tests, run alone) |
+| `rekey-recovery-without-a-shape` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-recovers-by-what-the-drawer-shows` (its recorded tests, run alone) |
+| `rekey-recovery-not-acknowledged` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-recovers-by-what-the-drawer-shows` (its recorded tests, run alone) |
+| `rekey-recovery-takes-another-id` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-recovers-by-what-the-drawer-shows` (its recorded tests, run alone) |
+| `rekey-recovery-takes-one-of-two` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-recovers-by-what-the-drawer-shows` (its recorded tests, run alone) |
+| `rekey-task-status-from-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-makes-the-new-node-from-the-latest-save` (its recorded tests, run alone) |

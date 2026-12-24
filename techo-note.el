@@ -24,7 +24,10 @@
 ;;   is (:refused RULE :detail DETAIL), RULE named as the contract
 ;;   names it.  What the slice cannot write back without the parts it
 ;;   left in the prototype is refused as `outside-slice': a title
-;;   keyword after body text and an enrolled Org ID.  A parent is read
+;;   keyword after body text and an enrolled Org ID, but, since slice
+;;   M3e1, the pair a re-key index names (`techo-note--rekeyed-p'),
+;;   which a re-key writes (`techo-note-rekey-text') and its recovery
+;;   finishes (`techo-note-rekey-recover').  A parent is read
 ;;   and written since slice M3b3.  Since slice M3d3 the three link
 ;;   properties are read into the value as sets of node IDs
 ;;   (`techo-note--links'), and never written.  Since slice M3d1 a body
@@ -755,13 +758,14 @@ field to write or read back (A3, slice M3d3)."
              do (setq out (nconc out (list key field))))
     out))
 
-(defun techo-note--value (doc)
+(defun techo-note--value (doc &optional index)
   "Return the value of the file node in DOC, or refuse.
 A Note, a Project or a Journal, of the kind its drawer says.  From
 `techo-body--value', for a file, checking in its order.  A Note's
 props are its TECHO_AT; a Project and a Journal have none, so their
 TECHO_AT is never read: a local property (slice M3b2).  Then the
-slice's own limits: no `TECHO_ID', or title keyword after body text.
+slice's own limits: no `TECHO_ID' but the pair INDEX, a re-key index,
+names (`techo-note--limits', slice M3e1), or title keyword after body text.
 A body that is not Org is its one source block's, unescaped
 \(`techo-note--block-body', slice M3d1).  The link sets, each when it
 lists a node, come before the parent (`techo-note--links', slice
@@ -789,7 +793,7 @@ since slice M3c1: it stays in the file \(`techo-note--rebody')."
       (unless (or (null at) (equal at "") (techo-note--when-p at))
         (techo-note--refuse 'when-invalid at))
       ;; The slice's own limits, after every contract rule.
-      (techo-note--limits get)
+      (techo-note--limits get org-id index)
       (when (and titles (not (eq (car (car elements)) 'title)))
         (techo-note--refuse 'outside-slice 'title-not-first))
       (append
@@ -829,9 +833,11 @@ heading's alike (slice M3c2)."
     (let ((tags (techo-note--tags (funcall get "TECHO_TAGS"))))
       (list tags parent (techo-note--links get id)))))
 
-(defun techo-note--limits (get)
+(defun techo-note--limits (get &optional org-id index)
   "Refuse what the slice cannot write back in a node's drawer, read by GET.
-An enrolled Org ID (TECHO_ID) is `outside-slice', named in the detail.
+An enrolled Org ID (TECHO_ID) is `outside-slice', named in the detail,
+unless INDEX names the drawer's pair, ORG-ID its `ID' (slice M3e1,
+`techo-note--rekeyed-p'): with no INDEX every TECHO_ID is, as before.
 Checked after every contract rule.  A file node's and a heading's
 alike (slice M3c2).  A content type that is not Org is in the slice
 since M3d1: its body is one source block (`techo-note--block-body').
@@ -839,7 +845,18 @@ Links are since M3d3: read into the value (`techo-note--links'), which
 the shell sends as link steps since M3d4."
   (let ((techo-id (funcall get "TECHO_ID")))
     (unless (member techo-id '(nil "" "[]"))
-      (techo-note--refuse 'outside-slice "TECHO_ID"))))
+      (unless (techo-note--rekeyed-p org-id techo-id index)
+        (techo-note--refuse 'outside-slice "TECHO_ID")))))
+
+(defun techo-note--rekeyed-p (org-id techo-id index)
+  "Return non-nil when INDEX names ORG-ID re-keyed as TECHO-ID.
+INDEX is a re-key index, a list of (OLD . NEW): OLD a node purged
+elsewhere, its text kept here under its Org `ID', and NEW the node it
+was published as, its drawer's `TECHO_ID' (D1, slice M3e1).  Only the
+pair: NEW under any other `ID', another TECHO_ID under OLD, or a
+TECHO_ID that is the `ID' itself, is no re-key's.  Pure."
+  (and org-id techo-id (not (equal org-id techo-id))
+       (equal (cdr (assoc org-id index)) techo-id)))
 
 (defun techo-note--parent-field (parent)
   "Return (:parent ID) for PARENT, a TECHO_PARENT value, or nil for none.
@@ -848,7 +865,7 @@ the top level is as it was before slice M3b3."
   (and parent (not (equal parent ""))
        (list :parent (techo-note--parent-id parent))))
 
-(defun techo-note-project (text)
+(defun techo-note-project (text &optional config)
   "Read TEXT, a file node's, into a value: a Note's, a Project's or a Journal's.
 Return (:value VALUE), or (:refused RULE :detail DETAIL).  VALUE is a
 plist of :id :kind :title :body :content-type :tags :props.  :kind is
@@ -863,9 +880,12 @@ Project or a Journal, which have none.  :mentions, :related and
 TECHO_MENTIONS, TECHO_RELATED and TECHO_BLOCKS properties hold
 \(`techo-note--links', slice M3d3).  :parent, last, is the node ID
 TECHO_PARENT names; a value at the top level has none (slice M3b3).
-From `techo-body-project'."
+CONFIG is a plist; its `:index', a re-key index of (OLD . NEW) pairs,
+lets a drawer holding `ID' OLD and `TECHO_ID' NEW read as node NEW
+\(`techo-note--rekeyed-p', slice M3e1); any other TECHO_ID, and every
+one with no index, is `outside-slice'.  From `techo-body-project'."
   (catch 'techo-note-refused
-    (list :value (techo-note--value (techo-note--parse text)))))
+    (list :value (techo-note--value (techo-note--parse text) (plist-get config :index)))))
 
 (defun techo-note-local-text-p (text)
   "Return non-nil when there is local-only text in TEXT, a file node's.
@@ -2019,11 +2039,12 @@ From `techo-body--when-at'."
                       (car stored))))
           (car parsed)))))
 
-(defun techo-note--heading-value (doc)
+(defun techo-note--heading-value (doc &optional index)
   "Return the value of the Task in the heading DOC, or refuse.
 As a file node's (`techo-note--value'), in the prototype's order: the
 ID, a title keyword in the subtree (`body-has-title', where it would
-be the file's title), the drawer's fields; then the slice's limits.
+be the file's title), the drawer's fields; then the slice's limits, a
+TECHO_ID taken for the pair INDEX names alone (slice M3e1).
 Its title is the heading's, without keyword, priority cookie or
 native tags, which are local text (F1); its body the rest of the
 subtree with every heading made relative, or, when it is not Org, its
@@ -2059,7 +2080,7 @@ M3d7).  From `techo-body--value', for a heading."
                                                  (plist-get doc :context))))
                             (and deadline (list (cons 'deadline deadline)))
                             (and scheduled (list (cons 'scheduled scheduled)))))))
-      (techo-note--limits get)
+      (techo-note--limits get org-id index)
       (append
        (list :id id :kind (plist-get doc :kind)
              :title (techo-note--normal-title (plist-get head :title))
@@ -2093,7 +2114,7 @@ more.  Nil otherwise."
                       (and stars (<= stars level)))))
            level))))
 
-(defun techo-note-heading-project (text start end &optional context)
+(defun techo-note-heading-project (text start end &optional context config)
   "Read the Task heading from START to END of TEXT, a Task file's, into a value.
 Return (:value VALUE), or (:refused RULE :detail DETAIL).  START and
 END are the heading's subtree, as `techo-note-file-nodes' gives them;
@@ -2109,14 +2130,16 @@ warning and range end, other properties, and local-only text.  A
 Contact's heading reads alike, :kind \"contact\": its :props every
 member its `:TECHO_CONTACT:' block holds, an alist, nil for `{}', or
 :keep with no block, and a block Emacs cannot hold exactly as JSON is
-`contact-invalid' (`techo-note--contact', slice M3d7).  From
-`techo-body-project', for a heading."
+`contact-invalid' (`techo-note--contact', slice M3d7).  CONFIG's
+`:index' is a re-key index, as `techo-note-project' takes it (slice
+M3e1).  From `techo-body-project', for a heading."
   (catch 'techo-note-refused
     (unless (techo-note--subtree-level text start end)
       (techo-note--refuse 'not-a-subtree))
     (let ((context (or context (techo-note-file-context text))))
       (list :value (techo-note--heading-value
-                    (techo-note--parse-heading (substring text start end) context))))))
+                    (techo-note--parse-heading (substring text start end) context)
+                    (plist-get config :index))))))
 
 (defun techo-note-heading-local-text-p (text start end &optional context)
   "Return non-nil when there is local-only text in the Task START to END of TEXT.
@@ -2891,6 +2914,164 @@ review).  Pure."
                         (plist-put (copy-sequence was) :id nil)))
             (list :text new)
           (techo-note--refuse 'unrepresentable :changed))))))
+
+;;;; Re-key: a node purged elsewhere published as a new one (slice M3e1)
+
+(defun techo-note--node-drawer (text heading)
+  "Return the drawer of TEXT's node and its place: (:start START :drawer DRAWER).
+Or refuse.  TEXT is a heading's subtree when HEADING is non-nil, its
+first line the heading, else `not-a-subtree'; else a file node's whole
+text.  The drawer a heading has after its heading line and any
+planning line, a file node after its comment head; none,
+`not-managed', and one Org would not read, `drawer-invalid'.  START is
+the offset in TEXT of its `:PROPERTIES:' line; DRAWER as
+`techo-note--drawer-parse' reads it, which refuses a managed key given
+twice.  Pure."
+  (let* ((lines (techo-note--lines text))
+         (skip (cond ((not heading)
+                      (cl-loop for line in lines
+                               while (techo-note--match techo-note--comment-re (techo-note--bare line))
+                               count t))
+                     ((not (and lines (techo-note--heading-level (car lines))))
+                      (techo-note--refuse 'not-a-subtree))
+                     ((and (cdr lines) (techo-note--match techo-note--planning-re
+                                                          (techo-note--bare (cadr lines)) t))
+                      2)
+                     (t 1)))
+         (rest (nthcdr skip lines)))
+    (unless (and rest (techo-note--match techo-note--properties-re (techo-note--bare (car rest)) t))
+      (techo-note--refuse 'not-managed))
+    (let ((end (or (techo-note--drawer-end rest) (techo-note--refuse 'drawer-invalid))))
+      (list :start (apply #'+ (mapcar #'length (seq-take lines skip)))
+            :drawer (techo-note--drawer-parse (seq-take rest (1+ end)))))))
+
+(defun techo-note--names-id-p (subtree id)
+  "Return non-nil when the drawer of SUBTREE, a heading's, has an `ID' line of ID.
+Its lines read one by one, as `techo-note--managed' reads them, not
+parsed: a drawer the contract refuses, its ID given twice among them,
+still names the node it is.  Pure."
+  (let ((rest (cdr (techo-note--lines subtree))))
+    (when (and rest (techo-note--match techo-note--planning-re (techo-note--bare (car rest)) t))
+      (setq rest (cdr rest)))
+    (and rest (techo-note--match techo-note--properties-re (techo-note--bare (car rest)) t)
+         (cl-loop for line in (cdr rest)
+                  for bare = (techo-note--bare line)
+                  until (techo-note--match techo-note--end-re bare t)
+                  thereis (and (techo-note--match techo-note--property-re bare)
+                               (equal (upcase (match-string 2 bare)) "ID")
+                               (equal (match-string 4 bare) id))))))
+
+(defun techo-note-rekey-text (text old new shape &optional context)
+  "Return TEXT with its node re-keyed from OLD to NEW: (:text WRITTEN).
+SHAPE says what TEXT is: `file', a file node's whole text, or
+`heading', a Task's or a Contact's subtree, its first line the
+heading, read by CONTEXT, its file's (`techo-note-file-context'), from
+the subtree when nil.  Its drawer keeps `ID' OLD and gains one line,
+`:TECHO_ID: NEW', right after the ID line, in that line's indentation
+\(D1, H3): every other byte of TEXT stays, its last line's ending too.
+WRITTEN, read under a re-key index naming (OLD . NEW)
+\(`techo-note-project', `techo-note-heading-project'), is TEXT's node
+with NEW for its ID and every other field as it was.  Else nothing is
+written, and (:refused RULE :detail DETAIL) says why: SHAPE neither,
+`shape-unknown'; NEW no v7 UUID, `id-not-v7'; the drawer's `ID' not
+OLD, or NEW OLD itself, `identity-mismatch', DETAIL the ID it holds; a
+`TECHO_ID' there already, NEW's or another's, `techo-id-present',
+DETAIL its value, so the person is told which ID stands (the
+projection below refuses any TECHO_ID too, and a second line makes
+the drawer no drawer); TEXT not read as OLD's node, by the rule its
+projection refuses it, a `heading' TEXT that is no subtree,
+`not-a-subtree', and a `file' one that is a heading's, `not-managed',
+among them; WRITTEN reading otherwise, `unrepresentable' (`:changed'):
+a link of OLD's to NEW, which would be a link to itself, among them.
+The re-key's form of `techo-note-new-id'.  Pure."
+  (catch 'techo-note-refused
+    (unless (memq shape '(file heading)) (techo-note--refuse 'shape-unknown shape))
+    (unless (techo-note-v7-p new) (techo-note--refuse 'id-not-v7 new))
+    (let* ((subtree-p (eq shape 'heading))
+           (found (techo-note--node-drawer text subtree-p))
+           (drawer (plist-get found :drawer))
+           (entries (plist-get drawer :entries))
+           (id (techo-note--drawer-get drawer "ID"))
+           (techo-id (techo-note--drawer-get drawer "TECHO_ID")))
+      (unless (and id (equal id old) (not (equal new old)))
+        (techo-note--refuse 'identity-mismatch id))
+      (when techo-id (techo-note--refuse 'techo-id-present techo-id))
+      (let* ((upto (1+ (cl-position "ID" entries :key (lambda (e) (plist-get e :key)) :test #'equal)))
+             (at (+ (plist-get found :start) (length (plist-get drawer :begin))
+                    (apply #'+ (mapcar (lambda (e) (length (plist-get e :line)))
+                                       (seq-take entries upto)))))
+             (line (concat (plist-get (nth (1- upto) entries) :indent) ":TECHO_ID: " new "\n"))
+             (written (concat (substring text 0 at) line (substring text at)))
+             (project (lambda (text config)
+                        (if subtree-p
+                            (techo-note-heading-project text 0 (length text) context config)
+                          (techo-note-project text config))))
+             (was (funcall project text nil))
+             (now (plist-get (funcall project written (list :index (list (cons old new)))) :value)))
+        (when (plist-get was :refused) (throw 'techo-note-refused was))
+        (if (and now (equal (plist-get now :id) new)
+                 (equal (plist-put (copy-sequence now) :id nil)
+                        (plist-put (copy-sequence (plist-get was :value)) :id nil)))
+            (list :text written)
+          (techo-note--refuse 'unrepresentable :changed))))))
+
+(defun techo-note-rekey-recover (intent text)
+  "Return what the re-key INTENT does next, judged by the drawer in TEXT.
+INTENT holds :old and :new, the IDs O and N, and :shape, passed to the
+write as it is (`techo-note-rekey-text'): `file', TEXT the file node's
+whole text, or `heading', TEXT its Task file's, the node the managed
+heading with a drawer line `ID' O (`techo-note--names-id-p'), whatever
+else the drawer holds.  A `file' intent never writes into a heading,
+nor a `heading' one into a file node.  TEXT nil: no file is at its
+name.  Return:
+
+- (:step acknowledge): the drawer holds `ID' O and `TECHO_ID' N: the
+  write landed, whatever else TEXT holds now;
+- (:step write :text WRITTEN): it holds `ID' O and no `TECHO_ID':
+  WRITTEN is TEXT with the one line `techo-note-rekey-text' adds, a
+  heading's put back by `techo-note-splice', as the first write makes it;
+- (:step stop :reason RULE :detail DETAIL), nothing written: a shape
+  neither, `shape-unknown', DETAIL the shape; no file, `missing'; no
+  heading holding O, `node-missing', or two, `id-twice', DETAIL O; a
+  drawer the contract refuses, by its rule, `property-invalid' for an
+  ID given twice among them; another `TECHO_ID' N2, `techo-id-present',
+  DETAIL N2, never written over and never taken for N; any other rule
+  the write is refused by, an ID other than O among them,
+  `identity-mismatch'.
+
+Asked again of the same text, it says the same: a write's WRITTEN is
+acknowledged.  Pure; the local half of the re-key (D1), as M2d1's
+move recovery is decided by the names on disk."
+  (let* ((old (plist-get intent :old)) (new (plist-get intent :new))
+         (shape (plist-get intent :shape))
+         (in-a-heading (eq shape 'heading))
+         (nodes (and text in-a-heading
+                     (seq-filter (lambda (node)
+                                   (techo-note--names-id-p (substring text (plist-get node :start)
+                                                                      (plist-get node :end))
+                                                           old))
+                                 (techo-note-file-nodes text))))
+         (start (if in-a-heading (plist-get (car nodes) :start) 0))
+         (end (if in-a-heading (plist-get (car nodes) :end) (length (or text ""))))
+         (subtree (and text (or nodes (not in-a-heading)) (substring text start end)))
+         (drawer (and subtree (catch 'techo-note-refused
+                                (plist-get (techo-note--node-drawer subtree in-a-heading) :drawer))))
+         (stop (lambda (rule &optional detail) (list :step 'stop :reason rule :detail detail))))
+    (cond ((not (memq shape '(file heading))) (funcall stop 'shape-unknown shape))
+          ((null text) (funcall stop 'missing))
+          ((and in-a-heading (null nodes)) (funcall stop 'node-missing old))
+          ((cdr nodes) (funcall stop 'id-twice old))
+          ((plist-get drawer :refused) (funcall stop (plist-get drawer :refused) (plist-get drawer :detail)))
+          ((and (equal (techo-note--drawer-get drawer "ID") old)
+                (equal (techo-note--drawer-get drawer "TECHO_ID") new))
+           '(:step acknowledge))
+          (t (let* ((written (techo-note-rekey-text subtree old new shape
+                                                    (and in-a-heading (techo-note-file-context text))))
+                    (put (if (or (plist-get written :refused) (not in-a-heading)) written
+                           (techo-note-splice text start end (plist-get written :text)))))
+               (if (plist-get put :refused)
+                   (funcall stop (plist-get put :refused) (plist-get put :detail))
+                 (list :step 'write :text (plist-get put :text))))))))
 
 (defun techo-note--first-sequence ()
   "Return the words of the first sequence of `org-todo-keywords', by default.
