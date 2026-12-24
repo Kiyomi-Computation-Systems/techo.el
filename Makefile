@@ -241,13 +241,16 @@ check-e2e-kills: ## (host) Kill the round trip after each of its commits and fil
 	  --sample $(KILL_SAMPLE) $(if $(KILL_OFFSET),--offset $(KILL_OFFSET)) --sampled $(KILL_SAMPLED)
 
 # Each deliberate breakage of the shell must fail check-e2e: seventy minutes
-# whole at M3d9, forty-eight of them the baseline.
+# whole at M3d9, forty-eight of them the baseline; twenty-four with BASELINE=0.
 # MERGE_TRIP=0 leaves out the merge trip's kill sweep and the breakages only
 # it can catch, as a slice runs them; the default keeps everything.
+# BASELINE=0 skips the unbroken run: for a milestone's exit, whose own round
+# trips and kill trips have just passed on the same tree.
 MERGE_TRIP ?= 1
-check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, and fail unless check-e2e catches each; MERGE_TRIP=0 leaves out the merge trip's
+BASELINE ?= 1
+check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, and fail unless check-e2e catches each; MERGE_TRIP=0 leaves out the merge trip's, BASELINE=0 the unbroken run
 	@scripts/require-tools "$(GOAL)" guix git
-	TECHO_E2E_MERGE_TRIP=$(MERGE_TRIP) scripts/server-env python3 -B $(PLANS)/check-e2e-breakages.py
+	TECHO_E2E_MERGE_TRIP=$(MERGE_TRIP) scripts/server-env python3 -B $(PLANS)/check-e2e-breakages.py $(if $(filter 0,$(BASELINE)),--no-baseline)
 
 # What gates a merge (.plans/README.md, "What gates a merge"): the specs,
 # the lint, and the quick run of the production mutation suites: each
@@ -264,6 +267,7 @@ check-slice: check-help test checkdoc ## The gate: the specs, the lint, the quic
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
 	  $(foreach s,$(SUITES),'check-$(s)-mutations.py --quick $(PLANS)/$(s)-mutations.md --report $(PLANS)/$(s)-mutations.md')
+	$(PYTHON) -B $(PLANS)/check-e2e-breakages.py --sites
 	$(MAKE) check-records
 
 # No gate: the M0 prototypes, the probes, the explorations and the

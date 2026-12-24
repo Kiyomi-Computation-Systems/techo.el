@@ -219,7 +219,12 @@ gate took seventeen minutes on 18 cores that day.
   and models' mutation suites, once a milestone on an idle machine.
   On the host it adds `make check-e2e-breakages`, whole: the eight
   breakages only the merge trip's kill sweep catches. Whole it
-  took 70 minutes at M3d's exit, 48 of them its baseline.
+  took 70 minutes at M3d's exit, 48 of them its baseline; an
+  exit whose own trips just passed on the same tree runs it with
+  `BASELINE=0`, 24 minutes.
+- **The breakages' sites** are counted by `make check-slice`
+  (`check-e2e-breakages.py --sites`): a breakage whose site a
+  slice moved fails that slice's gate.
   A layer that twice finds a defect the gates missed goes back into
   the gate. A model is still run by hand while a slice that changes
   the protocol is designed.

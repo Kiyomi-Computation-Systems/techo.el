@@ -303,18 +303,26 @@ current when a later slice merged.
 - **The merge sweep's limit in the harness is an hour,** from
   twenty minutes: the merge trip is 133 points, and its
   baseline timed out. No breakage is easier to catch for it.
-- **Both canary runs are past the hour:** the breakages 70
-  minutes, 48 of them the baseline, which the exit's own kill
-  trips already are; the canary 62. For the owner.
+- **The breakages run without their baseline at an exit**
+  (the owner, 2026-12-23): `make check-e2e-breakages BASELINE=0`,
+  1,425 s, 29 of 29 caught, against 70 minutes with it. The
+  baseline is the exit's own round trips and kill trips, just
+  passed on the same tree; without them a kill is no evidence,
+  and the run says so. The canary is 62 minutes, left alone.
+- **`make check-slice` counts the breakages' sites** (the owner,
+  2026-12-23): a second, and it fails in the slice that moves
+  one. Watched failing with a site reworded.
 - **Left:** `kills-cursor-before-the-items` is the store suite's
   `cursor-before-the-items` but for a comment line; a timed-out
   check leaves its Techo server running (seen once).
 - **A flaky spec met CI at M3d8b**
   ([traps.md](traps.md#a-search-for-a-name-matched-a-random-id)).
-- **For the owner:** nine guide gaps on Contact props (listed
-  at M3d8 and M3d8b); the empty list and map check on props,
-  kept or dropped; the server pin; a site count for the
-  breakages in `make check-slice`.
+- **The empty list and map check on props stays.** The guide
+  refuses both ("Nothing is ever empty", a `400`); M3d7's
+  "stricter than the guide" was wrong.
+- **Sent to the server session** (the owner, 2026-12-23): the
+  nine guide gaps on Contact props. **Next for the pin:** a
+  slice of its own.
 - **Under the gate:** the repair and its two baselines, one
   agent, 126 minutes.
 

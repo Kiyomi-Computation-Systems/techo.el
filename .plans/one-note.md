@@ -1812,8 +1812,8 @@ created, replaced, merged and recovered as a Task is.
 - **Task-only readers leave a Contact alone:** `at`, dates,
   `finished`, closed, status and its rebase. A member named
   `status` is no Task status.
-- **The empty list and map check** is behind
-  `techo-note--contact-empty-refused` (asked of the owner).
+- **The empty list and map check** is the guide's ("Nothing is
+  ever empty"); it is behind `techo-note--contact-empty-refused`.
 - **The round trip:** a Contact made here read there; a member
   Techo does not list refused `400`; nested members the client
   never reads kept; a phone added there written here; both
