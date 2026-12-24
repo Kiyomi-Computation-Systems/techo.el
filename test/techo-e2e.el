@@ -1728,8 +1728,8 @@ open in buffer u\\.org: close it, then poll, and u\\.org moves to .*u\\.org_tras
                (not (file-exists-p (concat p-file "_trash")))
                (plist-get record :gone) (plist-get record :purged)
                (= 1 (techo-e2e-told-since start "\\`p\\.org was purged on the server: it holds an \
-edit not sent; its text is kept here, and Techo cannot send it, since the Note no longer \
-exists on the server\\'"))
+edit not sent; its text is kept here, and nothing of it is sent: M-x techo-rekey sends it as \
+a new node, and M-x techo-keep-local keeps it here only (k or l in M-x techo-missing)\\'"))
                (null (techo-sync-feed-stop)))
           record)))
     (techo-e2e-check "trash: nothing was sent but reads and p.org's refused save"
@@ -1827,6 +1827,164 @@ text/org\n:END:\n#+title: %s\n%s" d-id title body))
            (cl-notany #'techo-sync-record (cons d-id (mapcar #'cadr trashed)))
            (null (techo-missing)))
       (techo-sync-feed-stop) (techo-missing))))
+
+;;;; Re-key and keep-local (slice M3e2)
+
+(defconst techo-e2e-rekey-line "* an edit kept through a purge\n"
+  "The line p.org and q.org hold when the other device purges them (slice M3e2).")
+
+(defun techo-e2e-rekey-edit (file line tags)
+  "Visit FILE: make its TECHO_TAGS TAGS, nil none, add LINE when given, then save.
+The buffer is killed after the save."
+  (with-current-buffer (find-file-noselect file)
+    (techo-e2e-set-property "TECHO_TAGS" tags)
+    (when line (goto-char (point-max)) (insert line))
+    (set-buffer-modified-p t)
+    (save-buffer)
+    (kill-buffer)))
+
+(defun techo-e2e-id-opens (id file)
+  "Return the truename of the file an Org link to ID opens, FILE scanned for IDs.
+Org's own lookup, `org-id-update-id-locations' then the link opened,
+in a table of this run's: the file a re-key wrote keeps its Org `ID'."
+  (require 'org-id)
+  (defvar org-id-locations-file)
+  (defvar org-id-locations)
+  (defvar org-id-files)
+  (let ((org-id-locations-file (expand-file-name "org-id-locations" (techo-e2e-getenv "DIR")))
+        (org-id-locations nil) (org-id-files nil) (opened nil))
+    (org-id-update-id-locations (list file) t)
+    (save-window-excursion
+      (with-temp-buffer
+        (org-link-open-from-string (concat "[[id:" id "]]"))
+        (setq opened (and (buffer-file-name) (file-truename (buffer-file-name))))
+        (when (buffer-file-name) (kill-buffer))))
+    opened))
+
+(defun techo-e2e-rekey ()
+  "Re-key and keep-local (slice M3e2): p.org and q.org, purged with an edit unsent.
+Each, made by enrolment, gets an edit the server refuses, for a tag it
+refuses; the other device trashes and deletes both, and a poll shows
+them purged, kept in place, the choice named.  The tag put right and
+saved, nothing is sent (D4).  p.org is re-keyed: one create, of a new
+node N that holds the edit; its drawer keeps `ID' O and gains
+`TECHO_ID' N; O stays deleted, and an Org link to O still opens p.org;
+an edit of p.org then goes to N.  q.org is kept here only: nothing is
+sent for it, at a retry, across a restart and at a save after it, and
+it stays kept.
+Both are then forgotten, so no later phase holds them."
+  (let* ((start (float-time))
+         (p-id (techo-e2e-new-note "rekey/p.org" (techo-e2e-plain-text "Re-keyed")))
+         (q-id (techo-e2e-new-note "rekey/q.org" (techo-e2e-plain-text "Kept here")))
+         (p-file (techo-e2e-file "rekey/p.org")) (q-file (techo-e2e-file "rekey/q.org"))
+         (mark nil) (wire nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    ;; 1. An edit the server refuses, then both purged on the other device.
+    (dolist (file (list p-file q-file))
+      (techo-e2e-rekey-edit file techo-e2e-rekey-line techo-e2e-refused-tags))
+    (techo-e2e-wait)
+    (techo-e2e-check "rekey: the edits of p.org and q.org are refused"
+      (equal (mapcar (lambda (id) (plist-get (techo-sync-record id) :state)) (list p-id q-id))
+             '(refused refused))
+      (techo-sync-record p-id) (techo-sync-record q-id))
+    (dolist (id (list p-id q-id))
+      (techo-e2e-check "rekey: the other device trashes it" (eql (techo-e2e-put-away id "trash") 200))
+      (techo-e2e-check "rekey: the other device deletes it" (eql (techo-e2e-put-away id "delete") 204)))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "rekey: both purged, kept in place, and offered the choice by name"
+      (and (cl-every (lambda (id)
+                       (let ((record (techo-sync-record id)))
+                         (and (plist-get record :purged)
+                              (equal (techo-sync-rekey-offer record) '(rekey keep)))))
+                     (list p-id q-id))
+           (file-exists-p p-file) (file-exists-p q-file)
+           (= 2 (techo-e2e-told-since start "was purged on the server: it holds an edit not sent; \
+.*M-x techo-rekey .*M-x techo-keep-local")))
+      (techo-sync-record p-id) (techo-sync-record q-id))
+    ;; 2. The tag put right and saved: nothing goes till the person chooses (D4).
+    (setq mark (techo-e2e-mark) wire (techo-e2e-wire))
+    (dolist (file (list p-file q-file)) (techo-e2e-rekey-edit file nil nil))
+    (techo-e2e-wait)
+    (techo-e2e-check "rekey: a save before the choice sends nothing"
+      (and (null (techo-e2e-since mark)) (null (techo-e2e-wire-since wire)))
+      (techo-e2e-since mark) (techo-e2e-wire-since wire))
+    ;; 3. p.org re-keyed: one new node holds the edit; its drawer keeps ID O.
+    (setq mark (techo-e2e-mark))
+    (techo-rekey p-file)
+    (techo-e2e-wait)
+    (let* ((new (plist-get (techo-sync-record p-id) :rekeyed))
+           (node (and new (techo-e2e-node new)))
+           (bytes (techo-e2e-bytes p-file)))
+      (techo-e2e-check "rekey: one create, the new node's, and nothing else"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "rekey: the new node holds the edit, its tag put right"
+        (and node (string-suffix-p techo-e2e-rekey-line (alist-get 'body node))
+             (eql (alist-get 'revision node) 1) (equal (alist-get 'tags node) []))
+        node)
+      (techo-e2e-check "rekey: p.org keeps ID O and gains TECHO_ID N, once"
+        (and (string-search (concat "\n:ID: " p-id "\n:TECHO_ID: " new "\n") (concat "\n" bytes))
+             (= 1 (techo-e2e-count ":TECHO_ID:" bytes))
+             (string-suffix-p techo-e2e-rekey-line bytes))
+        bytes)
+      (techo-e2e-check "rekey: the old node stays deleted on the server"
+        (eql (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" p-id)) :status) 404))
+      (techo-e2e-check "rekey: an Org link to O still opens p.org"
+        (equal (techo-e2e-id-opens p-id p-file) (file-truename p-file)))
+      (techo-e2e-check "rekey: N's record is p.org's, at rest, agreed; O's retired, offered nothing"
+        (let ((n (techo-sync-record new)) (o (techo-sync-record p-id)))
+          (and (eq (plist-get n :machine) 'upload) (eq (plist-get n :state) 'idle)
+               (not (techo-sync-pending-p n)) (equal (plist-get n :rekey-of) p-id)
+               (equal (plist-get (techo-sync--record-of-file p-file) :id) new)
+               (null (plist-get o :intent)) (equal (plist-get o :rekeyed) new)
+               (null (techo-sync-rekey-offer o)) (null (assoc p-id (techo-missing)))))
+        (techo-sync-record new) (techo-sync-record p-id))
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-rekey-edit p-file "* after the re-key\n" nil)
+      (techo-e2e-wait)
+      (techo-e2e-check "rekey: an edit of p.org then goes to the new node"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (string-suffix-p "* after the re-key\n" (alist-get 'body (techo-e2e-node new))))
+        (techo-e2e-since mark)))
+    ;; 4. q.org kept here only: nothing is sent for it, across a restart.
+    (setq wire (techo-e2e-wire))
+    (techo-keep-local q-file)
+    (techo-e2e-check "keep: q.org is kept here only, listed so"
+      (and (techo-sync-kept-local-p (techo-sync-record q-id))
+           (eq (nth 3 (assoc q-id (techo-missing))) 'kept))
+      (techo-sync-record q-id) (assoc q-id (techo-missing)))
+    ;; A retry of it sends nothing either (M3e2's fix round).
+    (techo-sync-retry q-file)
+    (techo-e2e-wait)
+    (techo-sync-reset)
+    (techo-e2e-check "keep: a later session signs in" (eq (techo-sync-login) 'signed-in))
+    (techo-e2e-wait)
+    (techo-e2e-rekey-edit q-file "* kept, after a restart\n" nil)
+    (techo-e2e-wait)
+    (techo-sync-resume q-file)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (let ((sent (alist-get 'entries (techo-e2e-control "wire" `((since . ,wire))))))
+      (techo-e2e-check "keep: nothing was sent for q.org, at a retry, across a restart and a save"
+        (and sent (cl-notany (lambda (entry) (string-search q-id (aref entry 1))) sent))
+        sent))
+    (techo-e2e-check "keep: q.org holds its edits, still kept here only"
+      (let ((record (techo-sync-record q-id)) (bytes (techo-e2e-bytes q-file)))
+        (and (techo-sync-kept-local-p record) (string-search techo-e2e-rekey-line bytes)
+             (string-suffix-p "* kept, after a restart\n" bytes)
+             (not (or (plist-get record :in-flight) (plist-get record :owed)))
+             (eq (nth 3 (assoc q-id (techo-missing))) 'kept)))
+      (techo-sync-record q-id))
+    ;; 5. Both forgotten, so no later phase holds them.
+    (let ((new (plist-get (techo-sync-record p-id) :rekeyed)))
+      (techo-sync-forget p-file)
+      (techo-sync-forget q-file)
+      (techo-e2e-check "rekey: p.org and q.org forgotten, nothing of them listed"
+        (and (null (techo-sync-record new)) (null (techo-sync-record q-id))
+             (null (assoc q-id (techo-missing))) (null (assoc p-id (techo-missing))))
+        (techo-sync-record new) (techo-sync-record q-id)))))
 
 (defun techo-e2e-refusal (id)
   "Check the Note ID: a refused save stops with a message; a new save is sent.
@@ -5179,9 +5337,12 @@ file holds it, nothing is sent"
           ;; node gone at the third restore, which ended its review); r3.org resolved
           ;; by taking the server's version; after.org, keep.org (resolved
           ;; at the first restore), late.org and twice.org gone, read
-          ;; after a restore that holds no node.
+          ;; after a restore that holds no node.  p.org's old node, re-keyed
+          ;; and its new node forgotten (slice M3e2), keeps its record, gone,
+          ;; read no more.
           (equal listed '(("a.org" . stopped) ("after.org" . gone) ("held.org" . synced)
-                          ("keep.org" . gone) ("late.org" . gone) ("r1.org" . synced)
+                          ("keep.org" . gone) ("late.org" . gone) ("p.org" . gone)
+                          ("r1.org" . synced)
                           ("r2.org" . synced) ("r3.org" . synced) ("r4.org" . gone)
                           ("same.org" . stopped) ("twice.org" . gone)))
           listed)))))
@@ -5508,6 +5669,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-content-type)
     (techo-e2e-markdown)
     (techo-e2e-missing (techo-e2e-trash))
+    (techo-e2e-rekey)
     (techo-e2e-trash-held)
     (techo-e2e-held-at-the-proxy)
     (techo-e2e-archived)
@@ -6429,7 +6591,9 @@ device trashes it again; the person adds a line, once, before a poll:
 its PUT meets a 412, the head is read, trashed, and the edit is held;
 untrashed, a poll tells, and a resume sends it, which lands (slice
 M3a4).  Then the other device trashes and deletes it, and a poll moves
-it to its trash again, gone and purged."
+it to its trash again, gone and purged.  Then rd.org's restore
+\(`techo-e2e-kills-restore-trip'), and kp.org re-keyed and kq.org kept
+here only (`techo-e2e-kills-rekey-trip', slice M3e2)."
   (let ((file (techo-e2e-kills-trash-file)) (id nil))
     (techo-e2e-check "kills: signed in"
       (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
@@ -6488,7 +6652,9 @@ it to its trash again, gone and purged."
     (techo-e2e-kills-step id "trashed" 7 "delete")
     (techo-sync-poll)
     (techo-e2e-kills-wait)
-    (techo-e2e-kills-restore-trip)))
+    (techo-e2e-kills-restore-trip)
+    ;; Slice M3e2: kp.org re-keyed, kq.org kept here only.
+    (techo-e2e-kills-rekey-trip)))
 
 (defun techo-e2e-kills-restore-file ()
   "Return the path of rd.org, the restore's Note in the trash trip (M2d2)."
@@ -6569,6 +6735,134 @@ text/org\n:END:\n#+title: %s\n%s" id (car techo-e2e-kills-restore-remote)
                     (plist-get record :gone) (plist-get record :behind)))
            (member (file-truename file) (techo-sync-field :enrolled)))
       record)))
+
+;; The re-key's part of the trash trip (slice M3e2): kp.org re-keyed and
+;; kq.org kept here only, each deleted on the other device while it
+;; holds an edit, so the kill sweep falls at the re-key's intent, its
+;; write, its acknowledgement and N's create.
+
+(defconst techo-e2e-kills-rekey-line "* written while it was deleted elsewhere\n"
+  "The line the person adds to kp.org and kq.org once the other device purged them.")
+
+(defun techo-e2e-kills-rekey-id (file)
+  "Return the Org ID in FILE's drawer, O's whether re-keyed or not; or nil."
+  (and (file-exists-p file)
+       (let ((text (techo-e2e-bytes file)))
+         (and (string-match "^:ID: \\([0-9a-f-]+\\)$" text) (match-string 1 text)))))
+
+(defun techo-e2e-kills-rekey-trip ()
+  "Take kp.org through a re-key and kq.org a keep-local, each step once.
+Each made by enrolment and saved, which creates it; the other device
+trashes and deletes it, by its revision; the person adds a line to
+each, once, and saves: its PUT meets the 404 of a node gone for good,
+Dead, offered the choice; a poll shows the purge.  kp.org is re-keyed
+unless it is, and kq.org kept here unless it is; kq.org is saved again,
+once, which sends nothing; a poll."
+  (let ((files (list (techo-e2e-file "kp.org") (techo-e2e-file "kq.org"))))
+    (dolist (file files)
+      (unless (file-exists-p file)
+        (let ((coding-system-for-write 'utf-8-unix))
+          (write-region (format "#+title: Kill %s %s\n* body\n" (file-name-base file)
+                                techo-e2e-scripts)
+                        nil file nil 'silent)))
+      (unless (and (techo-e2e-kills-rekey-id file)
+                   (techo-sync-record (techo-e2e-kills-rekey-id file)))
+        (with-current-buffer (find-file-noselect file)
+          (techo-sync-enrol)
+          (set-buffer-modified-p t)
+          (save-buffer)
+          (kill-buffer))))
+    (techo-e2e-kills-wait)
+    (dolist (file files)
+      (let ((id (techo-e2e-kills-rekey-id file)))
+        (techo-e2e-kills-step id "active" 1 "trash")
+        (techo-e2e-kills-step id "trashed" 2 "delete")))
+    (dolist (file files)
+      (let ((marker (expand-file-name (concat (file-name-base file) "-edited")
+                                      (techo-e2e-getenv "DIR"))))
+        (if (file-exists-p marker)
+            (techo-e2e-check (format "kills: the client lost the person's line in %s"
+                                     (file-name-nondirectory file))
+              (string-search techo-e2e-kills-rekey-line (techo-e2e-bytes file)))
+          (techo-e2e-kills-visit (lambda ()
+                                   (goto-char (point-max))
+                                   (insert techo-e2e-kills-rekey-line)
+                                   (write-region "saved\n" nil marker nil 'silent))
+                                 file))))
+    (techo-e2e-kills-wait)
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    (let ((kp (car files)) (kq (cadr files)))
+      (unless (plist-get (techo-sync-record (techo-e2e-kills-rekey-id kp)) :rekeyed)
+        (techo-rekey kp))
+      (techo-e2e-kills-wait)
+      (unless (techo-sync-kept-local-p (techo-sync-record (techo-e2e-kills-rekey-id kq)))
+        (techo-keep-local kq))
+      (let ((marker (expand-file-name "kq-kept" (techo-e2e-getenv "DIR"))))
+        (unless (file-exists-p marker)
+          (techo-e2e-kills-visit (lambda ()
+                                   (goto-char (point-max))
+                                   (insert "* kept\n")
+                                   (write-region "saved\n" nil marker nil 'silent))
+                                 kq))))
+    (techo-e2e-kills-wait)
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-rekey-end ()
+  "Check the re-key's end in the trash trip: kp.org's new node, kq.org kept.
+kp.org's drawer keeps `ID' O and holds `TECHO_ID' N once, and the
+person's line; the server holds N, made once and written no more,
+holding that line, and no other node of kp.org's text; O is gone, its
+record re-keyed to N, its intent decided; N's record is kp.org's, at
+rest on revision 1, agreed.  kq.org is kept here only, its lines in
+it, nothing of it out or owed, its node gone on the server."
+  (let* ((kp (techo-e2e-file "kp.org")) (kq (techo-e2e-file "kq.org"))
+         (o (techo-e2e-kills-rekey-id kp)) (q (techo-e2e-kills-rekey-id kq))
+         (old (techo-sync-record o)) (new (plist-get old :rekeyed))
+         (record (and new (techo-sync-record new))) (node (and new (techo-e2e-node new)))
+         (bytes (techo-e2e-bytes kp))
+         (title (concat "Kill kp " techo-e2e-scripts))
+         (items (append (alist-get 'items (techo-http-json
+                                           (techo-e2e-other "GET" "/v1/changes?limit=100")))
+                        nil)))
+    (techo-e2e-check "kills: kp.org keeps ID O, holds TECHO_ID N once, and the person's line"
+      (and new (string-search (concat ":ID: " o "\n:TECHO_ID: " new "\n") bytes)
+           (= 1 (techo-e2e-count ":TECHO_ID:" bytes))
+           (string-suffix-p techo-e2e-kills-rekey-line bytes))
+      bytes)
+    (techo-e2e-check "kills: one new node holds kp.org's line, made once and written no more"
+      (and (eql (alist-get 'revision node) 1)
+           (string-suffix-p techo-e2e-kills-rekey-line (alist-get 'body node))
+           (equal (mapcar (lambda (i) (alist-get 'op i))
+                          (seq-filter (lambda (i) (equal (alist-get 'id i) new)) items))
+                  '("create"))
+           (= 1 (seq-count (lambda (i) (let ((n (alist-get 'node i)))
+                                         (and (consp n) (equal (alist-get 'title n) title))))
+                           items)))
+      node items)
+    (techo-e2e-check "kills: O is gone, its record re-keyed to N, nothing undecided"
+      (and (eql (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" o)) :status) 404)
+           (null (plist-get old :intent))
+           (not (or (plist-get old :in-flight) (plist-get old :owed))))
+      old)
+    (techo-e2e-check "kills: N's record is kp.org's, at rest on revision 1, agreed"
+      (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+           (eql (plist-get (plist-get record :base) :revision) 1)
+           (equal (plist-get record :rekey-of) o)
+           (not (techo-sync-pending-p record))
+           (equal (plist-get (techo-sync--record-of-file kp) :id) new)
+           (not (or (plist-get record :intent) (plist-get record :stopped)
+                    (plist-get record :in-flight) (plist-get record :given-up))))
+      record)
+    (let ((kept (techo-sync-record q)) (text (techo-e2e-bytes kq)))
+      (techo-e2e-check "kills: kq.org is kept here only, its lines in it, nothing out or owed"
+        (and (techo-sync-kept-local-p kept)
+             (string-search techo-e2e-kills-rekey-line text) (string-suffix-p "* kept\n" text)
+             (not (string-search ":TECHO_ID:" text))
+             (not (or (plist-get kept :in-flight) (plist-get kept :owed) (plist-get kept :intent)))
+             (eql (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" q)) :status) 404))
+        kept text))))
 
 (defun techo-e2e-kills-trash-end ()
   "Check the trash trip's end: kt.org's text kept in its trash, the Note purged.
@@ -7505,7 +7799,7 @@ with the kill points passed and exit 0, or the failure and exit 1."
                                      (string-to-number (getenv "TECHO_E2E_KILL_AT"))))
         (pcase (getenv "TECHO_E2E_KILL_TRIP")
           ("trash" (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end)
-           (techo-e2e-kills-restore-end))
+           (techo-e2e-kills-restore-end) (techo-e2e-kills-rekey-end))
           ("merge" (techo-e2e-kills-merge-trip) (techo-e2e-kills-merge-end))
           (_ (techo-e2e-kills-trip) (techo-e2e-kills-end)))
         ;; Slice M3d5: whatever the trip, the store's links are the server's.

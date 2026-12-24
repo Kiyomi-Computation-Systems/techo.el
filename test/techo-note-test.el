@@ -5903,6 +5903,51 @@ what it wrote, it acknowledges."
       (should (equal (techo-note-rekey-recover (list :old old :new new) text)
                      '(:step stop :reason shape-unknown :detail nil))))))
 
+;;;; The re-key index through every write (slice M3e2)
+
+(ert-deftest techo-note-test-a-rekeyed-node-takes-writes-under-its-pair ()
+  "A re-keyed node's text takes a write, a new ID and its spans under its index.
+Its file holds `ID' O and `TECHO_ID' N.  Under an index naming (O . N)
+a value of N's goes in, a Note's and a Task's alike, and reads back;
+with no index its TECHO_ID is refused, as before.  A new ID is refused
+either way: the node's ID is its TECHO_ID, which an `ID' line does not
+change.  A body that is not Org is read-only only once its node reads."
+  (let* ((config techo-note-test-rekey-index)
+         (note (techo-note-test-rekeyed
+                (techo-note-test-rekey-note (concat ":ID: " techo-note-test-rekey-old))))
+         (task (techo-note-test-rekeyed
+                (techo-note-test-rekey-task (concat ":ID: " techo-note-test-rekey-old))))
+         (value (plist-put (copy-sequence (plist-get (techo-note-project note config) :value))
+                           :body "y\n"))
+         (node (techo-note-test-node task))
+         (task-value (plist-put (copy-sequence
+                                 (plist-get (techo-note-heading-project
+                                             task (plist-get node :start) (plist-get node :end)
+                                             nil config)
+                                            :value))
+                                :body "y\n")))
+    (should (equal (plist-get value :id) techo-note-test-rekey-new))
+    (should (equal (techo-note-inject note value nil config)
+                   (list :text (string-replace "\nx\n" "\ny\n" note))))
+    (should (eq (plist-get (techo-note-inject note value) :refused) 'outside-slice))
+    (let ((written (techo-note-heading-inject task (plist-get node :start) (plist-get node :end)
+                                              task-value nil nil nil config)))
+      (should (equal (plist-get written :text)
+                     (string-replace "\nx\n" "\ny\n" (substring task (plist-get node :start))))))
+    (should (plist-get (techo-note-heading-inject task (plist-get node :start) (plist-get node :end)
+                                                  task-value)
+                       :refused))
+    (should (plist-get (techo-note-new-id note (techo-note-test-id "f3") config) :refused))
+    (should (plist-get (techo-note-heading-new-id task (plist-get node :start)
+                                                  (techo-note-test-id "f3") config)
+                       :refused))
+    (let ((typed (techo-note-test-rekeyed
+                  (concat ":PROPERTIES:\n:ID: " techo-note-test-rekey-old
+                          "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/markdown\n:END:\n"
+                          "#+title: T\n#+begin_src markdown\nx\n#+end_src\n"))))
+      (should-not (techo-note-read-only-spans typed))
+      (should (techo-note-read-only-spans typed nil config)))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

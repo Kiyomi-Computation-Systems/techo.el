@@ -328,8 +328,9 @@ re-keys it and `l` keeps it here only; at point, `techo-rekey` and
 **Re-key** publishes the local copy as a new node N:
 
 1. One local transaction (0i): mint a v7 node ID N; record the intent
-   (O, N, the file and heading) and the re-key row, "O was re-keyed to
-   N", in the store's fields (no schema change).
+   (O, N, the node's shape) and the re-key row, "O was re-keyed to N",
+   on O's record (`:intent`, `:rekeyed`; no schema change), O's slot
+   and any request out retired (M3e2).
 2. The guarded write (0i): the drawer keeps its Org `ID` (O) and gains
    `TECHO_ID: N`, the enrolled form of body-contract.md's
    [Identity](body-contract.md#identity); every other byte stays (D1,
@@ -338,14 +339,17 @@ re-keys it and `l` keeps it here only; at point, `techo-rekey` and
    other stays M4b's. `[[id:O]]` keeps opening the text through Org's
    own `ID`; `[[id:N]]` from another client waits for M4b's lookup hook.
 3. In the commit that acknowledges the write: N's create record from the
-   latest save, the file's text at the choice, its kind and its parent
-   (the file's `TECHO_PARENT`), its link sets born as at enrolment. N's
-   create is any create
+   file as written, read under the pair (O, N): the latest save, the
+   file's text at the choice, or after a kill the file as it is then;
+   its kind and its parent (the file's `TECHO_PARENT`), its link sets
+   born as at enrolment, marked `:rekey-of` O. N's create is any create
    ([operations.md](operations.md#re-key-and-keep-local-m3e0)): it waits
    on its parent by condition E, and under a lost parent it is orphaned,
-   never sent. O's Dead record stays, marked re-keyed to N, with its
-   request IDs; its feed tombstone stays. An item for O never writes onto
-   N's file.
+   never sent. O's record stays, marked re-keyed to N, with its
+   request IDs; its feed tombstone stays. From the intent on it is its
+   file's record no more: a save is N's, and while the re-key is not
+   finished nobody's. An item for O is passed over: nothing of it is
+   read, and nothing written onto N's file.
 4. **What names O stays O's (D2).** A `TECHO_PARENT`, `TECHO_MENTIONS`,
    `TECHO_RELATED` or `TECHO_BLOCKS` member naming O is lost: a child
    waiting on O is orphaned and an edge to O is moot, with words naming
@@ -354,7 +358,9 @@ re-keys it and `l` keeps it here only; at point, `techo-rekey` and
    and file both name O would read as moved to N
    ([trap](traps.md#a-line-techo-wrote-was-sent-as-the-persons-move)).
 5. A crash between the steps finishes from the intent (0i), by what the
-   drawer shows: no `TECHO_ID`, N, or another N.
+   drawer shows: no `TECHO_ID`, written; N, acknowledged; another N, or
+   anything else, held with words and nothing written
+   ([one-note.md](one-note.md#re-key-and-keep-local-in-the-shell-m3e2)).
 6. The re-key row stays. If O is alive again after a rebuild (a restore
    from before its purge), it is a different node from N, and the row
    keeps O's items off N's heading: the person is told once. Not
@@ -367,7 +373,11 @@ re-keys it and `l` keeps it here only; at point, `techo-rekey` and
 
 **Keep local only**: the heading stays with its text, out of sync: no
 outgoing state, its drawer unchanged, and a durable local-only mark,
-listed "kept here only" (the buffer's mark is M4c's). A save after it is
+listed "kept here only" (the buffer's mark is M4c's). Its slot and any
+request out are retired at the choice; nothing of it is sent or read
+again, no retry, no request owed, and no item of the feed or answer
+to a read is taken for it (M3e2). Before the choice no write is sent
+for a node offered it; its reads go, for a restore can bring it back. A save after it is
 taken as the latest save and sends nothing; a re-key later carries it.
 Another device that
 saw the purge holds its own Dead copy; after a re-key it also gets N from

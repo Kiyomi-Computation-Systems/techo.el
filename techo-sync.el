@@ -757,6 +757,8 @@ record holds a write intent: its recovery decides it
   (let ((file (plist-get record :file)))
     (and file (plist-get record :hash)
          (not (plist-get record :intent))
+         ;; Its file is its new node's (slice M3e2).
+         (not (plist-get record :rekeyed))
          ;; A promotion's writes: its recovery decides them (slice M3c8b).
          (not (plist-get record :promotion))
          (member file (techo-store-field techo-sync--store :enrolled))
@@ -803,8 +805,10 @@ backoff is over, since no timer of the earlier session runs.  Saves of
 the enrolled files are taken again.  An enrolled file whose bytes are
 not those its record last took is named to the person, to save again:
 a kill may have cut its save before the save's commit.  It is not sent
-by itself.  A file whose record holds a write intent is not named: a
-worker's write cut before its acknowledgement looks the same, and the
+by itself; a node its re-key's choice holds is told that holds it, as a
+save of it sends nothing (slice M3e2).  A file whose record holds a
+write intent is not named: a worker's write cut before its
+acknowledgement looks the same, and the
 recovery after the restart decides it (`techo-sync--recover-intents').
 A Note whose record keeps a cause that blocks the worker's write
 \(`:blocked') is named, in the words it was held back with.  One
@@ -820,8 +824,13 @@ event."
            (techo-store-put-record techo-sync--store id (plist-put record :retry-at nil)))
          (when (techo-sync--changed-since-taken-p record)
            (techo-sync--log 'user "%s changed since Techo last took it: a save may have \
-been cut short when the last session ended.  Save it again to send it"
-                            (techo-sync--name record)))
+been cut short when the last session ended.  %s"
+                            (techo-sync--name record)
+                            ;; Its re-key's choice holds it: nothing is sent (M3e2).
+                            (if (techo-sync--rekey-held record)
+                                (concat "Save it again to take it, which sends nothing: "
+                                        (techo-sync--choice-words record))
+                              "Save it again to send it")))
          (when (plist-get record :blocked)
            (techo-sync--log 'user "%s" (techo-sync--blocked-words
                                         (plist-get record :file)
@@ -3772,7 +3781,9 @@ with no row for any other, or values this slice cannot compute, it
 stops.  Either way nothing changes but its mark.  Any step a waiting
 Note takes ends the wait.  A dispatch that would freeze a save past a
 limit is no step: the save is held instead (`techo-sync--freeze-held',
-slice M3a1)."
+slice M3a1).  A step to Dead on a write's echoed 404 `not_found'
+marks the record so (`:write-not-found', `techo-sync--write-not-found-p',
+slice M3e2): the node is gone for good, and a re-key is offered."
   (let* ((record (techo-sync-record id))
          (held (techo-sync--freeze-held id record event))
          (taken (and (not held) (techo-sync--take record event context))))
@@ -3788,6 +3799,10 @@ slice M3a1)."
       (when (plist-get record :waiting)
         (setq taken (plist-put taken :record
                                (plist-put (plist-get taken :record) :waiting nil))))
+      ;; Dead by a write's echoed 404 `not_found': offered a re-key (M3e2).
+      (when (techo-sync--write-not-found-p taken context)
+        (setq taken (plist-put taken :record
+                               (plist-put (plist-get taken :record) :write-not-found t))))
       (techo-sync--commit id taken)
       (techo-sync--told-review record (plist-get taken :record))
       (let ((adopted (techo-sync--adopted-words record (plist-get taken :record)
@@ -4030,11 +4045,29 @@ wait holds anything back, till its probe is answered
                 (plist-get (techo-store-sync techo-sync--store) :suspect))
       (techo-sync--send-owed id))))
 
+(defun techo-sync--owed-held-p (record kind)
+  "Return non-nil when RECORD's owed request of KIND must wait on its re-key.
+A node re-keyed or kept here only (`techo-sync--chosen-p') sends nothing
+at all; one only offered the choice sends no write, a create, a `PUT'
+or a move, a resend of one that was out among them, but a read goes: a
+restore can bring the node back (`techo-sync--rekey-held', slice M3e2).
+Pure."
+  (pcase (techo-sync--rekey-held record)
+    ((or 'rekeyed 'kept) t)
+    ('offered (and (memq kind '(create put move)) t))))
+
 (defun techo-sync--send-owed (id)
-  "Send the request node ID is owed."
+  "Send the request node ID is owed.
+Not one its re-key's choice holds (`techo-sync--owed-held-p', slice
+M3e2): every write of a node offered the choice, and every request of
+one re-keyed or kept here only, stays owed and unsent, a resend of one
+that was out among them."
   (let* ((record (techo-sync-record id)) (kind (plist-get record :owed)))
-    (techo-store-put-record techo-sync--store id (plist-put record :owed nil))
-    (techo-sync--send-note id kind)))
+    (if (techo-sync--owed-held-p record kind)
+        (techo-sync--log 'step "%s: its %s is owed, and not sent: %s" (techo-sync--name record)
+                         kind (techo-sync--rekey-hold-words record))
+      (techo-store-put-record techo-sync--store id (plist-put record :owed nil))
+      (techo-sync--send-note id kind))))
 
 (defun techo-sync--unmarked-write (record kind)
   "Return why RECORD's write of KIND may not go, for want of a mark; or nil.
@@ -4053,7 +4086,10 @@ nothing was sent"))))
 (defun techo-sync--after-step (id state sends context)
   "Carry node ID on after a step to STATE that asked for SENDS, CONTEXT's.
 A write that would carry no restore mark stops the Note instead
-\(`techo-sync--unmarked-write')."
+\(`techo-sync--unmarked-write').  Dead by a write's echoed 404
+`not_found' is no stop: the node is gone for good, and the person is
+told its choice, a re-key or keep-local (`techo-sync--rekey-hold-words',
+slice M3e2)."
   (let* ((record (techo-sync-record id))
          (kind (and sends (techo-sync--sendable record (car sends))))
          (unmarked (and kind (techo-sync--unmarked-write record kind))))
@@ -4067,6 +4103,9 @@ A write that would carry no restore mark stops the Note instead
           (unmarked (techo-sync--stop id unmarked))
           (kind (techo-sync--owe id kind))
           ((plist-get record :stopped) nil)
+          ;; Dead by a write's 404: the person's choice, no stop (slice M3e2).
+          ((and (eq state 'dead) (plist-get record :write-not-found))
+           (techo-sync--say-once (cons 'move id) 'user (techo-sync--rekey-hold-words record)))
           ;; Both moved it: a review `parent', not a stop (slice M3b4b).
           ((and (eq state 'handoff) (techo-sync--third-parent-p record))
            (techo-sync--parent-review id))
@@ -4130,6 +4169,7 @@ the Note and save again"
 
 (defconst techo-sync--hand-off-keys
   '(:intent :behind :gone :shape :context :conflict :missing :id-changed :held-context :stopped
+    :rekey-of :rekeyed :kept-local
     :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
@@ -4147,7 +4187,10 @@ node's edge records and the link sets they were born from (`:edges',
 `:links', slice M3d4): a link made before the create was answered goes
 after it, from the upload record.  And a Contact's props
 acknowledgment (`:props-ack', slice M3d8), as the tag acknowledgment
-is handed over.  A spec reads
+is handed over.  And a re-key's marks (slice M3e2): a new node's old
+one (`:rekey-of'), which offers it keep-local alone if it is purged in
+turn, and the person's choice (`:rekeyed', `:kept-local'), which
+holds a node back for good (`techo-sync--rekey-held').  A spec reads
 those functions' forms and fails when one reads a key no hand-off
 keeps (slice M3c4's second review).")
 
@@ -4605,9 +4648,11 @@ with the mark facts it shows (`techo-sync--note-mark-facts'), and one
 a mark sets aside changes nothing: the move is sent again once the
 sync decides, after the shell's backoff for a mark left behind.  An
 answer with no event leaves the move out, to go again.  An answer for
-a Note forgotten meanwhile is passed over."
-  (when (techo-sync-record id)
-    (techo-sync--move-answer-1 id rid answer token)))
+a Note forgotten meanwhile is passed over, and so is one for a node
+re-keyed or kept here only (`techo-sync--chosen-p', slice M3e2)."
+  (let ((record (techo-sync-record id)))
+    (when (and record (not (techo-sync--chosen-p record)))
+      (techo-sync--move-answer-1 id rid answer token))))
 
 (defun techo-sync--move-answer-1 (id rid answer token)
   "Take ANSWER to node ID's move sent with RID; see `techo-sync--move-answer'.
@@ -6186,8 +6231,9 @@ Note is not stopped, its content syncs on, and nothing more goes for
 the link till a retry, a cancel or a save that takes the member out
 \(slice M3d4's first review).  An answer that leaves nothing out ends
 the count of copies sent (`:sends'): a read of the links it owes counts
-its own (slice M3d5's review)."
-  (when (techo-sync-record id)
+its own (slice M3d5's review).  One for a node re-keyed or kept here
+only is passed over too (`techo-sync--chosen-p', slice M3e2)."
+  (when (and (techo-sync-record id) (not (techo-sync--chosen-p (techo-sync-record id))))
     (let* ((record (techo-sync-record id))
            (edge (techo-sync--edge-of record type target))
            (sync (techo-store-sync techo-sync--store))
@@ -6738,8 +6784,11 @@ command go before its links."
           ((techo-sync--link-due record) (techo-sync--link-turn id)))))
 
 (defun techo-sync--owes-p (record)
-  "Return non-nil when RECORD is owed a request, not stopped and not waiting."
+  "Return non-nil when RECORD is owed a request, not stopped and not waiting.
+Nor one its re-key's choice holds (`techo-sync--owed-held-p', slice
+M3e2): such a request is no turn's, and keeps nothing busy."
   (and (plist-get record :owed)
+       (not (techo-sync--owed-held-p record (plist-get record :owed)))
        (not (plist-get record :stopped)) (not (plist-get record :waiting))))
 
 (defun techo-sync--may-step-p (record)
@@ -6756,8 +6805,12 @@ one that reads otherwise for its file's context alone
 Nor a Note a promotion out of it reserves (`:promotion', slice
 M3c8b) till the promotion is finished or abandoned.  Nor a Task made
 on another device, arriving (`:intent' `:arrival', slice M3c8c): no
-agreement holds it back from a send till its recovery decides it."
+agreement holds it back from a send till its recovery decides it.  Nor
+a node deleted on the server for good while it holds what the server
+never took, till the person chooses, nor one re-keyed or kept here
+only, ever (`techo-sync--rekey-held', D4, slice M3e2)."
   (and record
+       (not (techo-sync--rekey-held record))
        (not (techo-sync-precheck-hold record))
        (not (plist-get record :stopped)) (not (plist-get record :conflict))
        ;; A Task gone from its file, or held for its file's context (slice M3c4).
@@ -7157,11 +7210,17 @@ head read after a 412 at or below the revision sent stops the Note at
 once (`techo-sync--head-not-past', the owner's decision 9).  An answer
 for a Note forgotten meanwhile is passed over, with a line in the log,
 as a move's is (`techo-sync--move-answer'): no record is made for it
-\(slice M3d4's first review)."
+\(slice M3d4's first review).  So is one for a node re-keyed or kept
+here only, whose slot the person's choice retired: it changes nothing,
+and writes nothing (`techo-sync--chosen-p', slice M3e2)."
   (if (null (techo-sync-record id))
       (techo-sync--log 'step "%s: an answer to its %s, the Note no longer synced, passed over"
                        id kind)
-    (techo-sync--note-answer-1 id kind rid answer token)))
+    (if (techo-sync--chosen-p (techo-sync-record id))
+        ;; Its slot was retired at the person's choice (slice M3e2).
+        (techo-sync--log 'step "%s: an answer to its %s, re-keyed or kept here only, passed \
+over" id kind)
+      (techo-sync--note-answer-1 id kind rid answer token))))
 
 (defun techo-sync--note-answer-1 (id kind rid answer token)
   "Feed ANSWER to node ID's request of KIND, RID; see `techo-sync--note-answer'.
@@ -7473,8 +7532,11 @@ backoff."
 A request out is held and its node read again; a Note at rest is
 unchanged.  A stopped Note takes it too, and sends once resumed.  A
 link request out is held back till its lookup settles it
-\(`techo-sync--links-restore-learned', slice M3d4)."
-  (dolist (id (techo-store-ids techo-sync--store))
+\(`techo-sync--links-restore-learned', slice M3d4).  A node re-keyed or
+kept here only takes nothing: its slot was retired at the person's
+choice, and nothing of it is read or sent (slice M3e2)."
+  (dolist (id (seq-remove (lambda (id) (techo-sync--chosen-p (techo-sync-record id)))
+                          (techo-store-ids techo-sync--store)))
     (condition-case problem
         (progn
           (techo-sync--step id 'restore-learned)
@@ -7660,11 +7722,13 @@ too.  A body that is not Org is its one source block's, unescaped
 reads under the type RECORD's agreement holds (`techo-note-typed',
 slice M3d2), so a type line taken out sends no block's text as Org.
 A Contact heading with no block reads its props as RECORD holds them
-last, `{}' with nothing (`techo-sync--contact-kept', slice M3d8).
-Pure."
+last, `{}' with nothing (`techo-sync--contact-kept', slice M3d8).  A
+re-keyed node reads under the pair RECORD names
+\(`techo-sync--rekey-config', slice M3e2): its drawer's TECHO_ID is its
+ID.  Pure."
   (let ((projected
          (pcase-exhaustive (techo-sync--node-shape record)
-           ('file (techo-note-project text))
+           ('file (techo-note-project text (techo-sync--rekey-config record)))
            ('heading
             (let* ((facts (or facts (techo-sync--task-file-facts text)))
                    (found (techo-sync--heading-of record (plist-get facts :nodes))))
@@ -7672,7 +7736,8 @@ Pure."
                 (let* ((node (plist-get found :node))
                        (projected (techo-note-heading-project text (plist-get node :start)
                                                               (plist-get node :end)
-                                                              (plist-get facts :context))))
+                                                              (plist-get facts :context)
+                                                              (techo-sync--rekey-config record))))
                   (if (plist-get projected :refused) projected
                     (list :value (techo-sync--with-closed (plist-get projected :value) text node
                                                           closed))))))))))
@@ -7757,9 +7822,10 @@ is its subtree, found by its ID: VALUE goes into it alone
 the bytes it was made from, every other byte of TEXT kept
 \(`techo-sync--heading-splice', slice M3c5).  VALUE's body that is not
 Org goes in as one escaped source block (`techo-note-inject', slice
-M3d1).  Pure."
+M3d1).  A re-keyed node's text is read under the pair RECORD names
+\(`techo-sync--rekey-config', slice M3e2).  Pure."
   (pcase-exhaustive (techo-sync--node-shape record)
-    ('file (techo-note-inject text value parent-title))
+    ('file (techo-note-inject text value parent-title (techo-sync--rekey-config record)))
     ('heading (techo-sync--heading-splice
                record text (techo-sync--heading-inject record text value parent-title)))))
 
@@ -7784,7 +7850,8 @@ a block, so never sent back from one (slice M3d8).  Pure."
                    (value (cl-loop for (key field) on value by #'cddr
                                    unless (eq key :props-held) append (list key field))))
                (techo-note-heading-inject text (plist-get node :start) (plist-get node :end)
-                                          value parent-title))))))
+                                          value parent-title nil nil
+                                          (techo-sync--rekey-config record)))))))
 
 (defun techo-sync--heading-splice (record text injected)
   "Return TEXT with RECORD's heading made INJECTED's subtree: (:text NEW).
@@ -8061,13 +8128,17 @@ heading's ID line, found by RECORD's ID, its subtree and every other
 byte kept (`techo-note-heading-new-id'): a Task's create can meet the
 review `identity' too, its 412 not stopped (slice M3c4's review).
 Whatever its content type (slice M3d2), and a Contact's heading as a
-Task's (slice M3d8).  Pure."
-  (pcase-exhaustive (techo-sync--node-shape record)
-    ('file (techo-note-new-id text id))
-    ('heading
-     (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
-       (if (plist-get found :refused) found
-         (techo-note-heading-new-id text (plist-get (plist-get found :node) :start) id))))))
+Task's (slice M3d8).  Read under the pair a re-keyed RECORD names
+\(`techo-sync--rekey-config', slice M3e2), whose new ID is refused: its
+ID is its TECHO_ID, which no `ID' line changes.  Pure."
+  (let ((config (techo-sync--rekey-config record)))
+    (pcase-exhaustive (techo-sync--node-shape record)
+      ('file (techo-note-new-id text id config))
+      ('heading
+       (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
+         (if (plist-get found :refused) found
+           (techo-note-heading-new-id text (plist-get (plist-get found :node) :start) id
+                                      config)))))))
 
 (defun techo-sync--local-text-p (text)
   "Return non-nil when there is local-only text in TEXT, a file node's.
@@ -8102,13 +8173,19 @@ refused first, so it signals.  Writes the disk."
 TASKS non-nil: FILE is a Task file, which holds it when a managed
 heading of it has the ID (`techo-note-file-nodes'), once or more.  Else
 a file node's file, which holds it when its projection's ID is ID,
-whatever its content type (slice M3d2).  Reads the disk."
+whatever its content type (slice M3d2), read under the pair ID's
+record names, a re-key's (`techo-sync--rekey-config', slice M3e2).
+Reads the disk and the store."
   (let ((text (or (plist-get (techo-note-read file) :text) "")))
     (if tasks
         (and (seq-find (lambda (node) (equal (plist-get node :id) id))
                        (techo-sync--file-nodes text))
              t)
-      (equal (plist-get (plist-get (techo-note-project text) :value) :id) id))))
+      (equal (plist-get (plist-get (techo-note-project
+                                    text (techo-sync--rekey-config (techo-sync-record id)))
+                                   :value)
+                        :id)
+             id))))
 
 (defun techo-sync--promote-cut (note start capture task-id)
   "Cut the TODO at START of NOTE, a Note's text, for CAPTURE, a Task file's.
@@ -8674,7 +8751,15 @@ loses that read-only (slice M3d2's second review).  Reads the store."
                (techo-note-protect
                 (techo-note-read-only-spans
                  (save-restriction (widen) (buffer-substring-no-properties (point-min) (point-max)))
-                 (techo-sync--task-file-p truename))))
+                 (techo-sync--task-file-p truename)
+                 ;; Its re-keyed nodes read as they are (slice M3e2).
+                 (and (save-excursion
+                        (save-restriction
+                          (widen)
+                          (goto-char (point-min))
+                          (let ((case-fold-search t))
+                            (re-search-forward "^[ \t]*:TECHO_ID:" nil t))))
+                      (techo-sync--file-rekey-config truename)))))
               (base nil)
               ((save-restriction
                  (widen) (text-property-not-all (point-min) (point-max) 'techo-note-read-only nil))
@@ -8756,20 +8841,29 @@ nor takes a lock."
   "Return the record of the Note in FILE, by truename, or nil.
 The first in the store's order: a file node's file has one record.  A
 Task file (slice M3c4) has one for each Task: see
-`techo-sync--records-of-file'."
+`techo-sync--records-of-file'.  A node re-keyed is its file's no more
+\(`techo-sync--file-record-p', slice M3e2)."
   (let ((truename (file-truename file)))
     (cl-loop for id in (techo-store-ids techo-sync--store)
              for record = (techo-sync-record id)
-             when (equal (plist-get record :file) truename) return record)))
+             when (techo-sync--file-record-p record truename) return record)))
 
 (defun techo-sync--records-of-file (file)
   "Return every record whose file is FILE, by truename, in the store's order.
 A file node's file has one, or none; a Task file (slice M3c4) one for
-each Task enrolled in it.  Reads the store."
+each Task enrolled in it.  Not a node re-keyed (`techo-sync--file-record-p').
+Reads the store."
   (let ((truename (file-truename file)))
     (cl-loop for id in (techo-store-ids techo-sync--store)
              for record = (techo-sync-record id)
-             when (equal (plist-get record :file) truename) collect record)))
+             when (techo-sync--file-record-p record truename) collect record)))
+
+(defun techo-sync--file-record-p (record truename)
+  "Return non-nil when RECORD is a record of the file of TRUENAME, its node's.
+Its file (`:file'), unless the person chose to re-key it (`:rekeyed'):
+from the intent on, its node's text is its new node's, and once that
+node is made, its record is the file's (slice M3e2).  Pure."
+  (and (equal (plist-get record :file) truename) (not (plist-get record :rekeyed))))
 
 (defun techo-sync--holds-id-p (file id)
   "Return non-nil when FILE exists, node ID in it: its Note's, or a Task's.
@@ -8924,10 +9018,16 @@ A save whose kind is not its node's is refused (`techo-sync--kind-edited'),
 and one whose parent is no longer its to choose is not taken
 \(`techo-sync--parent-moved', slice M3b3).  A create held for its parent,
 or waiting on it, is said so (`techo-sync--wait-words').  FILE is a
-file node's, enrolled so (`techo-sync--saved-1'): its one record."
+file node's, enrolled so (`techo-sync--saved-1'): its one record.
+While a re-key into it is not finished (`techo-sync--rekeying-in',
+slice M3e2) the save is nobody's, and sends nothing: the new node is
+made from the file as it is once that re-key is decided."
   (let* ((truename (file-truename file))
          ;; A file node's one record: a Task file's save is `techo-sync--saved-tasks'.
          (known (techo-sync--record-of-file file))
+         ;; A re-key into it not finished: no record is the file's, and the
+         ;; save is nobody's (slice M3e2).
+         (rekeying (and (null known) (techo-sync--rekeying-in file)))
          (read (techo-sync--node-read known file))
          (projected (and (not (plist-get read :refused))
                          (techo-sync--node-project known (plist-get read :text))))
@@ -8939,6 +9039,8 @@ file node's, enrolled so (`techo-sync--saved-1'): its one record."
            ;; Reserved by a promotion out of it (slice M3c8b): its
            ;; finalisation takes the file as it is then.
            (techo-sync--promotion-reserved known))
+          ;; A re-key into it not finished: nobody's save (slice M3e2).
+          (rekeying (techo-sync--log 'refused "%s" (techo-sync--rekeying-words rekeying)))
           ((null value)
            (techo-sync--log 'stop "%s was not sent: %s %s"
                             (file-name-nondirectory file)
@@ -8949,6 +9051,10 @@ file node's, enrolled so (`techo-sync--saved-1'): its one record."
           ((and known (not (equal (plist-get known :id) (plist-get value :id))))
            (techo-sync--stop (plist-get known :id)
                              "the file's ID changed; it was not sent"))
+          ;; Another file holding a re-keyed node's ID: never moved nor made
+          ;; again under it (slice M3e2).
+          ((plist-get same-id :rekeyed)
+           (techo-sync--log 'refused "%s" (techo-sync--rekeyed-copy-words truename same-id)))
           ((and same-id (not (equal (plist-get same-id :file) truename))
                 (techo-sync--holds-id-p (plist-get same-id :file)
                                         (plist-get value :id)))
@@ -9020,7 +9126,10 @@ worked out first: a new heading may be one of them, its ID edited in
 place (`techo-sync--edited-from').  Then each such record followed its
 heading to another Task file, or is missing
 \(`techo-sync--task-not-here').  A Task made elsewhere, arriving, is
-neither: its recovery decides it (slice M3c8c).  Then the wire."
+neither: its recovery decides it (slice M3c8c).  Nor is a node
+re-keyed, whose heading reads as its new node; while its re-key is not
+finished that heading is nobody's (`techo-sync--rekeying-node', slice
+M3e2).  Then the wire."
   (let* ((truename (file-truename file))
          (name (file-name-nondirectory file))
          (read (techo-sync--task-read file)))
@@ -9038,16 +9147,22 @@ neither: its recovery decides it (slice M3c8c).  Then the wire."
              (ids (delq nil (mapcar (lambda (node) (plist-get node :id)) nodes)))
              (gone nil)
              ;; The Tasks open promotions are making: none is taken (slice M3c8b).
-             (reserved nil))
+             (reserved nil)
+             ;; The re-keys not finished (slice M3e2).
+             (rekeying nil))
         (dolist (id (techo-store-ids techo-sync--store))
           (let ((record (techo-sync-record id)))
             (puthash id record records)
+            (when (plist-get (plist-get record :intent) :rekey) (push record rekeying))
             (when (plist-get record :promotion)
               (push (plist-get (plist-get record :promotion) :task-id) reserved))))
         (maphash (lambda (id record)
                    (when (and (equal (plist-get record :file) truename)
                               (techo-sync--heading-p record)
                               (not (member id ids))
+                              ;; Re-keyed: its heading reads as its new node
+                              ;; (slice M3e2).
+                              (not (plist-get record :rekeyed))
                               ;; Arriving, its heading perhaps not appended yet:
                               ;; its recovery decides it (slice M3c8c).
                               (not (techo-sync--arriving-p record)))
@@ -9060,8 +9175,12 @@ neither: its recovery decides it (slice M3c8c).  Then the wire."
                 ;; A promotion's Task: its finalisation makes its record.
                 (techo-sync--log 'step "%s: the Task %s is being promoted into it; its save is \
 taken once the promotion is finished" name (plist-get node :id))
-              (techo-sync--saved-task truename read node
-                                      (gethash (plist-get node :id) records) now gone))))
+              (let ((rekey (techo-sync--rekeying-node rekeying node)))
+                (if rekey
+                    ;; A re-key of it not finished: nobody's save (slice M3e2).
+                    (techo-sync--log 'refused "%s" (techo-sync--rekeying-words rekey))
+                  (techo-sync--saved-task truename read node
+                                          (gethash (plist-get node :id) records) now gone))))))
         ;; Each as it is now: an ID edited in place marked it.
         (dolist (record gone)
           (let ((now-record (techo-sync-record (plist-get record :id))))
@@ -9106,6 +9225,10 @@ taken as a file node's save is (`techo-sync--saved-heading')."
      ((and record (techo-sync--arriving-p record))
       (techo-sync--log 'step "%s: it is arriving from another device, not appended yet as far \
 as Techo knows; its recovery decides it" (techo-sync--name record)))
+     ;; A heading holding a re-keyed node's ID: never moved nor made again
+     ;; under it (slice M3e2).
+     ((and record (plist-get record :rekeyed))
+      (techo-sync--log 'refused "%s" (techo-sync--rekeyed-copy-words truename record)))
      ;; A Contact in a Task file, or a Task in a Contact file: neither is
      ;; sent nor made, its record as it was (slice M3d8, decision D7(a)).
      ((techo-sync--misplaced-words truename (plist-get node :kind))
@@ -9547,9 +9670,12 @@ save to a Note in the server's trash is taken and kept, and not sent
 \(`techo-sync-held', slice M3a4), the person told; one made once the
 Note is on the server again, or may be, sends its edit
 \(`techo-sync--released'), unless the Note is stopped or in a held
-request's review.  A save of text the server never sees, alone, at
-rest, makes its bytes the agreed ones (`techo-sync--local-save-p'), so
-the server's next change is written into them."
+request's review.  A save of a node deleted on the server for good,
+while the person has not chosen, or kept here only, is taken and sends
+nothing, the person told why (`techo-sync--rekey-held', D4, slice
+M3e2).  A save of text the server never sees, alone, at rest, makes
+its bytes the agreed ones (`techo-sync--local-save-p'), so the
+server's next change is written into them."
   (let* ((id (plist-get record :id)) (old (plist-get record :save))
          (merged (plist-get (plist-get record :merge) :merged))
          (local (techo-sync--local-save-p record value))
@@ -9617,9 +9743,14 @@ the server's next change is written into them."
           (techo-store-put-record techo-sync--store id record)
           ;; Its link changes, in this same event (slice M3d4, A5).
           (techo-sync--links-saved id value)
+          ;; A node deleted for good, its choice due or made: kept, not
+          ;; sent, and told so (D4, slice M3e2).
+          (let ((held (and events (techo-sync--rekey-hold-words record))))
+            (when held (techo-sync--log 'refused "%s" held)))
           ;; A save to a Note in the server's trash is kept, not sent (M3a4).
           (let ((trash (and events (techo-sync--trash-words record))))
-            (when trash (techo-sync--log 'refused "%s" trash)))
+            (when (and trash (not (techo-sync--rekey-held record)))
+              (techo-sync--log 'refused "%s" trash)))
           ;; A create waiting on its parent, or orphaned, is said (M3b3),
           ;; and a move (M3b4a).
           (when (or events moved) (techo-sync--say-wait id))
@@ -9711,7 +9842,9 @@ is not forgotten when the file cannot take it
 \(`techo-sync--forget-identity', slice M3b1).  When no store opens,
 return why (`techo-sync--command').
 In a Task file it takes the Task at POSITION, point when interactive
-\(`techo-sync--node-at', slice M3c4)."
+\(`techo-sync--node-at', slice M3c4).  Refused while a re-key into the
+file, or of the heading at point, is not finished: its intent is
+decided first (`techo-sync--rekeying-forget', slice M3e2)."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))
                      current-prefix-arg
@@ -9719,16 +9852,21 @@ In a Task file it takes the Task at POSITION, point when interactive
   (techo-sync--command
    (lambda ()
      (techo-sync--open)
-     (if (techo-sync--task-file-p file)
-         ;; The Task at point; never the file's enrolment for a heading's
-         ;; sake (slice M3c4).
-         (techo-sync--forget-in-tasks file anyway)
+     (cond
+      ;; A re-key not finished in it: its intent first (slice M3e2).
+      ((techo-sync--rekeying-forget file)
+       (techo-sync--log 'user "%s" (techo-sync--rekeying-forget file)))
+      ((techo-sync--task-file-p file)
+       ;; The Task at point; never the file's enrolment for a heading's
+       ;; sake (slice M3c4).
+       (techo-sync--forget-in-tasks file anyway))
+      (t
        (let ((record (techo-sync--node-at file)))
          (if (and record (techo-sync--identity-p record))
              ;; Its ID is another node's: the file takes a new one first,
              ;; outside any event, as a merge is written (slice M3b1).
              (techo-sync--forget-identity file record)
-           (techo-sync--event (lambda () (techo-sync--forget-1 file anyway))))))) position))
+           (techo-sync--event (lambda () (techo-sync--forget-1 file anyway)))))))) position))
 
 (defun techo-sync--forget-in-tasks (file anyway)
   "Forget what is at point in FILE, a Task file, its buffer the current one.
@@ -10276,9 +10414,13 @@ In a Task file it takes the Task at POSITION, point when interactive
 
 (defun techo-sync--retry-problem (record)
   "Return why RECORD's refused save may not be sent again now, or nil.
-In words for the person.  Pure."
+In words for the person.  First a node whose re-key choice holds it,
+offered, kept or re-keyed (`techo-sync--rekey-held', slice M3e2):
+nothing of it is sent again.  Pure."
   (let ((name (techo-sync--name record)) (limit (techo-sync-precheck-hold record)))
-    (cond ((techo-sync--own-hold record)
+    (cond ((techo-sync--rekey-held record)
+           (format "%s cannot be retried: %s" name (techo-sync--rekey-hold-words record)))
+          ((techo-sync--own-hold record)
            (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))
           ((not (or (eq (plist-get record :state) 'refused)
                     ;; A refused move (slice M3b4a).
@@ -10331,7 +10473,9 @@ A refused move's file is judged on disk first
 go again too (`techo-sync--links-retried', slice M3d4, A11), whatever
 else holds it; with no refused save, nothing more is said."
   (let* ((record (techo-sync--node-at file))
-         (links (and record (techo-sync--links-retried (plist-get record :id))))
+         ;; Nothing of a node its re-key's choice holds goes again (M3e2).
+         (links (and record (not (techo-sync--rekey-held record))
+                     (techo-sync--links-retried (plist-get record :id))))
          (refused (and record (or (eq (plist-get record :state) 'refused)
                                   (eq (plist-get (plist-get record :move) :state) 'refused))))
          (problem (cond ((null record) (format "%s is not synced: there is nothing to retry"
@@ -10411,7 +10555,9 @@ instead, in its words (`techo-sync--intent-words').  A latest save
 held for a limit stays held, and is said (`techo-sync-precheck-hold',
 slice M3a1).  An edit held for the server's trash stays held, and is
 said; once the Note is on the server again, or may be, the resume
-sends it (`techo-sync--released', slice M3a4).  One event, with
+sends it (`techo-sync--released', slice M3a4).  A node deleted on the
+server for good, its choice due, or kept here only, sends nothing, and
+is told why (`techo-sync--rekey-held', slice M3e2).  One event, with
 what it sends.  During the client-wide wait the server is tried now,
 with one request (`techo-sync--ask-now').  When no store opens,
 return why (`techo-sync--command').
@@ -10455,6 +10601,9 @@ See `techo-sync-resume'."
                     (techo-sync--intent-words record)))
     (cond
      (own (techo-sync--log 'user "%s stays stopped: %s" (techo-sync--name record) own))
+     ;; Its choice due or made: a resume sends nothing (slice M3e2).
+     ((techo-sync--rekey-held record)
+      (techo-sync--log 'user "%s" (techo-sync--rekey-hold-words record)))
      ((plist-get record :review)
       ;; Its stop or wait goes, so a resolve can take it; the review stays.
       (when (or (plist-get record :stopped) (plist-get record :waiting))
@@ -11227,6 +11376,12 @@ RECORD is the Note's; NOTE and TARGET the two files as
                              (techo-sync--records-of-file capture))))
         (techo-sync--not-promoted-words 'write-open (techo-sync--name other)
                                         (techo-sync--intent-words other))))
+     ;; A re-key into the capture file not finished (slice M3e2).
+     ((techo-sync--rekeying-in capture)
+      (techo-sync--not-promoted-words 'write-open
+                                      (techo-sync--name (techo-sync--rekeying-in capture))
+                                      (techo-sync--intent-words
+                                       (techo-sync--rekeying-in capture))))
      ((techo-sync--promote-write-problem file (plist-get note :text)))
      ((techo-sync--promote-write-problem capture (or (plist-get target :text) "")))
      ((techo-sync--promote-note-problem record (plist-get note :text))))))
@@ -14174,12 +14329,18 @@ the trash, its edit then to go at the person's save or resume;
 the person's release not yet sent among them
 \(`techo-sync--untrash-at-rest-p'); and (behind . WHY), WHY those of a
 Note behind a trash, for one showing it in the trash still, never shown
-out of it."
+out of it.  A node re-keyed or kept here only takes no item at all,
+its node shown alive again after a restore among them: nothing of it
+is read, and nothing is written into its file, which is its new node's
+or the person's (`techo-sync--chosen-p', slice M3e2)."
   (let* ((op (alist-get 'op item))
          (node (techo-sync--node (alist-get 'node item)))
          (base (plist-get record :base))
          (hold (techo-sync-note-hold record)))
     (cond ((null record) '(skip . "not enrolled"))
+          ;; Its choice made: no item of it is taken (slice M3e2).
+          ((plist-get record :rekeyed) '(skip . "re-keyed"))
+          ((techo-sync-kept-local-p record) '(skip . "kept here only"))
           ((plist-get record :settle)
            (if node '(behind . "read again since the feed started again")
              (cons 'gone (format "its node was deleted on the server (%s)" op))))
@@ -15290,11 +15451,14 @@ Not while the last read of it, at the revision that waits or past it,
 showed a cause only a read sees (`:tried'): a newer revision waiting
 lets one read more.  A Note to settle since the feed started again
 \(`:settle', either value) is read at every poll, gone or not, till
-its read settles it."
+its read settles it.  A node re-keyed or kept here only never is
+\(`techo-sync--chosen-p', slice M3e2); one only offered the choice is,
+for a restore can bring it back.  Its writes stay held."
   (let ((behind (plist-get record :behind)))
-    (or (and (plist-get record :settle) t)
-        (and (techo-sync-behind-p record)
-             (< (or (plist-get behind :tried) 0) (plist-get behind :revision))))))
+    (and (not (techo-sync--chosen-p record))
+         (or (and (plist-get record :settle) t)
+             (and (techo-sync-behind-p record)
+                  (< (or (plist-get behind :tried) 0) (plist-get behind :revision)))))))
 
 (defun techo-sync-behind-after (behind revision why &optional tried shown)
   "Return a Note's `:behind' once REVISION waits for WHY; BEHIND is its last.
@@ -15571,8 +15735,12 @@ asks again, and WORDS are told once (`techo-sync--say-once')."
   "Return non-nil when RECORD is to settle once the feed begins again.
 An upload record with a base and no write out: at rest, refused,
 stopped, gone or in review.  A record with a write out stays with its
-machine, which holds it after a restore; a create has no base yet."
+machine, which holds it after a restore; a create has no base yet.  A
+node re-keyed or kept here only is read no more (`techo-sync--chosen-p',
+slice M3e2); one only offered the choice is read: a restore can bring
+it back, and then its read settles it, offered no more."
   (and (eq (plist-get record :machine) 'upload)
+       (not (techo-sync--chosen-p record))
        (plist-get record :base)
        (null (plist-get record :attempt))))
 
@@ -16084,9 +16252,13 @@ trashed or purged before it arrived never does."
                ;; The feed confirms the purge of a Note a read's 404 marked
                ;; gone: purged now, its move owed (slice M2d1).
                (when (and record (plist-get record :gone) (not (plist-get record :purged))
+                          (not (techo-sync--chosen-p record))
                           (eq (alist-get 'node item) :null))
                  (techo-sync--gone id (plist-get record :gone) t)
                  (techo-sync--purged id))
+               ;; A node re-keyed or kept here, back after a restore (slice M3e2).
+               (when (and record node (techo-sync--chosen-p record))
+                 (techo-sync--say-once (cons 'back id) 'user (techo-sync--chosen-back-words record)))
                ;; Trashed or purged before it ever arrived: it never does
                ;; (slice M3c8c).
                (unless record (techo-sync--arrival-forget id)))
@@ -16286,10 +16458,13 @@ the read it sends is answered between commands."
 
 (defun techo-sync--intent-what (intent)
   "Return what the worker's write of INTENT writes, in the person's words.
-A merge's (`:apply'), an undo's (`:undo'), a Task made on another
-device (`:arrival', slice M3c8c), or the server's version."
+A merge's (`:apply'), an undo's (`:undo'), a re-key's new ID
+\(`:rekey', slice M3e2), a Task made on another device (`:arrival',
+slice M3c8c), or the server's version."
   (cond ((plist-get intent :apply) "the merge")
         ((plist-get intent :undo) "what it held before the merge")
+        ;; A re-key's TECHO_ID line (slice M3e2).
+        ((plist-get intent :rekey) "its new ID")
         ((plist-get intent :arrival)
          ;; A Contact's (slice M3d8b).
          (format "the %s made on another device"
@@ -16317,6 +16492,10 @@ the buffers its recovery found (`:held' on the intent,
           ((plist-get intent :apply)
            (format "the merge into %s is not acknowledged yet: %s"
                    name (or held "the next poll decides it")))
+          ;; A re-key (slice M3e2).
+          ((plist-get intent :rekey)
+           (format "the re-key of %s as a new node, %s, is not finished: %s"
+                   name (plist-get intent :new) (or held "the next poll finishes it")))
           ;; A Task made elsewhere, arriving (slice M3c8c).
           ((plist-get intent :arrival)
            (format "%s, a %s made on another device, is not appended yet: %s"
@@ -16692,7 +16871,9 @@ feed's turn (`techo-sync--feed-pause'); for a catch-up read, the
 page is asked next (`techo-sync--catch-up-unanswered').  A Note
 forgotten meanwhile is passed over.  A 404 marks the Note gone on the
 server (`techo-sync--gone'); any other answer but a 200 leaves it
-behind (`techo-sync--fall-behind').  A 200 for a Note read again since
+behind (`techo-sync--fall-behind').  A Note re-keyed or kept here only
+takes no answer (`techo-sync--chosen-p', slice M3e2): nothing of it is
+written or changed.  A 200 for a Note read again since
 the feed started again settles it (`techo-sync--settle').  Then the
 page being applied goes on."
   (when (techo-sync--feed-marked-p answer)
@@ -16704,6 +16885,10 @@ page being applied goes on."
         (cond
          ((null record)
           (techo-sync--log 'step "%s, read for the feed, is no longer synced" id))
+         ;; Re-keyed or kept here only: its answer changes nothing (M3e2).
+         ((techo-sync--chosen-p record)
+          (techo-sync--log 'step "%s, read for the feed, is re-keyed or kept here only: its \
+answer is passed over" (techo-sync--name record)))
          ((and (eql status 200) (plist-get record :settle))
           (techo-sync--settle id record (techo-sync--node (techo-sync--json answer))
                               (techo-http-mark answer) generation))
@@ -17863,7 +18048,9 @@ A worker's write not acknowledged: a kill cut it, or its sync failed.
 Run when a session's store opens, after its restart, and at the start
 of every poll, before the page is asked; never inside a transaction.
 A move to or from a local trash not acknowledged (`:move', slice M2d1)
-is decided by its own recovery (`techo-sync--recover-move').  One
+is decided by its own recovery (`techo-sync--recover-move'), and a
+re-key by what its drawer shows (`techo-sync--rekey-recover', slice
+M3e2).  One
 Note's failure is logged, and the others go on.  A lost lock ends the
 session (`techo-sync--check-lock').  Then each promotion open is
 carried on, or held, from its two files as they are
@@ -17880,6 +18067,9 @@ See `techo-sync--recover-intents'."
         (condition-case problem
             (cond ((plist-get (plist-get record :intent) :move)
                    (techo-sync--recover-move id record))
+                  ;; A re-key, by what the drawer shows (slice M3e2).
+                  ((plist-get (plist-get record :intent) :rekey)
+                   (techo-sync--rekey-recover id record))
                   ;; A Task made elsewhere, arriving (slice M3c8c).
                   ((techo-sync--arriving-p record) (techo-sync--arrival-go id))
                   (t (techo-sync--recover-intent id record)))
@@ -18136,13 +18326,17 @@ since the feed started again (`:settle').  `untrash' when in the trash
 and not away.  Neither while a write or a move of its file is not
 acknowledged (`:intent'): its recovery decides that first.  Never for
 a Task, a heading: its file holds the other Tasks too, so it stays in
-place, held and listed (decision C5, slice M3c4).  Pure."
+place, held and listed (decision C5, slice M3c4).  Nor for a node whose
+re-key is offered, chosen or kept here only (`techo-sync--rekey-held',
+slice M3e2): its file is the person's text, or its new node's.  Pure."
   (let ((away (or (equal (plist-get (plist-get record :base) :state) "trashed")
                   (plist-get record :purged)))
         (in (plist-get record :trash)))
     (cond ((plist-get record :intent) nil)
           ;; A Task's file holds other Tasks: never moved (decision C5).
           ((techo-sync--heading-p record) nil)
+          ;; Its choice due or made: its text stays where it is (slice M3e2).
+          ((techo-sync--rekey-held record) nil)
           ((and away (not in))
            (and (not (techo-sync-note-hold record)) (not (plist-get record :settle)) 'trash))
           ((and in (not away)) 'untrash))))
@@ -18281,7 +18475,8 @@ Its file (`:file'), or the name its text left for its local trash
   (seq-find (lambda (id)
               (and (not (equal id own))
                    (let ((record (techo-sync-record id)))
-                     (or (equal (plist-get record :file) name)
+                     ;; A node re-keyed names its new node's file (slice M3e2).
+                     (or (techo-sync--file-record-p record name)
                          (equal (plist-get (plist-get record :trash) :from) name)))))
             (techo-store-ids techo-sync--store)))
 
@@ -18404,14 +18599,18 @@ can be sent: the Note no longer exists on the server, so a review's
 ways out no longer work.  An edit held for the server's trash is kept
 and not sent, and goes at the person's save or resume once the Note
 is on the server again (`techo-sync--trash-words', slice M3a4); not
-while it is stopped or in two files, whose cause is said."
+while it is stopped or in two files, whose cause is said.  Purged
+while it holds what the server never took, it is offered a re-key or
+keep-local, and the words name the commands (`techo-sync--choice-words',
+slice M3e2)."
   (let ((cause (cond ((plist-get record :stopped) "it was stopped")
                      ((plist-get record :conflict) "its ID is in two files")
                      ((plist-get record :review) "it was in review")
                      (t "it holds an edit not sent"))))
     (cond ((plist-get record :purged)
            (format "%s was purged on the server: %s; %s"
-                   (techo-sync--name record) cause techo-sync--kept-here))
+                   (techo-sync--name record) cause
+                   (or (techo-sync--choice-words record) techo-sync--kept-here)))
           ;; An edit held for the server's trash, or out of it again (M3a4).
           ((and (not (techo-sync--own-hold record)) (techo-sync--trash-words record)))
           (t (format "%s was trashed on the server while %s: kept here"
@@ -18748,9 +18947,9 @@ M3b5)."
 ;; server never took is asked about (H1, D4): `k' re-keys it, publishing
 ;; its text as a new node N whose drawer keeps `ID' O and gains
 ;; `TECHO_ID' N (D1, `techo-note-rekey-text'), and `l' keeps it here
-;; only.  These are the record's side, pure; no command, request or
-;; store row uses them yet (M3e2), and the shell still refuses every
-;; `TECHO_ID' (`techo-note--limits', no index passed).
+;; only.  These are the record's side, pure; the shell's side, the
+;; commands, the write and its recovery, is the section after this
+;; (slice M3e2).
 
 (defun techo-sync-rekey-offer (record)
   "Return what RECORD's node is offered, deleted on the server for good.
@@ -18760,10 +18959,11 @@ keeping it here only; nil for none (D4, slice M3e1).
 Offered only where Techo said the node is gone for good: the feed
 showed it purged (`:purged', rule 4's null node), or a write of ours,
 its request ID echoed, was answered 404 `not_found' and left it Dead
-\(`:state' `dead' with `:write-not-found', which the shell sets from
-M3e2).  Never on a node gone only by a 404 that may not be final
-\(`:gone' alone: a read's, a tombstone the feed's purge confirms), nor
-Dead by a read's 404, nor once re-keyed (`:rekeyed', N).  And only
+\(`:state' `dead' with `:write-not-found', which the shell sets since
+M3e2, `techo-sync--write-not-found-p').  Never on a node gone only by
+a 404 that may not be final (`:gone' alone: a read's, a tombstone the
+feed's purge confirms), nor Dead by a read's 404, nor once re-keyed
+\(`:rekeyed', N).  And only
 while it holds something the server never took
 \(`techo-sync--unsent-p'): a clean node purged goes to its local trash
 as before (`techo-sync-move-owed').  Whatever its upload state
@@ -18773,7 +18973,7 @@ out.
 `keep' is not offered once it is kept here (`techo-sync-kept-local-p'):
 a node kept here can still be re-keyed.  `rekey' is not offered for a
 node that is itself a re-key's new node
-\(`:rekey-of', O, which the shell sets on N's record from M3e2): its
+\(`:rekey-of', O, set on N's record at its birth, slice M3e2): its
 drawer holds `TECHO_ID' N already, and a re-key of a re-key, a chain,
 is not built (D1 does not cover it).  Nor for a node whose content
 type is not Org (`techo-sync--rekey-typed-p'): a node Emacs makes is
@@ -18821,7 +19021,8 @@ Emacs sends is `text/org' (`techo-note-save-refusal').  Pure; slice M3e1."
 The person chose to keep its text here, out of sync, and it can be
 re-keyed later (D4, slice M3e1).  The mark alone sends nothing and
 stops nothing: it does not retire a slot or a request out, nor hold a
-save back; the shell does that at the choice from M3e2.  Pure."
+save back; the shell does that at the choice since M3e2
+\(`techo-sync--slot-retired', `techo-sync--rekey-held').  Pure."
   (and (plist-get record :kept-local) t))
 
 (defun techo-sync-keep-local-mark (record)
@@ -18843,14 +19044,554 @@ them (slice M3c4): a Task finished here is made finished.  Never its
 base's, as the operations model's re-key takes the status and the
 parent (operations.md, \"Re-key and keep-local\").  Its link sets are
 no part of what a create sends: they are the record's `:links' and
-edges, which M3e2 makes for N as at enrolment.  M3e2 takes N's value
-from the written file, projected under the re-key index
-\(`techo-note-project''s `:index'); this is that value while the file
-holds the latest save.  A node whose content type is not Org cannot be
+edges, which the shell makes for N as at enrolment.  The shell takes
+N's value from the written file, projected under the re-key index
+\(`techo-sync--rekey-acknowledge', slice M3e2); this is that value while
+the file holds the latest save.  A node whose content type is not Org cannot be
 re-keyed (`techo-sync--rekey-typed-p'), for a create is `text/org'.
 Nil when RECORD holds no save.  Pure; slice M3e1."
   (let ((save (plist-get record :save)))
     (and save (plist-put (copy-sequence save) :id new))))
+
+;;;; Re-key and keep-local in the shell (slice M3e2)
+
+;; The person's choice for a node offered it (`techo-sync-rekey-offer'):
+;; `techo-rekey' or `techo-keep-local' at point, or `k' and `l' in the
+;; missing list.  Until they choose, a save of the node is taken and
+;; nothing of it is sent (D4, `techo-sync--rekey-held'); after either,
+;; its slot and any request out are retired (`techo-sync--slot-retired'):
+;; an answer that comes for it later changes nothing.
+;;
+;; A re-key is one event in three commits.  First the intent, (:rekey t
+;; :old O :new N :shape SHAPE), with O's mark `:rekeyed' N.  Then the
+;; guarded write of `TECHO_ID' N into the drawer, which keeps `ID' O
+;; (D1), through the buffer when one visits the file.  Then the commit
+;; that acknowledges the write: N's create record, made from the
+;; written file read under the pair (O . N), its parent and link sets
+;; born as at enrolment, marked `:rekey-of' O; and O retired, its
+;; intent gone, its request IDs and its tombstone kept
+;; (`techo-sync--rekey-acknowledge').  N's create goes after that commit
+;; only, by the pump.  A kill between the commits is finished from the
+;; intent, by what the drawer shows (`techo-note-rekey-recover'):
+;; acknowledged, written again, or held with words.
+;;
+;; From its intent on, O is no file's record (`techo-sync--records-of-file'):
+;; a save of the file is N's, or, while the re-key is not finished,
+;; nobody's (`techo-sync--rekeying-in').  An item of the feed for O is
+;; passed over (`techo-sync-item-action'), so nothing of O's is written
+;; into N's file.  Nothing naming O is moved to N (D2).
+
+(defun techo-sync--rekey-index (record)
+  "Return the re-key index RECORD names: ((O . N)), or nil.
+N's record names its old node (`:rekey-of' O); O's, from the choice
+on, its new one (`:rekeyed' N).  A projection of RECORD's node takes a
+`TECHO_ID' only for that pair (`techo-note--rekeyed-p', D1).  Pure."
+  (let ((old (plist-get record :rekey-of)) (new (plist-get record :rekeyed)))
+    (cond (old (list (cons old (plist-get record :id))))
+          (new (list (cons (plist-get record :id) new))))))
+
+(defun techo-sync--rekey-config (record)
+  "Return the config a projection of RECORD's node takes: (:index INDEX), or nil.
+INDEX as `techo-sync--rekey-index' gives it.  Pure."
+  (let ((index (techo-sync--rekey-index record)))
+    (and index (list :index index))))
+
+(defun techo-sync--file-rekey-config (truename)
+  "Return the config the whole of TRUENAME's text is read under, or nil.
+The pairs of every record whose file it is, a re-keyed O's among them
+\(`techo-sync--rekey-index'): for the read-only spans, which read every
+node of the file at once.  Reads the store."
+  (let ((index (cl-loop for id in (techo-store-ids techo-sync--store)
+                        for record = (techo-sync-record id)
+                        when (equal (plist-get record :file) truename)
+                        append (techo-sync--rekey-index record))))
+    (and index (list :index index))))
+
+(defun techo-sync--rekey-held (record)
+  "Return why nothing of RECORD's node is sent now, the re-key's choice; or nil.
+`rekeyed': the person chose to re-key it (`:rekeyed'), and its saves
+are its new node's; `kept': kept here only (`techo-sync-kept-local-p'),
+for good; `offered': deleted on the server for good while it holds what
+the server never took (`techo-sync-rekey-offer'), and the person has
+not chosen yet (D4): a save is taken and sends nothing, no `PUT' that
+would only meet a 404.  Pure; slice M3e2."
+  (cond ((plist-get record :rekeyed) 'rekeyed)
+        ((techo-sync-kept-local-p record) 'kept)
+        ((techo-sync-rekey-offer record) 'offered)))
+
+(defun techo-sync--chosen-p (record)
+  "Return non-nil when the person chose for RECORD's node: re-keyed or kept.
+An answer, an item or a restore of it then changes nothing of it.
+Pure; slice M3e2."
+  (memq (techo-sync--rekey-held record) '(rekeyed kept)))
+
+(defun techo-sync--slot-retired (record)
+  "Return RECORD with its slot and any request out retired, at the choice.
+Nothing of it is in flight, owed, waiting or due a resend after a
+backoff, so a restart takes no lost answer for it and the pump owes it
+nothing; an answer that comes for it is passed over
+\(`techo-sync--chosen-p').  Its request IDs stay, frozen and given up
+alike, with its tombstone, as the decision has it (O retired keeping
+its request IDs; trap: a purge that retires our request IDs).  Nothing
+reads them yet: a node chosen takes no settle read, item or answer.
+RECORD is not changed.  Pure; slice M3e2."
+  (thread-first (copy-sequence record)
+                (plist-put :in-flight nil)
+                (plist-put :owed nil)
+                (plist-put :waiting nil)
+                (plist-put :retry-at nil)))
+
+(defun techo-sync--rekey-unmade-why (record)
+  "Return why RECORD's node, offered keep-local alone, cannot be re-keyed.
+Pure."
+  (if (plist-get record :rekey-of)
+      (format "it is the new node a re-key of %s made, and a re-key of one is not built"
+              (plist-get record :rekey-of))
+    "its body is not Org, and Emacs makes Org nodes only"))
+
+(defun techo-sync--choice-words (record)
+  "Return what RECORD's node is told of its choice, or nil when it has none.
+Offered (`techo-sync-rekey-offer'): its text is kept, nothing of it is
+sent, and the commands that choose, by name; keep-local alone, why it
+cannot be re-keyed.  Kept here only: that, and the re-key, when it is
+offered still.  Pure; slice M3e2."
+  (let ((offer (techo-sync-rekey-offer record)))
+    (cond ((techo-sync-kept-local-p record)
+           (if (memq 'rekey offer)
+               "it is kept here only, and nothing of it is sent: M-x techo-rekey sends it as a \
+new node (k in M-x techo-missing)"
+             "it is kept here only, and nothing of it is sent"))
+          ((equal offer '(rekey keep))
+           "its text is kept here, and nothing of it is sent: M-x techo-rekey sends it as a \
+new node, and M-x techo-keep-local keeps it here only (k or l in M-x techo-missing)")
+          ((equal offer '(keep))
+           (format "its text is kept here, and nothing of it is sent: M-x techo-keep-local keeps \
+it here only (l in M-x techo-missing); it cannot be sent as a new node: %s"
+                   (techo-sync--rekey-unmade-why record))))))
+
+(defun techo-sync--rekey-hold-words (record)
+  "Return why a save of RECORD's node sends nothing, its choice held; or nil.
+Pure; slice M3e2."
+  (pcase (techo-sync--rekey-held record)
+    ('kept (format "%s: %s" (techo-sync--name record) (techo-sync--choice-words record)))
+    ('offered (format "%s is deleted on the server for good: %s" (techo-sync--name record)
+                      (techo-sync--choice-words record)))
+    ('rekeyed (format "%s was re-keyed as %s: its file is that node's" (techo-sync--name record)
+                      (plist-get record :rekeyed)))))
+
+(defun techo-sync--chosen-back-words (record)
+  "Return what the person is told of RECORD's node, chosen, shown alive again.
+Re-keyed or kept here only (`techo-sync--chosen-p'), its node came back
+on the server, after a restore from before its purge: it is a node
+apart from the new one, and nothing of it is written here
+\(incoming.md, \"Purged with unsent edits\").  Pure."
+  (if (plist-get record :rekeyed)
+      (format "%s's old node, %s, is on the server again, apart from its new node, %s: nothing \
+of the old node is written into its file" (techo-sync--name record) (plist-get record :id)
+              (plist-get record :rekeyed))
+    (format "%s is on the server again, but it is kept here only: nothing of the server's \
+version is written into it, and nothing of it is sent" (techo-sync--name record))))
+
+(defun techo-sync--rekey-refusal (record what)
+  "Return why RECORD's node is not offered WHAT, `rekey' or `keep', in words.
+Pure; slice M3e2."
+  (let ((name (techo-sync--name record)))
+    (cond ((plist-get record :rekeyed)
+           (format "%s is re-keyed already, as %s" name (plist-get record :rekeyed)))
+          ((and (eq what 'keep) (techo-sync-kept-local-p record))
+           (format "%s is kept here only already" name))
+          ((not (or (plist-get record :purged) (and (plist-get record :write-not-found)
+                                                    (eq (plist-get record :state) 'dead))))
+           (format "%s is not deleted on the server for good, as far as Techo knows: only such a \
+node is re-keyed or kept here only" name))
+          ((not (techo-sync--unsent-p record))
+           (format "%s holds nothing the server never took, so there is nothing to keep or send" name))
+          (t (format "%s cannot be sent as a new node: %s" name
+                     (techo-sync--rekey-unmade-why record))))))
+
+(defun techo-sync--rekeying-in (file)
+  "Return the record whose re-key into FILE, by truename, is not finished, or nil.
+Its intent is out (`:rekey'), committed with its mark `:rekeyed': the
+file is no record's of its own till that intent is decided.  Reads the
+store."
+  (let ((truename (file-truename file)))
+    (cl-loop for id in (techo-store-ids techo-sync--store)
+             for record = (techo-sync-record id)
+             when (and (plist-get (plist-get record :intent) :rekey)
+                       (equal (plist-get record :file) truename))
+             return record)))
+
+(defun techo-sync--rekeying-node (rekeying node)
+  "Return the record among REKEYING whose re-key of NODE is not finished, or nil.
+REKEYING are the records whose re-key intent is out; NODE a managed
+heading, as `techo-note-file-nodes' lists it, its ID the old node's,
+the write not made yet, or the new one's, made.  Pure."
+  (let ((id (plist-get node :id)))
+    (seq-find (lambda (record) (or (equal (plist-get record :id) id)
+                                   (equal (plist-get record :rekeyed) id)))
+              rekeying)))
+
+(defun techo-sync--rekeying-words (record)
+  "Return why a save of RECORD's node sends nothing, its re-key not finished.
+Pure."
+  (format "%s: its re-key as a new node is not finished, so nothing of this save is \
+sent; the next poll finishes it, and the new node takes the file as it is then%s"
+          (techo-sync--name record)
+          (let ((held (plist-get (plist-get record :intent) :held)))
+            (if held (concat " (" held ")") ""))))
+
+(defun techo-sync--rekeying-forget (file)
+  "Return why FILE, or its heading at point, may not be forgotten now; or nil.
+A re-key into it not finished, its intent out: a file node's file
+\(`techo-sync--rekeying-in'), or in a Task file the heading at point,
+by the old node's ID or the new one's (`techo-sync--rekeying-node').
+Forgotten, the file would lose its enrolment while the recovery still
+made its new node and sent it, or a heading its TECHO_KIND line, which
+leaves the intent nothing can decide.  The intent's words say what
+finishes it.  Reads the store, and in a Task file the current buffer."
+  (let ((rekeying
+         (if (techo-sync--task-file-p file)
+             (let ((heading (plist-get (techo-sync--task-at file) :heading)))
+               (and heading
+                    (techo-sync--rekeying-node
+                     (seq-filter (lambda (record) (plist-get (plist-get record :intent) :rekey))
+                                 (mapcar #'techo-sync-record (techo-store-ids techo-sync--store)))
+                     heading)))
+           (techo-sync--rekeying-in file))))
+    (and rekeying
+         (format "%s cannot be forgotten now: %s" (techo-sync--name rekeying)
+                 (techo-sync--intent-words rekeying)))))
+
+(defun techo-sync--rekeyed-copy-words (truename record)
+  "Return why a node of TRUENAME holding RECORD's ID is not sent, RECORD re-keyed.
+RECORD's node was deleted on the server and re-keyed (`:rekeyed' N): its
+ID names no node to send to, and a create under it is refused for good,
+so nothing of the copy is taken, and RECORD is neither moved nor made
+again.  Pure but for the file's name."
+  (format "%s holds the ID %s, whose node was deleted on the server and re-keyed as %s in %s: \
+nothing of it is sent.  M-x techo-sync-forget there stops syncing it and makes no new node; \
+giving it a new ID sends it as one" (file-name-nondirectory truename)
+          (plist-get record :id) (plist-get record :rekeyed)
+          (file-name-nondirectory (plist-get record :file))))
+
+(defun techo-sync--rekey-probe (record)
+  "Return the record a re-key's new node is read and written by, RECORD O's.
+Its new ID, N, its shape and file, and O's agreement: a Contact with no
+block reads its props as O holds them (`techo-sync--contact-kept').
+Under the pair (O . N) (`:rekey-of').  Pure."
+  (let ((intent (plist-get record :intent)))
+    (list :id (plist-get intent :new) :shape (plist-get intent :shape)
+          :file (plist-get record :file) :rekey-of (plist-get record :id)
+          :agreed (plist-get record :agreed))))
+
+(defun techo-sync--rekey-not-made (record)
+  "Return why RECORD's re-key may not be made now, in words; or nil.
+A write or a move into its file not acknowledged, its ID in two files,
+or a promotion out of it open: its recovery, the person or its finish
+decides the file first.  Then
+as a new ID is judged (`techo-sync--new-id-problem'): the file read as
+RECORD's node, its bytes those of its last save here, so its new node
+is made from the latest save; no buffer with unsaved edits on it; and
+nothing that blocks the write, an auto-save file newer than it among
+it (`techo-sync--write-blocked').  Reads the disk."
+  (cond ((plist-get record :intent) (techo-sync--intent-words record))
+        ((plist-get record :conflict)
+         (format "its ID is in two files, %s the other: keep one, then re-key it"
+                 (file-name-nondirectory (plist-get record :conflict))))
+        ((plist-get record :promotion)
+         (concat "a TODO is being promoted out of it: " (techo-sync--promotion-words record)))
+        (t (techo-sync--new-id-problem record (techo-sync--write-read record) "re-key it again"))))
+
+(defun techo-sync--rekey (record)
+  "Re-key RECORD's node O, deleted on the server for good: send its text as N.
+Where it is offered (`techo-sync-rekey-offer'); else the person is told
+why.  The file is judged first (`techo-sync--rekey-not-made') and its
+write worked out (`techo-note-rekey-recover', as its recovery would):
+refused, nothing is changed and the person is told why.  Then N is
+minted, and the intent commits with O's mark, O's slot retired
+\(`techo-sync--rekey-intent'); then the write, and the commit that
+acknowledges it (`techo-sync--rekey-write').  An ID in two files that
+no longer is is settled first (`techo-sync--conflict-settled').
+Outside any event."
+  (let* ((record (techo-sync--conflict-settled record))
+         (id (plist-get record :id))
+         (offered (memq 'rekey (techo-sync-rekey-offer record)))
+         (why (and offered (techo-sync--rekey-not-made record)))
+         (intent (list :rekey t :old id :new (techo-sync--new-uuid)
+                       :shape (techo-sync--node-shape record)))
+         (read (and offered (not why) (techo-sync--write-read record)))
+         (step (and read (techo-note-rekey-recover intent (plist-get read :text)))))
+    (cond ((not offered) (techo-sync--log 'user "%s" (techo-sync--rekey-refusal record 'rekey)))
+          (why (techo-sync--log 'user "%s was not re-keyed: %s" (techo-sync--name record) why))
+          ((not (eq (plist-get step :step) 'write))
+           (techo-sync--log 'user "%s was not re-keyed: its drawer cannot take its new ID (%s %s); \
+nothing was changed" (techo-sync--name record) (plist-get step :reason)
+                            (or (plist-get step :detail) "")))
+          ((techo-store-in-transaction-p techo-sync--store)
+           (error "Techo: a re-key inside a store transaction"))
+          (t
+           (techo-sync--event (lambda () (techo-sync--rekey-intent id intent)))
+           (techo-sync--rekey-write id (techo-sync-record id) (plist-get step :text) read)
+           (techo-sync--pump)))))
+
+(defun techo-sync--rekey-intent (id intent)
+  "Commit INTENT, the re-key of node ID: O marked `:rekeyed' N, its slot retired.
+In the event open.  From here on nothing of O is sent, and its file is
+no record's but the re-key's (`techo-sync--rekeying-in')."
+  (techo-store-put-record techo-sync--store id
+                          (thread-first (techo-sync--slot-retired (techo-sync-record id))
+                                        (plist-put :rekeyed (plist-get intent :new))
+                                        (plist-put :intent intent))))
+
+(defun techo-sync--rekey-write (id record text read)
+  "Write TEXT, RECORD's file with its node re-keyed, then acknowledge it.
+RECORD is node ID's, its intent committed; READ the file as TEXT was
+made from it.  The guarded write (`techo-sync--rekey-written'), then,
+once it returned, the commit that acknowledges it
+\(`techo-sync--rekey-acknowledge').  A write that did not return leaves
+the intent, for the next poll to decide."
+  (let ((receipt (techo-sync--rekey-written id record text read)))
+    (when receipt (techo-sync--rekey-acknowledge id text (plist-get receipt :hash)))))
+
+(defun techo-sync--rekey-written (id record text read)
+  "Write TEXT into RECORD's file, node ID's, by the guarded write: its receipt.
+TEXT is the file's whole text, its node's drawer holding its new ID;
+READ the file as TEXT was made from it, and another version of it just
+before the rename abandons the write.  A buffer visiting the file takes
+TEXT first (`techo-note-replace-and-write').  The receipt's hash is the
+new node's bytes' (`techo-sync--node-write', by the re-key's probe).
+A write that fails, a buffer that will not take it, or a sync that
+fails after the rename, keeps the intent, its words on it
+\(`techo-sync--intent-held'), and returns nil: the next poll decides it
+by what the drawer shows.  The scope's lock is checked first.  Writes
+the disk."
+  (let ((file (plist-get record :file)))
+    (condition-case problem
+        (progn (techo-sync--check-lock)
+               (techo-sync--node-write (techo-sync--rekey-probe record) file
+                                       (car (techo-note-buffers file)) text read))
+      (techo-note-buffer-refused
+       (techo-sync--intent-held id record (format "its buffer would not take its new ID: %s; the \
+next poll tries again" (error-message-string (nth 2 problem))))
+       nil)
+      (techo-note-not-synced
+       (techo-sync--intent-held id record "it holds its new ID, but its sync failed: the next poll \
+finishes it")
+       nil)
+      (techo-note-error
+       (techo-sync--intent-held id record (format "the write of its new ID failed (%s): the next \
+poll tries again" (error-message-string problem)))
+       nil))))
+
+(defun techo-sync--rekey-acknowledge (id text hash)
+  "Acknowledge the re-key of node ID: TEXT written into its file, its node HASH.
+One commit: N's create record, born from TEXT read under the pair
+\(O . N) as a new node's is at its first save, its file's, its parent
+the one its TECHO_PARENT names, its link sets new, held for a limit as
+any save, marked `:rekey-of' O; and O retired, its intent gone, its
+mark `:rekeyed' and its request IDs kept.  TEXT not read as N's node,
+the intent stays, held with words, and nothing is made.  The person is
+told N's ID, and that the file keeps O's, so links to it still open
+it.  N's create goes once this commits, by the pump.  Its own event."
+  (techo-sync--event
+   (lambda ()
+     (let* ((old (techo-sync-record id))
+            (intent (plist-get old :intent))
+            (new (plist-get intent :new))
+            (heading (eq (plist-get intent :shape) 'heading))
+            (probe (techo-sync--rekey-probe old))
+            (closed (or (alist-get 'closed (plist-get (plist-get old :save) :props))
+                        (truncate (* 1000 (float-time)))))
+            (projected (techo-sync--node-project probe text nil closed))
+            (value (plist-get projected :value)))
+       (if (not (equal (plist-get value :id) new))
+           (techo-sync--intent-held id old (format "its file does not read as %s, its new node \
+\(%s %s): put it right, its drawer holding ID %s and TECHO_ID %s, then poll" new
+                                                   (plist-get projected :refused)
+                                                   (or (plist-get projected :detail) "")
+                                                   id new))
+         (techo-store-put-record
+          techo-sync--store new
+          ;; A first save past a limit makes no create (slice M3a1).
+          (techo-sync--prechecked
+           ;; A Task takes the context it was written under (the node seam).
+           (techo-sync--with-context
+            (append (list :id new :file (plist-get old :file))
+                    (and heading (list :shape 'heading))
+                    (list :machine 'create :state (plist-get techo-machine-create :initial)
+                          :hash hash :sends 0 :rekey-of id))
+            text)
+           value))
+         (techo-sync--step new 'capture (list :value value))
+         ;; Every member of its link sets is new, as at enrolment (A5).
+         (techo-sync--links-saved new value)
+         (techo-store-put-record techo-sync--store id (plist-put old :intent nil))
+         (techo-sync--log 'user "%s is sent as a new node, %s: its drawer keeps its Org ID, %s, so \
+an id: link to it still opens it; nothing that names %s on the server is moved to the new node"
+                          (techo-sync--name old) new id id)
+         (techo-sync--say-wait new))))))
+
+(defun techo-sync--rekey-recover (id record)
+  "Decide the re-key intent of RECORD, node ID's, by its file's drawer.
+As `techo-note-rekey-recover' decides it: the drawer holds `ID' O and
+`TECHO_ID' N, the write landed: the file and its directory are synced,
+then the re-key is acknowledged, N made from the file as it is now
+\(`techo-sync--rekey-acknowledge'); no `TECHO_ID': written again, as
+the first write is, then acknowledged; anything else, the intent is
+held, its words naming what is in the way, and nothing is written.  A
+buffer visiting the file with unsaved edits, or holding other text,
+holds an acknowledgement (`techo-sync--recovery-buffers-problem'), and
+a write is judged as the first one is (`techo-sync--rekey-write-problem').
+A file that cannot be read as text is held, never taken for one that
+is missing.
+Outside any transaction; the scope's lock checked first."
+  (let* ((intent (plist-get record :intent))
+         (file (plist-get record :file))
+         (read (techo-sync--promote-read file))
+         (text (plist-get read :text))
+         (decided (and (not (plist-get read :refused))
+                       (techo-note-rekey-recover intent text)))
+         (held nil))
+    (techo-sync--check-lock)
+    (cond
+     ((plist-get read :refused)
+      (techo-sync--intent-held id record (format "%s cannot be read as text (%s): put it back, \
+then poll" (file-name-nondirectory file) (or (plist-get read :detail) (plist-get read :refused)))))
+     ((eq (plist-get decided :step) 'stop)
+      (techo-sync--intent-held id record (techo-sync--rekey-stop-words record decided)))
+     ((eq (plist-get decided :step) 'acknowledge)
+      (if (setq held (techo-sync--recovery-buffers-problem file text))
+          (techo-sync--intent-held id record held)
+        (when (techo-sync--synced-again id file (techo-sync--name record) "its new ID")
+          (techo-sync--rekey-acknowledge
+           id text (techo-sync--node-hash (techo-sync--rekey-probe record) text)))))
+     ((setq held (techo-sync--rekey-write-problem file text))
+      (techo-sync--intent-held id record held))
+     (t (techo-sync--rekey-write id record (plist-get decided :text) read)))))
+
+(defun techo-sync--rekey-write-problem (file text)
+  "Return why FILE, holding TEXT, cannot take a re-key's write now, or nil.
+As its first write is judged: the buffers visiting it, one at most,
+unmodified, holding TEXT, while no recursive edit, minibuffer or search
+is open (`techo-sync--judge-buffers', the person's own command under
+way not counted); and whatever blocks the worker's write
+\(`techo-sync--write-blocked'), an auto-save file newer than FILE among
+it, whose unsaved work a recovery would put back over the new line.
+Reads the disk."
+  (or (techo-sync--judge-buffers file (techo-note-buffers file) text (techo-sync--busy-p t))
+      (techo-sync--write-blocked file (techo-note-blocked file))))
+
+(defun techo-sync--rekey-stop-words (record decided)
+  "Return why RECORD's re-key waits, DECIDED by its drawer as a stop, in words.
+Nothing is written: the person puts the file or its drawer right, and
+the next poll decides it again.  Pure."
+  (let ((name (file-name-nondirectory (plist-get record :file)))
+        (detail (plist-get decided :detail)))
+    (pcase (plist-get decided :reason)
+      ('missing (format "%s is not there: put it back, then poll" name))
+      ('node-missing (format "%s holds no heading of ID %s: put it back, then poll" name detail))
+      ('id-twice (format "%s holds ID %s twice: keep one, then poll" name detail))
+      ('techo-id-present (format "its drawer holds TECHO_ID %s, not the new node's: take that line \
+out, then poll" detail))
+      (rule (format "its drawer cannot take its new ID (%s %s): put it back as it was, then poll"
+                    rule (or detail ""))))))
+
+(defun techo-sync--keep-local (record)
+  "Keep RECORD's node here only, where that is offered: one event.
+Marked so (`techo-sync-keep-local-mark'), its slot and any request out
+retired (`techo-sync--slot-retired'): nothing of it is ever sent, and a
+save of it is taken and sends nothing; it can be re-keyed later.  Else
+the person is told why.  Reads and writes the store."
+  (if (not (memq 'keep (techo-sync-rekey-offer record)))
+      (techo-sync--log 'user "%s" (techo-sync--rekey-refusal record 'keep))
+    (techo-sync--event
+     (lambda ()
+       (let ((kept (techo-sync--slot-retired
+                    (techo-sync-keep-local-mark (techo-sync-record (plist-get record :id))))))
+         (techo-store-put-record techo-sync--store (plist-get record :id) kept)
+         (techo-sync--log 'user "%s: %s" (techo-sync--name kept)
+                          (techo-sync--choice-words kept)))))))
+
+(defun techo-sync--write-not-found-p (taken context)
+  "Return non-nil when TAKEN, a step on CONTEXT's answer, is Dead by a write's 404.
+The answer to a create or a `PUT' of ours (`:kind'), carrying its
+request ID back (`:rid-sent'), is 404 `not_found', Techo's word that
+the node is gone, and the step takes the record to `dead': the guide's
+final answer, which offers a re-key (`techo-sync-rekey-offer', D4).
+Never a read's 404, which may not be final, nor a bare one, which is
+not Techo's.  Pure; slice M3e2."
+  (let ((answer (plist-get context :answer)))
+    (and (memq (plist-get context :kind) '(create put))
+         (eq (plist-get taken :next) 'dead)
+         (eql (plist-get answer :status) 404)
+         (equal (alist-get 'code (techo-sync--json answer)) "not_found")
+         (techo-sync--echo-p answer (plist-get context :rid-sent))
+         t)))
+
+(defun techo-sync--rekey-command (file position function)
+  "Call FUNCTION with the record of the node at POSITION in FILE, for a command.
+FILE's node at point (`techo-sync--node-at'), or the user error that
+none is synced there; then the pump.  When no store opens, return why
+\(`techo-sync--command')."
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let ((record (techo-sync--node-at file)) (rekeying (techo-sync--rekeying-in file)))
+       (cond (record (funcall function record))
+             ;; Its re-key not finished: no record is the file's (slice M3e2).
+             (rekeying (techo-sync--log 'user "%s" (techo-sync--intent-words rekeying)))
+             (t (user-error "Techo: %s is not synced" (file-name-nondirectory file))))
+       (techo-sync--pump)))
+   position))
+
+;;;###autoload
+(defun techo-rekey (file &optional position)
+  "Send the text of FILE's node, deleted on the server for good, as a new node.
+Offered for a node purged elsewhere, or answered 404 to a write of
+ours, while it holds what the server never took, and kept here or not
+\(`techo-sync-rekey-offer'); never for a re-key's own new node, nor one
+whose body is not Org.  Its drawer keeps its Org `ID' and gains a
+`TECHO_ID' line, the new node's ID: an `id:' link to it still opens
+it, and nothing that names the old node is moved (D1, D2).  In a Task
+or Contact file it takes the heading at POSITION, point when
+interactive.  When no store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
+                     (point)))
+  (techo-sync--rekey-command file position #'techo-sync--rekey))
+
+;;;###autoload
+(defun techo-keep-local (file &optional position)
+  "Keep FILE's node, deleted on the server for good, here only: never sent.
+Offered as `techo-rekey' is, but for a node kept here already; it can
+be re-keyed later.  In a Task or Contact file it takes the heading at
+POSITION, point when interactive.  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
+                     (point)))
+  (techo-sync--rekey-command file position #'techo-sync--keep-local))
+
+(defun techo-missing--choose (function)
+  "Call FUNCTION with the record of the missing list's entry at point; list again.
+For `techo-missing-rekey' and `techo-missing-keep-local'."
+  (let ((id (car (techo-missing--entry))))
+    (techo-sync--command
+     (lambda ()
+       (let ((record (techo-sync-record id)))
+         (unless record (user-error "Techo: that Note is no longer synced"))
+         (funcall function record)
+         (techo-sync--pump))))
+    (techo-missing--refresh-open)))
+
+(defun techo-missing-rekey ()
+  "Send the text of the missing list's node at point as a new node.
+As `techo-rekey' does."
+  (interactive)
+  (techo-missing--choose #'techo-sync--rekey))
+
+(defun techo-missing-keep-local ()
+  "Keep the missing list's node at point here only (`techo-keep-local')."
+  (interactive)
+  (techo-missing--choose #'techo-sync--keep-local))
 
 ;;;; The server's links from the feed (slice M3d5)
 
@@ -19872,10 +20613,14 @@ folder above it in the server's trash, as the records hold them
 \(`techo-sync-trashed-above', slice M3b5), or nil.  KIND is the first
 of these that fits:
 
+  `kept'        kept here only, never sent (`techo-sync-kept-local-p',
+                slice M3e2): its choice's words, and why its
+                directory cannot be looked in when it cannot;
   `unavailable' its directory is not there, is remote or cannot be
                 read: nothing more of the file can be told;
   `held'        a move to or from its local trash waits: its words;
-  `purged'      purged on the server (`:purged');
+  `purged'      purged on the server (`:purged'), or Dead by a write's
+                echoed 404 (`:write-not-found', slice M3e2);
   `trashed'     in the server's trash itself (`techo-sync--trashed-row-p');
   `gone'        the server does not hold it (`:gone'), a read's 404;
   `deleted'     nothing at its file's name, its directory there and not
@@ -19890,7 +20635,9 @@ of these that fits:
                 its own row only.
 
 A Task made on another device that is arriving, its heading not
-appended yet, is none of them (`techo-sync--arriving-p', slice M3c8c).
+appended yet, is none of them (`techo-sync--arriving-p', slice M3c8c),
+nor a node re-keyed, whose file is its new node's; while its re-key is
+not finished it is `purged', its intent's words (slice M3e2).
 For held, purged and trashed the words are those M2d1's words give
 the Note (`techo-sync--move-words'), so the list and
 `techo-sync-behind' say the same; but a file held where it is by the
@@ -19910,12 +20657,26 @@ only in Techo's record of it"
     (cond ;; A Task made elsewhere, arriving: its heading is not appended yet
           ;; (slice M3c8c).
           ((techo-sync--arriving-p record) nil)
+          ;; Re-keyed: its file is its new node's; listed till that is made
+          ;; (slice M3e2).
+          ((plist-get record :rekeyed)
+           (and (plist-get record :intent) (cons 'purged (techo-sync--intent-words record))))
+          ((techo-sync-kept-local-p record)
+           (cons 'kept (cond (away (format "kept here only; %s" away))
+                             (there (techo-sync--choice-words record))
+                             (t (format "kept here only, %s" lost-words)))))
           (away (cons 'unavailable away))
           ((plist-get facts :held) (cons 'held (plist-get facts :move)))
           ((plist-get record :purged)
            (cons 'purged (cond (lost (format "purged on the server, %s" lost-words))
                                ((plist-get facts :move))
                                (t (format "purged on the server; its text is kept in %s" file)))))
+          ;; Dead by a write's echoed 404, its choice offered (slice M3e2).
+          ((and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead))
+           (cons 'purged (if lost (format "deleted on the server for good, %s" lost-words)
+                           (format "deleted on the server for good: %s"
+                                   (or (techo-sync--choice-words record)
+                                       (format "its text is kept in %s" file))))))
           ((techo-sync--trashed-row-p record)
            (cons 'trashed (cond (lost (format "in the server's trash, %s" lost-words))
                                 ((plist-get facts :move))
@@ -20148,6 +20909,8 @@ sent and nothing is stored."
   :parent tabulated-list-mode-map
   "RET" #'techo-missing-visit
   "r" #'techo-missing-restore
+  "k" #'techo-missing-rekey
+  "l" #'techo-missing-keep-local
   "g" #'revert-buffer)
 
 (define-derived-mode techo-missing-mode tabulated-list-mode "Techo missing"
@@ -20157,7 +20920,9 @@ trashed, purged or no longer holds, and those under a folder in the
 server's trash.
 \\<techo-missing-mode-map>\\[techo-missing-visit] visits the file an entry names;
 \\[techo-missing-restore] restores a file deleted here, and with a prefix one in a
-directory found empty; \\[revert-buffer] lists them again."
+directory found empty; \\[techo-missing-rekey] sends a node purged on the server as a new
+node, and \\[techo-missing-keep-local] keeps it here only (slice M3e2); \\[revert-buffer] lists
+them again."
   (setq tabulated-list-format
         [("Note" 24 t) ("File" 40 t)
          ("Why: missing here, or trashed, purged or gone on the server" 0 nil)]
@@ -20204,12 +20969,13 @@ Worked out from the disk and the records now, never stored, and
 nothing is sent: a folder trashed or untrashed on the server since
 the last poll is not known till the next.  The list's entries, each
 \(ID NAME FILE KIND WORDS), are `techo-sync-missing-entries''s; KIND is
-`deleted', `unavailable', `trashed', `purged', `gone', `held' or
-`folder-trashed' (`techo-sync-missing-kind').
+`deleted', `unavailable', `trashed', `purged', `gone', `held', `kept'
+or `folder-trashed' (`techo-sync-missing-kind').
 They go to the buffer `techo-missing-buffer', a tabulated list
 \(`techo-missing-mode'): \\<techo-missing-mode-map>\\[techo-missing-visit]
 visits an entry's file, \\[techo-missing-restore] restores a deleted one,
-\\[revert-buffer] lists them again.  An empty list is said.  SHOW,
+\\[techo-missing-rekey] and \\[techo-missing-keep-local] re-key or keep here a
+purged one (slice M3e2), \\[revert-buffer] lists them again.  An empty list is said.  SHOW,
 non-nil when called interactively: the buffer is shown.  When no store
 opens, return why (`techo-sync--command')."
   (interactive (list t))
@@ -20594,7 +21360,7 @@ it).  A remote name is taken as it is, never looked up.  Nil when none."
                                  (if (file-remote-p dir) dir (file-truename dir)))))
     (cl-loop for id in (techo-store-ids techo-sync--store)
              for record = (techo-sync-record id)
-             when (equal (plist-get record :file) name) return record)))
+             when (techo-sync--file-record-p record name) return record)))
 
 (defun techo-sync--read-deleted (&optional anyway)
   "Ask for the file to restore, offering the deleted files of the missing list.

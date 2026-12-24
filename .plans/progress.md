@@ -145,8 +145,9 @@ close-out under **Close-outs**, newest first.
   and decided (the owner, 2026-12-23;
   [milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
   M3e0 (2026-12-24): the model and the contract. M3e1
-  (2026-12-24): re-key and keep-local, pure. **Next:** M3e2, the
-  same in the shell.
+  (2026-12-24): re-key and keep-local, pure. M3e2 (2026-12-24):
+  the same in the shell. **Next:** M3e3, the lifecycle steps,
+  pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -278,6 +279,53 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e2: re-key and keep-local in the shell (2026-12-24)
+
+- **The commands:** `techo-rekey` and `techo-keep-local` at point
+  (a file node, a Task or Contact heading), and `k` and `l` on a
+  purged row of `techo-missing`
+  ([one-note.md](one-note.md)).
+- **The hold (D4):** no write goes for a node offered the choice,
+  a resend and a retry among them. Once chosen, re-keyed or kept,
+  no request at all, and a late answer is passed over. A node
+  only offered is still read at a start again: a restore can
+  bring it back.
+- **A re-key is three steps:** the intent with O's mark and its
+  slot retired; the guarded write of `TECHO_ID: N`; the
+  acknowledgement, which makes N's create from the file as
+  written. Recovery goes by the drawer. A save in the window is
+  nobody's, and reaches N.
+- **A write's echoed `404 not_found`** sets `:write-not-found`;
+  that Dead is no stop, the person is told the choice, and it is
+  a row in `techo-missing`.
+- **Refused, with words:** a forget while a re-key is unfinished;
+  a second file holding a re-keyed ID; a promotion into a file
+  mid-re-key; a re-key while the ID is in two files.
+- **Two reviews.** The first found no text lost or overwritten,
+  and three sends against the choice, each reproduced: a retry
+  sent a kept node; a forget mid-re-key still made N; an old
+  copy of the file sent a create under O. The fix held every
+  request of a held node; the second review showed that also
+  stopped the read that notices a restored node, and the read is
+  back for a node only offered. The second fix round was not
+  reviewed again.
+- **Known, recorded in one-note.md:** a file deleted mid-re-key
+  leaves an intent nothing abandons until the file is back; a
+  re-keyed Note file renamed is refused until renamed back;
+  `[[id:N]]` does not resolve and a promotion out of a re-keyed
+  Note is refused (M4b); O's retired record stays in the store.
+- **Trap:** eleven assertions passed on a count of zero
+  ([traps.md](traps.md#a-test-asserted-a-count-and-zero-is-true)).
+- 28 new ERT tests (1,794); 29 shell mutants added, all killed;
+  the round trip has 716 checks (from 693), the trash kill trip
+  84 points (from 56).
+- **Checked:** `make check-slice`, 1,073 s, on its second run:
+  the first failed on a store mutant whose site the forget
+  refusal had moved (`forget-not-one-event`, re-pointed and
+  killed alone). The round trip, 166 s (716 checks); the kill
+  trips, 1,836 s: 118 and 84 points, and the merge trip sampled,
+  45 of 133. Not run: the breakages.
 
 ### M3 slice M3e1: re-key and keep-local, pure (2026-12-24)
 

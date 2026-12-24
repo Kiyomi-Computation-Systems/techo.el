@@ -8841,7 +8841,9 @@ The base stays; the person is told once, the purge's words, not gone's."
 
 (ert-deftest techo-sync-test-a-purged-note-with-an-unsent-edit-stays ()
   "A purge of a Note with an edit not sent: it stays, gone and purged, saying so.
-Its file keeps the edit; a later poll moves nothing."
+Its file keeps the edit; a later poll moves nothing.  The words name
+the person's choice, a re-key or keep-local (D4, slice M3e2): this
+spec holds them whole."
   (techo-sync-test-session
     (techo-sync-test-enrolled-note)
     (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
@@ -8854,8 +8856,8 @@ Its file keeps the edit; a later poll moves nothing."
                            (plist-get (techo-sync-test-record) :purged))
                      (list bytes nil t)))
       (let ((words "\\`n\\.org was purged on the server: it holds an edit not sent; its \
-text is kept here, and Techo cannot send it, since the Note no longer exists on the \
-server\\'"))
+text is kept here, and nothing of it is sent: M-x techo-rekey sends it as a new node, and \
+M-x techo-keep-local keeps it here only (k or l in M-x techo-missing)\\'"))
         (techo-sync-test-told-once words)
         (should (techo-sync-test-said words (techo-sync-behind "n.org")))))))
 
@@ -17877,8 +17879,9 @@ shows a purged node as it is then.  The words say so."
       (techo-sync-resume "n.org")
       (techo-sync-test-save (techo-sync-test-text "Mine" techo-sync-test-mine))
       (let ((record (techo-sync-test-record))
-            (words "\\`n\\.org was purged on the server: it holds an edit not sent; its text \
-is kept here, and Techo cannot send it, since the Note no longer exists on the server\\'"))
+            ;; Why: purged, and the person's choice is due (M3e2).
+            (words "\\`n\\.org was purged on the server: it holds an edit not sent; .*M-x \
+techo-rekey"))
         (should (equal (list how (plist-get record :purged) (and (plist-get record :gone) t)
                              (file-exists-p "n.org_trash") techo-sync-test-wire
                              (techo-sync-test-bytes "n.org"))
@@ -20747,7 +20750,7 @@ a new request ID; its 200 moves the base."
                            (plist-get (plist-get (techo-sync-test-record) :base) :parent)
                            (plist-get (techo-sync-test-record) :stopped))
                      (list 'refused nil nil nil)))
-      (should (techo-sync-test-told "was not moved under Winter edition: the server refused it"))
+      (should (< 0 (techo-sync-test-told "was not moved under Winter edition: the server refused it")))
       (techo-sync-push)
       (should-not techo-sync-test-wire)
       (techo-sync-retry "n.org")
@@ -23777,8 +23780,12 @@ send its edit at its create's 201 (slice M3c4's second review)."
   (let ((read (seq-uniq (mapcan (lambda (name)
                                   (techo-sync-test-keys-read (techo-sync-test-form name)))
                                 '(techo-sync--may-step-p techo-sync--own-hold
-                                  techo-sync-precheck-hold)))))
+                                  techo-sync-precheck-hold
+                                  ;; A re-key's marks (slice M3e2).
+                                  techo-sync--rekey-held techo-sync-kept-local-p
+                                  techo-sync--rekey-index)))))
     (should (memq :missing read))
+    (should (memq :rekey-of read))
     (dolist (hand-off '(techo-sync--hand-off techo-sync--hand-off-decided))
       (let ((form (techo-sync-test-form hand-off)))
         (should (memq 'techo-sync--hand-off-keys (flatten-tree form)))
@@ -28734,7 +28741,7 @@ would leave with the old text; the Note with a request out, or changed
 since Techo last took it; and the cut's own: point in no heading, a
 heading with no keyword, one done."
   (dolist (case '(no-capture capture-a-note capture-contacts open-here open-there write-open
-                  capture-write
+                  capture-write capture-rekeying
                   unsaved read-only two-buffers latin-1 hard-linked request-out changed
                   no-heading no-keyword done))
     (techo-sync-test-promoting
@@ -28769,6 +28776,17 @@ heading with no keyword, one done."
            (techo-store-put-record techo-sync--store other
                                    (list :id other :shape 'heading :file (file-truename "t.org")
                                          :intent (list :before "x" :after "y")))
+           (setq words (techo-sync--not-promoted-words
+                        'write-open (techo-sync--name (techo-sync-record other))
+                        (techo-sync--intent-words (techo-sync-record other)))))
+          ;; A re-key into the capture file not finished (slice M3e2).
+          ('capture-rekeying
+           (techo-store-put-record
+            techo-sync--store other
+            (list :id other :shape 'heading :file (file-truename "t.org")
+                  :rekeyed "019ae000-0000-7000-8000-0000000000fe"
+                  :intent (list :rekey t :old other :new "019ae000-0000-7000-8000-0000000000fe"
+                                :shape 'heading)))
            (setq words (techo-sync--not-promoted-words
                         'write-open (techo-sync--name (techo-sync-record other))
                         (techo-sync--intent-words (techo-sync-record other)))))
@@ -36222,6 +36240,831 @@ From now on; older ones when they change."
         (kill-buffer))
       (should (= 1 (techo-sync-test-told "Contacts made on other devices are appended to it from \
 now on"))))))
+
+;;;; Re-key and keep-local in the shell (slice M3e2)
+
+(defconst techo-sync-test-unsent "* mine\n"
+  "The body of an edit the server never took, purged meanwhile (slice M3e2).")
+
+(defun techo-sync-test-purged-with-edit (how &optional text file)
+  "Leave n.org, or FILE, deleted for good with an edit not sent, by HOW.
+TEXT is the edit's whole text, n.org's with `techo-sync-test-unsent'
+by default.  `feed': its save refused (400), then the feed's purge
+item: `:purged'.  `write': its save's PUT answered 404 `not_found',
+its request ID echoed: Dead, `:write-not-found'.  Return the record."
+  (techo-sync-test-enrolled-note)
+  (techo-sync-test-save (or text (techo-sync-test-text nil techo-sync-test-unsent)) file)
+  (pcase how
+    ('feed (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+           (techo-sync-test-polled (techo-sync-test-purge-item 1 3)))
+    ('write (techo-sync-test-reply (techo-sync-test-echoed 404 '((code . "not_found"))))))
+  (techo-sync-test-record))
+
+(defun techo-sync-test-rekeyed-text (text old new)
+  "Return TEXT with the drawer line `:TECHO_ID: NEW' right after `:ID: OLD'."
+  (replace-regexp-in-string (concat "^:ID: " (regexp-quote old) "\n")
+                            (concat ":ID: " old "\n:TECHO_ID: " new "\n") text t t))
+
+(defun techo-sync-test-new-node ()
+  "Return the ID the Note's re-key chose for its new node, or nil."
+  (plist-get (techo-sync-test-record) :rekeyed))
+
+(defun techo-sync-test-request-ids (record)
+  "Return the request IDs of RECORD: its write's and those given up."
+  (list (plist-get (plist-get record :attempt) :rid) (plist-get record :rid)
+        (mapcar (lambda (g) (plist-get g :rid)) (plist-get record :given-up))))
+
+(ert-deftest techo-sync-test-a-write-s-404-not-found-offers-the-choice ()
+  "A write's echoed 404 `not_found' leaves the Note Dead and offers the choice.
+It is marked `:write-not-found', not stopped, nothing more is sent, and
+the person is told the two ways on (D4, slice M3e2).  A read's 404,
+which may not be final, leaves it Dead unmarked: no choice, stopped.
+A PUT's 404 without its echo is no word of Techo's: it is a fault."
+  (techo-sync-test-session
+    (let ((record (techo-sync-test-purged-with-edit 'write)))
+      (should (equal (list (plist-get record :state) (plist-get record :write-not-found)
+                           (plist-get record :stopped) techo-sync-test-wire
+                           (techo-sync-rekey-offer record))
+                     '(dead t nil nil (rekey keep))))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org is deleted on the server for good: .*M-x \
+techo-rekey .*M-x techo-keep-local")))))
+  (techo-sync-test-session
+    (techo-sync-test-landed-given-up)
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :write-not-found)
+                           (and (plist-get record :stopped) t) (techo-sync-rekey-offer record))
+                     '(dead nil t nil)))))
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (should-not (memq (plist-get (techo-sync-test-record) :state) '(dead)))
+    (should-not (plist-get (techo-sync-test-record) :write-not-found))))
+
+(ert-deftest techo-sync-test-a-save-of-a-node-offered-the-choice-sends-nothing ()
+  "Until the person chooses, a save of a node deleted for good sends nothing (D4).
+Purged by the feed or Dead by a write's 404: the save is taken, as its
+latest save, and no PUT goes, which would only meet a 404; a resume
+sends nothing either.  The person is told why, naming the choice."
+  (dolist (how '(feed write))
+    (techo-sync-test-session
+      (techo-sync-test-purged-with-edit how)
+      (setq techo-sync-log nil)
+      (let ((text (techo-sync-test-text nil (concat techo-sync-test-unsent "* more\n"))))
+        (techo-sync-test-save text)
+        (techo-sync-resume "n.org")
+        (techo-sync-push)
+        (should (equal (list how techo-sync-test-wire
+                             (plist-get (plist-get (techo-sync-test-record) :save) :body))
+                       (list how nil (concat techo-sync-test-unsent "* more\n"))))
+        (should (equal (list how (techo-sync-test-told "\\`n\\.org is deleted on the server for \
+good: .*M-x techo-rekey"))
+                       (list how 2)))))))
+
+(ert-deftest techo-sync-test-a-rekey-sends-the-file-as-a-new-node ()
+  "A re-key writes the new node's ID into the drawer and sends the file as it.
+The drawer keeps `ID' O and gains `:TECHO_ID: N' right after it, every
+other byte kept (D1).  Then N's create goes, from the file: the edit
+the server never took.  O is re-keyed to N, its intent gone, its
+request IDs kept; N's record is the file's, marked `:rekey-of' O.
+Once made, N takes the file's saves, its PUT N's; O is offered
+nothing more, and nothing is sent for it."
+  (dolist (how '(feed write))
+    (techo-sync-test-session
+      (let* ((old (techo-sync-test-purged-with-edit how))
+             (bytes (techo-sync-test-bytes "n.org")))
+        (techo-rekey "n.org")
+        (let* ((new (techo-sync-test-new-node)) (o (techo-sync-test-record))
+               (n (techo-sync-record new)) (create (techo-sync-test-request)))
+          (should (techo-note-v7-p new))
+          (should (equal (techo-sync-test-bytes "n.org")
+                         (techo-sync-test-rekeyed-text bytes techo-sync-test-id new)))
+          (should (equal (list how (plist-get create :url) (plist-get create :method)
+                               (alist-get 'body (techo-sync-test-body create))
+                               (length techo-sync-test-wire))
+                         (list how (concat "http://techo.test/v1/nodes/" new) "PUT"
+                               techo-sync-test-unsent 1)))
+          (should (equal (list how (plist-get o :intent) (techo-sync-test-request-ids o)
+                               (techo-sync-rekey-offer o))
+                         (list how nil (techo-sync-test-request-ids old) nil)))
+          (should (equal (list how (plist-get n :rekey-of) (plist-get n :file)
+                               (plist-get (techo-sync--record-of-file "n.org") :id))
+                         (list how techo-sync-test-id (file-truename "n.org") new)))
+          (should (< 0 (techo-sync-test-told (concat "\\`n\\.org is sent as a new node, " new
+                                                ": its drawer keeps its Org ID"))))
+          (techo-sync-test-reply (techo-sync-test-echoed
+                                  201 (techo-sync-test-node new 1 `((body . ,techo-sync-test-unsent)))))
+          (techo-sync-test-save (techo-sync-test-rekeyed-text
+                                 (techo-sync-test-text nil "* theirs too\n") techo-sync-test-id new))
+          (should (equal (list how (techo-sync-test-urls))
+                         (list how (list (concat "http://techo.test/v1/nodes/" new)))))
+          (should (equal (plist-get (techo-sync-record new) :machine) 'upload)))))))
+
+(ert-deftest techo-sync-test-a-rekey-whose-write-fails-sends-nothing-till-it-lands ()
+  "N's create goes only once the write of its ID is acknowledged.
+A write that fails keeps the intent, says why, and makes no record of
+N: nothing is sent, the file as it was.  The next poll's recovery
+writes it and acknowledges it, and only then does N's create go."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (cl-letf (((symbol-function 'techo-note-replace-and-write)
+                 (lambda (&rest _) (signal 'techo-note-write-failed '("no room")))))
+        (techo-rekey "n.org"))
+      (let* ((o (techo-sync-test-record)) (new (plist-get o :rekeyed)))
+        (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                             (techo-sync-record new) (plist-get (plist-get o :intent) :rekey))
+                       (list bytes nil nil t)))
+        (should (< 0 (techo-sync-test-told "the write of its new ID failed")))
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-bytes "n.org")
+                       (techo-sync-test-rekeyed-text bytes techo-sync-test-id new)))
+        (should (equal (list (plist-get (techo-sync-record new) :rekey-of)
+                             (car (techo-sync-test-urls)))
+                       (list techo-sync-test-id (concat "http://techo.test/v1/nodes/" new))))))))
+
+(defun techo-sync-test-purged-on-disk ()
+  "In a store on disk, make n.org, then hold an edit refused, then purge it.
+Its purge is item 10.  Return n.org's bytes."
+  (techo-sync-test-on-disk)
+  (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+  (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+  (techo-sync-poll)
+  (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-purge-item 10 3)))
+  (should (plist-get (techo-sync-test-record) :purged))
+  (techo-sync-test-bytes "n.org"))
+
+(ert-deftest techo-sync-test-a-rekey-cut-by-a-kill-is-finished-at-the-open ()
+  "A re-key killed between its commits is finished from its intent at the open.
+Killed after the intent, the write not made: written then, and
+acknowledged; after the write: acknowledged, written no second time;
+after the acknowledgement: nothing more.  Each way, one create of N
+goes, its body the file's, the drawer holds N once, and O is re-keyed,
+its intent gone.  An edit made to the file meanwhile, outside Emacs,
+is in N's create: N is made from the file, never an older save."
+  (dolist (where '(techo-sync--node-write techo-sync--rekey-acknowledge techo-sync--pump))
+    (dolist (edited '(nil t))
+      (techo-sync-test-scoped
+        (let ((bytes (techo-sync-test-purged-on-disk)))
+          (should (techo-sync-test-killed-in where (techo-rekey "n.org")))
+          (let* ((new (techo-sync-test-new-node))
+                 (rekeyed (techo-sync-test-rekeyed-text bytes techo-sync-test-id new))
+                 (body (if edited (concat techo-sync-test-unsent "* meanwhile\n")
+                         techo-sync-test-unsent)))
+            (when edited
+              (let ((coding-system-for-write 'utf-8-unix))
+                (write-region (concat (techo-sync-test-bytes "n.org") "* meanwhile\n") nil
+                              "n.org" nil 'silent)))
+            (techo-sync-test-reopened)
+            (techo-sync-test-key-again)
+            (techo-sync--pump)
+            (let* ((o (techo-sync-test-record)) (n (techo-sync-record new))
+                   (create (and techo-sync-test-wire (techo-sync-test-request))))
+              ;; The drawer holds N once, wherever the edit went.
+              (should (equal (list where edited (techo-sync-test-bytes "n.org"))
+                             (list where edited (if edited (concat rekeyed "* meanwhile\n")
+                                                  rekeyed))))
+              (should (equal (list where edited (plist-get o :intent) (plist-get n :rekey-of)
+                                   (length techo-sync-test-wire) (plist-get create :url))
+                             (list where edited nil techo-sync-test-id 1
+                                   (concat "http://techo.test/v1/nodes/" new))))
+              (unless (eq where 'techo-sync--pump)
+                (should (equal (list where edited (alist-get 'body (techo-sync-test-body create)))
+                               (list where edited body)))))))))))
+
+(ert-deftest techo-sync-test-a-rekey-recovery-never-writes-over-another-techo-id ()
+  "Recovery stops where the drawer holds another TECHO_ID, and says so.
+Nothing is written, no N is made and nothing is sent; the intent stays,
+its words naming the line.  Taken out, the next open finishes it."
+  (techo-sync-test-scoped
+    (let ((bytes (techo-sync-test-purged-on-disk))
+          (other "019ae000-0000-7000-8000-0000000000ee"))
+      (should (techo-sync-test-killed-in 'techo-sync--node-write (techo-rekey "n.org")))
+      (let* ((new (techo-sync-test-new-node))
+             (theirs (techo-sync-test-rekeyed-text bytes techo-sync-test-id other)))
+        (with-temp-file "n.org" (insert theirs))
+        (let ((told (techo-sync-test-reopened)))
+          (should (cl-some (lambda (l) (string-match-p (concat "TECHO_ID " other) l)) told)))
+        (techo-sync-test-key-again)
+        (techo-sync--pump)
+        (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-record new)
+                             techo-sync-test-wire
+                             (plist-get (plist-get (techo-sync-test-record) :intent) :rekey))
+                       (list theirs nil nil t)))
+        (with-temp-file "n.org" (insert bytes))
+        (techo-sync-test-reopened)
+        (should (equal (list (techo-sync-test-bytes "n.org")
+                             (plist-get (techo-sync-record new) :rekey-of))
+                       (list (techo-sync-test-rekeyed-text bytes techo-sync-test-id new)
+                             techo-sync-test-id)))))))
+
+(ert-deftest techo-sync-test-keep-local-keeps-the-node-here-only ()
+  "Kept here only, a node deleted for good sends nothing, ever, and is listed so.
+Its saves are taken and send nothing, nor does a resume, across a
+restart too; `techo-missing' lists it `kept'.  It can still be re-keyed:
+then N's create carries the latest save."
+  (dolist (how '(feed write))
+    (techo-sync-test-session
+      (techo-sync-test-purged-with-edit how)
+      (techo-keep-local "n.org")
+      (should (equal (list how (techo-sync-kept-local-p (techo-sync-test-record))
+                           (techo-sync-rekey-offer (techo-sync-test-record)))
+                     (list how t '(rekey))))
+      (let ((text (techo-sync-test-text nil (concat techo-sync-test-unsent "* kept\n"))))
+        (techo-sync-test-save text)
+        (techo-sync-resume "n.org")
+        (should (equal (list how techo-sync-test-wire
+                             (nth 3 (assoc techo-sync-test-id (techo-missing))))
+                       (list how nil 'kept)))
+        (should (< 0 (techo-sync-test-told "\\`n\\.org: it is kept here only, and nothing of it is \
+sent")))
+        (techo-rekey "n.org")
+        (should (equal (list how (alist-get 'body (techo-sync-test-body (techo-sync-test-request))))
+                       (list how (concat techo-sync-test-unsent "* kept\n")))))))
+  (techo-sync-test-scoped
+    (techo-sync-test-purged-on-disk)
+    (techo-keep-local "n.org")
+    (techo-sync-test-reopened)
+    (techo-sync-test-key-again)
+    (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-unsent "* kept\n")))
+    (techo-sync--pump)
+    (should (equal (list (techo-sync-kept-local-p (techo-sync-test-record)) techo-sync-test-wire)
+                   '(t nil)))))
+
+(ert-deftest techo-sync-test-a-kept-node-offered-nothing-more-still-sends-nothing ()
+  "A kept node no longer offered a re-key still sends nothing at a save.
+A re-key's own new node, purged in turn with an edit the server never
+took, is offered keep-local alone (no chains); kept, it is offered
+nothing, and its next save is still taken and never sent."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :rekey-of
+                                       "019ae000-0000-7000-8000-0000000000ff"))
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+    (should (equal (techo-sync-rekey-offer (techo-sync-test-record)) '(keep)))
+    (techo-keep-local "n.org")
+    (should-not (techo-sync-rekey-offer (techo-sync-test-record)))
+    (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-unsent "* again\n")))
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (should (< 0 (techo-sync-test-told "a re-key of one is not built")))))
+
+(ert-deftest techo-sync-test-the-choice-retires-the-slot ()
+  "At the choice, a request out is retired: its answer changes nothing.
+A PUT out when the node is purged, the person keeps it here: the PUT's
+answer, landed, moves no base, writes nothing and sends nothing; the
+request's ID is kept."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+    (techo-sync--event (lambda () (techo-sync--gone techo-sync-test-id "deleted" t)))
+    (should (plist-get (techo-sync-test-record) :in-flight))
+    (techo-keep-local "n.org")
+    (let ((kept (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org")))
+      (should (equal (list (plist-get kept :in-flight) (plist-get kept :kept-local)
+                           (and (plist-get (plist-get kept :attempt) :rid) t))
+                     '(nil t t)))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2)))
+      (should (equal (list (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                           techo-sync-test-wire)
+                     (list kept bytes nil))))))
+
+(ert-deftest techo-sync-test-an-item-for-a-rekeyed-node-changes-nothing ()
+  "An item of the feed for O, re-keyed, changes nothing: no read, no write.
+O shown alive again, as after a restore from before its purge: it is a
+node apart from N, the person is told once, and O stays gone; nothing
+of it is read or written into N's file.  Nor for a node kept here."
+  (dolist (choice '(techo-rekey techo-keep-local))
+    (techo-sync-test-session
+      (techo-sync-test-purged-with-edit 'feed)
+      (funcall choice "n.org")
+      (when techo-sync-test-wire
+        (let ((new (techo-sync-test-new-node)))
+          (techo-sync-test-reply (techo-sync-test-echoed
+                                  201 (techo-sync-test-node new 1 `((body . ,techo-sync-test-unsent)))))))
+      (let ((bytes (techo-sync-test-bytes "n.org")) (o (techo-sync-test-record)))
+        (techo-sync-test-polled (techo-sync-test-item 2 techo-sync-test-id 5)
+                                (techo-sync-test-item 3 techo-sync-test-id 6))
+        (should (equal (list choice (techo-sync-test-bytes "n.org") (techo-sync-test-urls)
+                             (techo-sync-test-record))
+                       (list choice bytes nil o)))
+        (should (equal (list choice (techo-sync-test-told "is on the server again"))
+                       (list choice 1)))))))
+
+(ert-deftest techo-sync-test-a-rekey-of-a-task-or-a-contact-heading ()
+  "A Task's or a Contact's heading is re-keyed in its subtree alone.
+Its drawer gains `:TECHO_ID: N' after its `ID', every other byte of the
+file kept; N's create is of its kind, its title and body the heading's
+latest save.  The old record is not missing from its file, the
+sibling is as it was, and a save of the file sends nothing more."
+  (dolist (kind '(task contact))
+    (techo-sync-test-session
+      (let* ((contact (eq kind 'contact))
+             (file (if contact "c.org" "t.org"))
+             (id (if contact techo-sync-test-task-b techo-sync-test-task-a))
+             (title (if contact "Maya Chen" "Milk"))
+             (text (if contact
+                       (techo-sync-test-people (techo-sync-test-contact nil "Met twice.\n"))
+                     (techo-sync-test-two-tasks
+                      (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Three litres.\n")))))
+        (if contact (techo-sync-test-maya-made) (techo-sync-test-tasks-created))
+        (techo-sync-test-save text file)
+        (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+        (techo-sync-test-polled (techo-sync-test-item 1 id 3 "purge" :null))
+        (let ((sibling (and (not contact) (techo-sync-record techo-sync-test-task-b))))
+          (with-current-buffer (find-file-noselect file)
+            (unwind-protect
+                (progn (goto-char (point-min)) (search-forward title)
+                       (techo-rekey file (point)))
+              (kill-buffer)))
+          (let* ((new (plist-get (techo-sync-record id) :rekeyed))
+                 (create (techo-sync-test-request)))
+            (should (equal (techo-sync-test-bytes file) (techo-sync-test-rekeyed-text text id new)))
+            (should (equal (list kind (alist-get 'kind (techo-sync-test-body create))
+                                 (alist-get 'title (techo-sync-test-body create))
+                                 (alist-get 'body (techo-sync-test-body create)))
+                           (list kind (symbol-name kind) title
+                                 (if contact "Met twice.\n" "Three litres.\n"))))
+            (should (equal (list kind (plist-get (techo-sync-record id) :missing)
+                                 (plist-get (techo-sync-record new) :shape)
+                                 (and sibling (techo-sync-record techo-sync-test-task-b)))
+                           (list kind nil 'heading sibling)))
+            (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node new 1)))
+            (techo-sync-test-save (techo-sync-test-bytes file) file)
+            (should (equal (list kind techo-sync-test-wire (plist-get (techo-sync-record id) :missing))
+                           (list kind nil nil)))))))))
+
+(ert-deftest techo-sync-test-a-rekey-not-offered-says-why ()
+  "A re-key or a keep where it is not offered changes nothing, and says why.
+A Note at rest; one gone by a read's 404 alone; a re-key's own new
+node, purged with an edit (no chains); one with unsaved edits in a
+buffer.  Each its own reason; the file as it was, nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-rekey "n.org")
+      (techo-keep-local "n.org")
+      (should (= 2 (techo-sync-test-told "\\`n\\.org is not deleted on the server for good")))
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                     (list bytes nil)))))
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :rekey-of
+                                       "019ae000-0000-7000-8000-0000000000ff"))
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+    (techo-rekey "n.org")
+    (should (< 0 (techo-sync-test-told "\\`n\\.org cannot be sent as a new node: .*a re-key of one is \
+not built")))
+    (should-not (plist-get (techo-sync-test-record) :rekeyed)))
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (with-current-buffer (find-file-noselect "n.org")
+        (unwind-protect
+            (progn (goto-char (point-max)) (insert "* unsaved\n")
+                   (techo-rekey "n.org"))
+          (set-buffer-modified-p nil)
+          (kill-buffer)))
+      (should (< 0 (techo-sync-test-told "\\`n\\.org was not re-keyed: .*unsaved edits")))
+      (should (equal (list (techo-sync-test-bytes "n.org") (plist-get (techo-sync-test-record) :rekeyed)
+                           techo-sync-test-wire)
+                     (list bytes nil nil))))))
+
+(ert-deftest techo-sync-test-a-rekey-through-an-open-buffer ()
+  "A re-key writes through the buffer visiting the file, as its own edit.
+The buffer takes the new line and is marked saved; its other text, and
+point, stay.  N's create goes."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (with-current-buffer (find-file-noselect "n.org")
+        (unwind-protect
+            (progn
+              (goto-char (point-max))
+              (techo-rekey "n.org" (point))
+              (let ((new (techo-sync-test-new-node)))
+                (should (equal (list (buffer-string) (buffer-modified-p) (point))
+                               (list (techo-sync-test-rekeyed-text bytes techo-sync-test-id new)
+                                     nil (point-max))))
+                (should (equal (techo-sync-test-urls)
+                               (list (concat "http://techo.test/v1/nodes/" new))))))
+          (kill-buffer))))))
+
+(ert-deftest techo-sync-test-the-missing-list-offers-the-choice ()
+  "The missing list names the choice on a purged row, and `k' and `l' make it.
+A node kept here is listed `kept'; a node re-keyed is listed no more."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((entry (assoc techo-sync-test-id (techo-missing))))
+      (should (equal (nth 3 entry) 'purged))
+      (should (string-match-p "M-x techo-rekey .*M-x techo-keep-local" (nth 4 entry))))
+    (with-current-buffer techo-missing-buffer
+      (goto-char (point-min))
+      (while (and (not (equal (car (tabulated-list-get-id)) techo-sync-test-id)) (not (eobp)))
+        (forward-line))
+      (techo-missing-keep-local))
+    (should (equal (nth 3 (assoc techo-sync-test-id (techo-missing))) 'kept))
+    (with-current-buffer techo-missing-buffer
+      (goto-char (point-min))
+      (while (and (not (equal (car (tabulated-list-get-id)) techo-sync-test-id)) (not (eobp)))
+        (forward-line))
+      (techo-missing-rekey))
+    (should (techo-sync-test-new-node))
+    (should-not (assoc techo-sync-test-id (techo-missing)))))
+
+(ert-deftest techo-sync-test-a-rekeyed-file-s-projections-take-its-pair ()
+  "A re-keyed file reads and takes writes under the pair its record names.
+Its projection is N's, a feed write into it is made, and its new ID
+is refused; with no record of the pair, its TECHO_ID stays refused."
+  (let* ((old techo-sync-test-id) (new "019ae000-0000-7000-8000-0000000000ab")
+         (text (techo-sync-test-rekeyed-text (techo-sync-test-text nil techo-sync-test-unsent) old new))
+         (record (list :id new :rekey-of old)))
+    (should (equal (plist-get (plist-get (techo-sync--node-project record text) :value) :id) new))
+    (should (eq (plist-get (techo-sync--node-project (list :id new) text) :refused) 'outside-slice))
+    (let ((value (plist-put (copy-sequence (plist-get (techo-sync--node-project record text) :value))
+                            :body "* theirs\n")))
+      (should (equal (techo-sync--node-inject record text value)
+                     (list :text (techo-sync-test-rekeyed-text (techo-sync-test-text nil "* theirs\n")
+                                                               old new))))
+      (should (plist-get (techo-sync--node-inject (list :id new) text value) :refused)))
+    (should (plist-get (techo-sync--node-new-id record text "019ae000-0000-7000-8000-0000000000ac")
+                       :refused))))
+
+(ert-deftest techo-sync-test-a-save-while-a-rekey-is-not-finished-is-nobody-s ()
+  "A save of a file whose re-key is not finished sends nothing, changes nothing.
+Its intent out, the drawer not written yet: the save is told it waits,
+O's record keeps its intent, no record is made for the file, and
+nothing is sent.  A Task file's heading alike.  The recovery then
+writes the file as it is, and N's create carries that save too."
+  (dolist (kind '(note task))
+    (techo-sync-test-session
+      (let* ((task (eq kind 'task)) (file (if task "t.org" "n.org"))
+             (id (if task techo-sync-test-task-a techo-sync-test-id))
+             (later (if task
+                        (techo-sync-test-two-tasks
+                         (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                               :body "Three litres.\nAnd cream.\n"))
+                      (techo-sync-test-text nil (concat techo-sync-test-unsent "* during\n")))))
+        (if (not task)
+            (techo-sync-test-purged-with-edit 'feed)
+          (techo-sync-test-tasks-created)
+          (techo-sync-test-save (techo-sync-test-two-tasks
+                                 (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                       :body "Three litres.\n"))
+                                "t.org")
+          (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+          (techo-sync-test-polled (techo-sync-test-item 1 id 3 "purge" :null)))
+        (with-current-buffer (find-file-noselect file)
+          (unwind-protect
+              (progn (goto-char (point-min)) (when task (search-forward "Milk"))
+                     (should (techo-sync-test-killed-in 'techo-sync--node-write
+                               (techo-rekey file (point)))))
+            (kill-buffer)))
+        (let ((o (techo-sync-record id)) (ids (techo-store-ids techo-sync--store)))
+          (setq techo-sync-log nil)
+          (techo-sync-test-save later file)
+          (should (equal (list kind (techo-sync-record id) (techo-store-ids techo-sync--store)
+                               techo-sync-test-wire)
+                         (list kind o ids nil)))
+          (should (< 0 (techo-sync-test-told "its re-key as a new node is not finished")))
+          (techo-sync-poll)
+          (let ((create (techo-sync-test-request)))
+            (should (equal (list kind (plist-get create :url)
+                                 (alist-get 'body (techo-sync-test-body create)))
+                           (list kind (concat "http://techo.test/v1/nodes/" (plist-get o :rekeyed))
+                                 (if task "Three litres.\nAnd cream.\n"
+                                   (concat techo-sync-test-unsent "* during\n")))))))))))
+
+(ert-deftest techo-sync-test-a-rekey-recovery-writes-only-where-the-first-write-would ()
+  "Recovery's write of the new ID is judged as the first write is.
+Cut before the write, the intent waits, nothing written, while an
+auto-save file newer than the file holds unsaved work a recovery
+would put back over the line, or two buffers visit it; the words say
+why.  Once that is gone, the next poll writes it, and N's create goes.
+A re-key asked with such an auto-save file there writes nothing."
+  (dolist (cause '(auto-save buffers))
+    (techo-sync-test-session
+      (techo-sync-test-purged-with-edit 'feed)
+      (let ((bytes (techo-sync-test-bytes "n.org")) (other nil))
+        (unwind-protect
+            (progn
+              (should (techo-sync-test-killed-in 'techo-sync--node-write (techo-rekey "n.org")))
+              (pcase cause
+                ('auto-save
+                 (write-region "unsaved\n" nil "#n.org#" nil 'silent)
+                 (set-file-times "#n.org#" (time-add (file-attribute-modification-time
+                                                      (file-attributes "n.org"))
+                                                     10)))
+                ('buffers
+                 (setq other (list (find-file-noselect "n.org")
+                                   (let ((find-file-existing-other-name nil))
+                                     (with-current-buffer (create-file-buffer "n.org")
+                                       (insert-file-contents "n.org" t)
+                                       (set-buffer-modified-p nil)
+                                       (current-buffer)))))))
+              (setq techo-sync-log nil)
+              (techo-sync-poll)
+              (should (equal (list cause (techo-sync-test-bytes "n.org")
+                                   (techo-sync-record (techo-sync-test-new-node))
+                                   (plist-get (plist-get (techo-sync-test-record) :intent) :rekey))
+                             (list cause bytes nil t)))
+              (should (< 0 (techo-sync-test-told (if (eq cause 'auto-save) "unsaved work in its auto-save"
+                                              "open in 2 buffers"))))
+              (if (eq cause 'auto-save) (delete-file "#n.org#") (mapc #'kill-buffer other))
+              (techo-sync-test-reply (techo-sync-test-empty-page 1))
+              (techo-sync-poll)
+              (should (equal (list cause (techo-sync-test-bytes "n.org"))
+                             (list cause (techo-sync-test-rekeyed-text bytes techo-sync-test-id
+                                                                       (techo-sync-test-new-node)))))
+              (should (equal (list cause (car (techo-sync-test-urls)))
+                             (list cause (concat "http://techo.test/v1/nodes/"
+                                                 (techo-sync-test-new-node))))))
+          ;; A failure leaves no buffer on n.org to the specs after it.
+          (mapc (lambda (buffer) (when (buffer-live-p buffer) (kill-buffer buffer))) other)))))
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (write-region "unsaved\n" nil "#n.org#" nil 'silent)
+      (set-file-times "#n.org#" (time-add (file-attribute-modification-time
+                                           (file-attributes "n.org"))
+                                          10))
+      (techo-rekey "n.org")
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-new-node))
+                     (list bytes nil)))
+      (should (< 0 (techo-sync-test-told "\\`n\\.org was not re-keyed: .*unsaved work in its auto-save"))))))
+
+;;;; M3e2's fix round: nothing at all is sent for a node its choice holds
+
+(ert-deftest techo-sync-test-a-retry-sends-nothing-for-a-node-its-choice-holds ()
+  "A retry of a node offered the choice, or kept here only, sends nothing.
+Its refused save stays refused, nothing is frozen, owed or sent, its
+links are not retried, and the person is told why: the choice holds it."
+  (dolist (how '(offered kept))
+    (techo-sync-test-session
+      (techo-sync-test-purged-with-edit 'feed)
+      (when (eq how 'kept) (techo-keep-local "n.org"))
+      (let ((record (techo-sync-test-record)))
+        (should (eq (plist-get record :state) 'refused))
+        (setq techo-sync-log nil)
+        (techo-sync-retry "n.org")
+        (should (equal (list how techo-sync-test-wire (techo-sync-test-record))
+                       (list how nil record)))
+        (should (equal (list how (techo-sync-test-told "\\`n\\.org cannot be retried: "))
+                       (list how 1)))))))
+
+(ert-deftest techo-sync-test-an-owed-request-of-a-node-its-choice-holds-stays-unsent ()
+  "A request owed for a node its choice holds is never sent, nor keeps it busy.
+A PUT out when the node was purged, offered: its timeout sends it again
+never.  After a restart, its lost answer owing it again: signed in,
+offered or kept before the sign-in, no PUT goes, and nothing is due."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+    (techo-sync--event (lambda () (techo-sync--gone techo-sync-test-id "deleted" t)))
+    (should (techo-sync-rekey-offer (techo-sync-test-record)))
+    (techo-sync-test-reply '(:error timeout))
+    (techo-sync--pump)
+    (should (equal (list techo-sync-test-wire (techo-sync-busy-p)) '(nil nil))))
+  (dolist (how '(offered kept))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+      (should (plist-get (techo-sync-test-record) :in-flight))
+      (techo-sync--event (lambda () (techo-sync--gone techo-sync-test-id "deleted" t)))
+      (techo-sync-test-reopened)
+      (when (eq how 'kept) (techo-keep-local "n.org"))
+      (techo-sync-test-key-again)
+      (techo-sync--pump)
+      (should (equal (list how (mapcar (lambda (e) (plist-get (car e) :method)) techo-sync-test-wire)
+                           (techo-sync-busy-p))
+                     (list how nil nil))))))
+
+(ert-deftest techo-sync-test-a-forget-waits-for-a-rekey-not-finished ()
+  "A forget of a file, or a heading, whose re-key is not finished is refused.
+The file stays enrolled and the intent out, the person told why; the
+next poll then finishes the re-key, as it would have."
+  (dolist (kind '(note task))
+    (techo-sync-test-session
+      (let* ((task (eq kind 'task)) (file (if task "t.org" "n.org"))
+             (id (if task techo-sync-test-task-a techo-sync-test-id)))
+        (if (not task)
+            (techo-sync-test-purged-with-edit 'feed)
+          (techo-sync-test-tasks-created)
+          (techo-sync-test-save (techo-sync-test-two-tasks
+                                 (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                       :body "Three litres.\n"))
+                                "t.org")
+          (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+          (techo-sync-test-polled (techo-sync-test-item 1 id 3 "purge" :null)))
+        (with-current-buffer (find-file-noselect file)
+          (unwind-protect
+              (progn
+                (goto-char (point-min)) (when task (search-forward "Milk"))
+                (should (techo-sync-test-killed-in 'techo-sync--node-write
+                          (techo-rekey file (point))))
+                (let ((bytes (techo-sync-test-bytes file)))
+                  (setq techo-sync-log nil)
+                  (techo-sync-forget file nil (point))
+                  (should (equal (list kind (techo-sync-test-told "cannot be forgotten now: the \
+re-key of")
+                                       (and (member (file-truename file) (techo-sync-field :enrolled)) t)
+                                       (plist-get (plist-get (techo-sync-record id) :intent) :rekey)
+                                       (techo-sync-test-bytes file))
+                                 (list kind 1 t t bytes)))))
+            (kill-buffer)))
+        (techo-sync-poll)
+        (should (plist-get (techo-sync-record (plist-get (techo-sync-record id) :rekeyed))
+                           :rekey-of))))))
+
+(ert-deftest techo-sync-test-a-copy-of-a-rekeyed-node-s-id-is-never-sent ()
+  "Another file holding a re-keyed node's ID is not sent, and moves nothing.
+A copy of the file from before its re-key, ID O alone, saved in a file
+enrolled: O's record stays where it is, re-keyed, and nothing goes,
+twice; nor for a heading holding O in another Task file.  The person is
+told to give it a new ID.  A re-key while the ID is in two files is
+refused."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((before (techo-sync-test-bytes "n.org")))
+      (techo-rekey "n.org")
+      (let ((new (techo-sync-test-new-node)))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                201 (techo-sync-test-node new 1 `((body . ,techo-sync-test-unsent)))))
+        (let ((o (techo-sync-test-record)) (ids (techo-store-ids techo-sync--store)))
+          (techo-store-set-field techo-sync--store :enrolled
+                                 (cons (file-truename "copy.org") (techo-sync-field :enrolled)))
+          (setq techo-sync-log nil)
+          (techo-sync-test-save before "copy.org")
+          (techo-sync-test-save (concat before "* more\n") "copy.org")
+          (should (equal (list (techo-sync-test-record) (techo-store-ids techo-sync--store)
+                               techo-sync-test-wire)
+                         (list o ids nil)))
+          (should (= 2 (techo-sync-test-told "\\`copy\\.org holds the ID .*re-keyed as .*M-x \
+techo-sync-forget there")))))))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Three litres.\n"))
+                          "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-task-a 3 "purge" :null))
+    (with-current-buffer (find-file-noselect "t.org")
+      (unwind-protect (progn (goto-char (point-min)) (search-forward "Milk")
+                             (techo-rekey "t.org" (point)))
+        (kill-buffer)))
+    (let* ((new (plist-get (techo-sync-record techo-sync-test-task-a) :rekeyed)))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              201 (techo-sync-test-task-node new 1 "Milk" nil "Three litres.\n")))
+      (let ((o (techo-sync-record techo-sync-test-task-a)) (ids (techo-store-ids techo-sync--store)))
+        (techo-sync-test-task-file "t2.org")
+        (setq techo-sync-log nil)
+        (techo-sync-test-save (concat "#+title: Copy\n"
+                                      (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                            :body "Three litres.\n"))
+                              "t2.org")
+        (should (equal (list (techo-sync-record techo-sync-test-task-a)
+                             (techo-store-ids techo-sync--store) techo-sync-test-wire)
+                       (list o ids nil)))
+        (should (= 1 (techo-sync-test-told "\\`t2\\.org holds the ID .*re-keyed as"))))))
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    ;; The other file holds the ID still: the two-files mark stands.
+    (copy-file "n.org" "other.org")
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :conflict
+                                       (file-truename "other.org")))
+    (techo-rekey "n.org")
+    (should (equal (list (techo-sync-test-new-node) techo-sync-test-wire) '(nil nil)))
+    (should (< 0 (techo-sync-test-told "\\`n\\.org was not re-keyed: its ID is in two files")))))
+
+(ert-deftest techo-sync-test-a-node-dead-by-a-write-s-404-is-listed-purged ()
+  "A node Dead by a write's echoed 404 is listed purged, its choice named.
+So `k' and `l' take it there: kept from the list, it is listed kept."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'write)
+    (let ((entry (assoc techo-sync-test-id (techo-missing))))
+      (should (equal (nth 3 entry) 'purged))
+      (should (string-match-p "deleted on the server for good: .*M-x techo-rekey" (nth 4 entry))))
+    (with-current-buffer techo-missing-buffer
+      (goto-char (point-min))
+      (while (and (not (equal (car (tabulated-list-get-id)) techo-sync-test-id)) (not (eobp)))
+        (forward-line))
+      (techo-missing-keep-local))
+    (should (equal (nth 3 (assoc techo-sync-test-id (techo-missing))) 'kept))))
+
+(ert-deftest techo-sync-test-a-feed-read-of-a-node-chosen-is-passed-over ()
+  "A feed read out when its node is chosen changes nothing when answered.
+Read for an item, its node purged meanwhile with an edit here, kept
+here only before the answer comes: a 200 writes nothing into the file
+and a 404 marks nothing; its record is as it was."
+  (dolist (status '(200 404))
+    (techo-sync-test-session
+      (techo-sync-test-enrolled-note)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+      (techo-sync--event (lambda () (techo-sync--gone techo-sync-test-id "deleted" t)))
+      (techo-keep-local "n.org")
+      (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org")))
+        (techo-sync-test-reply (if (eql status 200) (techo-sync-test-read-answer)
+                                 (techo-sync-test-answer 404 '((code . "not_found")))))
+        (should (equal (list status (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                             (seq-find (lambda (e) (equal (plist-get (car e) :method) "PUT"))
+                                       techo-sync-test-wire))
+                       (list status record bytes nil)))))))
+
+;;;; M3e2's second fix round: a node only offered still reads
+
+(defun techo-sync-test-answer-restore-reads (seen)
+  "Answer each request on the wire after a restore, under m1; return SEEN.
+At most six.  SEEN, a list, gets each request's method and URL, oldest first.  A
+node read answers the Note at revision 2; a page is empty; `latest'
+answers its end."
+  (let ((n 0))
+    (while (and techo-sync-test-wire (< n 6))
+      (setq n (1+ n))
+      (let* ((request (techo-sync-test-request)) (url (plist-get request :url)))
+        (setq seen (append seen (list (list (plist-get request :method) url))))
+        (techo-sync-test-reply
+         (techo-sync-test-marked
+          techo-sync-test-m1
+          (cond ((string-search "/v1/nodes/" url)
+                 (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2)))
+                ((string-search "changes?" url) (techo-sync-test-empty-page 0))
+                (t (techo-sync-test-latest-answer "c7"))))))))
+  seen)
+
+(ert-deftest techo-sync-test-a-node-only-offered-is-read-again-at-a-start-again ()
+  "A node offered the choice, not chosen, is read again when the feed starts again.
+A restore can bring it back: its read's 200 settles it, and it is
+offered no more.  Kept here only, it is read no more, and stays kept.
+Neither sends a write."
+  (dolist (how '(offered kept))
+    (techo-sync-test-session
+      (techo-sync-test-purged-with-edit 'feed)
+      (when (eq how 'kept) (techo-keep-local "n.org"))
+      (techo-sync-test-restore-by-poll)
+      (let ((seen (techo-sync-test-answer-restore-reads nil)) (record (techo-sync-test-record)))
+        (should (equal (list how (and (member (list "GET" (techo-sync-test-node-url)) seen) t)
+                             (seq-find (lambda (r) (member (car r) '("PUT" "POST"))) seen))
+                       (list how (eq how 'offered) nil)))
+        (should (equal (list how (plist-get record :purged) (and (techo-sync-rekey-offer record) t))
+                       (if (eq how 'offered) (list how nil nil) (list how t t))))))))
+
+(ert-deftest techo-sync-test-an-owed-read-of-a-node-only-offered-goes ()
+  "An owed read of a node only offered goes; its write, a chosen one's read, not.
+A write of a node offered the choice waits for the choice; every
+request of a node re-keyed or kept here only waits for good."
+  (dolist (case '((offered get t) (offered put nil) (kept get nil)))
+    (techo-sync-test-session
+      (techo-sync-test-purged-with-edit 'feed)
+      (when (eq (car case) 'kept) (techo-keep-local "n.org"))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (techo-sync-test-record) :owed (nth 1 case)))
+      (techo-sync--pump)
+      (should (equal (list case (and techo-sync-test-wire t) (and (techo-sync-busy-p) t))
+                     (list case (nth 2 case) (nth 2 case)))))))
+
+(ert-deftest techo-sync-test-a-rekey-after-the-second-file-is-gone-goes ()
+  "A re-key refused while its ID was in two files goes once the other is gone.
+The ID in two files ended, the re-key settles it first, and is made."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-store-set-field techo-sync--store :enrolled
+                             (cons (file-truename "other.org") (techo-sync-field :enrolled)))
+      (techo-sync-test-save bytes "other.org")
+      (should (plist-get (techo-sync-test-record) :conflict))
+      (delete-file "other.org")
+      (techo-rekey "n.org")
+      (should (equal (list (plist-get (techo-sync-test-record) :conflict)
+                           (and (techo-sync-test-new-node) t))
+                     '(nil t))))))
+
+(ert-deftest techo-sync-test-a-held-node-changed-at-a-restart-is-told-it-sends-nothing ()
+  "A node its choice holds, changed across a restart, is told why nothing goes.
+Kept here only: the words name that it is kept, not a save that sends."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-unsent))
+    (techo-sync--event (lambda () (techo-sync--gone techo-sync-test-id "deleted" t)))
+    (techo-keep-local "n.org")
+    (let ((coding-system-for-write 'utf-8-unix))
+      (write-region (techo-sync-test-text nil (concat techo-sync-test-unsent "* outside\n"))
+                    nil "n.org" nil 'silent))
+    (let ((told (techo-sync-test-reopened)))
+      (should (cl-some (lambda (l) (string-match-p "\\`n\\.org changed since .*kept here only" l))
+                       told))
+      (should-not (cl-some (lambda (l) (string-match-p "to send it\\'" l)) told)))))
 
 (provide 'techo-sync-test)
 

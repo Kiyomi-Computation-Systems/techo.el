@@ -1649,3 +1649,17 @@ rule that avoids it.
 - **Rule:** a breakage is re-pointed in the slice that moves
   its site, and read for where it is caught, not only that it
   is.
+
+## A test asserted a count, and zero is true
+
+- **Expected:** `(should (techo-sync-test-told "..."))` fails
+  when the person was told nothing.
+- **Happened:** the helper returns how many lines matched, and
+  0 is non-nil in Elisp. Ten new assertions in M3e2 and one
+  from an earlier slice passed whatever the code did; a mutant
+  that survived the quick run showed it.
+- **See it again:** `(ert-deftest z () (should 0))` passes.
+  Reproduced 2026-12-24.
+- **Rule:** assert a count with a comparison, `(< 0 ...)` or
+  the told-once helper; a surviving mutant is read before it is
+  called equivalent.
