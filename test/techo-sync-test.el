@@ -18116,10 +18116,11 @@ Refused, then retried signed out, it is queued again, but sent once."
       (techo-sync-cancel "n.org")
       (should (equal (list how (and (techo-sync-test-record) t)) (list how t)))
       (techo-sync-test-told-once
-       (format "\\`n\\.org cannot be cancelled: %s\\.  Taking it back is not in this slice; M-x \
-techo-sync-forget stops syncing it\\'"
-               (if (eq how 'upload) "it is on the server"
-                 "its create was sent to the server"))))))
+       (format "\\`n\\.org cannot be cancelled: %s; M-x techo-sync-forget stops syncing it\\'"
+               (if (eq how 'upload)
+                   ;; Slice M3e4: the trash is the way back.
+                   "it is on the server\\.  M-x techo-trash puts it in the server's trash"
+                 "its create was sent to the server\\.  Taking it back is not in this slice"))))))
 
 (ert-deftest techo-sync-test-cancel-refuses-a-note-read-after-a-412 ()
   "Refuse a cancel of a Note read after a 412, before the table (M3b1, row 5c).
@@ -37356,6 +37357,794 @@ which sends no wish yet and keeps no Purged end: M3e4's."
                                                   (list :answer (cdr decoded)))))
           (should (string-match-p "purged on the server" words))
           (should-not (string-match-p "gone\\|elsewhere" words)))))))
+
+;;;; Trash, untrash and purge in the shell (slice M3e4)
+
+(defun techo-sync-test-life-url (op &optional id)
+  "Return the URL of the lifecycle step OP on node ID, n.org's by default.
+A purge's is the node's own: its `DELETE'."
+  (let ((node (techo-sync-test-node-url-of (or id techo-sync-test-id))))
+    (if (eq op 'purge) node (concat node "/" (symbol-name op)))))
+
+(defun techo-sync-test-life-of (request)
+  "Return REQUEST, a lifecycle step, as (METHOD URL IF-MATCH MARK BODY)."
+  (list (plist-get request :method) (plist-get request :url)
+        (techo-sync-test-header request "If-Match") (techo-sync-test-header request "Techo-Mark")
+        (plist-get request :body)))
+
+(defun techo-sync-test-life-answer (revision state &optional id fields)
+  "Return node ID at REVISION in STATE as a lifecycle step's 200: no body.
+ID is n.org's by default; FIELDS, an alist, change it more."
+  (assq-delete-all 'body (techo-sync-test-node (or id techo-sync-test-id) revision
+                                               (cons (cons 'state state) fields))))
+
+(defmacro techo-sync-test-answering (answer &rest body)
+  "Run BODY, `yes-or-no-p' answering ANSWER; return what it was asked.
+Each prompt, newest first."
+  (declare (indent 1) (debug t))
+  `(let ((asked nil))
+     (cl-letf (((symbol-function 'yes-or-no-p)
+                (lambda (prompt) (push prompt asked) ,answer)))
+       ,@body)
+     asked))
+
+(defun techo-sync-test-trashed-here ()
+  "Make n.org, enrolled, at rest on revision 1; trash it from here, answered.
+Its file then moves to n.org_trash.  Return its bytes."
+  (techo-sync-test-enrolled-note)
+  (let ((bytes (techo-sync-test-bytes "n.org")))
+    (techo-trash "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer 2 "trashed")))
+    (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes-or-nil "n.org_trash"))
+                   (list nil bytes)))
+    bytes))
+
+(ert-deftest techo-sync-test-trash-at-point-commits-its-wish-before-it-is-sent ()
+  "`techo-trash' commits the wish in an event of its own; then the trash goes.
+At its send no transaction is open and the store holds the wish (A1):
+nothing goes before that commit.  `POST .../trash', `If-Match' the
+base's revision, the base's mark, no body.  Its 200 gives the base the
+state, the wish made goes, the queue-table record is handed back, and
+the file moves whole to its local trash, as one trashed elsewhere does
+\(A5, M2d1): the person is told."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (seen nil))
+      (let ((techo-http-transport
+             (lambda (request callback)
+               (push (list (plist-get request :url) (techo-store-in-transaction-p techo-sync--store)
+                           (plist-get (techo-sync-test-record) :life))
+                     seen)
+               (techo-sync-test-transport request callback))))
+        (techo-trash "n.org"))
+      (should (equal seen (list (list (techo-sync-test-life-url 'trash) nil 'trash))))
+      (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-life-url 'trash) "\"1\"" techo-sync-test-m0 nil)))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer 2 "trashed")))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get (plist-get record :base) :state)
+                             (plist-get (plist-get record :base) :revision)
+                             (plist-get (plist-get record :base) :body)
+                             (plist-get record :life) (plist-get record :move)
+                             (file-exists-p "n.org") (techo-sync-test-bytes-or-nil "n.org_trash")
+                             techo-sync-test-wire)
+                       (list "trashed" 2 "* apples\n" nil nil nil bytes nil))))
+      (should (< 0 (techo-sync-test-told "\\`n\\.org is trashed on the server\\'")))
+      (should (< 0 (techo-sync-test-told "\\`n\\.org was trashed on the server: its text is in "))))))
+
+(ert-deftest techo-sync-test-a-trash-never-goes-ahead-of-an-unsent-edit ()
+  "An edit not sent yet goes before the trash wished after it, on its revision.
+Both made offline, signed out: at the sign-in the `PUT' goes first, and
+the trash only once it is answered, `If-Match' the revision it made."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync--key nil)
+    (techo-sync-test-save (techo-sync-test-text nil "* apples\n* pears\n"))
+    (techo-trash "n.org")
+    (should-not techo-sync-test-wire)
+    (should (eq (plist-get (techo-sync-test-record) :life) 'trash))
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (let ((first (techo-sync-test-request)))
+      (should (equal (list (plist-get first :method) (techo-sync-test-header first "If-Match"))
+                     '("PUT" "\"1\""))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((body . "* apples\n* pears\n")))))
+    (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                   (list "POST" (techo-sync-test-life-url 'trash) "\"2\"" techo-sync-test-m0 nil)))))
+
+(ert-deftest techo-sync-test-a-lifecycle-step-is-due-only-as-a-task-command-is ()
+  "A lifecycle step is due only where a Task command would be (M3e3's review).
+Its upload at rest with nothing given up, no write intent not
+acknowledged, no newer version waiting, and the queue's next step
+the one its wish asks for: each of those held, it is not due, and
+nothing else of the node is due in its place."
+  (techo-sync-test-session
+    (cl-flet ((record (&rest changes)
+                (let ((r (list :id techo-sync-test-id :machine 'upload :state 'idle
+                               :base '(:revision 2 :state "active" :title "a" :body "b\n")
+                               :save '(:title "a" :body "b\n") :agreed '(:title "a" :body "b\n")
+                               :base-mark techo-sync-test-m0 :life 'trash)))
+                  (while changes (setq r (plist-put r (pop changes) (pop changes))))
+                  r)))
+      (should (eq (techo-sync--due-event (record)) 'life))
+      (dolist (held (list (record :given-up '((:rid "g" :if-match 2)))
+                          (record :intent '(:apply t))
+                          (record :behind '(:revision 3 :why "a buffer"))
+                          (record :save '(:title "a" :body "c\n"))))
+        (should (memq (techo-sync--due-event held) '(nil dispatch)))
+        (should-not (techo-sync--life-due-p held))))))
+
+(ert-deftest techo-sync-test-a-lifecycle-step-goes-as-its-op-never-as-a-move ()
+  "The queue-table record's request is built by its frozen step's op.
+A trash and an untrash are `POST's to their routes and a purge the
+node's `DELETE', none of them a move to the top level; a Task command
+and a move keep their own (slice M3e3's review)."
+  (let ((techo-sync-server "http://techo.test"))
+    (dolist (op '(trash untrash purge))
+      (should (equal (seq-take (techo-sync-test-life-of
+                                (techo-sync--step-request
+                                 (techo-sync-test-life-record :move (techo-sync-test-life-out op))))
+                               2)
+                     (list (if (eq op 'purge) "DELETE" "POST") (techo-sync-test-life-url op)))))
+    (should (equal (plist-get (techo-sync--step-request
+                               (techo-sync-test-life-record :move (techo-sync-test-life-out 'done)))
+                              :url)
+                   (concat (techo-sync-test-node-url) "/done")))))
+
+(ert-deftest techo-sync-test-moved-parent-reads-only-a-move-step ()
+  "The parent a node will be under reads a move's step out alone (M3e3's review).
+A lifecycle step out names no parent: the node stays under its base's,
+so no move is asked for meanwhile."
+  (let ((record (techo-sync-test-life-record
+                 :base (plist-put (techo-sync-test-life-base "active") :parent techo-sync-test-parent)
+                 :save (list :parent techo-sync-test-parent)
+                 :move (techo-sync-test-life-out 'trash))))
+    (should (equal (techo-sync--moved-parent record) techo-sync-test-parent))
+    (should-not (techo-sync--move-wanted record))))
+
+(ert-deftest techo-sync-test-untrash-releases-the-held-edit-only-after-its-answer ()
+  "Our untrash passes the edit held for the trash; the edit goes after its 200.
+First `POST .../untrash' on the trashed base, never the `PUT'; once
+answered, the edit goes on the revision the untrash made, no 412."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-untrash "n.org")
+    (let ((first (techo-sync-test-request)))
+      (should (equal (techo-sync-test-life-of first)
+                     (list "POST" (techo-sync-test-life-url 'untrash) "\"2\"" techo-sync-test-m0 nil)))
+      (should (= 1 (length techo-sync-test-wire))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer
+                                                        3 "active"
+                                                        nil `((body . ,techo-sync-test-fruit)))))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine)))))
+
+(ert-deftest techo-sync-test-untrash-moves-a-note-back-from-its-local-trash ()
+  "A Note in its local trash, untrashed from here by its own name, moves back.
+Its 200 gives the base its state, and the file comes back from
+n.org_trash, enrolled again."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed-here)))
+      (techo-untrash "n.org")
+      (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-life-url 'untrash) "\"2\"" techo-sync-test-m0 nil)))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer 3 "active")))
+      (should (equal (list (techo-sync-test-bytes-or-nil "n.org") (file-exists-p "n.org_trash")
+                           (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                           (and (member (file-truename "n.org") (techo-sync-field :enrolled)) t))
+                     (list bytes nil "active" t))))))
+
+(ert-deftest techo-sync-test-a-command-on-a-wrong-state-is-refused-and-a-later-one-takes-back ()
+  "A command the node's state does not take is refused at once, nothing kept.
+A trash of a node in the trash, an untrash of one not in it, a purge of
+one not in it: words, no wish, nothing sent.  An untrash after a trash
+not made yet takes it back: the wish goes, nothing is sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync-log nil)
+    (techo-untrash "n.org")
+    (techo-sync-test-answering t (techo-purge "n.org"))
+    (should (equal (list (plist-get (techo-sync-test-record) :life) techo-sync-test-wire) '(nil nil)))
+    (should (< 0 (techo-sync-test-told "\\`n\\.org is not in the server's trash\\'")))
+    (should (< 0 (techo-sync-test-told "\\`n\\.org is not in the server's trash: a purge")))
+    (setq techo-sync--key nil)
+    (techo-trash "n.org")
+    (techo-untrash "n.org")
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-record) :life) techo-sync-test-wire) '(nil nil)))
+    (should (< 0 (techo-sync-test-told "its trash, not made yet, is dropped")))))
+
+(ert-deftest techo-sync-test-purge-asks-once-and-a-no-sends-nothing ()
+  "A purge asks once, naming the node and that it cannot be undone (D5).
+A no keeps nothing and sends nothing; a yes commits the wish, and the
+`DELETE' goes, `If-Match' the trashed base's revision."
+  (techo-sync-test-session
+    (techo-sync-test-trashed-here)
+    (let ((asked (techo-sync-test-answering nil (techo-purge "n.org"))))
+      (should (= 1 (length asked)))
+      (should (string-match-p "n\\.org.*cannot be undone" (car asked)))
+      (should (equal (list (plist-get (techo-sync-test-record) :life) techo-sync-test-wire)
+                     '(nil nil))))
+    (should (= 1 (length (techo-sync-test-answering t (techo-purge "n.org")))))
+    (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                   (list "DELETE" (techo-sync-test-life-url 'purge) "\"2\"" techo-sync-test-m0
+                         nil)))))
+
+(ert-deftest techo-sync-test-our-purge-ends-the-record-purged-never-offered-a-re-key ()
+  "Our purge's 204 ends the record Purged: its text kept, offered nothing (D5).
+The trash file stays, not enrolled; the record keeps its request IDs,
+marked gone and purged; no re-key nor keep-local is offered, a feed
+item of the purge changes nothing, and nothing of it is sent again."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed-here)))
+      (techo-sync-test-answering t (techo-purge "n.org"))
+      (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync--purged-here-p record) (plist-get record :purged)
+                             (techo-sync-rekey-offer record) (techo-sync--rekey-held record)
+                             (techo-sync-test-bytes-or-nil "n.org_trash")
+                             (techo-sync-field :enrolled) (plist-get record :stopped)
+                             techo-sync-test-wire)
+                       (list t t nil 'purged bytes nil nil nil))))
+      (should (< 0 (techo-sync-test-told "\\`n\\.org is purged on the server, for good, as asked")))
+      (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+      (techo-sync-push)
+      (should (equal (list (techo-sync-rekey-offer (techo-sync-test-record)) techo-sync-test-wire
+                           (techo-sync-test-bytes-or-nil "n.org_trash"))
+                     (list nil nil bytes)))
+      (should-not (assoc techo-sync-test-id (techo-missing))))))
+
+(ert-deftest techo-sync-test-a-purge-past-a-held-edit-says-it-stays-only-in-the-file ()
+  "A purge passes the edit held for the trash, and says it stays only in the file.
+The `DELETE' goes on the trashed base, never the `PUT'; at its 204 the
+file keeps the edit, enrolled no more."
+  (techo-sync-test-session
+    (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+    (techo-sync-test-trash-held)
+    (techo-sync-test-answering t (techo-purge "n.org"))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                   (list "DELETE" (techo-sync-test-life-url 'purge) "\"2\"")))
+    (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+    (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-field :enrolled)
+                         techo-sync-test-wire)
+                   (list (techo-sync-test-text nil techo-sync-test-mine) nil nil)))
+    (should (< 0 (techo-sync-test-told "its edit, never sent, stays only in that file")))
+    (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-mine "* more\n")))
+    (should-not techo-sync-test-wire)))
+
+(defun techo-sync-test-on-milk (function)
+  "Call FUNCTION with point at Milk's heading in t.org's buffer; kill the buffer."
+  (with-current-buffer (find-file-noselect "t.org")
+    (unwind-protect
+        (progn (goto-char (point-min)) (search-forward "\n* TODO Milk") (funcall function))
+      (kill-buffer))))
+
+(ert-deftest techo-sync-test-a-trashed-heading-stays-held-and-a-purged-one-loses-its-kind ()
+  "A Task trashed from here stays in place, held (D6); purged, it is plain Org.
+The trash goes as `POST .../trash' on Milk's node; answered, its heading
+stays, Bread's syncs on.  The purge's 204 takes Milk's TECHO_KIND line
+out, its ID kept, every other byte as it was; a save of t.org then
+sends nothing for it, and its line put back is refused, never made
+again under its ID."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((text (techo-sync-test-bytes "t.org")))
+      (techo-sync-test-on-milk (lambda () (techo-trash "t.org" (point))))
+      (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-life-url 'trash techo-sync-test-task-a) "\"1\""
+                           techo-sync-test-m0 nil)))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer
+                                                          2 "trashed" techo-sync-test-task-a
+                                                          '((kind . "task") (title . "Milk")
+                                                            (props . ((status . "TODO")))))))
+      (should (equal (list (techo-sync-test-bytes "t.org")
+                           (plist-get (plist-get (techo-sync-record techo-sync-test-task-a) :base)
+                                      :state))
+                     (list text "trashed")))
+      (should (< 0 (techo-sync-test-told "Milk is trashed on the server: its heading stays")))
+      (techo-sync-test-answering t
+        (techo-sync-test-on-milk (lambda () (techo-purge "t.org" (point)))))
+      (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                     (list "DELETE" (techo-sync-test-life-url 'purge techo-sync-test-task-a) "\"2\"")))
+      (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+      (let ((plain (string-replace (concat ":ID: " techo-sync-test-task-a "\n:TECHO_KIND: task\n")
+                                   (concat ":ID: " techo-sync-test-task-a "\n")
+                                   text)))
+        (should (equal (list (techo-sync-test-bytes "t.org")
+                             (plist-get (techo-sync-record techo-sync-test-task-a) :unmanage))
+                       (list plain nil)))
+        (techo-sync-test-save (string-replace "plain text" "plain text, more" plain) "t.org")
+        (techo-sync-test-save text "t.org")
+        (techo-sync-push)
+        (should-not techo-sync-test-wire)
+        (should (< 0 (techo-sync-test-told "holds the ID .*, whose node was purged on the \
+server from here")))))))
+
+(ert-deftest techo-sync-test-a-heading-s-kind-line-waits-for-its-buffer-and-a-poll ()
+  "A purged heading whose buffer holds unsaved edits keeps its line, said once.
+Nothing of it is sent meanwhile; the buffer saved, a poll takes the
+line out, across a restart of the mark too (`:unmanage')."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-on-milk (lambda () (techo-trash "t.org" (point))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer
+                                                        2 "trashed" techo-sync-test-task-a
+                                                        '((kind . "task") (title . "Milk")
+                                                          (props . ((status . "TODO")))))))
+    (let ((buffer (find-file-noselect "t.org")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (goto-char (point-min))
+            (search-forward "\n* TODO Milk")
+            (techo-sync-test-answering t (techo-purge "t.org" (point)))
+            (goto-char (point-max))
+            (insert "unsaved\n")
+            (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+            ;; The person's unsaved edit is kept, the file not written.
+            (should (string-suffix-p "unsaved\n" (buffer-string)))
+            (should (string-search ":TECHO_KIND: task\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\nTwo"
+                                   (techo-sync-test-bytes "t.org")))
+            (should (plist-get (techo-sync-record techo-sync-test-task-a) :unmanage))
+            (techo-sync-test-told-once "Milk was purged on the server, but its heading still holds \
+its TECHO_KIND line")
+            (let ((after-save-hook nil)) (save-buffer))
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-empty-page 0))
+            (should (equal (list (plist-get (techo-sync-record techo-sync-test-task-a) :unmanage)
+                                 (and (string-search (concat ":ID: " techo-sync-test-task-a
+                                                             "\n:TECHO_TAGS:")
+                                                     (techo-sync-test-bytes "t.org"))
+                                      t))
+                           '(nil t))))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-contact-heading-is-trashed-untrashed-and-purged-from-here ()
+  "A Contact heading takes the three commands at point, as a Task's does.
+Each its one request on Maya's node; purged, her heading loses its
+TECHO_KIND line alone, her block and her ID kept."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((text (techo-sync-test-bytes "c.org")) (revision 1))
+      (cl-flet ((at-maya (function)
+                  (with-current-buffer (find-file-noselect "c.org")
+                    (unwind-protect
+                        (progn (goto-char (point-min)) (search-forward "\n* Maya")
+                               (funcall function))
+                      (kill-buffer)))))
+        (dolist (step '((trash . "trashed") (untrash . "active") (trash . "trashed")))
+          (at-maya (lambda () (funcall (if (eq (car step) 'trash) #'techo-trash #'techo-untrash)
+                                       "c.org" (point))))
+          (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                         (list "POST" (techo-sync-test-life-url (car step) techo-sync-test-task-b)
+                               (format "\"%d\"" revision))))
+          (cl-incf revision)
+          (techo-sync-test-reply (techo-sync-test-echoed
+                                  200 (assq-delete-all
+                                       'body (techo-sync-test-maya-node
+                                              revision techo-sync-test-maya-props
+                                              `((state . ,(cdr step))))))))
+        (techo-sync-test-answering t (at-maya (lambda () (techo-purge "c.org" (point)))))
+        (should (equal (car (techo-sync-test-life-of (techo-sync-test-request))) "DELETE"))
+        (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+        (should (equal (list (techo-sync-test-bytes "c.org") techo-sync-test-wire)
+                       (list (string-replace ":TECHO_KIND: contact\n" "" text) nil)))))))
+
+(ert-deftest techo-sync-test-a-purge-after-a-412-is-dropped-when-the-node-changed ()
+  "A purge's 412: the node is read; changed since the person asked, no purge.
+The other device took it out of the trash, edited it and trashed it
+again: the head read shows other content than the base the person saw,
+so no second `DELETE' goes, the wish is dropped, and the person is
+told why and that they may ask again.  Content the same, a state
+changed alone, the purge goes again on the head's revision."
+  (dolist (changed '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-trash-held)
+      (techo-sync-test-polled (techo-sync-test-trash-item 1 2 "update"
+                                                          `((body . ,techo-sync-test-fruit))))
+      (setq techo-sync-log nil)
+      (techo-sync-test-answering t (techo-purge "n.org"))
+      (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                     (list "DELETE" (techo-sync-test-life-url 'purge) "\"2\"")))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 5 (append '((state . "trashed"))
+                                           (and changed '((title . "Theirs")))))
+      (techo-sync-push)
+      (let ((deletes (seq-filter (lambda (r) (equal (plist-get r :method) "DELETE"))
+                                 techo-sync-test-sent)))
+        (if changed
+            (progn
+              (should (equal (list (length deletes) (plist-get (techo-sync-test-record) :life)
+                                   (techo-sync--purged-here-p (techo-sync-test-record)))
+                             '(1 nil nil)))
+              (should (< 0 (techo-sync-test-told "\\`n\\.org was not purged: it changed on the \
+server since you asked"))))
+          (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                         (list "DELETE" (techo-sync-test-life-url 'purge) "\"5\"")))
+          (should (= 2 (length deletes))))))))
+
+(ert-deftest techo-sync-test-a-refused-trash-is-retried-cancelled-or-dropped ()
+  "A lifecycle step's 409 rests refused, in words that name it, not a move.
+A retry sends it again with a new request ID; a cancel drops it and its
+wish, nothing written; a refused step the wish no longer asks for, an
+untrash taking the wish back, is dropped by itself at the next turn."
+  (dolist (how '(retry cancel untrash))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-trash "n.org")
+      (let ((first (techo-sync-test-rid (techo-sync-test-request))))
+        (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "wrong_state"))))
+        (should (eq (plist-get (plist-get (techo-sync-test-record) :move) :state) 'refused))
+        (should (< 0 (techo-sync-test-told "\\`n\\.org was not trashed: the server refused its \
+trash (409 wrong_state)")))
+        (pcase how
+          ('retry
+           (techo-sync-retry "n.org")
+           (let ((again (techo-sync-test-request)))
+             (should (equal (seq-take (techo-sync-test-life-of again) 2)
+                            (list "POST" (techo-sync-test-life-url 'trash))))
+             (should-not (equal (techo-sync-test-rid again) first)))
+           (should (< 0 (techo-sync-test-told "its refused trash goes again"))))
+          ('cancel
+           (let ((bytes (techo-sync-test-bytes "n.org")))
+             (techo-sync-cancel "n.org")
+             (techo-sync-push)
+             (should (equal (list (plist-get (techo-sync-test-record) :life)
+                                  (techo-sync--move-busy-p (techo-sync-test-record))
+                                  (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                            (list nil nil bytes nil))))
+           (should (< 0 (techo-sync-test-told "\\`n\\.org's trash is cancelled"))))
+          ('untrash
+           (techo-untrash "n.org")
+           (techo-sync-push)
+           (should (equal (list (plist-get (techo-sync-test-record) :life)
+                                (techo-sync--move-busy-p (techo-sync-test-record))
+                                techo-sync-test-wire)
+                          '(nil nil nil)))
+           (should (< 0 (techo-sync-test-told "its refused trash is dropped, for it is no longer asked for")))))))))
+
+(ert-deftest techo-sync-test-a-wish-made-by-the-feed-goes-and-asks-nothing-again ()
+  "A trash wished, then made by the other device first: the wish goes.
+The feed shows the node trashed before our trash is sent (we were
+signed out): the wish is made, cleared; the other device then untrashes
+it, and nothing of ours trashes it again."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (setq techo-sync--key nil)
+    (techo-trash "n.org")
+    (techo-sync-test-key-again)
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-trash-item 1 2)))
+    (should-not (plist-get (techo-sync-test-record) :life))
+    (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+    (techo-sync-push)
+    (should-not (seq-some (lambda (r) (string-suffix-p "/trash" (plist-get r :url)))
+                          techo-sync-test-sent))))
+
+(ert-deftest techo-sync-test-a-plain-purge-refused-for-children-rests-refused ()
+  "A purge's 409 `has_children', which no row takes, rests refused in words.
+Not stopped: a retry sends the `DELETE' again, a cancel drops it (a
+folder's purge, which moves its children out first, is M3e5's)."
+  (techo-sync-test-session
+    (techo-sync-test-trashed-here)
+    (techo-sync-test-answering t (techo-purge "n.org"))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "has_children"))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :move) :state) (plist-get record :stopped)
+                           techo-sync-test-wire)
+                     '(refused nil nil))))
+    (should (< 0 (techo-sync-test-told "\\`n\\.org was not purged: the server refused its purge \
+(409 has_children)")))
+    (techo-sync-retry "n.org")
+    (should (equal (car (techo-sync-test-life-of (techo-sync-test-request))) "DELETE"))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "has_children"))))
+    (techo-sync-cancel "n.org")
+    (should (equal (list (plist-get (techo-sync-test-record) :life)
+                         (techo-sync--move-busy-p (techo-sync-test-record)) techo-sync-test-wire)
+                   '(nil nil nil)))))
+
+(ert-deftest techo-sync-test-the-missing-list-trashes-a-deleted-node-and-untrashes-a-trashed-one ()
+  "The missing list's t trashes a node deleted here, and its u one in the trash.
+Any other row is refused, its words said.  `techo-trash' offers the
+nodes missing here by title."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    ;; Another file, so its directory is not taken for one unmounted.
+    (write-region "x\n" nil "other.txt" nil 'silent)
+    (delete-file "n.org")
+    (techo-missing)
+    (with-current-buffer techo-missing-buffer
+      (goto-char (point-min))
+      (techo-missing-untrash)
+      (should-not techo-sync-test-wire)
+      (should (< 0 (techo-sync-test-told "cannot be untrashed from here")))
+      (techo-missing-trash))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                   (list "POST" (techo-sync-test-life-url 'trash) "\"1\"")))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer 2 "trashed")))
+    (techo-missing)
+    (with-current-buffer techo-missing-buffer
+      (goto-char (point-min))
+      (techo-missing-untrash))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 2)
+                   (list "POST" (techo-sync-test-life-url 'untrash))))))
+
+(ert-deftest techo-sync-test-a-task-deleted-here-is-trashed-from-the-missing-list ()
+  "A Task whose heading was deleted here is trashed by the missing list's t.
+Gone from its file, it sends nothing of its text; its trash sends none,
+so it goes: one `POST .../trash' on its node, nothing else."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (concat "#+title: Errands\n* Notes\nplain text\n"
+                                  (techo-sync-test-task techo-sync-test-task-b "Bread"))
+                          "t.org")
+    (should (plist-get (techo-sync-record techo-sync-test-task-a) :missing))
+    (should-not techo-sync-test-wire)
+    (techo-missing)
+    (with-current-buffer techo-missing-buffer
+      (goto-char (point-min))
+      (while (not (equal (car (tabulated-list-get-id)) techo-sync-test-task-a)) (forward-line 1))
+      (should (eq (nth 3 (tabulated-list-get-id)) 'deleted))
+      (techo-missing-trash))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                   (list "POST" (techo-sync-test-life-url 'trash techo-sync-test-task-a) "\"1\"")))
+    (should (= 1 (length techo-sync-test-wire)))))
+
+(ert-deftest techo-sync-test-a-node-chosen-by-title-is-trashed ()
+  "`techo-trash' on a node missing here, chosen by its title, trashes it.
+FILE is then the node's ID."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (write-region "x\n" nil "other.txt" nil 'silent)
+    (delete-file "n.org")
+    (let ((id (cl-letf (((symbol-function 'completing-read)
+                         (lambda (_prompt choices &rest _)
+                           (should (equal (mapcar #'car choices) '("Shopping (n.org)")))
+                           (car (car choices)))))
+                (techo-sync--missing-choice "Trash"))))
+      (should (equal id techo-sync-test-id))
+      (techo-trash id))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 2)
+                   (list "POST" (techo-sync-test-life-url 'trash))))))
+
+;;;; A purge wish lives only on what it was asked of (slice M3e4's review)
+
+(defun techo-sync-test-deletes ()
+  "Return the DELETEs the fake took, oldest first."
+  (seq-filter (lambda (r) (equal (plist-get r :method) "DELETE")) techo-sync-test-sent))
+
+(defun techo-sync-test-purge-wished-offline ()
+  "Trash n.org from here, answered; then, signed out, wish its purge, said yes.
+The wish is kept, and nothing is sent.  Return its record."
+  (techo-sync-test-trashed-here)
+  (setq techo-sync--key nil)
+  (techo-sync-test-answering t (techo-purge "n.org"))
+  (should (eq (plist-get (techo-sync-test-record) :life) 'purge))
+  (techo-sync-test-record))
+
+(ert-deftest techo-sync-test-a-purge-wish-goes-when-its-node-leaves-the-trash ()
+  "A purge wish whose node another device untrashed goes, said: not purged.
+Wished offline; signed in, the feed shows the node out of the trash:
+the wish is dropped in that write's commit, and the person told why.
+Days later the other device trashes it again: no `DELETE' goes, for
+the person was never asked of that trash (the review's P1)."
+  (techo-sync-test-session
+    (techo-sync-test-purge-wished-offline)
+    (techo-sync-test-key-again)
+    (setq techo-sync-log nil)
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-untrash-item 1 3)))
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-record) :life) techo-sync-test-wire)
+                   '(nil nil)))
+    (techo-sync-test-told-once "\\`n\\.org was not purged: it is active on the server now, at \
+revision 3")
+    (techo-sync-test-polled (techo-sync-test-trash-item 2 4))
+    (techo-sync-push)
+    (should-not (techo-sync-test-deletes))))
+
+(ert-deftest techo-sync-test-a-purge-whose-412-shows-the-node-out-of-the-trash-goes ()
+  "A purge's 412, the head read active: the wish goes, said, and no DELETE follows.
+Another device untrashed the node while the purge was on its way; a
+later trash of theirs sends nothing of ours (the review's P1b)."
+  (techo-sync-test-session
+    (techo-sync-test-trashed-here)
+    (setq techo-sync-log nil)
+    (techo-sync-test-answering t (techo-purge "n.org"))
+    (should (equal (car (techo-sync-test-life-of (techo-sync-test-request))) "DELETE"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 3 '((state . "active") (body . "* apples\n")))
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-record) :life) techo-sync-test-wire)
+                   '(nil nil)))
+    (should (< 0 (techo-sync-test-told "\\`n\\.org was not purged: it is active on the server \
+now")))
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 4))
+    (techo-sync-push)
+    (should (= 1 (length (techo-sync-test-deletes))))))
+
+(ert-deftest techo-sync-test-a-purge-whose-412-shows-other-tags-goes ()
+  "A purge's 412, the head still trashed but its tags changed: no DELETE again.
+What a purge is asked of is all of the node but its state, the tags
+among them (`techo-sync--life-content')."
+  (techo-sync-test-session
+    (techo-sync-test-trashed-here)
+    (setq techo-sync-log nil)
+    (techo-sync-test-answering t (techo-purge "n.org"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 3 '((state . "trashed") (body . "* apples\n") (tags . ["kept"])))
+    (techo-sync-push)
+    (should (equal (list (length (techo-sync-test-deletes)) (plist-get (techo-sync-test-record) :life))
+                   '(1 nil)))
+    (should (< 0 (techo-sync-test-told "\\`n\\.org was not purged: it changed on the server since \
+you asked")))))
+
+(ert-deftest techo-sync-test-a-purge-asked-while-its-node-changes-is-not-kept ()
+  "A yes to a purge commits nothing when the node moved while it was asked.
+While the question is shown the other device untrashes, edits and
+trashes the node, and the feed writes that version: the yes keeps no
+wish, nothing is sent, and the person is told it was not purged (the
+review's P2)."
+  (techo-sync-test-session
+    (techo-sync-test-trashed-here)
+    (setq techo-sync-log nil)
+    (techo-sync-test-answering
+        (progn
+          (techo-sync-test-polled (techo-sync-test-trash-item
+                                   1 5 "trash" '((title . "Theirs") (snapshot . 4))))
+          (while techo-sync-test-wire
+            (techo-sync-test-reply (techo-sync-test-marked
+                                    techo-sync-test-m0
+                                    (techo-sync-test-answer
+                                     200 (techo-sync-test-node techo-sync-test-id 5
+                                                               '((state . "trashed")
+                                                                 (title . "Theirs")
+                                                                 (body . "* theirs\n")))))))
+          (should (equal (plist-get (plist-get (techo-sync-test-record) :base) :revision) 5))
+          t)
+      (techo-purge "n.org"))
+    (should (equal (list (plist-get (techo-sync-test-record) :life) techo-sync-test-wire
+                         (techo-sync-test-deletes))
+                   '(nil nil nil)))
+    (techo-sync-test-told-once "\\`n\\.org was not purged: it changed on the server while you \
+were asked")))
+
+(ert-deftest techo-sync-test-a-purge-is-refused-while-a-lifecycle-step-is-unanswered ()
+  "A purge is judged by the node's base, never by a step not answered yet.
+A trash of ours out: the purge is refused, nothing asked, and the
+trash's wish kept, so its 412 leaves nothing that a later trash
+elsewhere would purge (the review's P3).  An untrash of ours out, the
+base still trashed: refused the same, so its landing never leaves a
+purge wish over the node it took out of the trash."
+  (dolist (first '(trash untrash))
+    (techo-sync-test-session
+      (if (eq first 'trash)
+          (techo-sync-test-enrolled-note)
+        (techo-sync-test-trashed-here))
+      (funcall (if (eq first 'trash) #'techo-trash #'techo-untrash) "n.org")
+      (should (string-suffix-p (format "/%s" first) (plist-get (techo-sync-test-request) :url)))
+      (setq techo-sync-log nil)
+      (let ((asked (techo-sync-test-answering t (techo-purge "n.org"))))
+        (should (equal (list first asked (plist-get (techo-sync-test-record) :life))
+                       (list first nil first))))
+      (techo-sync-test-told-once (format "\\`n\\.org's %s is not answered yet" first))
+      (if (eq first 'trash)
+          (progn
+            (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+            (techo-sync-test-head-read 2 '((state . "archived") (body . "* apples\n"))))
+        (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer 3 "active"))))
+      (techo-sync-push)
+      (techo-sync-test-polled (techo-sync-test-trash-item 1 9))
+      (techo-sync-push)
+      (should-not (techo-sync-test-deletes)))))
+
+(ert-deftest techo-sync-test-a-second-purge-is-refused-before-its-question ()
+  "A purge asked for again, not sent yet, is refused before any question.
+The words say it is asked for already, and that a cancel drops it; no
+second question, so no word of a no.  Online, the person's first yes
+stands: one `DELETE' goes (the review's P4)."
+  (techo-sync-test-session
+    (techo-sync-test-purge-wished-offline)
+    (setq techo-sync-log nil)
+    (should-not (techo-sync-test-answering nil (techo-purge "n.org")))
+    (techo-sync-test-told-once "\\`n\\.org: its purge is asked for already, and goes once it can; \
+M-x techo-sync-cancel drops it\\'")
+    (should (= 0 (techo-sync-test-told "you said no")))
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (should (equal (car (techo-sync-test-life-of (techo-sync-test-request))) "DELETE"))))
+
+(ert-deftest techo-sync-test-a-cancel-drops-a-purge-wish-not-out-asking-or-not ()
+  "A cancel drops any purge wish whose step is not out, asking now or not.
+One wished offline, its node in the trash; and one kept on a base no
+longer in it, as an earlier build could leave it: either way the wish
+goes, nothing is sent, and the person is told (the review's P5)."
+  (dolist (asking '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-purge-wished-offline)
+      (unless asking
+        (techo-store-put-record
+         techo-sync--store techo-sync-test-id
+         (plist-put (techo-sync-test-record) :base
+                    (plist-put (copy-sequence (plist-get (techo-sync-test-record) :base))
+                               :state "active"))))
+      (techo-sync-test-key-again)
+      (setq techo-sync-log nil)
+      (techo-sync-cancel "n.org_trash")
+      (techo-sync-push)
+      (should (equal (list asking (plist-get (techo-sync-test-record) :life) (techo-sync-test-deletes))
+                     (list asking nil nil)))
+      (should (< 0 (techo-sync-test-told "\\`n\\.org's purge is cancelled"))))))
+
+(ert-deftest techo-sync-test-a-purge-wish-goes-when-its-node-is-purged-elsewhere ()
+  "A purge wish not out goes when the feed shows the node purged on another device.
+No `DELETE' goes, and the person is told once that it was purged on the
+server, never as one they asked for (the second review's probe H)."
+  (techo-sync-test-session
+    (techo-sync-test-purge-wished-offline)
+    (techo-sync-test-key-again)
+    (setq techo-sync-log nil)
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-purge-item 1 3)))
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-record) :life) techo-sync-test-wire
+                         (techo-sync-test-deletes))
+                   '(nil nil nil)))
+    (techo-sync-test-told-once "\\`n\\.org was purged on the server: its text is kept in ")
+    (should (= 0 (techo-sync-test-told "as asked")))))
+
+(ert-deftest techo-sync-test-a-dropped-purge-wish-is-told-once-at-its-commit ()
+  "A purge wish its base no longer holds is told once, at the commit that drops it.
+The pure parts a keep's checks call, `techo-sync-resolved' and
+`techo-sync--keep-body-held', on a record they throw away, tell
+nothing; the keep itself, resting the Note on the review's version out
+of the trash, tells it once (the second review's probe G)."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (let* ((base (plist-put (copy-sequence (plist-get (techo-sync-test-record) :base))
+                            :state "trashed"))
+           (text (techo-sync-test-bytes "n.org")))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (thread-first (techo-sync-test-record)
+                                            (plist-put :base base)
+                                            (plist-put :life 'purge)
+                                            (plist-put :life-seen (techo-sync--life-content base))))
+      (setq techo-sync-log nil)
+      (let ((record (techo-sync-test-record)))
+        (techo-sync-resolved record text)
+        (techo-sync--keep-body-held record text (plist-get (techo-note-project text) :value))
+        (techo-sync-resolved record text))
+      (should (= 0 (techo-sync-test-told "was not purged")))
+      (techo-sync-resolve "n.org")
+      (should (= 1 (techo-sync-test-told "\\`n\\.org was not purged: it is active on the server \
+now, at revision 1")))
+      (should-not (plist-get (techo-sync-test-record) :life))
+      (should-not (plist-member (techo-sync-test-record) :life-dropped)))))
+
+(ert-deftest techo-sync-test-the-words-of-trash-untrash-and-purge-from-here ()
+  "The words the commands say, and the purge's question: this family's one spec."
+  (let ((record (techo-sync-test-life-record :file "n.org"
+                                             :base (techo-sync-test-life-base "trashed")
+                                             :save '(:title "x" :body "y\n")
+                                             :agreed '(:title "x" :body "y\n"))))
+    (should (equal (list (techo-sync--purge-question record)
+                         (techo-sync--life-refusal (techo-sync-test-life-record :file "n.org")
+                                                   'purge)
+                         (techo-sync--life-refusal record 'trash)
+                         (techo-sync--life-purged-words record)
+                         (techo-sync--life-purged-words
+                          (plist-put (copy-sequence record) :save '(:title "x" :body "z\n"))))
+                   (list "Purge n.org on the server for good?  It cannot be undone: the server's \
+copy goes, and its text here is kept, synced no more "
+                         "n.org is not in the server's trash: a purge deletes only what is in the \
+trash; M-x techo-trash it first"
+                         "n.org is in the server's trash already"
+                         "n.org is purged on the server, for good, as asked: its text is kept in \
+n.org, synced no more"
+                         "n.org is purged on the server, for good, as asked: its text is kept in \
+n.org, synced no more; its edit, never sent, stays only in that file")))))
 
 (provide 'techo-sync-test)
 

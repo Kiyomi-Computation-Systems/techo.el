@@ -125,7 +125,11 @@ and saves are untouched; H1 and H2 decide what follows (H2 is built,
 M2d1: the file moves to its local trash, [one-note.md](one-note.md#the-local-trash);
 such Notes, and one whose file is missing here, are listed by `M-x techo-missing`, M2d2). Our own purge's
 row carries our request ID: that node ends Purged by us (operations.md),
-and H1 is never asked.
+and H1 is never asked. In the shell (M3e4) our purge's answer ends the
+record first, its queue-table record `purged`: the feed's row for it is
+passed over, nothing is offered, the record keeps its request IDs, and
+its text stays where it is, synced no more
+([one-note.md](one-note.md#trash-untrash-and-purge-in-the-shell-m3e4)).
 
 **A read's 404** (`not_found`, to a node or links read) means purged, as
 the guide says (I3; rule 4). The node gets a **read tombstone**: its reads
@@ -404,7 +408,7 @@ and body-contract.md's three-way prose merge do the merging, 0i the write.
 | Dead, Stopped | Nothing applied; H1 for Dead |
 | In a modified buffer | Every node of that file waits; the save, when it comes, goes through 0c first |
 | A landing of ours no page carried; being settled | Waits for that page; for settle |
-| Our own purge's row (it carries our request) | Purged by us (operations.md); H1 is never asked |
+| Our own purge's row (it carries our request) | Purged by us (operations.md); H1 is never asked. In the shell the record is ended already by our purge's answer, and the row is passed over (M3e4) |
 
 - **A bulk command's `tags` items** ([tags.md](tags.md#the-bulk-command))
   are remote tag changes through the same rows: the base holds `from`, the

@@ -2545,12 +2545,15 @@ MUTANTS = (
     (SYNC, 'state-only-item-written', '         (only (and (not fetch) (techo-sync-state-only-p (plist-get record :base) node)))',
      '         (only nil)'),
     # M3b3b: re-pointed; a move is no change of state alone.
-    (SYNC, 'state-only-ignores-the-tags', "                 '(:title :tags :props :content-type :parent))))",
-     "                 '(:title :props :content-type :parent))))"),
+    # M3e4's review: re-pointed, the two of the field list; a purge's question shares it.
+    (SYNC, 'state-only-ignores-the-tags',
+     "(defconst techo-sync--state-only-fields '(:title :tags :props :content-type :parent)",
+     "(defconst techo-sync--state-only-fields '(:title :props :content-type :parent)"),
     (SYNC, 'state-only-taken-over-an-intent', '    (cond ((and only (plist-get record :intent))',
      '    (cond ((and nil only (plist-get record :intent))'),
-    (SYNC, 'state-taken-without-the-lock', '  (techo-sync--check-lock)\n  (techo-store-put-record\n   techo-sync--store id\n   (techo-sync-behind-settled',
-     '  (techo-store-put-record\n   techo-sync--store id\n   (techo-sync-behind-settled'),
+    # M3e4's second review: re-pointed; the commit tells a purge wish it dropped.
+    (SYNC, 'state-taken-without-the-lock', '  (techo-sync--check-lock)\n  (techo-sync--put-settled\n   id\n   (techo-sync-behind-settled',
+     '  (techo-sync--put-settled\n   id\n   (techo-sync-behind-settled'),
     (SYNC, 'state-taken-keeps-the-behind', '   (techo-sync-behind-settled\n    (thread-first (copy-sequence record)',
      '   (identity\n    (thread-first (copy-sequence record)'),
     (SYNC, 'state-only-read-written', '               (techo-sync--state-only-read-p record',
@@ -3227,8 +3230,9 @@ MUTANTS = (
     (SYNC, 'feed-writes-over-an-edit',
      "         (not (techo-sync-pending-p (list :save value :agreed agreed))))))",
      "         t)))"),
-    (SYNC, 'move-taken-as-state-alone', "                 '(:title :tags :props :content-type :parent))))",
-     "                 '(:title :tags :props :content-type))))"),
+    (SYNC, 'move-taken-as-state-alone',
+     "(defconst techo-sync--state-only-fields '(:title :tags :props :content-type :parent)",
+     "(defconst techo-sync--state-only-fields '(:title :tags :props :content-type)"),
     # M3b4a: a Note's move, on the queue table (the owner's decisions O5 and O6).
     # Round 2, design A: the move record keeps no base; each take is handed the upload's now.
     ('techo-queue.el', 'move-sent-on-a-remembered-base',
@@ -3243,9 +3247,10 @@ MUTANTS = (
     ('techo-queue.el', 'move-sent-before-its-parent-is-made',
      "          ((and (memq op '(move children)) (not (techo-queue--ready-p arg record context)))",
      "          ((and nil (memq op '(move children)) (not (techo-queue--ready-p arg record context)))"),
+    # M3e4: re-pointed; a lifecycle step the queue takes next comes first.
     (SYNC, 'content-held-while-a-move-waits',
-     "         ('(upload . idle) (cond ((techo-sync-pending-p record) 'dispatch)",
-     "         ('(upload . idle) (cond ((and (techo-sync-pending-p record)\n                                      (not (techo-sync--move-wanted record)))\n                                 'dispatch)"),
+     "                            ((techo-sync-pending-p record) 'dispatch)",
+     "                            ((and (techo-sync-pending-p record)\n                                  (not (techo-sync--move-wanted record)))\n                             'dispatch)"),
     # Round 2: re-pointed; a refused move goes where the file says, so cancel writes the
     # node's parent back over any other.
     # M3c6: re-pointed; a refused Task command's cancel writes its keyword back the same way.
@@ -3297,9 +3302,10 @@ MUTANTS = (
      "          ((or (techo-sync-failure answer) (not (techo-sync--echo-p answer rid)))\n           (cons 'timeout nil))\n          (t (cons (techo-queue-answer-event decoded) decoded)))))",
      "          ((or (eql status 412) (techo-sync-failure answer) (not (techo-sync--echo-p answer rid)))\n           (cons 'timeout nil))\n          (t (cons (techo-queue-answer-event decoded) decoded)))))"),
     # No head read: the move goes again on the revision its 412 refused.
+    # M3e4: re-pointed; the read's record is settled now, for a lifecycle step's state.
     (SYNC, 'move-read-not-read',
-     "                       (plist-put :result nil)\n                       (plist-put :state 'checking)\n",
-     "                       (plist-put :result nil)\n                       (plist-put :state 'idle)\n"),
+     "                        (plist-put :result nil)\n                        (plist-put :state 'checking)\n",
+     "                        (plist-put :result nil)\n                        (plist-put :state 'idle)\n"),
     # A review `parent' resolved with no head read: the move on a stale revision, no merge.
     # M3c7: re-pointed; a review `status' is resolved the same way, below.
     (SYNC, 'parent-resolved-unread',
@@ -3357,9 +3363,12 @@ MUTANTS = (
      "          (nil\n"
      "           (format \"%s's merge cannot be undone now: its %s %s, then undo\" name\n"),
     # A move's read holds a request ID never sent: a restore's lookup of it is a true one.
+    # M3e4: re-pointed; the request names a lifecycle step's read too.
     (SYNC, 'move-read-request-without-an-id',
-     "                       (plist-put :attempt (list :value (plist-get record :save)\n                                                 :rid (techo-sync-uuid)\n",
-     "                       (plist-put :attempt (list :value (plist-get record :save)\n                                                 :rid nil\n"),
+     "                        (plist-put :attempt (append (list :value (plist-get record :save)\n"
+     "                                                          :rid (techo-sync-uuid)\n",
+     "                        (plist-put :attempt (append (list :value (plist-get record :save)\n"
+     "                                                          :rid nil\n"),
     # M3c6's review: re-pointed; so does a command to send.
     (SYNC, 'agreed-on-a-move-to-make-injected',
      "          (content (cons (techo-sync--with-parent (if status (techo-sync--with-status value node)\n"
@@ -3599,9 +3608,10 @@ MUTANTS = (
     (SYNC, 'rebase-third-status-written', "            (t 'third)))))", "            (t nil)))))"),
     # M3c6's second review: re-pointed; the wait is a predicate of its own.  And no command while a
     # write of Techo's is not acknowledged: its base is the one before that write.
+    # M3e4: re-pointed; a lifecycle step's due-p holds the same line.
     (SYNC, 'command-sent-while-a-newer-version-waits',
-     "       (not (techo-sync--newer-waits-p record))\n",
-     "       t\n"),
+     "is written first (slice M3c6's review).\n       (not (techo-sync--newer-waits-p record))\n",
+     "is written first (slice M3c6's review).\n       t\n"),
     # M3c7: a Task command's 412, and the review `status'.  The 412 read at once, the copy read
     # first for a replay past, never the same request again; the head's status taken into the
     # base, so a command the head shows made goes no more; a third status reviewed, its ways out
@@ -4414,8 +4424,10 @@ MUTANTS = (
     # back), at a start again and when owed one; its writes stay held; a node chosen reads nothing.
     (SYNC, 'rekey-offered-read-held',
      "    ('offered (and (memq kind '(create put move)) t))))", "    ('offered t)))"),
+    # M3e4: re-pointed; a node purged from here is chosen too.
     (SYNC, 'rekey-chosen-read-sent',
-     "    ((or 'rekeyed 'kept) t)\n", "    ((or 'rekeyed 'kept) (and (memq kind '(create put move)) t))\n"),
+     "    ((or 'rekeyed 'kept 'purged) t)\n",
+     "    ((or 'rekeyed 'kept 'purged) (and (memq kind '(create put move)) t))\n"),
     (SYNC, 'rekey-offered-not-settled',
      "  (and (eq (plist-get record :machine) 'upload)\n       (not (techo-sync--chosen-p record))\n",
      "  (and (eq (plist-get record :machine) 'upload)\n       (not (techo-sync--rekey-held record))\n"),
@@ -4430,10 +4442,11 @@ MUTANTS = (
      '                            (if nil\n                                (concat "Save it again to take it'),
     (SYNC, 'rekey-forgotten-mid-rekey',
      '      ((techo-sync--rekeying-forget file)\n', '      ((ignore file)\n'),
+    # M3e4: re-pointed, the two below; a node purged from here is retired as one re-keyed is.
     (SYNC, 'rekey-copy-moves-the-old-record',
-     "          ((plist-get same-id :rekeyed)\n", "          ((ignore same-id)\n"),
+     "          ((techo-sync--retired-p same-id)\n", "          ((ignore same-id)\n"),
     (SYNC, 'rekey-copy-heading-moves-the-old-record',
-     "     ((and record (plist-get record :rekeyed))\n", "     ((ignore record)\n"),
+     "     ((and record (techo-sync--retired-p record))\n", "     ((ignore record)\n"),
     (SYNC, 'rekey-made-across-two-files',
      "        ((plist-get record :conflict)\n         (format \"its ID is in two files, %s the other",
      "        ((ignore record)\n         (format \"its ID is in two files, %s the other"),
@@ -4447,8 +4460,9 @@ MUTANTS = (
     (SYNC, 'rekey-first-write-unjudged',
      '        (t (techo-sync--new-id-problem record (techo-sync--write-read record) "re-key it again"))))',
      '        (t nil)))'),
+    # M3e4: re-pointed; one purged from here is its file's no more either.
     (SYNC, 'rekey-old-record-still-the-file-s',
-     '  (and (equal (plist-get record :file) truename) (not (plist-get record :rekeyed))))',
+     '  (and (equal (plist-get record :file) truename) (not (techo-sync--retired-p record))))',
      '  (equal (plist-get record :file) truename))'),
     # A write's echoed 404 alone marks Dead for a re-key: never a read's, which may not be final.
     (SYNC, 'rekey-write-not-found-on-a-read',
@@ -4494,8 +4508,12 @@ MUTANTS = (
      "      (plist-get (plist-get record :base) :state))))",
      "    (if nil\n        (alist-get op techo-queue-targets)\n"
      "      (plist-get (plist-get record :base) :state))))"),
+    # M3e4: re-pointed; the wish made goes wherever the base shows its target, a landing too.
     (SYNC, 'life-wish-kept-once-made',
-     "          (setq record (plist-put record :life nil)))\n", "          (ignore record))\n"),
+     "                           (plist-get (plist-get record :base) :state)))\n"
+     "      (setq record (plist-put (plist-put record :life nil) :life-seen nil)))\n",
+     "                           (plist-get (plist-get record :base) :state)))\n"
+     "      (ignore record))\n"),
     # M3e3's review: the shell's view holds the wish; a trash is a POST; the wish goes only at a
     # landing of its own target; neither request is built for another step, so a lifecycle step
     # never goes as a move to the top level.
@@ -4504,10 +4522,11 @@ MUTANTS = (
      "(techo-sync--status-wanted record)))"),
     (SYNC, 'life-trash-sent-as-a-delete',
      "(if (eq op 'purge) \"DELETE\" \"POST\")", "(if (memq op '(purge trash)) \"DELETE\" \"POST\")"),
+    # M3e4: re-pointed; the wish goes when the base shows its target, by a landing or otherwise.
     (SYNC, 'life-wish-cleared-at-any-landing',
-     "                   (equal (alist-get (plist-get record :life) techo-queue-targets)\n"
-     "                          (plist-get landed :state)))\n",
-     "                   t)\n"),
+     "    (when (and life (equal (alist-get life techo-queue-targets)\n"
+     "                           (plist-get (plist-get record :base) :state)))\n",
+     "    (when (and life t)\n"),
     (SYNC, 'life-request-for-another-step',
      "    (unless (memq op techo-queue-life-ops)\n      (error \"Techo: %s's step frozen, %S, is no lifecycle step\"",
      "    (when nil\n      (error \"Techo: %s's step frozen, %S, is no lifecycle step\""),
@@ -4519,6 +4538,101 @@ MUTANTS = (
      "                                                         (or (plist-get landed :state)\n",
      "                                              (plist-put :state\n"
      "                                                         (or nil\n"),
+    # M3e4: trash, untrash and purge in the shell.  The wish commits before its step is sent; a
+    # lifecycle step never goes ahead of an unsent edit, nor is a held edit released before the
+    # untrash's answer; the step goes as its own request, never a move; a purge goes only on the
+    # person's yes, never twice over content changed since; our own purge is offered no re-key, and
+    # a purged heading loses its TECHO_KIND line, never over a buffer's unsaved edits; a wish the
+    # feed made goes; and a parent is read off a move's step alone.
+    # M3e4's review: re-pointed; the wish commits on what its question was asked of.
+    (SYNC, 'life-sent-before-its-wish-commits',
+     "          (t (techo-sync--event\n"
+     "              (lambda () (techo-sync--life-wished (plist-get record :id) op asked)))))))",
+     "          (t (techo-sync--event\n"
+     "              (lambda () (techo-sync--life-wished (plist-get record :id) op asked)\n"
+     "                (let ((techo-sync--in-event nil)) (techo-sync--pump-gated))))))))"),
+    (SYNC, 'life-trash-ahead-of-an-unsent-edit',
+     "       (let ((view (techo-sync--queue-view record)))\n"
+     "         (memq (plist-get (car (techo-queue-eligible view (techo-sync--queue-context view))) :op)\n"
+     "               techo-queue-life-ops))\n"
+     "       t))",
+     "       t))"),
+    (SYNC, 'life-release-before-the-untrash-answers',
+     "                            ((techo-sync--life-next-p record)\n"
+     "                             (and (techo-sync--life-due-p record) 'life))\n"
+     "                            ((techo-sync-pending-p record) 'dispatch)",
+     "                            ((techo-sync-pending-p record) 'dispatch)\n"
+     "                            ((techo-sync--life-next-p record)\n"
+     "                             (and (techo-sync--life-due-p record) 'life))"),
+    (SYNC, 'life-step-sent-as-a-move',
+     "          ((memq op techo-queue-life-ops) (techo-sync-life-request record))",
+     "          ((memq op techo-queue-life-ops) (techo-sync-move-request record))"),
+    (SYNC, 'life-purge-sent-without-its-answer',
+     "                (not (yes-or-no-p (techo-sync--purge-question record))))",
+     "                (progn (yes-or-no-p (techo-sync--purge-question record)) nil))"),
+    # M3e4's review: re-pointed; a purge wish lives on what it was asked of, wherever the base
+    # moves: out of the trash, or its content changed; a second purge is not asked; a purge
+    # waits for a lifecycle step of ours to be answered; its question's base is taken before it
+    # is asked; and what it is asked of holds the tags too.
+    (SYNC, 'life-purge-sent-again-after-the-node-changed',
+     "          ((not (techo-sync--life-seen-p record))\n",
+     "          ((ignore record)\n"),
+    (SYNC, 'life-purge-wish-outlives-the-trash',
+     "    (cond ((not (equal state \"trashed\"))\n"
+     "           (format \"it is %s on the server now, at revision %s\"",
+     "    (cond ((ignore state)\n"
+     "           (format \"it is %s on the server now, at revision %s\""),
+    (SYNC, 'life-purge-asked-twice',
+     "     ((eq wish 'purge)\n"
+     "      (format \"%s: its purge is asked for already",
+     "     ((ignore wish)\n"
+     "      (format \"%s: its purge is asked for already"),
+    (SYNC, 'life-purge-while-a-step-is-unanswered',
+     "     (out (format \"%s's %s is not answered yet",
+     "     ((ignore out) (format \"%s's %s is not answered yet"),
+    (SYNC, 'life-purge-asked-after-its-question',
+     "              (lambda () (techo-sync--life-wished (plist-get record :id) op asked)))))))",
+     "              (lambda () (techo-sync--life-wished (plist-get record :id) op\n"
+     "                                                  (techo-sync--purge-asked\n"
+     "                                                   (techo-sync-record (plist-get record :id))))))))))"),
+    (SYNC, 'life-content-without-tags',
+     "                                         techo-sync--state-only-fields)))))))",
+     "                                         (remq :tags techo-sync--state-only-fields))))))))"),
+    (SYNC, 'life-own-purge-offered-a-re-key',
+     "        ((or (techo-sync--purged-here-p record)\n"
+     "             (equal (techo-sync--life-out record) \"purged\"))\n"
+     "         nil)",
+     "        ((ignore record)\n"
+     "         nil)"),
+    (SYNC, 'life-purged-heading-left-managed',
+     "                   (plist-put :unmanage (and heading t))))",
+     "                   (plist-put :unmanage nil)))"),
+    (SYNC, 'life-unmanage-over-unsaved-edits',
+     "                             ((techo-sync--judge-buffers file (techo-note-buffers file) text\n"
+     "                                                         (techo-sync--busy-p)))\n",
+     "                             ((ignore file))\n"),
+    (SYNC, 'life-due-ahead-of-a-newer-version',
+     "       (null (plist-get record :given-up)) (not (techo-sync--move-busy-p record))\n"
+     "       (not (techo-sync--newer-waits-p record))\n"
+     "       (not (plist-get record :intent))\n"
+     "       (techo-sync--life-next-p record)))",
+     "       (null (plist-get record :given-up)) (not (techo-sync--move-busy-p record))\n"
+     "       (not (plist-get record :intent))\n"
+     "       (techo-sync--life-next-p record)))"),
+    (SYNC, 'life-sent-again-under-a-given-up-id',
+     "                        (techo-sync--move-take record (plist-get queued :record) 'dispatch\n"
+     "                                               (list :rid-new (techo-sync-uuid))))))",
+     "                        (techo-sync--move-take record (plist-get queued :record) 'dispatch\n"
+     "                                               (list :rid-new (or (plist-get (car (plist-get move :given-up)) :rid)\n"
+     "                                                                  (techo-sync-uuid)))))))"),
+    # M3e4's second review: a wish whose step is not out goes with a node gone elsewhere, so no
+    # DELETE goes for a node another device purged.
+    (SYNC, 'life-wish-outlives-a-purge-elsewhere',
+     "      (when (and (plist-get record :life) (not (techo-sync--life-step-out record)))\n",
+     "      (when (and nil (plist-get record :life) (not (techo-sync--life-step-out record)))\n"),
+    (SYNC, 'life-moved-parent-of-any-step',
+     "                       (eq (plist-get (plist-get (plist-get move :attempt) :step) :op) 'move)\n",
+     "                       t\n"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

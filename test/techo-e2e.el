@@ -1986,6 +1986,140 @@ Both are then forgotten, so no later phase holds them."
              (null (assoc q-id (techo-missing))) (null (assoc p-id (techo-missing))))
         (techo-sync-record new) (techo-sync-record q-id)))))
 
+;;;; Trash, untrash and purge from here (slice M3e4)
+
+(defun techo-e2e-state (id)
+  "Return the state of node ID on the server now, or 404 for no such node."
+  (let ((answer (techo-e2e-other "GET" (concat "/v1/nodes/" id))))
+    (if (eql (plist-get answer :status) 404) 404
+      (alist-get 'state (techo-http-json answer)))))
+
+(defmacro techo-e2e-answering-yes (&rest body)
+  "Run BODY, `yes-or-no-p' answering yes; return what it asked, oldest first."
+  (declare (indent 0) (debug t))
+  `(let ((asked nil))
+     (cl-letf (((symbol-function 'yes-or-no-p) (lambda (prompt) (push prompt asked) t)))
+       ,@body)
+     (nreverse asked)))
+
+(defun techo-e2e-put-away-here ()
+  "Trash, untrash and purge from here (slice M3e4): a Note, then a Task.
+w.org, at rest: `techo-trash' sends one `POST .../trash', the server
+holds it trashed, and the file moves whole to w.org_trash;
+`techo-untrash', by its own name, one `POST .../untrash', active, the
+file back, enrolled again.  Trashed again, then `techo-purge', which
+asks once: one `DELETE', the server holds no node, the text is kept in
+w.org_trash, not enrolled, and nothing is offered; the feed's purge
+item sends nothing more.  A Task, Wash, in wt.org: trashed at its
+heading, which stays where it is; untrashed; trashed and purged, its
+TECHO_KIND line taken out, its ID kept, and a save of the file then
+sends nothing.  Each command sends its one request and nothing else."
+  (let* ((start (float-time))
+         (w-id (techo-e2e-new-note "away/w.org" (techo-e2e-plain-text "Away")))
+         (w-file (techo-e2e-file "away/w.org")) (w-trash (concat (techo-e2e-file "away/w.org") "_trash"))
+         (w-text (techo-e2e-bytes w-file))
+         (wt-file (techo-e2e-write "away/wt.org"
+                                   (concat "#+title: Away errands\n* TODO Wash " techo-e2e-scripts
+                                           "\nThe car.\n* Notes\nplain text\n")))
+         (t-id nil) (mark nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    ;; 1. Trashed from here: one POST; the file moves to its local trash.
+    (setq mark (techo-e2e-mark))
+    (techo-trash w-file)
+    (techo-e2e-wait)
+    (let ((record (techo-sync-record w-id)))
+      (techo-e2e-check "away: a trash from here is one POST, the node trashed on the server"
+        (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/trash" 200)))
+             (equal (techo-e2e-state w-id) "trashed"))
+        (techo-e2e-since mark))
+      (techo-e2e-check "away: w.org moves whole to w.org_trash, the wish made and gone"
+        (and (not (file-exists-p w-file)) (equal (techo-e2e-bytes w-trash) w-text)
+             (equal (plist-get (plist-get record :base) :state) "trashed")
+             (null (plist-get record :life)) (null (plist-get record :move))
+             (not (member (file-truename w-file) (techo-sync-field :enrolled))))
+        record))
+    ;; 2. Untrashed from here, by its own name: one POST; the file back.
+    (setq mark (techo-e2e-mark))
+    (techo-untrash w-file)
+    (techo-e2e-wait)
+    (techo-e2e-check "away: an untrash from here is one POST, the file back and enrolled"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/untrash" 200)))
+           (equal (techo-e2e-state w-id) "active")
+           (equal (techo-e2e-bytes w-file) w-text) (not (file-exists-p w-trash))
+           (member (file-truename w-file) (techo-sync-field :enrolled)))
+      (techo-e2e-since mark))
+    ;; 3. Trashed again, then purged: asked once, one DELETE; the text kept.
+    (techo-trash w-file)
+    (techo-e2e-wait)
+    (setq mark (techo-e2e-mark))
+    (let ((asked (techo-e2e-answering-yes (techo-purge w-file))))
+      (techo-e2e-wait)
+      (let ((record (techo-sync-record w-id)))
+        (techo-e2e-check "away: a purge asks once, naming the node, and sends one DELETE"
+          (and (= 1 (length asked)) (string-search "w.org" (car asked))
+               (string-search "cannot be undone" (car asked))
+               (equal (techo-e2e-since mark) '(("DELETE" "/v1/nodes/ID" 204)))
+               (eql (techo-e2e-state w-id) 404))
+          asked (techo-e2e-since mark))
+        (techo-e2e-check "away: purged, its text kept in w.org_trash, not enrolled, offered nothing"
+          (and (techo-sync--purged-here-p record) (equal (techo-e2e-bytes w-trash) w-text)
+               (null (techo-sync-rekey-offer record))
+               (not (member (file-truename w-trash) (techo-sync-field :enrolled)))
+               (= 1 (techo-e2e-told-since start "\\`w\\.org is purged on the server, for good, \
+as asked: its text is kept in ")))
+          record)))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "away: the feed's purge items send nothing, and offer no re-key"
+      (and (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+           (null (techo-sync-rekey-offer (techo-sync-record w-id)))
+           (zerop (techo-e2e-told-since start "w\\.org.*techo-rekey")))
+      (techo-e2e-since mark))
+    ;; 4. A Task: trashed at its heading, which stays; untrashed; purged.
+    (techo-e2e-enrol-tasks wt-file)
+    (techo-e2e-in-tasks wt-file (lambda () (techo-e2e-enrol-heading "* TODO Wash")))
+    (setq t-id (car (techo-e2e-task-ids wt-file)))
+    (let ((bytes (techo-e2e-bytes wt-file)))
+      (dolist (step '((trash "trashed") (untrash "active") (trash "trashed")))
+        (setq mark (techo-e2e-mark))
+        (with-current-buffer (find-file-noselect wt-file)
+          (goto-char (point-min))
+          (search-forward "* TODO Wash")
+          (funcall (if (eq (car step) 'trash) #'techo-trash #'techo-untrash) wt-file (point))
+          (kill-buffer))
+        (techo-e2e-wait)
+        (techo-e2e-check (format "away: a Task's %s from here is one POST, its heading in place"
+                                 (car step))
+          (and (equal (techo-e2e-since mark)
+                      (list (list "POST" (format "/v1/nodes/ID/%s" (car step)) 200)))
+               (equal (techo-e2e-state t-id) (cadr step))
+               (equal (techo-e2e-bytes wt-file) bytes))
+          (techo-e2e-since mark)))
+      (setq mark (techo-e2e-mark))
+      (with-current-buffer (find-file-noselect wt-file)
+        (goto-char (point-min))
+        (search-forward "* TODO Wash")
+        (ignore (techo-e2e-answering-yes (techo-purge wt-file (point))))
+        (kill-buffer))
+      (techo-e2e-wait)
+      (techo-e2e-check "away: a Task purged from here loses its TECHO_KIND line, its ID kept"
+        (and (equal (techo-e2e-since mark) '(("DELETE" "/v1/nodes/ID" 204)))
+             (eql (techo-e2e-state t-id) 404)
+             (equal (techo-e2e-bytes wt-file)
+                    (string-replace (concat ":ID: " t-id "\n:TECHO_KIND: task\n")
+                                    (concat ":ID: " t-id "\n") bytes))
+             (null (techo-e2e-task-ids wt-file)))
+        (techo-e2e-since mark) (techo-e2e-bytes wt-file)))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks wt-file (lambda () (search-forward "The car.") (replace-match "The van." t t)))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "away: a save of the Task's file after its purge sends nothing"
+      (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+      (techo-e2e-since mark))))
+
 (defun techo-e2e-refusal (id)
   "Check the Note ID: a refused save stops with a message; a new save is sent.
 Return its buffer."
@@ -5339,12 +5473,14 @@ file holds it, nothing is sent"
           ;; at the first restore), late.org and twice.org gone, read
           ;; after a restore that holds no node.  p.org's old node, re-keyed
           ;; and its new node forgotten (slice M3e2), keeps its record, gone,
-          ;; read no more.
-          (equal listed '(("a.org" . stopped) ("after.org" . gone) ("held.org" . synced)
+          ;; read no more; so do w.org and the Task Wash, purged from here
+          ;; (slice M3e4).
+          (equal listed `(("a.org" . stopped) ("after.org" . gone) ("held.org" . synced)
                           ("keep.org" . gone) ("late.org" . gone) ("p.org" . gone)
                           ("r1.org" . synced)
                           ("r2.org" . synced) ("r3.org" . synced) ("r4.org" . gone)
-                          ("same.org" . stopped) ("twice.org" . gone)))
+                          ("same.org" . stopped) ("twice.org" . gone) ("w.org" . gone)
+                          (,(concat "wt.org: Wash " techo-e2e-scripts) . gone)))
           listed)))))
 
 ;;;; The poll runs by itself (slice M2c3)
@@ -5670,6 +5806,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-markdown)
     (techo-e2e-missing (techo-e2e-trash))
     (techo-e2e-rekey)
+    ;; Slice M3e4: trash, untrash and purge from here.
+    (techo-e2e-put-away-here)
     (techo-e2e-trash-held)
     (techo-e2e-held-at-the-proxy)
     (techo-e2e-archived)
@@ -5764,7 +5902,9 @@ temporary name's removal.  So is the answer to a PUT, a Note's move
 \(`POST .../move', slice M3b4b) or a Task's `POST .../done' (slice
 M3c6) the server applied (200 or 201), arrived and not yet taken:
 none of it is committed, and the write landed.  A link's `PUT' is a
-PUT; a link's `DELETE' answered 204 is one too (slice M3d4)."
+PUT; a link's `DELETE' answered 204 is one too (slice M3d4); so are a
+trash's and an untrash's `POST', and a node's `DELETE' answered 204
+\(slice M3e4)."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -5789,8 +5929,16 @@ PUT; a link's `DELETE' answered 204 is one too (slice M3d4)."
                                              (or (string-suffix-p "/move" (plist-get request :url))
                                                  ;; A Task command (slice M3c6).
                                                  (string-suffix-p "/done"
+                                                                  (plist-get request :url))
+                                                 ;; A trash or an untrash (slice M3e4).
+                                                 (string-suffix-p "/trash" (plist-get request :url))
+                                                 (string-suffix-p "/untrash"
                                                                   (plist-get request :url)))))
                                     (memql (plist-get answer :status) '(200 201)))
+                               ;; A purge of a node (slice M3e4).
+                               (and (equal (plist-get request :method) "DELETE")
+                                    (not (string-search "/links/" (plist-get request :url)))
+                                    (eql (plist-get answer :status) 204))
                                ;; A link removed (slice M3d4).
                                (and (equal (plist-get request :method) "DELETE")
                                     (string-search "/links/" (plist-get request :url))
@@ -6654,7 +6802,9 @@ here only (`techo-e2e-kills-rekey-trip', slice M3e2)."
     (techo-e2e-kills-wait)
     (techo-e2e-kills-restore-trip)
     ;; Slice M3e2: kp.org re-keyed, kq.org kept here only.
-    (techo-e2e-kills-rekey-trip)))
+    (techo-e2e-kills-rekey-trip)
+    ;; Slice M3e4: kh.org trashed, untrashed, trashed and purged from here.
+    (techo-e2e-kills-away-trip)))
 
 (defun techo-e2e-kills-restore-file ()
   "Return the path of rd.org, the restore's Note in the trash trip (M2d2)."
@@ -6863,6 +7013,95 @@ it, nothing of it out or owed, its node gone on the server."
              (not (or (plist-get kept :in-flight) (plist-get kept :owed) (plist-get kept :intent)))
              (eql (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" q)) :status) 404))
         kept text))))
+
+;; Trash, untrash and purge from here, in the trash trip (slice M3e4):
+;; kh.org, so the kill sweep falls at each wish's commit, its request's
+;; applied answer before it is taken, the answer's commit, and the file's
+;; moves to and from its local trash.
+
+(defun techo-e2e-kills-away-file (&optional trash)
+  "Return the path of kh.org, put away from here; with TRASH, its trash file's."
+  (concat (techo-e2e-file "kh.org") (if trash "_trash" "")))
+
+(defconst techo-e2e-kills-away-plain
+  (concat "#+title: Kill away " techo-e2e-scripts "\n* body\n")
+  "The text of kh.org before its enrolment.")
+
+(defun techo-e2e-kills-away-id ()
+  "Return the ID of kh.org, from the file or from its local trash; or nil."
+  (let ((file (seq-find #'file-exists-p (list (techo-e2e-kills-away-file)
+                                             (techo-e2e-kills-away-file t)))))
+    (and file (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+
+(defun techo-e2e-kills-here (id state revision op)
+  "Ask for OP on kh.org from here: node ID is in STATE at REVISION on the server.
+And no step of OP is out or wished already, as after a kill: a run
+after a kill asks only for what is not done yet, and nothing twice.
+A purge is answered yes."
+  (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
+    (when (and (equal (alist-get 'state node) state)
+               (eql (alist-get 'revision node) revision)
+               (not (eq (plist-get record :life) op))
+               (not (eq (techo-sync--step-op (plist-get record :move)) op)))
+      (let ((file (seq-find #'file-exists-p (list (techo-e2e-kills-away-file)
+                                                 (techo-e2e-kills-away-file t)))))
+        (if (eq op 'purge)
+            (ignore (techo-e2e-answering-yes (techo-purge file)))
+          (funcall (if (eq op 'trash) #'techo-trash #'techo-untrash) file))))))
+
+(defun techo-e2e-kills-away-trip ()
+  "Take kh.org through a trash, an untrash, a trash and a purge from here, once.
+Made by enrolment and saved, which creates it; then each step asked for
+by the server's state, a poll after each, which moves the file."
+  (let ((file (techo-e2e-kills-away-file)))
+    (unless (techo-e2e-kills-away-id)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region techo-e2e-kills-away-plain nil file nil 'silent)))
+    (unless (and (techo-e2e-kills-away-id) (techo-sync-record (techo-e2e-kills-away-id)))
+      (with-current-buffer (find-file-noselect file)
+        (techo-sync-enrol)
+        (set-buffer-modified-p t)
+        (save-buffer)
+        (kill-buffer)))
+    (techo-e2e-kills-wait)
+    (let ((id (techo-e2e-kills-away-id)))
+      (dolist (step '(("active" 1 trash) ("trashed" 2 untrash) ("active" 3 trash)
+                      ("trashed" 4 purge)))
+        (apply #'techo-e2e-kills-here id step)
+        (techo-e2e-kills-wait)
+        (techo-sync-poll)
+        (techo-e2e-kills-wait)))))
+
+(defun techo-e2e-kills-away-end ()
+  "Check kh.org's end: purged from here, its text kept in its trash file.
+The server holds no node; kh.org is absent and kh.org_trash holds its
+text; the record is purged from here, offered nothing, nothing of it
+out, owed or undecided, its file not enrolled.  The server took one
+trash and one untrash of it at each revision, by the feed's items."
+  (let* ((id (techo-e2e-kills-away-id))
+         (record (techo-sync-record id))
+         (items (append (alist-get 'items (techo-http-json
+                                           (techo-e2e-other "GET" "/v1/changes?limit=100")))
+                        nil)))
+    (techo-e2e-check "kills: kh.org is absent, kh.org_trash holds its text"
+      (and id (not (file-exists-p (techo-e2e-kills-away-file)))
+           (equal (techo-e2e-bytes (techo-e2e-kills-away-file t))
+                  (format ":PROPERTIES:\n:ID: %s\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: \
+text/org\n:END:\n%s" id techo-e2e-kills-away-plain)))
+      id)
+    (techo-e2e-check "kills: kh.org's node is gone on the server, by our purge"
+      (and (eql (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" id)) :status) 404)
+           (equal (mapcar (lambda (i) (alist-get 'op i))
+                          (seq-filter (lambda (i) (equal (alist-get 'id i) id)) items))
+                  '("create" "trash" "untrash" "trash" "purge")))
+      items)
+    (techo-e2e-check "kills: kh.org's record is purged from here, offered nothing, nothing undecided"
+      (and (techo-sync--purged-here-p record) (plist-get record :purged)
+           (null (techo-sync-rekey-offer record)) (null (plist-get record :life))
+           (not (or (plist-get record :intent) (plist-get record :stopped)
+                    (plist-get record :in-flight) (plist-get record :owed)))
+           (not (member (file-truename (techo-e2e-kills-away-file)) (techo-sync-field :enrolled))))
+      record)))
 
 (defun techo-e2e-kills-trash-end ()
   "Check the trash trip's end: kt.org's text kept in its trash, the Note purged.
@@ -7799,7 +8038,9 @@ with the kill points passed and exit 0, or the failure and exit 1."
                                      (string-to-number (getenv "TECHO_E2E_KILL_AT"))))
         (pcase (getenv "TECHO_E2E_KILL_TRIP")
           ("trash" (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end)
-           (techo-e2e-kills-restore-end) (techo-e2e-kills-rekey-end))
+           (techo-e2e-kills-restore-end) (techo-e2e-kills-rekey-end)
+           ;; Slice M3e4.
+           (techo-e2e-kills-away-end))
           ("merge" (techo-e2e-kills-merge-trip) (techo-e2e-kills-merge-end))
           (_ (techo-e2e-kills-trip) (techo-e2e-kills-end)))
         ;; Slice M3d5: whatever the trip, the store's links are the server's.

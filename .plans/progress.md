@@ -147,7 +147,9 @@ close-out under **Close-outs**, newest first.
   M3e0 (2026-12-24): the model and the contract. M3e1
   (2026-12-24): re-key and keep-local, pure. M3e2 (2026-12-24):
   the same in the shell. M3e3 (2026-12-24): the lifecycle steps,
-  pure. **Next:** M3e4, trash, untrash and purge in the shell.
+  pure. M3e4 (2026-12-24): trash, untrash and purge in the
+  shell. **Next:** a server address with a path, a small slice
+  the owner asked for 2026-12-24; then M3e5, a folder's purge.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -279,6 +281,57 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e4: trash, untrash and purge in the shell (2026-12-24)
+
+- **Three commands:** `techo-trash`, `techo-untrash` and
+  `techo-purge`, and `t` and `u` in the missing list. A command
+  commits a wish and sends nothing; the pump freezes the step
+  with its request ID, commits, and only then sends the `POST`
+  or the `DELETE` with `If-Match`.
+- **A trashed file node's file moves to `NAME_trash` and
+  back**, by M2d1's move. A trashed heading stays where it is.
+  An edit made in the trash is held; after our untrash it goes
+  on the untrash's revision, never before its answer.
+- **Our purge ends the record Purged and keeps the text.** The
+  file leaves the enrolled list; a heading loses its
+  `TECHO_KIND` line by the guarded write. A purged record is
+  never offered a re-key, takes no feed item, and a file still
+  holding its ID is refused in words.
+- **The first review found three purges nobody asked for**
+  (no local text lost; the server's copy deleted): a "no" after
+  an earlier "yes" left the first wish; a wish outlived the
+  node leaving the trash and fired at the next trash; the
+  content was hashed after the question, so text that arrived
+  while it was open was deleted.
+- **The rule since (the owner's question of 2026-12-24,
+  answered by it):** a purge wish lives only while the stored
+  base is trashed and holds what the question was asked of,
+  and until the person cancels. Anything else drops it at the
+  commit, and the person is told once that nothing was
+  deleted. A second purge is refused before any question; a
+  purge is refused while a trash or untrash of ours is
+  unanswered; a node purged elsewhere drops the wish.
+- **The second review tried to break the rule and could not:**
+  every write of a stored base passes the settle before the
+  next send. It found two smaller faults, fixed: a `DELETE`
+  sent for a node already purged elsewhere, and the "not
+  purged" words said two or three times.
+- **Known, in [one-note.md](one-note.md):** an untrash or a
+  purge that must pass an edit held for the trash, while a
+  newer trashed revision waits, waits for ever (for M3e8); a
+  purge's `409 has_children` is set refused by hand, with no
+  queue row; the purged record stays in the store.
+- 31 new ERT tests (1,851); 18 mutants, all killed.
+- **Checked:** `make check-slice`, 1,121 s; the round
+  trip, 164 s (727 checks); both kill trips, 1,599 s
+  (118 and 124 points). **Not run:** the merge kill trip,
+  `make check-models` (no model or table changed), the
+  breakages whole.
+- **Agents (Opus):** the builder, 939k tokens over three
+  rounds; the first review, 224k and 10 minutes; the second,
+  289k and 17 minutes. The last, small fix round was read by
+  the session, not reviewed again.
 
 ### M3 slice M3e3: the lifecycle steps, pure (2026-12-24)
 

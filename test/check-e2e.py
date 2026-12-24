@@ -39,7 +39,9 @@ a second Emacs on the same store, files and key finishes it and checks the
 end. It stops at the first k past the run's points, prints how many kill
 points ran, and fails on none. A second trip (slice M2d1,
 TECHO_E2E_KILL_TRIP=trash) takes one Note through a trash, an untrash, and a
-trash and delete, its file moved each time; a move is a kill point too. A
+trash and delete, its file moved each time; a move is a kill point too; and
+(slice M3e4) another through a trash, an untrash, a trash and a purge asked
+for from here. A
 third (TECHO_E2E_KILL_TRIP=merge) crosses two merges after a final 412, one
 after a request given up, a settle read after a 410 that writes the other
 device's edit, and a restore the next settle read takes; for it the proxy

@@ -715,28 +715,15 @@ kind.
     nine queue keys M3e0 found get rows. The queue table gets the `dead
     save` row, or the export's excuse (`QUEUE_UPLOAD_SAVE`) stays with
     its reason: decide there.
-  - M3e4: trash, untrash and purge in the shell. Our own purge is never
-    offered a re-key (D5): `techo-sync-rekey-offer` has no clause for it
-    yet, so M3e4 adds one with the purge's record. Left by M3e3's
-    review, M3e4 must also:
-    - route a frozen lifecycle step by its op to
-      `techo-sync-life-request` (the owed `move` request builds a move
-      or a Task command alone; `techo-sync-move-request` refuses any
-      other step);
-    - make `techo-sync--moved-parent` read only a `move` attempt;
-    - give a lifecycle step a due-p at least as strict as
-      `techo-sync--status-due-p`: the upload idle, no `:given-up`, no
-      `:intent`, no newer version waiting, and the view's eligible
-      step that op;
-    - put `purged` among `techo-sync--move-rests`, and end the upload
-      record Purged;
-    - clear `:life` whenever the base shows its target, and at a
-      cancel;
-    - drop a refused lifecycle step once the wish no longer asks for
-      it;
-    - name the step in its words, not "move";
-    - say, when a purge passes a held unsent edit, that the edit stays
-      only in the file.
+  - M3e4, done 2026-12-24: trash, untrash and purge in the shell
+    (`techo-trash`, `techo-untrash`, `techo-purge`; `t` and `u` in the
+    missing list). Our own purge is never offered a re-key (D5). A purge
+    wish lives only while the stored base is trashed and holds what the
+    question was asked of. Departures: a purge's `409 has_children` is
+    set refused by hand, with no queue row; a Task gone from its file
+    may still send its lifecycle step, which carries no text. Left for
+    M3e8: an untrash or purge that must pass an edit held for the trash
+    while a newer trashed revision waits, waits for ever.
   - M3e5: a folder's purge.
   - M3e6: archive, pure.
   - M3e7: archive in the shell.

@@ -164,7 +164,10 @@ dispatch, as 0c's upload does. One step of a node is frozen at a time. Its
   it. Nothing refused goes out on its own (H2). Cancelling a refused step
   drops it with the rest of its compound ([cancel](#cancel-f)). The one
   refusal that does not block is a folder purge's DELETE refused
-  `has_children` ([below](#dependencies-across-nodes-e)).
+  `has_children` ([below](#dependencies-across-nodes-e)). In the shell
+  (M3e4) a plain purge's DELETE refused `has_children`, which no row of
+  the queue table takes, rests refused by the shell's hand, its ID given
+  up, for retry and cancel; the folder's purge is M3e5's.
 
 ## The rebase (D)
 
@@ -185,6 +188,15 @@ Handoff for state and parent.
   away").
 - The head is gone: Dead, as in 0c. But when a purge of ours was queued, the
   node is **Purged**, since that purge's effect is reached.
+- **Where the shell differs (M3e4):** the rebase keeps a purge whenever the
+  head is still trashed, whatever its content, so it could delete a peer's
+  edit made in between (an untrash, an edit, a trash). In the shell a
+  purge's wish lives only while the stored base is trashed and holds what
+  the person was asked of, all but its state; anything else drops it,
+  nothing deleted and the person told, wherever the base moves, a `412`'s
+  read and a feed write alike
+  ([one-note.md](one-note.md#trash-untrash-and-purge-in-the-shell-m3e4)).
+  The model and the core are unchanged.
 
 The base
 then
@@ -715,8 +727,10 @@ on a trashed base an untrash, or a purge, passes the steps held there,
 and nothing passes a move waiting on its parent. A purge is asked for
 only from the server's trash. Its request, its answers and its words
 are the shell's pure parts
-([one-note.md](one-note.md#a-nodes-lifecycle-step-pure-m3e3)); no
-command makes a wish yet (M3e4).
+([one-note.md](one-note.md#a-nodes-lifecycle-step-pure-m3e3)); since
+M3e4 `techo-trash`, `techo-untrash` and `techo-purge` make the wish and
+the shell sends it
+([one-note.md](one-note.md#trash-untrash-and-purge-in-the-shell-m3e4)).
 
 Run `python3 -B .plans/check-operations.py` (in `make check-models`), its
 named specs `python3 -B .plans/check-operations-specs.py` (in `make test`),
