@@ -7,7 +7,11 @@ another node's base, checked at dispatch. Each step that takes a request ID
 is an instance of slice 0c's machine (note-upload.md, note-create.md): one ID
 per frozen request, sent again the same after a fault and replayed by the
 server; an echoed 412 is final; a refusal gives its ID up; no given-up ID
-outlives a base advance; a late applied answer is taken.
+outlives a base advance; a late applied answer is taken. Two of the
+person's events meet a Dead node (M3e0): a re-key makes a new node from its
+latest save, as a create, and keep-local sends nothing; the Dead record
+stays, with its request IDs. A save on a Dead node is taken and sends
+nothing.
 
 The server's guide, docs/api.md, is the only contract. Where this server
 follows what the Techo build does and the guide does not say, a comment
@@ -421,6 +425,8 @@ class Rec(NamedTuple):
     held: bool = False         # its frozen request held back after a sync until the lookup settles it (rule 5)
     took: Sent | None = None   # the request whose landing this recovery took, under the mark synced to then: a
                                # sync before its read is done holds it again (rule 5)
+    kept: bool = False         # Dead, kept here only by the person (M3e0): it sends nothing, and can be re-keyed
+    rekeyed: str | None = None  # Dead, re-keyed by the person to this new node (M3e0): it keeps its request IDs
 
 
 class Edge(NamedTuple):
@@ -1331,6 +1337,16 @@ def precheck(c, n, op, arg=None):
     return None
 
 
+def offered(r):
+    """D4 (M3e0): re-key and keep-local are offered on a Dead node this client knew (it has a base), not yet
+    re-keyed: never a node gone only by a 404 it did not take as its end (a late copy's, a link's), nor one
+    of our own purge. The model's Dead is an echoed 404 to a write of ours, a replay naming a purged node, or
+    a recovery read's 404, which the 0c models take straight to Dead, standing for a read tombstone then the
+    feed's purge row (note-upload.md). D4 offers on that read's 404 only once the purge row comes: the
+    shell's twin must not offer on the read alone. The feed's purge row itself is not modelled here."""
+    return r is not None and r.ph == "dead" and r.base is not None and r.rekeyed is None
+
+
 def queue_step(c, n, st):
     r = rec(c, n)
     c = setrec(c, n, r._replace(queue=r.queue + (st._replace(seq=c.seq),)))
@@ -1354,6 +1370,10 @@ def user(c, ev):
             # A watched create was cancelled by the person: its edit is kept in the file and never sent, so
             # the watch keeps its one job, a trash if a copy of the create landed.
             return c
+        if r is not None and r.ph == "dead" and r.rekeyed is None:
+            # M3e0 (D4): a save after the purge, or after keep-local, is taken as the latest save and sends
+            # nothing: nothing is queued for a Dead node (the upload table's `dead save`). A re-key carries it.
+            return setrec(c, n, r._replace(save=b))
         if r is None or r.ph in ("dead", "purged", "stopped") or r.cancelled:
             return None
         c = setrec(c, n, r._replace(save=b))
@@ -1404,6 +1424,26 @@ def user(c, ev):
     if what == "rename":
         _, old, new = ev
         return c._replace(bulk=Bulk(old, new, c.seq), seq=c.seq + 1)
+    if what == "rekey":
+        # M3e0 (D1 to D4): O, Dead, published again as a new node N, made as a `make` is: O's latest save, kind
+        # and parent, refused at the command where a make would be (O2). O stays Dead, marked re-keyed to N,
+        # with its record and request IDs. What names O (a child's parent, an edge) stays lost: D2(a).
+        _, o, n = ev
+        r = rec(c, o)
+        if not offered(r) or rec(c, n) is not None:
+            return None
+        parent = r.base.parent
+        if make_refused(c, r.kind, parent):
+            return c
+        c = setrec(c, o, r._replace(rekeyed=n))
+        c = setrec(c, n, Rec(r.kind, save=r.save, status0=r.base.status, mark=c.synced))
+        return queue_step(c, n, Step("create", parent))
+    if what == "keep":
+        # M3e0: kept here only, an end that sends nothing, from which a re-key stays possible.
+        r = rec(c, ev[1])
+        if not offered(r) or r.kept:
+            return None
+        return setrec(c, ev[1], r._replace(kept=True))
     raise AssertionError(f"no user command {ev}")
 
 
@@ -1924,6 +1964,7 @@ def check(before, label, after, cfg):
         raise Broken(f"{label} sent {sent[0].op} {sent[0].node} while a sync was due")
     if any(m.mark is None for m in sent):
         raise Broken(f"rule 2: {label} sent a write with no mark")
+    rekey_check(before, label, after, sent)
     if before.restored or after.restored:
         return restore_check(before, label, after, cfg)
     cb, ca, s = before.client, after.client, after.server
@@ -2009,6 +2050,41 @@ def check(before, label, after, cfg):
         raise Broken("more on the wire than the bound")
 
 
+def rekey_check(before, label, after, sent):
+    """M3e0, re-key and keep-local, on every transition. (k) Nothing is sent for a node kept or re-keyed: no
+    request on its own routes, and no link frozen with it as the source. (l) Either is given on a Dead node
+    alone (D4). (m) Keep-local only marks O kept. A re-key that made no N was refused at the command and
+    changes nothing; one that made N made it from O's latest save, kind and parent, and only marks O
+    re-keyed to N, its request IDs kept."""
+    cb, ca = before.client, after.client
+    for q in sent:
+        r = rec(cb, q.node) if q.node != "*" else None
+        if r is not None and (r.kept or r.rekeyed is not None) \
+                and (label.startswith("dispatch") or q.op not in ("link", "unlink")):
+            raise Broken(f"(k) {q.op} sent for {q.node}, kept or re-keyed")
+    if not label.startswith(("user rekey", "user keep")):
+        return
+    o = label.split()[2]
+    rb, ra = rec(cb, o), rec(ca, o)
+    if rb is None or rb.ph != "dead" or ra is None or ra.ph != "dead":
+        raise Broken(f"(l) {label} given on {o} in {rb and rb.ph}, or left it in {ra and ra.ph}")
+    if label.startswith("user keep"):
+        if ra != rb._replace(kept=True):
+            raise Broken(f"(m) keep-local changed more of {o} than its mark: {ra}")
+        return
+    n = label.split()[3]
+    rn = rec(ca, n)
+    if rn is None:
+        # Refused at the command, as a make is (O2): it changes nothing.
+        if ra != rb:
+            raise Broken(f"(m) a re-key refused at the command changed {o}: {ra}")
+        return
+    if (rn.kind, rn.save, [(st.op, st.arg) for st in rn.queue]) != (rb.kind, rb.save, [("create", rb.base.parent)]):
+        raise Broken(f"(m) {n} is not made from {o}'s latest save, kind and parent: {rn}")
+    if ra != rb._replace(rekeyed=n):
+        raise Broken(f"(m) the re-key did not mark {o} re-keyed to {n}, or changed more of it: {ra}")
+
+
 def check_decision(before, after):
     """The rebase, held to the oracle (D): the true base is the write of ours that took the If-Match to
     the next revision, else the base; and each field's three cases."""
@@ -2080,6 +2156,8 @@ def node_end(c, n, seen=()):
     if r.ph in OWN_ENDS:
         if r.ph == "review" and r.settled:
             return None                            # (i): a settled review is re-checked by the queue
+        if r.ph == "dead" and (r.rekeyed or r.kept):
+            return "re-keyed" if r.rekeyed else "kept"   # Dead still (M3e0), named for the person's choice
         return r.ph
     if r.ph != "idle":
         return None
@@ -2147,6 +2225,23 @@ def check_end(w, cfg):
             if r.ph == "dead" and not purged_anywhere(w, n):
                 raise Broken(f"restore: {n} rests dead with no purge of it")
         return
+    # M3e0: a re-key's N that rests done holds, on the server, the person's last save of O before the re-key, as
+    # the script gave it (not the record's field the code reads), made by one create; unless the person saved N
+    # since, or never saved O.
+    done = cfg.script[:c.script]
+    saved = {ev[1] for ev in done if ev[0] == "save"}
+    for o, r in c.recs:
+        n = r.rekeyed
+        if n is None or n in saved or node_end(c, n) != "done":
+            continue
+        at = max((i for i, ev in enumerate(done) if ev[:3] == ("rekey", o, n)), default=None)
+        latest = [ev[2] for ev in done[:at] if ev[:2] == ("save", o)] if at is not None else []
+        if not latest:
+            continue
+        m = live(s, n)
+        if m is None or content(m) != latest[-1] or len([rid for rid, row in s.ids if row[:2] == (n, "create")]) != 1:
+            raise Broken(f"(m) {n}, re-keyed from {o}, is done but does not hold the last save of {o}, "
+                         f"{latest[-1]}, by one create: {m}")
     cancelled = {ev[1] for ev in cfg.script[:c.script] if ev[0] == "cancel"}
     for n in cancelled:
         r = rec(c, n)
@@ -2283,6 +2378,12 @@ def observe(before, label, after):
         e0 = get(cb.edges, edge)
         if e0 is not None and e0.kept and not e.kept and label.startswith("lookup"):
             STATS["after the restore: an edge " + ("found" if e.out is None else "sent again")] += 1
+    if label.startswith("user keep"):
+        STATS["kept here only"] += 1
+    if label.startswith("user rekey"):
+        n = label.split()[3]
+        STATS["re-keyed: " + ("refused at the command" if rec(ca, n) is None else
+                              f"the new node's create {'orphaned' if rec(ca, n).ph == 'review' else 'queued'}")] += 1
     b0, b1 = cb.bulk, ca.bulk
     if b1 is not None and b1.owed and not (b0 is not None and b0.owed):
         STATS["a tag command owed the final sweep"] += 1
@@ -2523,6 +2624,17 @@ ORPHAN_SENT = Config(
     peer=(("trash", "P"), ("purge", "P")), peers=2, losses=1)
 
 
+# M3e0: re-key and keep-local. O, alone or in a Project P, saved while a peer trashes and purges it: its save's
+# 404 makes it Dead; the person keeps it here only, saves it again (taken, sent nowhere), then re-keys it as N.
+# No restore (O back after one is not modelled: incoming.md), and N's parent is not lost here (a named spec
+# holds that).
+REKEY = Config(
+    "re-key: a Note purged elsewhere with its save unsent, kept here only, saved, then re-keyed; alone or in a Project",
+    seeds=(seed({"O": note()}), seed({"P": folder(), "O": note(parent="P")})),
+    script=(("save", "O", body("o1")), ("keep", "O"), ("save", "O", body("o2")), ("rekey", "O", "N")),
+    peer=(("trash", "O"), ("purge", "O")), peers=2, losses=1, crashes=1, resends=True)
+
+
 def review_seeds():
     """I and J: a review unresolved (0c's uncovered fallback, abstracted) whose request's late answer is on
     its way; and a parent's create in such a review, with a child waiting on it."""
@@ -2634,6 +2746,12 @@ EXPLORATIONS = (TREE, LATE_MOVE, WAITS, DEPENDED, ORPHANS, LOOP, TASKS, FOLDER, 
                 against(LOOP, "loop-first"), against(WAITS, "no-trashed-children"),
                 against(LINKS, "link-state-first"), RESTORED, RESTORED_LOOK, STRIPPED, RESTORED_CREATE) + RESTORED_KINDS \
     + (EVERYWHERE, ORPHAN_SENT)
+# Run here, and not walked by the trace export, whose explorations are the tables' evidence (machines.md):
+# re-key is not tabled (D3). Its save racing a peer's purge, under the faults, also meets eight keys of the queue
+# machine that no exploration above meets and the table has no row for, and a ninth, a save on a Dead record that
+# had taken a landing (M3e0; operations.md). The export's check holds them to exactly those nine; M3e3 walks this
+# run in the export and deletes this tuple.
+UNTABLED = (REKEY,)
 
 
 def counts(counter):
@@ -2645,7 +2763,7 @@ def main():
           f"frozen request between resumes; move-children moves {CHILD_CAP} child a call, a tag command changes "
           f"{TAG_CAP} node a call; every state drained to a named end within {DRAIN_BOUND} steps, each step checked.")
     covered = Counter()
-    for cfg in EXPLORATIONS:
+    for cfg in EXPLORATIONS + UNTABLED:
         states, transitions = explore(cfg)
         covered += COVER
         print(f"{cfg.name[0].upper() + cfg.name[1:]}: {states:,} distinct states, {transitions:,} transitions; "

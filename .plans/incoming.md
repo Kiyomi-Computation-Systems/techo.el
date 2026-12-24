@@ -310,41 +310,67 @@ distinct answer for a format change" is not needed.
 
 ## Purged with unsent edits: re-key or keep local
 
-Status: **accepted**, slice 0h (I5, O3). A Dead node whose local copy holds
+Status: **accepted**, slice 0h (I5, O3); re-cut in M3e0 to the owner's
+D1, D2 and D4 (2026-12-23). A Dead node whose local copy holds
 something the server never took: a save that differs from the base, or a
 request whose landing is unknown. The local text is always kept. What
 follows is the owner's choice, **H1**: to ask, decided 2026-12-02.
 
-**Re-key** publishes the local copy as a new node:
+**When it is asked (D4).** On a node the feed shows purged (rule 4's
+null `node`), or Dead from an echoed `not_found` to a write of ours.
+Never on a node gone only by a read's `404` (a read tombstone), nor by a
+bare `404`, which is not Techo's. Until the person chooses, a save sends
+nothing: no `PUT` that would only meet a `404`. A save after the purge is
+still taken, as the latest save. In the missing list `k`
+re-keys it and `l` keeps it here only; at point, `techo-rekey` and
+`techo-keep-local`. A node kept here can be re-keyed later.
 
-1. One local transaction (0i): mint a v7 node ID N; record the intent,
-   the old ID O, the file and heading.
+**Re-key** publishes the local copy as a new node N:
+
+1. One local transaction (0i): mint a v7 node ID N; record the intent
+   (O, N, the file and heading) and the re-key row, "O was re-keyed to
+   N", in the store's fields (no schema change).
 2. The guarded write (0i): the drawer keeps its Org `ID` (O) and gains
    `TECHO_ID: N`, the enrolled form of body-contract.md's
-   [Identity](body-contract.md#identity) (H3). The client writes it, so
-   it is no `identity-changed` refusal. The index maps O to N, so every
-   `[[id:O]]` link and every `TECHO_PARENT`, `TECHO_RELATED` and
-   `TECHO_BLOCKS` naming O resolves to N with no text changed.
-3. The queue ([operations.md](operations.md#the-queue-c)): a create of
-   N from the latest save, its parent the old `TECHO_PARENT` through the
-   index (waiting, by condition E, on a parent that is itself Dead until
-   that parent is re-keyed or the person moves it); its link steps as any
-   create's. Every edge record of another node whose target was O becomes
-   the same record to N, its step waiting on N's create; the server
-   dropped those edges with the purge. Children and steps that waited on
-   O wait on N. O's Dead record is retired; its feed tombstone stays.
-4. A crash between the steps finishes from the intent (0i).
-5. The index keeps a durable row, "O was re-keyed to N". If O is alive
-   again after a rebuild (a restore from before its purge), it is a
-   different node from N: it gets its own heading with a fresh local Org
-   `ID` and `TECHO_ID: O`, and the index never routes O's apply onto N's
-   heading. Org links to `id:O` keep resolving to N's heading, which holds
-   the person's text. Not modelled.
+   [Identity](body-contract.md#identity); every other byte stays (D1,
+   H3). The client writes it, so it is no `identity-changed` refusal.
+   `TECHO_ID` is allowed only for the pair the re-key row names; any
+   other stays M4b's. `[[id:O]]` keeps opening the text through Org's
+   own `ID`; `[[id:N]]` from another client waits for M4b's lookup hook.
+3. In the commit that acknowledges the write: N's create record from the
+   latest save, the file's text at the choice, its kind and its parent
+   (the file's `TECHO_PARENT`), its link sets born as at enrolment. N's
+   create is any create
+   ([operations.md](operations.md#re-key-and-keep-local-m3e0)): it waits
+   on its parent by condition E, and under a lost parent it is orphaned,
+   never sent. O's Dead record stays, marked re-keyed to N, with its
+   request IDs; its feed tombstone stays. An item for O never writes onto
+   N's file.
+4. **What names O stays O's (D2).** A `TECHO_PARENT`, `TECHO_MENTIONS`,
+   `TECHO_RELATED` or `TECHO_BLOCKS` member naming O is lost: a child
+   waiting on O is orphaned and an edge to O is moot, with words naming
+   N. Nothing is re-targeted, and no other file is written: the person
+   moves the child or edits the property. Re-targeted, a child whose base
+   and file both name O would read as moved to N
+   ([trap](traps.md#a-line-techo-wrote-was-sent-as-the-persons-move)).
+5. A crash between the steps finishes from the intent (0i), by what the
+   drawer shows: no `TECHO_ID`, N, or another N.
+6. The re-key row stays. If O is alive again after a rebuild (a restore
+   from before its purge), it is a different node from N, and the row
+   keeps O's items off N's heading: the person is told once. Not
+   modelled.
 
 **Keep local only**: the heading stays with its text, out of sync: no
-outgoing state, its drawer unchanged, and a durable local-only mark the
-buffer shows. Another device that saw the purge holds its own Dead copy;
-after a re-key it also gets N from the feed as a new node beside it.
+outgoing state, its drawer unchanged, and a durable local-only mark,
+listed "kept here only" (the buffer's mark is M4c's). A save after it is
+taken as the latest save and sends nothing; a re-key later carries it.
+Another device that
+saw the purge holds its own Dead copy; after a re-key it also gets N from
+the feed as a new node beside it.
+
+**The model** ([operations.md](operations.md#re-key-and-keep-local-m3e0),
+D3): the two events from Dead, four named specs and one exploration; not
+tabled.
 
 ## Applying a node
 
@@ -402,7 +428,8 @@ makes it. Fields, not a schema. The local boundary's own records are in
 | Tombstone | node ID; feed or read; for a read one, the rechecks made and when the next is due | A read one: confirmed into a feed one, or lifted by a page. A feed one: kept for the epoch (a late answer or an old link item could otherwise bring the node back), one small row per purge per epoch, accepted; a rebuild clears it |
 | Our requests | request ID; node; whether a link's; the revision and `updated` its applied answer gave, or none | A page carrying it; the per-node machine settling it as never (a lookup after a read past its `If-Match`); a link's answer that kept no ID. Never a purge: they stay with the Dead record. A rebuild keeps them, the answers forgotten |
 | Settle | node ID; per lookup, its request, its answer and the head revision read before it was asked; the copy read | Settle decided |
-| Re-key intent | old ID, new ID, file, heading, step reached | The local write and the queue entries made |
+| Re-key intent | old ID, new ID, file, heading, step reached | The local write acknowledged and N's create record made |
+| Re-keyed | old ID, new ID | Never: it names the pair `TECHO_ID` may hold, and keeps O's items off N |
 
 0c's base record gains the base's `updated`, its snapshot, the request
 that made it when ours, and every field the node answer gave apart from
@@ -535,8 +562,8 @@ three and a half minutes in the container.
 Not modelled: the scan (named specs hold it), more than one write of ours,
 given-up IDs and the give-up rule beyond settle's (0c's models), the prose
 merge (body-contract.md), lifecycle and parent steps of our own
-(operations.md), re-keying and H2, a restored node O coming back after its
-re-key, links reads of more than one source (the named specs hold two),
+(operations.md), re-keying (the operations model holds its queue side
+since M3e0) and H2, a restored node O coming back after its re-key, links reads of more than one source (the named specs hold two),
 our own link and edge writes, a Merging record across a rebuild, Org
 writes (0i), a cursor longer than the bound, the HTTP wire (0k).
 
@@ -549,7 +576,7 @@ took every recommendation, H1 to H4.
 |---|---|---|---|
 | H1 | A node purged elsewhere whose local copy holds unsent edits | Ask: show it as purged, its text kept, with one key to re-key it as a new node and one to keep it local only. A purge is someone's deliberate act; publishing over it unasked fights it | Re-key at once: nothing is lost on the server, but a purge from another device comes back unasked under a new ID, and every device that saw the purge holds a dead copy beside it. Or keep local only at once: quiet, but the edits never reach another device unless the person acts |
 | H2 | A node purged elsewhere with no local edits | Move its text, with its local-only text, out of the managed file into the local trash file, as F8 does for a trash | Leave it in place, marked purged: simpler, but the agenda still shows it |
-| H3 | What a re-key writes | Keep the Org `ID`, add `TECHO_ID` (body-contract.md's enrolled form): no link text changes, and links keep resolving through the index. Its cost: if a restore brings O back, O is a second node whose own heading needs a fresh local Org `ID`, while `id:O` links keep going to N's heading (the re-key section, step 5) | Rewrite `ID`, every `[[id:O]]` link and every `TECHO_PARENT`, `TECHO_RELATED` and `TECHO_BLOCKS` naming O in the managed files: other clients see links that resolve, and O coming back after a restore is just another node; but every node holding one is uploaded, and each may conflict |
+| H3 | What a re-key writes | Keep the Org `ID`, add `TECHO_ID` (body-contract.md's enrolled form): no link text changes, and `[[id:O]]` keeps opening the text through Org's own `ID`; a property member naming O is lost, not resolved to N (D2, the re-key section, step 4). Its cost: if a restore brings O back, O is a second node beside N, and the re-key row keeps O's items off N's heading (step 6) | Rewrite `ID`, every `[[id:O]]` link and every `TECHO_PARENT`, `TECHO_RELATED` and `TECHO_BLOCKS` naming O in the managed files: other clients see links that resolve, and O coming back after a restore is just another node; but every node holding one is uploaded, and each may conflict |
 | H4 | A node settle cannot prove after a restore | A review `restored` showing the save, the head and the old base | Merge from the old base anyway: no review, but the restore may have taken that base away, and the merge can then drop or bring back a peer's change |
 
 ## Questions for the guide
@@ -617,11 +644,11 @@ makes that 410 cost reads, not reviews.
   `landed` and `merge` enter its recovery and Decide; an applied answer
   0c takes is always echoed (one without the echo is its fault), so its
   landing is provisional as above.
-- **0d** ([operations.md](operations.md)): the re-key's create and re-targeted
-  edge steps; a watched create, an edge record's IDs and a carrier settled
-  from the feed.
-- **0e** ([body-contract.md](body-contract.md)): the index maps a re-keyed
-  Org `ID` wherever a node ID is read (H3).
+- **0d** ([operations.md](operations.md)): the re-key's create, modelled
+  in M3e0 (no edge is re-targeted: D2); a watched create, an edge record's
+  IDs and a carrier settled from the feed.
+- **0e** ([body-contract.md](body-contract.md)): a re-keyed node's
+  `TECHO_ID`, allowed only for the pair its re-key row names (D1).
 - **0g** ([tags.md](tags.md)): the bulk command's end and carriers from the
   feed, as above.
 - **0i**: the durable record above; the guarded write for apply. 0i did

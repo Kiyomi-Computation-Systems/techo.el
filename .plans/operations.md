@@ -390,9 +390,96 @@ stateDiagram-v2
 | review | `state`, `parent`, `status`, `prose`, `identity`, `has_children` or `orphaned`. `settled` is never shown: the queue re-checks it |
 | done | its effect is in the base |
 
-A node ends **Purged** (by our purge), **Dead** (purged elsewhere: 0h
-re-keys it or keeps it local, [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)), **Watch** (a cancelled create with given-up IDs), or Stopped
-(`request_id_reused`, which the client never causes).
+A node ends **Purged** (by our purge), **Dead** (purged elsewhere),
+**Watch** (a cancelled create with given-up IDs), or Stopped
+(`request_id_reused`, which the client never causes). A Dead node the
+person re-keys or keeps here only stays Dead, marked so: **re-keyed** to
+a new node, or **kept** ([below](#re-key-and-keep-local-m3e0)).
+
+## Re-key and keep-local (M3e0)
+
+Decided by the owner on 2026-12-23 (D1 to D4;
+[incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)
+holds the local side). Two of the person's events take a Dead node O:
+
+- **`rekey O N`** makes N as a `make` would: from O's latest save, its
+  kind and its parent (in the model, its base's; in the shell, the
+  file's `TECHO_PARENT`), refused at the command where a make is (O2). N's
+  create is any create: it waits on its parent by E, and under a lost
+  parent it is orphaned, never sent. O stays Dead, marked re-keyed to N,
+  with its record and request IDs. A Task's status comes from the base
+  (`status0`), as its parent does: a `done` queued when O died went with
+  its queue, so a Task finished here is re-keyed open. A create in the
+  shell takes its status from the file's keyword (M3c4), which the model
+  does not hold; M3e1 decides which the re-key follows.
+- **`keep O`** leaves O Dead, marked kept. It sends nothing, and a
+  re-key stays possible.
+- **A save on a Dead node** is taken as the latest save and queues
+  nothing, before the choice or after keep-local, as the shell's upload
+  table takes it; a re-key carries it. Once O is re-keyed, saves are N's. The queue table has no row for
+  that step and gets none: the export leaves its one key,
+  `(dead, save, (), dead, (set-save))`, to the upload table
+  (`QUEUE_UPLOAD_SAVE` in [machine_traces.py](machine_traces.py), the
+  owner's choice in M3e0's fix round). Any other key of a save on Dead is
+  projected as any step.
+- **Offered, in the model, on Dead alone**, on a node the client knew
+  (it has a base), not re-keyed already. Never on a node gone only by a
+  `404` it did not take as its end (a late copy's, or a link's, whose
+  edge is moot), nor on one our own purge ended. The model's server
+  answers every `404` `not_found`; a bare one is the shell's to tell
+  (M3e1). The model's Dead also comes from a recovery read's `404`: the
+  0c models take it straight to Dead, standing for a read tombstone then
+  the feed's purge row ([note-upload.md](note-upload.md)). D4 does not
+  offer on a read's `404` alone, so the shell's twin must not copy "Dead
+  is offered" for that path.
+- **D4's feed clause is not modelled.** D4 also offers on the feed's
+  null item, the common path in production: the Note is then idle with
+  a slot, held, or with a `PUT` out, not Dead. M3e1 and M3e2 offer at
+  `:purged` whatever O's upload state, and retire O's slot and any
+  request out at the choice. In the model "nothing is sent for O" holds
+  because `gone()` cleared the queue.
+- **What names O stays lost (D2(a)).** O stays Dead, so a child waiting
+  on it stays orphaned and an edge to it moot. Nothing moves to N.
+- **Not modelled:** the feed's purge row (above); O back after a restore
+  (two nodes, nothing lost); the local intent and its recovery, which are
+  the local boundary's (M3e1's table by what the drawer shows, ERT and
+  the trash kill trip).
+
+**Four named specs** (`Rekey` in
+[check-operations-specs.py](check-operations-specs.py)), each failed by
+mutants named with it: N's create carries O's latest save and lands once,
+whatever is lost or resent; nothing is sent for O after either event, a
+save after keep-local is taken and N carries it, and an edge naming O
+stays moot; a re-key's create under a lost parent is orphaned, never
+sent; a re-key is not offered on a node that is not Dead. One
+exploration, re-key's, below. Its check (k), nothing sent for a node kept
+or re-keyed, kills `kept-save-is-sent` (a save on a kept node revives
+it): (l) watches only the two events, and the save comes after
+keep-local. Its end check (m) is the person's last save of O, as the
+script gave it, not the record's field the code reads; it kills
+`dead-save-not-written`.
+
+**Not tabled (D3).** The trace export passes over both events
+(`QUEUE_UNTABLED` in [machine_traces.py](machine_traces.py)); the steps
+before and after them are exported as any, and replay through the core.
+The re-key exploration is not walked by the export (`UNTABLED` in the
+model): its save racing a peer's purge, under a loss, a crash and slow
+links, meets eight keys of the queue machine that no tabled exploration
+meets, and the table has no row for them. Four are a late answer to a
+Dead record that had taken a landing; two a `404` or a purged replay to a
+record in `read`; two a stalled replace's `404` or purged replay. They
+are the queue's, not the re-key's: in the model the save alone meets all
+eight. A ninth is a save on a Dead record that had taken a landing,
+`(dead, save, (took-landing), dead, (set-save))`, which the export's
+excuse, a key with no fact, does not take. Production cannot reach them today: one request is on the wire at
+a time, each answered once and closed at its timeout, and a move's or a
+Task command's `read` is handed to the upload in the same event. A
+Note's content save runs through the upload table, not the queue's, so
+the production steps that could meet them are moves and Task commands.
+If one is met, the core returns `:stop`: nothing is written, and a resume
+carries on. The export holds the nine exactly (`QUEUE_UNTABLED_GAPS`,
+checked by `machine_traces.py --check`, which `make test` runs): a tenth
+fails it. M3e3 decides them (milestones.md).
 
 ## This build, where the guide is silent
 
@@ -640,6 +727,7 @@ loss) reaches a named end, every step checked. It prints:
 | Restore, the give-up rule across it: a Task's done a peer's edit outdates | 12,896 states, 34,118 transitions | 226 done |
 | Everywhere: a save and a cancel in every state a moved node meets | 74,547 states, 222,514 transitions | 3,695 done, 248 refused, 302 review |
 | Orphan that sent: a create refused, retried, orphaned by a peer's purge, cancelled, then commanded and saved | 13,093 states, 37,200 transitions | 286 dead, 655 done, 210 held, 777 refused, 272 review, 853 waiting, 35 watch |
+| Re-key: a Note purged elsewhere with its save unsent, kept here only, saved, then re-keyed; alone or in a Project | 3,626 states, 8,302 transitions | 54 dead, 251 done, 16 held, 108 kept, 62 re-keyed |
 
 What each run reached, as printed (a count per transition):
 
@@ -671,6 +759,7 @@ What each run reached, as printed (a count per transition):
 | Restore, the give-up rule across it: a Task's done a peer's edit outdates | 231 a replay past its revision: the copy read, 431 after the restore: found: the backup held it, 252 after the restore: lost to the restore: idle, 361 after the restore: sent again as it was, 2,091 after the restore: the mark showed it, 369 rebase: status steps kept, 91 stalled |
 | Everywhere | 968 a given-up ID marked landed while a request is out, 256 a late applied answer for a given-up ID taken at rest, 1,759 a replay past its revision: the copy read, 805 a replay past its revision: the effect computed, 850 rebase: parent steps kept, 2,414 refused invalid_parent, 1,889 review prose, 802 stalled, 1,924 the give-up rule: a lookup settled a given-up ID |
 | Orphan that sent | 229 a replay past its revision: the copy read, 1,425 dead, 835 rebase: state adopted from the head, 6,352 refused invalid_parent, 1,125 review orphaned, 7 watch orphaned |
+| Re-key | 98 a replay past its revision: the copy read, 174 dead, 186 kept here only, 186 re-keyed: the new node's create queued, 54 rebase: state adopted from the head, 48 stalled |
 
 What a restore's sync met, over every restore run (`COVER`, printed by the model; every required cell
 reached):
@@ -704,8 +793,9 @@ reached):
 | stalled | move | 66 |
 | stalled | replace | 48 |
 
-All checks passed in every run. The twenty-six run to a fixpoint, with no depth
-cut, in about ten minutes in the container. Three run the client against a
+All checks passed in every run. The twenty-seven run to a fixpoint, with no
+depth cut, in about nine minutes in the container; the last, re-key's, is not
+tabled ([above](#re-key-and-keep-local-m3e0)) and takes under a second. Three run the client against a
 server with a quirk, the other way from this build where the guide is silent
 ([above](#this-build-where-the-guide-is-silent)). The last nine, M1r2's, hold
 the restore mark: after a restore each transition is held to the mark's checks
@@ -753,7 +843,9 @@ the client took said `moved` 0 and `left` 0. Every write carries a mark
 (rule 2). And 0c's rules: a given-up ID
 is never sent again (D1); every given-up ID's `If-Match` is the base's (D2);
 a refused step is sent again only after a retry, judged from a ghost of the
-refusals (H2); a node is never taken as ours unless one of our creates made
+refusals (H2); (k) nothing is sent for a node kept or re-keyed; (l) either
+is given on a Dead node alone; (m) a re-key makes its new node from the old
+one's latest save, kind and parent, and changes the old one only by its mark; a node is never taken as ours unless one of our creates made
 it, and never reviewed as not ours when one did (S4); the base is never
 ahead of the server, never moves back, and equals what the server kept at
 its revision; Dead and Purged only for a node the server deleted. Each
@@ -782,7 +874,8 @@ is the base has, for each `id:` link in it, an edge record that wants it
 (the model's `mentions` source, superseded: [G](#links-g)).
 (j) Where a person
 resolves every review, no review is left and the children waiting on them
-are released. With no peer act, nothing reviews, is refused or dies, and a
+are released. (m) A re-key's new node that rests done holds the person's
+last save of the old one, as the script gave it, made by one create. With no peer act, nothing reviews, is refused or dies, and a
 step is held only behind a trash of ours queued before it.
 
 **Bounds.** A request is sent only while fewer than 2 messages are on the
@@ -815,21 +908,24 @@ untrashed; one loss, one crash, slow links); and the reviews (three seeds,
 each a review `unresolved` made by hand:
 N's replace landed, its 200 late, a peer's edit after it; P's
 create landed with C waiting on it, its 201 late or lost; a person
-resolves; one peer act, one loss); and the loop, the waits and the links
+resolves; one peer act, one loss); the loop, the waits and the links
 again, against a server that judges a loop first, refuses move-children on a
-trashed folder, and judges a link's trashed end first. Each runs to a
-fixpoint, with no depth cut.
+trashed folder, and judges a link's trashed end first; and re-key (O alone
+or in P; O saved, kept here only, saved again, re-keyed as N; a peer's trash
+and purge of O; one loss, one crash, slow links). Each runs to a fixpoint, with no depth
+cut.
 
-**Named specs.** 137 named operations specifications in
+**Named specs.** 154 named operations specifications in
 [check-operations-specs.py](check-operations-specs.py), each a trace with
 every step checked as the explorations check it, in groups: the answer rows
 of the tables (A, B), given-up IDs and the give-up rule, the queue (C), the rebase (D),
 dependencies with B1 and D9 (E), cancel (F), links (G), tag commands with T3
-(H), the re-check with J (I, J), the points where the guide is silent, and
-the restore mark (M1r2, `RestoreMark`).
+(H), the re-check with J (I, J), the points where the guide is silent, the
+restore mark (M1r2, `RestoreMark`), and re-key and keep-local (M3e0,
+`Rekey`).
 Each was watched failing: the mutation
 runner fails a run in which any named spec is failed by no mutant. The
-[mutation record](operations-mutations.md), 137 mutants: 137 killed, 0 survived, lists each mutant's
+[mutation record](operations-mutations.md), 149 mutants: 149 killed, 0 survived, lists each mutant's
 first failing tests. Each group is failed by the mutants of its own rule:
 
 | Spec group | Failed by mutants of |
@@ -845,6 +941,7 @@ first failing tests. Each group is failed by the mutants of its own rule:
 | the re-check, J (I, J) | the re-check's (3) |
 | where the guide is silent | the answers' (5), the review's (3), the folder's (3), the queue's (3) |
 | the restore mark (M1r2) | the mark's (31) |
+| re-key and keep-local (M3e0) | the re-key's (11), each named with its spec |
 
 **The server, held to Techo's.** [check-request-traces.py](check-request-traces.py)
 drives this model's server through the Techo server's traces of a move, a

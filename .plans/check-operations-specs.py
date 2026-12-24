@@ -5,7 +5,8 @@ checked as the explorations check it, and asserts what the server and the
 client end with and what was sent. Groups follow operations.md: the answer
 rows of the parameter tables (A, B), the queue (C), the rebase (D),
 dependencies (E), cancel (F), links (G), tag commands (H), the re-check (I)
-and a child waiting on a review (J); and the review's B1, D9 and T3.
+and a child waiting on a review (J); and the review's B1, D9 and T3; the
+restore mark (M1r2); re-key and keep-local (M3e0).
 Every spec is watched failing by a mutant in check-operations-mutations.py.
 """
 
@@ -1041,6 +1042,84 @@ class Recheck(unittest.TestCase):
         self.assertEqual((r.end("C"), r.end("P")), ("waiting", "review"))
         r.do("user resolve P").drain()
         self.assertEqual((r.end("C"), r.node("C").parent), ("done", "P"))
+
+
+class Rekey(unittest.TestCase):
+    """M3e0 (D3): a node purged elsewhere with its save unsent. The person re-keys it, publishing it as a new
+    node N made as a `make` is, or keeps it here only; from keep-local a re-key stays possible."""
+
+    PURGED = ("peer trash O", "peer purge O", "user save O", "dispatch O replace", "serve O1 O", "deliver O1 O 404")
+
+    def offers(self, r, o):
+        return (M["user"](r.w.client, ("rekey", o, "Z")) is not None, M["user"](r.w.client, ("keep", o)) is not None)
+
+    def test_a_rekeyed_create_carries_the_latest_save_and_lands_once(self):
+        # O, in P, purged by a peer while its save o1 was unsent: Dead. N's create carries o1, kind and parent,
+        # and lands once whatever is lost or resent: an answer lost, a crash, a resend, a replay.
+        r = Run({"P": folder(), "O": note(parent="P")}, [("save", "O", body("o1")), ("rekey", "O", "N")],
+                [("trash", "O"), ("purge", "O")]).do(*self.PURGED)
+        self.assertEqual((r.rec("O").ph, self.offers(r, "O")), ("dead", (True, True)))
+        r.do("user rekey O", "dispatch N create", "serve N1 N", "lose N1 N", "recover N", "serve N1 N", "crash",
+             "recover N", "serve N1 N", "deliver N1 N 200").drain()
+        n, o = r.node("N"), r.rec("O")
+        self.assertEqual((n and (n.kind, n.parent, n.text), r.end("N"), [rid for _, op, rid in r.sent if op == "create"]),
+                         (("note", "P", "o1"), "done", ["N1", "N1", "N1"]))
+        self.assertEqual(sorted(rid for rid, row in r.w.server.ids if row[0] == "N"), ["N1"])
+        # O is re-keyed once: a second re-key is not offered.
+        self.assertEqual((o and o.rekeyed, self.offers(r, "O")), ("N", (False, False)))
+
+    def test_nothing_is_sent_for_the_old_id_after_keep_or_rekey(self):
+        # O's save goes twice (a resend); the first copy's 404 makes it Dead. A related edge to O, asked for then,
+        # is moot (D2(a)). Kept here only: the other copy's late 404 changes nothing; a save after it, o2, is
+        # taken as the latest save, and nothing goes. Then re-keyed: N is made from o2; O keeps its record and
+        # request IDs; the edge stays moot, and no edge names N.
+        r = Run({"O": note(), "A": note()}, [("save", "O", body("o1")), ("relate", "A", "O", "present"), ("keep", "O"),
+                                             ("save", "O", body("o2")), ("rekey", "O", "N")],
+                [("trash", "O"), ("purge", "O")])
+        r.do("peer trash O", "peer purge O", "user save O", "dispatch O replace", "recover O", "serve O1 O",
+             "deliver O1 O 404", "user relate A", "user keep O", "user save O").drain()
+        kept = r.rec("O")
+        self.assertEqual((kept and (kept.ph, kept.kept, kept.save), r.ops("O"), r.w.wire),
+                         (("dead", True, body("o2")), ["replace", "replace"], ()))
+        r.do("user rekey O").drain()
+        o, e = r.rec("O"), M["get"](r.w.client.edges, ("A", "related", "O"))
+        self.assertEqual((o and (o.ph, o.rekeyed, o.k, o.given), r.ops("O"), r.ops("A"), r.node("N") and r.node("N").text),
+                         (("dead", "N", 1, ()), ["replace", "replace"], [], "o2"))
+        self.assertEqual((e and e.ph, [edge for edge, _ in r.w.client.edges if "N" in (edge[0], edge[2])]), ("moot", []))
+
+    def test_a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent(self):
+        # O and its Project P both purged by a peer, each learnt Dead by its own save's 404. N's create waits on
+        # P, which is lost: N is orphaned at once and never sent; cancelled, it goes, owing nothing.
+        r = Run({"P": folder(), "O": note(parent="P")},
+                [("save", "O", body("o1")), ("save", "P", body("p1")), ("rekey", "O", "N"), ("cancel", "N")],
+                [("trash", "O"), ("purge", "O"), ("trash", "P"), ("purge", "P")])
+        r.do(*self.PURGED, "peer trash P", "peer purge P", "user save P", "dispatch P replace", "serve P1 P",
+             "deliver P1 P 404", "user rekey O")
+        n = r.rec("N")
+        self.assertEqual((r.rec("P").ph, n and (n.ph, n.why, [(st.op, st.arg) for st in n.queue])),
+                         ("dead", ("review", "orphaned", [("create", "P")])))
+        r.drain()
+        self.assertEqual((r.end("N"), r.ops("N")), ("review", []))
+        r.do("user cancel N").drain()
+        self.assertEqual((r.rec("N"), r.node("N"), r.ops("N")), (None, None, []))
+
+    def test_rekey_is_not_offered_on_a_node_that_is_not_dead(self):
+        # D4: offered on Dead alone. Not on O purged on the server and not yet known so, nor while its save's 404
+        # is on its way; not on B, gone only by a link's 404 (the edge is moot, B is not Dead); not on T, purged
+        # by us. Then O's 404 is taken: Dead, and both are offered.
+        r = Run({"O": note(), "A": note(), "B": note(), "T": note(state="trashed")},
+                [("relate", "A", "B", "present"), ("purge", "T"), ("save", "O", body("o1"))],
+                [("trash", "B"), ("purge", "B"), ("trash", "O"), ("purge", "O")])
+        r.do("peer trash B", "peer purge B", "user relate A", "dispatch A>B link", "serve A>B1 A", "deliver A>B1 A 404",
+             "user purge T", "dispatch T purge", "serve T1 T", "deliver T1 T 204", "peer trash O", "peer purge O")
+        idle = self.offers(r, "O")
+        r.do("user save O", "dispatch O replace", "serve O1 O")
+        out = self.offers(r, "O")
+        e = M["get"](r.w.client.edges, ("A", "related", "B"))
+        self.assertEqual((idle, out, self.offers(r, "B"), self.offers(r, "T"), r.rec("B").ph, e and e.ph, r.rec("T").ph),
+                         ((False, False), (False, False), (False, False), (False, False), "idle", "moot", "purged"))
+        r.do("deliver O1 O 404")
+        self.assertEqual((r.rec("O").ph, self.offers(r, "O")), ("dead", (True, True)))
 
 
 class RestoreMark(unittest.TestCase):

@@ -354,6 +354,13 @@ case or twin cell is blank, when a case is not an ERT spec under
   Conflict)`, which Nextcloud's `(conflicted copy DATE TIME)` also
   matches; older ownCloud `NAME_conflict-DATE-TIME.EXT` (from the tools'
   documentation, not run here). A file reached by two names is read once.
+  Org's archive file `NAME.org_archive` is no longer skipped (M3e0's
+  A3): it is listed and read as one more Org file, and an ID in it and in
+  `NAME.org` is an identity conflict like any other.
+  `techo-lb-archive-source` names its source; nothing reads the file
+  under its source's context yet (M3e6's, with an `x.org_archive` that
+  has no `x.org`). The archive file of a file that is not Org is
+  skipped.
 - **A named conflict copy is shown, not indexed.** The scan returns the
   copies it skipped (`:conflict-copies`) for the shell to show the
   person: a copy may hold the other device's only edit, and the client
@@ -565,15 +572,16 @@ names, B14 to B16 in the [incoming-write record](incoming-write-mutations.md).
 
 Each item now has a slice in [milestones.md](milestones.md).
 
-- **body-contract.md's other items for 0i**: scanning archive files and
-  queueing from `org-archive-hook` (M3e; the scan above skips
-  `NAME.org_archive`, the opposite of body-contract.md's rule), `org-id`
+- **body-contract.md's other items for 0i**: what a heading in an archive
+  file means, and `org-archive-hook`'s mark (M3e6, M3e7; the prototype
+  scan reads `NAME.org_archive` since M3e0, the production scan is
+  M5a's), `org-id`
   registration and the `TECHO_ID` lookup hook (M4b), the guarded write
   that restores `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block
   (M4a), the read-only source block (M3d), the marks in the buffer (M4c). The acknowledgment compares the node's decoded
   text, which is its bytes for a file the contract reads.
 - **incoming.md's**: the re-key write and its crash recovery, and the
-  local-only mark (M3e). H2's local trash file is built (M2d1,
+  local-only mark (M3e1, M3e2; the buffer's mark M4c). H2's local trash file is built (M2d1,
   [one-note.md](one-note.md#the-local-trash)).
 - **identity.md's**: the first scan of a new or adopted tree runs the
   scan above, but not with the lock and marker steps (M5a).

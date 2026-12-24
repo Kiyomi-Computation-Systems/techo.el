@@ -18928,6 +18928,126 @@
    ]
   },
   {
+   "name": "check-operations-specs.py Rekey.test_a_rekeyed_create_carries_the_latest_save_and_lands_once",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_nothing_is_sent_for_the_old_id_after_keep_or_rekey",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_rekey_is_not_offered_on_a_node_that_is_not_dead",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_backup_held_is_found_ours",
    "steps": [
     {

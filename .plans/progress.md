@@ -141,8 +141,11 @@ close-out under **Close-outs**, newest first.
   Contact, pure. M3d8 (2026-12-23): Contact files in the shell.
   M3d8b (2026-12-23): Contacts made elsewhere arrive. **M3d's
   exit passed on 2026-12-23** (M3d9); the canary ran with it.
-  The server pin is `4891289` since 2026-12-23. **Next:** M3e's
-  plan.
+  The server pin is `4891289` since 2026-12-23. M3e is planned
+  and decided (the owner, 2026-12-23;
+  [milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
+  M3e0 (2026-12-24): the model and the contract. **Next:** M3e1,
+  re-key and keep-local, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -274,6 +277,46 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e0: the model and the contract (2026-12-24)
+
+- **M3e is planned and decided** (the owner, 2026-12-23): eleven
+  slices, D1 to D16 as recommended, A1 to A7 as assumed
+  ([milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
+- **No production code.** `techo-machine.el` is not regenerated.
+- **Re-key and keep-local are in the operations model**
+  ([operations.md](operations.md#re-key-and-keep-local-m3e0)): two
+  events, four named specs, one exploration (3,626 states, 8,302
+  transitions, under a second), not tabled. A save on a Dead node
+  is taken and sends nothing; a re-key carries the latest one.
+- **The records are re-cut to the decisions:**
+  [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)
+  (D1, D2, D4), [body-contract.md](body-contract.md#delete-and-archive)
+  (D7), and the scan prototype no longer skips `_archive` files.
+- **Nine queue keys the tables have no row for** are met by the
+  re-key exploration alone; `make test` holds the list
+  (`QUEUE_UNTABLED_GAPS`), watched failing with one dropped.
+  Production cannot reach them today: one request is on the wire
+  and is answered once. M3e3 gives them rows.
+- **One key is excused by name** (`QUEUE_UPLOAD_SAVE`): a save on a
+  Dead node, which the upload table has a row for. The excuse was
+  watched not taking a key with one more effect. M3e3 decides
+  whether the queue table gets the row.
+- **The review found one way to lose text in the model's own
+  rule:** its "latest save" was the save at death, and a spec
+  asserted the stale text. Fixed in the model, the spec, and the
+  end check, which now reads the script's last save. Also fixed:
+  the offer's feed clause was unmodelled, a check had no mutant,
+  and six record contradictions.
+- **Checked:** `make test` 1,757; the lint; 154 specs; the whole
+  operations mutation suite, 149 of 149 killed (1,096 s); `make
+  check-models` (1,217 s); `make machine-traces` (942 s); `make
+  check-slice` (996 s). Not run: the host's round trip and kill trips (no
+  production code changed).
+- **For M3e1, asked of the owner:** a finished Task re-keyed takes
+  its status from the file's keyword, not the last agreed version.
+- **Guide gaps for the owner, from the plan:** a `409 wrong_state`
+  as final; a restore that brings back a deleted node.
 
 ### The server pin moves to `4891289` (2026-12-23)
 

@@ -64553,6 +64553,2749 @@
    ]
   },
   {
+   "name": "check-operations-specs.py Rekey.test_a_rekeyed_create_carries_the_latest_save_and_lands_once node N",
+   "steps": [
+    {
+     "after": {
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "arg": "P",
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "kind": "note",
+      "queue": [
+       {
+        "arg": "P",
+        "op": "create",
+        "seq": 1
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "N",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "rekeyed": "N",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      },
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "arg": "P",
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "before": {
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "arg": "P",
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "node": "N",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "rekeyed": "N",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      },
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    },
+    {
+     "after": {
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "arg": "P",
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 3
+     },
+     "before": {
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "arg": "P",
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "node": "N",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "rekeyed": "N",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      },
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "o1"
+      },
+      "k": 1,
+      "kind": "note",
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "answer": {
+      "arg": [
+       "note",
+       "P",
+       [
+        "o1",
+        [],
+        []
+       ],
+       null
+      ],
+      "node": "N",
+      "now": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "o1"
+      },
+      "op": "create",
+      "replayed": true,
+      "rev": 1,
+      "rid": "N1",
+      "status": 200
+     },
+     "before": {
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "arg": "P",
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 3
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "replayed",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base"
+     ],
+     "next": "idle",
+     "node": "N",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "rekeyed": "N",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      },
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_a_rekeyed_create_carries_the_latest_save_and_lands_once node O",
+   "steps": [
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace"
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "save": [
+       "n0",
+       [],
+       []
+      ]
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "command": [
+      "save",
+      "O",
+      [
+       "o1",
+       [],
+       []
+      ]
+     ],
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "node": "O",
+     "records": {
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace"
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "O",
+     "records": {
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "answer": {
+      "arg": [
+       "o1",
+       [],
+       []
+      ],
+      "code": "not_found",
+      "node": "O",
+      "op": "replace",
+      "rid": "O1",
+      "status": 404
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-reason",
+      "write-queue"
+     ],
+     "event": "not-found",
+     "facts": [
+      "copy-step",
+      "live"
+     ],
+     "next": "dead",
+     "node": "O",
+     "records": {
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent node N",
+   "steps": [
+    {
+     "before": {
+      "kind": "note",
+      "ph": "review",
+      "queue": [
+       {
+        "arg": "P",
+        "op": "create",
+        "seq": 2
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "why": "orphaned"
+     },
+     "client": {
+      "seq": 3
+     },
+     "client_after": {
+      "seq": 3
+     },
+     "command": [
+      "cancel",
+      "N"
+     ],
+     "effects": [
+      "drop-record"
+     ],
+     "event": "cancel",
+     "facts": [
+      "never-sent",
+      "orphaned-review"
+     ],
+     "next": "none",
+     "node": "N",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "rekeyed": "N",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      },
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "k": 1,
+       "kind": "project",
+       "ph": "dead",
+       "save": [
+        "p1",
+        [],
+        []
+       ],
+       "sends": 1
+      }
+     },
+     "state": "review"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent node O",
+   "steps": [
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace"
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "save": [
+       "n0",
+       [],
+       []
+      ]
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "command": [
+      "save",
+      "O",
+      [
+       "o1",
+       [],
+       []
+      ]
+     ],
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "node": "O",
+     "records": {
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace"
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "O",
+     "records": {
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "answer": {
+      "arg": [
+       "o1",
+       [],
+       []
+      ],
+      "code": "not_found",
+      "node": "O",
+      "op": "replace",
+      "rid": "O1",
+      "status": 404
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "parent": "P",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-reason",
+      "write-queue"
+     ],
+     "event": "not-found",
+     "facts": [
+      "copy-step",
+      "live"
+     ],
+     "next": "dead",
+     "node": "O",
+     "records": {
+      "P": {
+       "base": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       },
+       "kind": "project",
+       "save": [
+        "",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent node P",
+   "steps": [
+    {
+     "after": {
+      "base": {
+       "kind": "project",
+       "rev": 1,
+       "state": "active"
+      },
+      "kind": "project",
+      "queue": [
+       {
+        "op": "replace",
+        "seq": 1
+       }
+      ],
+      "save": [
+       "p1",
+       [],
+       []
+      ]
+     },
+     "before": {
+      "base": {
+       "kind": "project",
+       "rev": 1,
+       "state": "active"
+      },
+      "kind": "project",
+      "save": [
+       "",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "command": [
+      "save",
+      "P",
+      [
+       "p1",
+       [],
+       []
+      ]
+     ],
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "node": "P",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "project",
+       "rev": 1,
+       "state": "active"
+      },
+      "frozen": {
+       "body": [
+        "p1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "P1",
+       "step": {
+        "op": "replace",
+        "seq": 1
+       },
+       "was": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       }
+      },
+      "k": 1,
+      "kind": "project",
+      "ph": "out",
+      "save": [
+       "p1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "base": {
+       "kind": "project",
+       "rev": 1,
+       "state": "active"
+      },
+      "kind": "project",
+      "queue": [
+       {
+        "op": "replace",
+        "seq": 1
+       }
+      ],
+      "save": [
+       "p1",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "P",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "project",
+       "rev": 1,
+       "state": "active"
+      },
+      "k": 1,
+      "kind": "project",
+      "ph": "dead",
+      "save": [
+       "p1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "answer": {
+      "arg": [
+       "p1",
+       [],
+       []
+      ],
+      "code": "not_found",
+      "node": "P",
+      "op": "replace",
+      "rid": "P1",
+      "status": 404
+     },
+     "before": {
+      "base": {
+       "kind": "project",
+       "rev": 1,
+       "state": "active"
+      },
+      "frozen": {
+       "body": [
+        "p1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "P1",
+       "step": {
+        "op": "replace",
+        "seq": 1
+       },
+       "was": {
+        "kind": "project",
+        "rev": 1,
+        "state": "active"
+       }
+      },
+      "k": 1,
+      "kind": "project",
+      "ph": "out",
+      "save": [
+       "p1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-reason",
+      "write-queue"
+     ],
+     "event": "not-found",
+     "facts": [
+      "copy-step",
+      "live"
+     ],
+     "next": "dead",
+     "node": "P",
+     "records": {
+      "O": {
+       "base": {
+        "kind": "note",
+        "parent": "P",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "dead",
+       "save": [
+        "o1",
+        [],
+        []
+       ],
+       "sends": 1
+      }
+     },
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_nothing_is_sent_for_the_old_id_after_keep_or_rekey node N",
+   "steps": [
+    {
+     "after": {
+      "frozen": {
+       "body": [
+        "o2",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o2",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "kind": "note",
+      "queue": [
+       {
+        "op": "create",
+        "seq": 1
+       }
+      ],
+      "save": [
+       "o2",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "N",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "O": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kept": true,
+       "kind": "note",
+       "ph": "dead",
+       "rekeyed": "N",
+       "save": [
+        "o2",
+        [],
+        []
+       ],
+       "sends": 2
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "o2"
+      },
+      "k": 1,
+      "kind": "note",
+      "save": [
+       "o2",
+       [],
+       []
+      ]
+     },
+     "answer": {
+      "arg": [
+       "note",
+       null,
+       [
+        "o2",
+        [],
+        []
+       ],
+       null
+      ],
+      "node": "N",
+      "now": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "o2"
+      },
+      "op": "create",
+      "rev": 1,
+      "rid": "N1",
+      "status": 201
+     },
+     "before": {
+      "frozen": {
+       "body": [
+        "o2",
+        [],
+        []
+       ],
+       "e": null,
+       "mark": 0,
+       "rid": "N1",
+       "step": {
+        "op": "create",
+        "seq": 1
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o2",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base"
+     ],
+     "next": "idle",
+     "node": "N",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "O": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "k": 1,
+       "kept": true,
+       "kind": "note",
+       "ph": "dead",
+       "rekeyed": "N",
+       "save": [
+        "o2",
+        [],
+        []
+       ],
+       "sends": 2
+      }
+     },
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_nothing_is_sent_for_the_old_id_after_keep_or_rekey node O",
+   "steps": [
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace"
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "save": [
+       "n0",
+       [],
+       []
+      ]
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "command": [
+      "save",
+      "O",
+      [
+       "o1",
+       [],
+       []
+      ]
+     ],
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace"
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "answer": {
+      "arg": [
+       "o1",
+       [],
+       []
+      ],
+      "code": "not_found",
+      "node": "O",
+      "op": "replace",
+      "rid": "O1",
+      "status": 404
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace"
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-reason",
+      "write-queue"
+     ],
+     "event": "not-found",
+     "facts": [
+      "copy-step",
+      "live"
+     ],
+     "next": "dead",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kept": true,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o2",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "answer": {
+      "arg": [
+       "o1",
+       [],
+       []
+      ],
+      "code": "not_found",
+      "node": "O",
+      "op": "replace",
+      "rid": "O1",
+      "status": 404
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kept": true,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o2",
+       [],
+       []
+      ],
+      "sends": 2
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [],
+     "event": "not-found",
+     "facts": [],
+     "next": "dead",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "dead"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_rekey_is_not_offered_on_a_node_that_is_not_dead node O",
+   "steps": [
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace",
+        "seq": 1
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "save": [
+       "n0",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "command": [
+      "save",
+      "O",
+      [
+       "o1",
+       [],
+       []
+      ]
+     ],
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "B": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "T": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "trashed",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "purged",
+       "save": [
+        "n0",
+        [],
+        []
+       ],
+       "sends": 1
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace",
+        "seq": 1
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "replace",
+        "seq": 1
+       }
+      ],
+      "save": [
+       "o1",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "B": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "T": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "trashed",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "purged",
+       "save": [
+        "n0",
+        [],
+        []
+       ],
+       "sends": 1
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "dead",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "answer": {
+      "arg": [
+       "o1",
+       [],
+       []
+      ],
+      "code": "not_found",
+      "node": "O",
+      "op": "replace",
+      "rid": "O1",
+      "status": 404
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "active",
+       "text": "n0"
+      },
+      "frozen": {
+       "body": [
+        "o1",
+        [],
+        []
+       ],
+       "e": 1,
+       "mark": 0,
+       "rid": "O1",
+       "step": {
+        "op": "replace",
+        "seq": 1
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "o1",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 2
+     },
+     "client_after": {
+      "seq": 2
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-reason",
+      "write-queue"
+     ],
+     "event": "not-found",
+     "facts": [
+      "copy-step",
+      "live"
+     ],
+     "next": "dead",
+     "node": "O",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "B": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "T": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "trashed",
+        "text": "n0"
+       },
+       "k": 1,
+       "kind": "note",
+       "ph": "purged",
+       "save": [
+        "n0",
+        [],
+        []
+       ],
+       "sends": 1
+      }
+     },
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Rekey.test_rekey_is_not_offered_on_a_node_that_is_not_dead node T",
+   "steps": [
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "trashed",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "purge"
+       }
+      ],
+      "save": [
+       "n0",
+       [],
+       []
+      ]
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "trashed",
+       "text": "n0"
+      },
+      "kind": "note",
+      "save": [
+       "n0",
+       [],
+       []
+      ]
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "command": [
+      "purge",
+      "T"
+     ],
+     "effects": [
+      "write-queue"
+     ],
+     "event": "command",
+     "facts": [],
+     "next": "idle",
+     "node": "T",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "B": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "O": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "trashed",
+       "text": "n0"
+      },
+      "frozen": {
+       "e": 1,
+       "mark": 0,
+       "rid": "T1",
+       "step": {
+        "op": "purge"
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "trashed",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "n0",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "trashed",
+       "text": "n0"
+      },
+      "kind": "note",
+      "queue": [
+       {
+        "op": "purge"
+       }
+      ],
+      "save": [
+       "n0",
+       [],
+       []
+      ]
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "node": "T",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "B": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "O": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "idle"
+    },
+    {
+     "after": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "trashed",
+       "text": "n0"
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "purged",
+      "save": [
+       "n0",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "answer": {
+      "node": "T",
+      "op": "purge",
+      "rid": "T1",
+      "status": 204
+     },
+     "before": {
+      "base": {
+       "kind": "note",
+       "rev": 1,
+       "state": "trashed",
+       "text": "n0"
+      },
+      "frozen": {
+       "e": 1,
+       "mark": 0,
+       "rid": "T1",
+       "step": {
+        "op": "purge"
+       },
+       "was": {
+        "kind": "note",
+        "rev": 1,
+        "state": "trashed",
+        "text": "n0"
+       }
+      },
+      "k": 1,
+      "kind": "note",
+      "ph": "out",
+      "save": [
+       "n0",
+       [],
+       []
+      ],
+      "sends": 1
+     },
+     "client": {
+      "seq": 1
+     },
+     "client_after": {
+      "seq": 1
+     },
+     "effects": [
+      "clear-frozen",
+      "write-queue"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "live",
+      "purge-queued",
+      "purge-step"
+     ],
+     "next": "purged",
+     "node": "T",
+     "records": {
+      "A": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "B": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      },
+      "O": {
+       "base": {
+        "kind": "note",
+        "rev": 1,
+        "state": "active",
+        "text": "n0"
+       },
+       "kind": "note",
+       "save": [
+        "n0",
+        [],
+        []
+       ]
+      }
+     },
+     "state": "out"
+    }
+   ]
+  },
+  {
    "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_backup_held_is_found_ours node B",
    "steps": [
     {

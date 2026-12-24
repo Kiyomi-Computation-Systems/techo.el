@@ -5,13 +5,13 @@ specifications in [check-operations-specs.py](check-operations-specs.py), the se
 traces in [check-request-traces.py](check-request-traces.py), and the explorations.
 Each is a plain mistake in one rule of [operations.md](operations.md).
 
-138 mutants: 138 killed, 0 survived.
+149 mutants: 149 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-operations-specs.py` 150 tests; `check-request-traces.py` passes; `check-operations.py` passes.
+Baseline: `check-operations-specs.py` 154 tests; `check-request-traces.py` passes; `check-operations.py` passes.
 
 ## Killed
 
@@ -44,13 +44,13 @@ Baseline: `check-operations-specs.py` 150 tests; `check-request-traces.py` passe
 | `precheck-after-purge` | `check-operations.py` | killed | check-operations-specs.py: `nothing_is_queued_after_a_purge` |
 | `refused-step-not-blocking` | `check-operations.py` | killed | check-operations-specs.py: `refusal_gives_its_id_up_and_sends_nothing_on_its_own`, `a_given_up_carrier_learnt_by_rule_9_owes_the_sweep`, `t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent` and 21 more |
 | `budget-never-stalls` | `check-operations.py` | killed | check-operations-specs.py: `budget_stalls_and_resume_sends_the_same_request`, `a_save_while_stalled_is_kept_and_goes_at_the_resume` |
-| `applied-201-not-taken` | `check-operations.py` | killed | check-operations-specs.py: `a_task_made_done`, `create_201_is_the_base`, `t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent` and 23 more |
+| `applied-201-not-taken` | `check-operations.py` | killed | check-operations-specs.py: `a_task_made_done`, `create_201_is_the_base`, `t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent` and 25 more |
 | `command-answer-keeps-the-old-revision` | `check-operations.py` | killed | check-operations-specs.py: `archived_base_still_takes_writes`, `move_200_takes_parent_and_revision`, `replay_at_its_revision_adopts` and 11 more |
 | `replace-answer-patches-the-old-base` | `check-operations.py` | killed | check-operations-specs.py: `replace_200_base_is_the_answer_and_the_slot_leaves`, `task_command_200_takes_status_and_keeps_prose`, `t1_a_folder_purge_on_a_trashed_folder_untrashes_first_and_its_held_save_goes_in_order` and 6 more |
 | `base-takes-the-latest-save` | `check-operations.py` | killed | check-operations-specs.py: `a_refused_create_is_watched_and_a_late_201_trashes_it`, `a_watched_create_asks_the_lookup_and_unknown_is_not_final`, `t3_cancelling_an_unresolved_create_with_its_201_on_the_wire_trashes_it` and 3 more |
 | `task-create-forgets-its-status` | `check-operations.py` | killed | check-operations-specs.py: `a_task_made_done` |
-| `purge-204-dead` | `check-operations.py` | killed | check-operations-specs.py: `purge_204_ends_purged`, `a_delete_refused_has_children_runs_the_loop_again`, `t1_a_folder_purge_on_a_trashed_folder_untrashes_first_and_its_held_save_goes_in_order` and 3 more |
-| `gone-always-purged` | `check-operations.py` | killed | check-operations-specs.py: `a_replace_404_is_dead`, `a_waiter_on_a_parent_purged_elsewhere_is_orphaned`, `an_orphaned_create_holding_a_given_up_id_is_watched_when_cancelled` and 2 more |
+| `purge-204-dead` | `check-operations.py` | killed | check-operations-specs.py: `purge_204_ends_purged`, `a_delete_refused_has_children_runs_the_loop_again`, `t1_a_folder_purge_on_a_trashed_folder_untrashes_first_and_its_held_save_goes_in_order` and 4 more |
+| `gone-always-purged` | `check-operations.py` | killed | check-operations-specs.py: `a_replace_404_is_dead`, `a_waiter_on_a_parent_purged_elsewhere_is_orphaned`, `an_orphaned_create_holding_a_given_up_id_is_watched_when_cancelled` and 6 more |
 | `replay-at-r-recovers` | `check-operations.py` | killed | check-operations-specs.py: `replay_at_its_revision_adopts` |
 | `refusal-not-given-up` | `check-operations.py` | killed | check-operations-specs.py: `a_late_200_while_the_retry_is_out_is_marked_and_rule_9_uses_it`, `a_record_in_look_living_through_a_sync_reads_the_head_again`, `refusal_gives_its_id_up_and_sends_nothing_on_its_own` and 19 more |
 | `given-up-kept-past-the-base` | `check-operations.py` | killed | check-operations-specs.py: `a_cancelled_move_with_a_given_up_id_takes_its_late_landing`, `a_late_landing_of_a_cancelled_step_leaves_another_refusal_standing`, `a_delete_refused_has_children_runs_the_loop_again` and 3 more |
@@ -86,7 +86,7 @@ Baseline: `check-operations-specs.py` 150 tests; `check-request-traces.py` passe
 | `link-opposite-frozen-early` | `check-operations.py` | killed | check-operations-specs.py: `the_opposite_request_waits_for_the_answer`, `a_held_edge_is_looked_up_then_sent_again` |
 | `intents-born-from-an-adopted-head` | `check-operations.py` | killed | check-operations-specs.py: `a_head_adopted_from_another_client_gives_no_intents` |
 | `intents-never-born` | `check-operations.py` | killed | check-operations-specs.py: `a_replace_that_drops_a_link_queues_the_unlink`, `a_link_waits_for_both_ends`, `promotion_sends_the_note_once_the_task_exists` and 1 more |
-| `link-put-404-present` | `check-operations.py` | killed | check-operations-specs.py: `a_link_404_makes_the_edge_moot` |
+| `link-put-404-present` | `check-operations.py` | killed | check-operations-specs.py: `a_link_404_makes_the_edge_moot`, `rekey_is_not_offered_on_a_node_that_is_not_dead` |
 | `link-wrong-state-not-held` | `check-operations.py` | killed | check-operations-specs.py: `a_link_refused_wrong_state_is_held_until_an_end_changes`, `a_link_to_a_trashed_end_is_held_or_present_whichever_is_judged_first` |
 | `link-held-sent-to-a-trashed-end` | `check-operations.py` | killed | check-operations-specs.py: `a_new_link_to_a_trashed_base_is_held` |
 | `unlink-404-not-absent` | `check-operations.py` | killed | check-operations-specs.py: `a_link_already_there_is_present_and_an_unlink_404_is_absent`, `a_replace_that_drops_a_link_queues_the_unlink` |
@@ -104,9 +104,9 @@ Baseline: `check-operations-specs.py` 150 tests; `check-request-traces.py` passe
 | `server-move-ignores-a-trashed-parent` | `check-operations.py` | killed | check-operations-specs.py: `refusal_gives_its_id_up_and_sends_nothing_on_its_own`, `a_given_up_carrier_learnt_by_rule_9_owes_the_sweep`, `t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent` and 25 more |
 | `server-keeps-an-id-on-a-kept-link` | `check-operations.py` | killed | check-operations-specs.py: `a_late_copy_can_undo_a_later_request_and_its_id_is_recorded` |
 | `purge-accepted-with-dependants` | `check-operations.py` | killed | check-operations-specs.py: `t2_a_folder_purge_is_refused_while_a_create_into_it_waits`, `t2_a_folder_purge_is_refused_while_a_move_into_it_waits` |
-| `waiter-not-orphaned` | `check-operations.py` | killed | check-operations-specs.py: `a_waiter_on_a_parent_purged_elsewhere_is_orphaned`, `an_orphaned_create_holding_a_given_up_id_is_watched_when_cancelled`, `an_orphaned_create_holding_no_given_up_id_is_dropped_when_cancelled` and 1 more |
+| `waiter-not-orphaned` | `check-operations.py` | killed | check-operations-specs.py: `a_waiter_on_a_parent_purged_elsewhere_is_orphaned`, `an_orphaned_create_holding_a_given_up_id_is_watched_when_cancelled`, `an_orphaned_create_holding_no_given_up_id_is_dropped_when_cancelled` and 2 more |
 | `end-accepts-waiting-on-lost` | `check-operations.py` | killed | check-operations-specs.py: `waiting_on_a_lost_node_is_stranded_not_an_end` |
-| `edge-to-a-lost-end-not-moot` | `check-operations.py` | killed | check-operations-specs.py: `an_edge_to_a_lost_end_is_moot` |
+| `edge-to-a-lost-end-not-moot` | `check-operations.py` | killed | check-operations-specs.py: `an_edge_to_a_lost_end_is_moot`, `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
 | `has-children-rests-refused` | `check-operations.py` | killed | check-operations-specs.py: `a_delete_refused_has_children_runs_the_loop_again` |
 | `reloop-without-untrash` | `check-operations.py` | killed | check-operations-specs.py: `a_delete_refused_has_children_runs_the_loop_again` |
 | `untrash-first-skipped` | `check-operations.py` | killed | check-operations-specs.py: `t1_a_folder_purge_on_a_trashed_folder_untrashes_first_and_its_held_save_goes_in_order`, `t1_a_peer_trash_under_a_queued_save_then_a_folder_purge`, `move_children_never_goes_to_a_trashed_folder` |
@@ -118,7 +118,7 @@ Baseline: `check-operations-specs.py` 150 tests; `check-request-traces.py` passe
 | `identity-review-cancel-watched` | `check-operations.py` | killed | check-operations-specs.py: `cancelling_an_identity_review_drops_it` |
 | `link-replay-revision-read` | `check-operations.py` | killed | check-operations-specs.py: `a_link_replay_revision_is_not_read` |
 | `settled-review-cancel-dropped` | `check-operations.py` | killed | check-operations-specs.py: `t3_cancelling_a_settled_create_rechecks_then_trashes_it` |
-| `m1r2-link-sends-no-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_link_waits_for_both_ends`, `promotion_sends_the_note_once_the_task_exists`, `a_late_copy_can_undo_a_later_request_and_its_id_is_recorded` and 10 more |
+| `m1r2-link-sends-no-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_link_waits_for_both_ends`, `promotion_sends_the_note_once_the_task_exists`, `a_late_copy_can_undo_a_later_request_and_its_id_is_recorded` and 11 more |
 | `m1r2-write-carries-the-synced-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_write_from_a_base_read_before_the_sync_is_held_and_sent_again` |
 | `m1r2-base-mark-not-kept` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_on_a_node_not_as_it_was_rebases_as_after_a_412` |
 | `m1r2-wrong-mark-answer-settles` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `an_answer_of_the_replaced_database_settles_nothing` |
@@ -154,4 +154,15 @@ Baseline: `check-operations-specs.py` 150 tests; `check-request-traces.py` passe
 | `m1r2-read-shows-ignored` | `check-operations.py` | killed | check-operations.py: `(assertion)` |
 | `m1r2-on-answer-takes-now` | `check-operations.py` | killed | check-operations-specs.py: `marks_are_judged_from_the_answer_alone` |
 | `m1r2-taken-landing-not-held-again` | `check-operations.py` | killed | check-operations-specs.py: `a_create_whose_landing_the_restore_lost_is_held_and_sent_again`, `a_move_whose_landing_the_restore_lost_is_held_and_sent_again` |
-| `rule2-create-sent-with-no-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_task_made_done`, `create_201_is_the_base`, `a_given_up_carrier_learnt_by_rule_9_owes_the_sweep` and 31 more |
+| `rule2-create-sent-with-no-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_task_made_done`, `create_201_is_the_base`, `a_given_up_carrier_learnt_by_rule_9_owes_the_sweep` and 33 more |
+| `rekey-from-the-base` | `check-operations.py` | killed | check-operations-specs.py: `a_rekeyed_create_carries_the_latest_save_and_lands_once`, `a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent`, `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
+| `rekey-offered-twice` | `check-operations.py` | killed | check-operations-specs.py: `a_rekeyed_create_carries_the_latest_save_and_lands_once` |
+| `rekey-unmarked-from-the-base` | `check-operations.py` | killed | check-operations-specs.py: `a_rekeyed_create_carries_the_latest_save_and_lands_once`, `a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent`, `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
+| `dead-save-not-written` | `check-operations.py` | killed | check-operations-specs.py: `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
+| `kept-save-is-sent` | `check-operations.py` | killed | check-operations-specs.py: `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
+| `rekey-revives-the-old-node` | `check-operations.py` | killed | check-operations-specs.py: `a_rekeyed_create_carries_the_latest_save_and_lands_once`, `a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent`, `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
+| `rekey-drops-the-old-record` | `check-operations.py` | killed | check-operations-specs.py: `a_rekeyed_create_carries_the_latest_save_and_lands_once`, `a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent`, `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
+| `keep-sends-the-save` | `check-operations.py` | killed | check-operations-specs.py: `nothing_is_sent_for_the_old_id_after_keep_or_rekey` |
+| `rekey-at-the-top-level` | `check-operations.py` | killed | check-operations-specs.py: `a_rekeyed_create_carries_the_latest_save_and_lands_once`, `a_rekeyed_create_under_a_lost_parent_is_orphaned_never_sent` |
+| `rekey-offered-anywhere` | `check-operations.py` | killed | check-operations-specs.py: `rekey_is_not_offered_on_a_node_that_is_not_dead` |
+| `rekey-offered-on-any-end` | `check-operations.py` | killed | check-operations-specs.py: `rekey_is_not_offered_on_a_node_that_is_not_dead` |

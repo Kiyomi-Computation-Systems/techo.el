@@ -642,23 +642,89 @@ kind.
   line out and wait for its next change elsewhere (M3c8c).
 - **Delivers:** archive, unarchive, trash, untrash, purge, and a folder's
   purge with its move-children loop; `techo-trash`, `techo-untrash`,
-  `techo-purge` and the missing list's one-key trash. The archive scan:
-  each managed file's `_archive` file is scanned and `org-archive-hook`
-  queues the archive ([body-contract.md](body-contract.md#delete-and-archive));
-  the scan prototype's test that skips `_archive` files is changed to
-  match. Re-key and keep-local for a node purged with unsent edits (H1,
-  H3): modelled first, then the guarded write, its crash recovery and the
-  index's old-to-new row.
+  `techo-purge` and the missing list's one-key trash. Archive files:
+  each managed file's `_archive` file is read as its own, and a heading
+  that leaves for it archives at the file's save
+  ([body-contract.md](body-contract.md#delete-and-archive)); the scan
+  prototype's test that skipped `_archive` files is changed (M3e0).
+  Re-key and keep-local for a node purged with unsent edits (H1, H3):
+  modelled first (M3e0), then the guarded write, its crash recovery and
+  the re-key row.
 - **Done when:** `org-archive-subtree` archives on the server, and a node
   purged elsewhere with an unsent edit is re-keyed or kept local, as the
   person chooses, across a kill.
 - Items 12, 17.
 - **Moved from M2:** re-key and keep-local. A re-key is a queue operation:
-  its create waits on a parent, and edges and children move to the new
-  ID ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
+  its create waits on a parent. Children and edges naming the old ID are
+  lost, not moved to the new one (D2,
+  [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
+- **Decided by the owner, 2026-12-23:** every decision as recommended.
+  - D1: a re-key keeps `ID: O` and adds `TECHO_ID: N`, allowed only for
+    the pair its row names ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
+  - D2: what names O after a re-key is lost, orphaned or moot; nothing
+    is re-targeted (the same).
+  - D3: re-key in the operations model, two events and four specs, not
+    tabled ([operations.md](operations.md#re-key-and-keep-local-m3e0)).
+  - D4: offered on a feed purge or an echoed `not_found` alone; saves
+    send nothing until the person chooses; kept here, it can be
+    re-keyed later.
+  - D5: our own purge asks once, then keeps the local text, not
+    enrolled; a heading loses its `TECHO_KIND` line.
+  - D6: a trashed Task or Contact heading stays in place, held and
+    listed; its move to `F_trash` is M5's or dropped.
+  - D7: a heading leaving F for F's archive file archives, judged at F's
+    save; the hook only marks; `techo-archive` for file nodes
+    ([body-contract.md](body-contract.md#delete-and-archive)).
+  - D8: an edit to an archived node outside an archive file sends the
+    replace, then `unarchive`.
+  - D9: a held edit goes by itself at an untrash elsewhere, said once.
+  - D10: a trashed folder's purge untrashes it first, as the model has
+    it.
+  - D11: review `has_children`: resolve continues the purge, cancel
+    drops the rest of it.
+  - D12: cancelling a create that may have landed is M4c's; today's
+    words stay.
+  - D13: a Task fetched again, and a heading's restore, are M3e9.
+  - D14: the M3 exit runs every row placed in M0 to M3 in `make
+    check-e2e`: a keys phase, and a coverage table here that
+    `check-records` holds.
+  - D15: the exit's run is the gate, the merge trip sampled and curl's
+    round trip; without curl's round trip if the last slice's gate takes
+    over 45 minutes.
+  - D16: D6's move to M5; D12, the other `has_children` resolutions
+    and keep-local's buffer mark to M4c.
+  - A1 to A7 as assumed: a lifecycle wish on the record, run on its
+    `:move` queue record; no schema change; the production scan stays
+    M5a's; `ARCHIVE_*` properties are local-only; our own trash moves a
+    file by M2d1's move; an untrash in an archive file sends nothing
+    more; the pin at `4891289` first.
+- **Slices:**
+  - M3e0, done 2026-12-24: the model and the contract.
+  - M3e1: re-key and keep-local, pure. It offers at `:purged` whatever
+    O's upload state (idle with a slot, held, a `PUT` out), and retires
+    O's slot and any request out at the choice: the model, which holds
+    no feed, has neither.
+  - M3e2: re-key and keep-local in the shell, the same offer and
+    retirement end to end.
+  - M3e3: the lifecycle steps, pure. It regenerates the queue table
+    anyway, so it adds a tabled exploration, "a Task command racing a
+    peer's edit, trash and purge, one loss, one crash, resends", then
+    walks the re-key exploration in the export (`QUEUE_UNTABLED` still
+    skipping the two events) and deletes the model's `UNTABLED`: the
+    nine queue keys M3e0 found get rows. The queue table gets the `dead
+    save` row, or the export's excuse (`QUEUE_UPLOAD_SAVE`) stays with
+    its reason: decide there.
+  - M3e4: trash, untrash and purge in the shell.
+  - M3e5: a folder's purge.
+  - M3e6: archive, pure.
+  - M3e7: archive in the shell.
+  - M3e8: the small rules, D8 and D9, and the keys phase.
+  - M3e9: a Task fetched again (D13).
+  - M3e10: the exit, M3's.
 
 **M3 exit:** every kind and every command in the tables above runs
-through `make check-e2e`; the operations specs replay against production.
+through `make check-e2e`; the operations specs replay against production,
+the two re-key events excused (D3).
 
 ## M4, tags and Org tooling
 
