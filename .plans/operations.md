@@ -413,7 +413,10 @@ holds the local side). Two of the person's events take a Dead node O:
   shell takes its status from the file's keyword (M3c4), which the model
   does not hold. The shell's re-key follows the file, as a create does
   (decided for M3e1, `techo-sync-rekey-value`): N is made from the
-  latest save, so a Task finished here stays done.
+  latest save, so a Task finished here stays done. Since M3e2 it is
+  read from the file as written, which holds that save, or, after a
+  kill, from the file as it is then
+  ([one-note.md](one-note.md#re-key-and-keep-local-in-the-shell-m3e2)).
 - **`keep O`** leaves O Dead, marked kept. It sends nothing, and a
   re-key stays possible.
 - **A save on a Dead node** is taken as the latest save and queues
@@ -436,7 +439,7 @@ holds the local side). Two of the person's events take a Dead node O:
   is offered" for that path. It does not (M3e1,
   `techo-sync-rekey-offer`): Dead is offered only with
   `:write-not-found`, a write's echoed `not_found`, which the shell sets
-  from M3e2; a bare `404` is never one, as an answer without the echo
+  since M3e2; a bare `404` is never one, as an answer without the echo
   is a fault. The shell adds a clause the model has no need of: it
   offers only while the record holds something the server never took
   (incoming.md's rule), so a clean node purged goes to its local trash
@@ -445,7 +448,10 @@ holds the local side). Two of the person's events take a Dead node O:
   null item, the common path in production: the Note is then idle with
   a slot, held, or with a `PUT` out, not Dead. M3e1 and M3e2 offer at
   `:purged` whatever O's upload state; M3e2 retires O's slot and any
-  request out at the choice. In the model "nothing is sent for O" holds
+  request out at the choice, and passes over every answer for it after,
+its writes', its reads', a move's, a link's and a feed read's; no write
+is sent for O, offered, kept or re-keyed, an owed request or a retry
+among it, and once chosen no read either. In the model "nothing is sent for O" holds
   because `gone()` cleared the queue.
 - **What names O stays lost (D2(a)).** O stays Dead, so a child waiting
   on it stays orphaned and an edge to it moot. Nothing moves to N.

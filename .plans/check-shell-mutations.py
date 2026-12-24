@@ -426,8 +426,10 @@ MUTANTS = (
     (SYNC, 'review-asitwas-rev-title-body', "'(:revision :kind :title :body :content-type :state :parent\n                             :tags :props)",
      "'(:revision :title :body)"),
     # M3b4a: re-pointed; a Note's move takes the restore too.
-    (SYNC, 'review-fanout-first-only', "  (dolist (id (techo-store-ids techo-sync--store))\n    (condition-case problem\n        (progn\n          (techo-sync--step id 'restore-learned)",
-     "  (dolist (id (seq-take (techo-store-ids techo-sync--store) 1))\n    (condition-case problem\n        (progn\n          (techo-sync--step id 'restore-learned)"),
+    # Its site moved in M3e2: a node re-keyed or kept here takes no restore.
+    (SYNC, 'review-fanout-first-only',
+     "                          (techo-store-ids techo-sync--store)))\n    (condition-case problem\n        (progn\n          (techo-sync--step id 'restore-learned)",
+     "                          (seq-take (techo-store-ids techo-sync--store) 1)))\n    (condition-case problem\n        (progn\n          (techo-sync--step id 'restore-learned)"),
     (SYNC, 'review-asking-own-first', '  (or (plist-get (techo-sync--pending (plist-get record :given-up)) :rid)\n      (if',
      '  (or nil\n      (if'),
     (SYNC, 'review-restore-no-given-up-reset', '(mapcar (lambda (g) (plist-put (copy-sequence g) :landed nil)) given-up))',
@@ -3031,8 +3033,9 @@ MUTANTS = (
     # M3b4a: re-pointed; a refused move may be retried too.
     (SYNC, 'retry-refused-not-checked', "          ((not (or (eq (plist-get record :state) 'refused)\n                    ;; A refused move (slice M3b4a).\n                    (eq (plist-get (plist-get record :move) :state) 'refused)))\n           (format \"%s has no refused save to send again\" name))",
      '          (nil\n           (format "%s has no refused save to send again" name))'),
-    (SYNC, 'retry-own-hold-ignored', '    (cond ((techo-sync--own-hold record)\n           (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))',
-     '    (cond (nil\n           (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))'),
+    # Its site moved in M3e2: a re-key's hold is the first clause.
+    (SYNC, 'retry-own-hold-ignored', '          ((techo-sync--own-hold record)\n           (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))',
+     '          (nil\n           (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))'),
     (SYNC, 'retry-limit-ignored', '          (limit (format "%s cannot be retried: its latest save is held',
      '          (nil (format "%s cannot be retried: its latest save is held'),
     (SYNC, 'retry-trash-ignored', "                                      (techo-queue-note-step 'replace) nil)\n               'held)",
@@ -4345,6 +4348,115 @@ MUTANTS = (
      '    (and save (plist-put (copy-sequence save) :id new))))',
      '    (and save (plist-put (plist-put (copy-sequence save) :id new)\n'
      '                         :props (plist-get (plist-get record :base) :props)))))'),
+    # M3e2: re-key and keep-local in the shell.  The event's order: the intent with O's mark,
+    # then the write, then N's create in the commit that acknowledges it.  N's create made
+    # before the write is acknowledged could land beside a file of ID O; O's intent dropped at
+    # the choice leaves that file with no record, and its next save a create of O, a 412.
+    (SYNC, 'rekey-create-before-the-acknowledgment',
+     '  (let ((receipt (techo-sync--rekey-written id record text read)))\n'
+     '    (when receipt (techo-sync--rekey-acknowledge id text (plist-get receipt :hash)))))',
+     '  (progn (techo-sync--rekey-acknowledge\n'
+     '          id text (techo-sync--node-hash (techo-sync--rekey-probe record) text))\n'
+     '         (techo-sync--rekey-written id record text read)))'),
+    (SYNC, 'rekey-old-retired-before-the-write',
+     '                                        (plist-put :intent intent))))',
+     '                                        (plist-put :intent nil))))'),
+    # N is made from the written file: never O's base, nor its latest save, which an edit made
+    # after a kill outruns.
+    (SYNC, 'rekey-new-node-from-the-base',
+     '            (value (plist-get projected :value)))',
+     '            (value (plist-put (copy-sequence (plist-get old :agreed)) :id new)))'),
+    (SYNC, 'rekey-new-node-from-the-latest-save',
+     '            (value (plist-get projected :value)))',
+     '            (value (techo-sync-rekey-value old new)))'),
+    # O keeps its request IDs at the choice, with its tombstone, as decided; nothing reads them
+    # yet, for a node chosen takes no settle read, item or answer (M3e2's fix round).
+    (SYNC, 'rekey-old-request-ids-dropped',
+     '                (plist-put :retry-at nil)))',
+     '                (plist-put :retry-at nil)\n                (plist-put :attempt nil)\n'
+     '                (plist-put :given-up nil)))'),
+    # Nothing is sent for a node kept here, nor for one offered the choice and not chosen yet
+    # (D4); a save while its re-key is not finished is nobody's.
+    (SYNC, 'rekey-kept-save-sent',
+     "        ((techo-sync-kept-local-p record) 'kept)\n", ''),
+    (SYNC, 'rekey-offered-save-sent',
+     "        ((techo-sync-rekey-offer record) 'offered)))", '        ))'),
+    (SYNC, 'rekey-save-taken-while-not-finished',
+     "          (rekeying (techo-sync--log 'refused \"%s\" (techo-sync--rekeying-words rekeying)))\n", ''),
+    # An item for O is never applied: N's file is not O's.
+    (SYNC, 'rekey-old-item-applied',
+     "          ((plist-get record :rekeyed) '(skip . \"re-keyed\"))\n", ''),
+    # Recovery's write is judged as the first write is: no buffer but one that takes it.
+    (SYNC, 'rekey-recovery-written-past-a-buffer',
+     '  (or (techo-sync--judge-buffers file (techo-note-buffers file) text (techo-sync--busy-p t))\n',
+     '  (or nil\n'),
+    (SYNC, 'rekey-recovery-written-past-a-block',
+     '      (techo-sync--write-blocked file (techo-note-blocked file))))\n\n(defun techo-sync--rekey-stop-words',
+     '      nil))\n\n(defun techo-sync--rekey-stop-words'),
+    # M3e2's fix round: nothing at all is sent for a node its re-key's choice holds: no retry,
+    # no owed request, no resend of one that was out; no forget mid-re-key; a copy of O's
+    # drawer never moves O nor makes it again; a feed read's answer changes nothing.
+    (SYNC, 'rekey-held-retried',
+     "    (cond ((techo-sync--rekey-held record)\n"
+     "           (format \"%s cannot be retried: %s\" name (techo-sync--rekey-hold-words record)))\n",
+     "    (cond ((ignore record)\n"
+     "           (format \"%s cannot be retried: %s\" name (techo-sync--rekey-hold-words record)))\n"),
+    (SYNC, 'rekey-held-owed-sent',
+     '    (if (techo-sync--owed-held-p record kind)\n        (techo-sync--log \'step "%s: its %s is owed, and not sent: %s"',
+     '    (if nil\n        (techo-sync--log \'step "%s: its %s is owed, and not sent: %s"'),
+    (SYNC, 'rekey-held-owed-picked',
+     '  (and (plist-get record :owed)\n       (not (techo-sync--owed-held-p record (plist-get record :owed)))\n',
+     '  (and (plist-get record :owed)\n'),
+    # M3e2's second fix round: a node only offered the choice still reads (a restore can bring it
+    # back), at a start again and when owed one; its writes stay held; a node chosen reads nothing.
+    (SYNC, 'rekey-offered-read-held',
+     "    ('offered (and (memq kind '(create put move)) t))))", "    ('offered t)))"),
+    (SYNC, 'rekey-chosen-read-sent',
+     "    ((or 'rekeyed 'kept) t)\n", "    ((or 'rekeyed 'kept) (and (memq kind '(create put move)) t))\n"),
+    (SYNC, 'rekey-offered-not-settled',
+     "  (and (eq (plist-get record :machine) 'upload)\n       (not (techo-sync--chosen-p record))\n",
+     "  (and (eq (plist-get record :machine) 'upload)\n       (not (techo-sync--rekey-held record))\n"),
+    (SYNC, 'rekey-offered-not-caught-up',
+     "    (and (not (techo-sync--chosen-p record))\n         (or (and (plist-get record :settle) t)",
+     "    (and (not (techo-sync--rekey-held record))\n         (or (and (plist-get record :settle) t)"),
+    (SYNC, 'rekey-ended-conflict-refuses',
+     '  (let* ((record (techo-sync--conflict-settled record))\n         (id (plist-get record :id))\n',
+     '  (let* ((id (plist-get record :id))\n'),
+    (SYNC, 'rekey-held-restart-says-send',
+     '                            (if (techo-sync--rekey-held record)\n                                (concat "Save it again to take it',
+     '                            (if nil\n                                (concat "Save it again to take it'),
+    (SYNC, 'rekey-forgotten-mid-rekey',
+     '      ((techo-sync--rekeying-forget file)\n', '      ((ignore file)\n'),
+    (SYNC, 'rekey-copy-moves-the-old-record',
+     "          ((plist-get same-id :rekeyed)\n", "          ((ignore same-id)\n"),
+    (SYNC, 'rekey-copy-heading-moves-the-old-record',
+     "     ((and record (plist-get record :rekeyed))\n", "     ((ignore record)\n"),
+    (SYNC, 'rekey-made-across-two-files',
+     "        ((plist-get record :conflict)\n         (format \"its ID is in two files, %s the other",
+     "        ((ignore record)\n         (format \"its ID is in two files, %s the other"),
+    (SYNC, 'rekey-chosen-read-written',
+     '         ((techo-sync--chosen-p record)\n          (techo-sync--log \'step "%s, read for the feed',
+     '         ((ignore record)\n          (techo-sync--log \'step "%s, read for the feed'),
+    (SYNC, 'rekey-promoted-into-a-rekey',
+     '     ((techo-sync--rekeying-in capture)\n', '     ((ignore capture)\n'),
+    # The first write is judged as a new ID is: the file as last saved, its buffers; and O is
+    # its file's record no more from the intent on.
+    (SYNC, 'rekey-first-write-unjudged',
+     '        (t (techo-sync--new-id-problem record (techo-sync--write-read record) "re-key it again"))))',
+     '        (t nil)))'),
+    (SYNC, 'rekey-old-record-still-the-file-s',
+     '  (and (equal (plist-get record :file) truename) (not (plist-get record :rekeyed))))',
+     '  (equal (plist-get record :file) truename))'),
+    # A write's echoed 404 alone marks Dead for a re-key: never a read's, which may not be final.
+    (SYNC, 'rekey-write-not-found-on-a-read',
+     "    (and (memq (plist-get context :kind) '(create put))\n"
+     "         (eq (plist-get taken :next) 'dead)\n"
+     "         (eql (plist-get answer :status) 404)\n"
+     "         (equal (alist-get 'code (techo-sync--json answer)) \"not_found\")\n"
+     "         (techo-sync--echo-p answer (plist-get context :rid-sent))\n",
+     "    (and (eq (plist-get taken :next) 'dead)\n"
+     "         (eql (plist-get answer :status) 404)\n"
+     "         (equal (alist-get 'code (techo-sync--json answer)) \"not_found\")\n"),
 
 )
 

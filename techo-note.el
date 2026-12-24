@@ -27,7 +27,10 @@
 ;;   keyword after body text and an enrolled Org ID, but, since slice
 ;;   M3e1, the pair a re-key index names (`techo-note--rekeyed-p'),
 ;;   which a re-key writes (`techo-note-rekey-text') and its recovery
-;;   finishes (`techo-note-rekey-recover').  A parent is read
+;;   finishes (`techo-note-rekey-recover').  The index is a config's
+;;   `:index': the projections take it, and since slice M3e2 the
+;;   writes, the new IDs and the read-only spans too, which the shell
+;;   passes for a re-keyed node's file.  A parent is read
 ;;   and written since slice M3b3.  Since slice M3d3 the three link
 ;;   properties are read into the value as sets of node IDs
 ;;   (`techo-note--links'), and never written.  Since slice M3d1 a body
@@ -899,15 +902,17 @@ refused for reading back otherwise may have that text in its way."
 
 ;;;; Writing a value into the text
 
-(defun techo-note--apply (doc value &optional parent-title)
+(defun techo-note--apply (doc value &optional parent-title index)
   "Return DOC changed to hold the Note VALUE.
 A parent other than DOC's is written as a link with PARENT-TITLE, the
 parent's title, as its description (`techo-note--parent-line'); the
 same parent keeps its line, whatever its description (slice M3b3).
-Its `:expected' is each run of local text as `techo-note--rebody'
-says, nil when DOC has none, or `:same' when the body did not change.
-From `techo-body--apply', for a Note whose title, if any, comes first."
-  (let* ((now (techo-note--value doc)) (drawer (plist-get doc :drawer))
+DOC is read under INDEX, a re-key index (`techo-note--rekeyed-p',
+slice M3e2).  Its `:expected' is each run of local text as
+`techo-note--rebody' says, nil when DOC has none, or `:same' when the
+body did not change.  From `techo-body--apply', for a Note whose
+title, if any, comes first."
+  (let* ((now (techo-note--value doc index)) (drawer (plist-get doc :drawer))
          (elements (plist-get doc :elements)) (expected :same))
     (unless (and (equal (plist-get now :id) (plist-get value :id))
                  (equal (plist-get now :kind) (plist-get value :kind)))
@@ -1022,7 +1027,7 @@ M3d7).  A file node's and a heading's alike \(slice M3c2)."
                   (equal (plist-get back :runs) (plist-get changed :expected))))
          (techo-note--refuse 'local-anchor-lost))))
 
-(defun techo-note-inject (text value &optional parent-title)
+(defun techo-note-inject (text value &optional parent-title config)
   "Write the Note VALUE into TEXT, the Note file's current text.
 Return (:text NEW), or (:refused RULE :detail DETAIL).  NEW ends in a
 newline and projects back to VALUE, normalised.  VALUE's parent, when
@@ -1045,8 +1050,11 @@ in as one source block, escaped as Org escapes one, so that no line in
 it is read as a heading or ends it (slice M3d1).  A link property is
 never written: its line is the person's, kept as it is, and what
 VALUE carries of one is not written or read back
-\(`techo-note--without-links', slice M3d3).  From `techo-body-inject',
-for a Note, which writes the link properties a value carries."
+\(`techo-note--without-links', slice M3d3).  CONFIG's `:index', a
+re-key index, reads TEXT and the text written as `techo-note-project'
+reads them (slice M3e2): a re-keyed node's file takes a write.  From
+`techo-body-inject', for a Note, which writes the link properties a
+value carries."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
            (techo-note--refuse 'unrepresentable :title))
@@ -1054,12 +1062,13 @@ for a Note, which writes the link properties a value carries."
                (string-search "\0" (plist-get value :body)))
            (techo-note--refuse 'unrepresentable :nul)))
     (let* ((want (techo-note--without-links (techo-note-normal value)))
+           (index (plist-get config :index))
            (changed (techo-note--apply (techo-note--parse (techo-note--normal-body text))
-                                       want parent-title))
+                                       want parent-title index))
            (new (techo-note--render changed))
            (back (catch 'techo-note-refused
                    (let ((doc (techo-note--parse new)))
-                     (list :value (techo-note--value doc)
+                     (list :value (techo-note--value doc index)
                            :runs (techo-note--runs (plist-get doc :elements)))))))
       (techo-note--read-back want changed back)
       (list :text (techo-note--normal-body new)))))
@@ -1160,7 +1169,7 @@ is not Org (`techo-note-org-type-p').  Pure."
   (let ((span (catch 'techo-note-refused (funcall thunk))))
     (and (consp span) (integerp (car span)) span)))
 
-(defun techo-note-read-only-spans (text &optional tasks)
+(defun techo-note-read-only-spans (text &optional tasks config)
   "Return the spans of TEXT kept read-only in a buffer: ((START . END) ...).
 TEXT is a file node's whole text, or a Task file's when TASKS is
 non-nil, each managed heading's subtree a node.  A span is one node's
@@ -1170,13 +1179,14 @@ newline and all, character offsets from 0, in order.  Only a node whose
 drawer names a type that is not Org (`techo-note-org-type-p') and that
 projects has one: a block broken, or a node refused, has none, and its
 save is refused as the contract says.  A text with no such type line
-costs one search.  Pure; slice M3d2."
-  (let ((typed (techo-note--foreign-type-at text)))
+costs one search.  CONFIG's `:index', a re-key index, reads each node
+as `techo-note-project' reads it (slice M3e2).  Pure; slice M3d2."
+  (let ((typed (techo-note--foreign-type-at text)) (index (plist-get config :index)))
     (when typed
       (if (not tasks)
           (let ((span (techo-note--span-of
                        (lambda ()
-                         (let* ((doc (techo-note--parse text)) (value (techo-note--value doc)))
+                         (let* ((doc (techo-note--parse text)) (value (techo-note--value doc index)))
                            (and (not (techo-note--org-body-p (plist-get value :content-type)))
                                 (techo-note--body-span text (plist-get doc :elements))))))))
             (and span (list span)))
@@ -1190,7 +1200,7 @@ costs one search.  Pure; slice M3d2."
                            (lambda ()
                              (let* ((subtree (substring text start end))
                                     (doc (techo-note--parse-heading subtree context))
-                                    (value (techo-note--heading-value doc)))
+                                    (value (techo-note--heading-value doc index)))
                                (and (not (techo-note--org-body-p (plist-get value :content-type)))
                                     (techo-note--body-span subtree (plist-get doc :elements)
                                                            start))))))))
@@ -1218,21 +1228,24 @@ that already starts with a drawer."
               "\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
               (apply #'concat lines)))))
 
-(defun techo-note-new-id (text id)
+(defun techo-note-new-id (text id &optional config)
   "Return TEXT, a Note file's, with its drawer's ID made ID: (:text NEW).
 Only the ID line changes: the comment head, every other line of the
 drawer, the title and the body keep their bytes.  NEW projects to
 TEXT's Note with ID for its ID and every other field as it was;
 anything else, or a TEXT that is no Note, is (:refused RULE :detail
-DETAIL).  Slice M3b1: a Note whose ID is another node's takes a new
-one before it is forgotten (`techo-sync-forget')."
+DETAIL).  Both are read under CONFIG, as `techo-note-project' takes it
+\(slice M3e2): a re-keyed node's ID is its TECHO_ID, which an `ID' line
+made ID does not change, so its NEW is refused.  Slice M3b1: a Note
+whose ID is another node's takes a new one before it is forgotten
+\(`techo-sync-forget')."
   (catch 'techo-note-refused
     (let* ((doc (techo-note--parse text))
            (new (techo-note--render
                  (plist-put (copy-sequence doc) :drawer
                             (techo-note--drawer-set (plist-get doc :drawer) "ID" id))))
-           (was (plist-get (techo-note-project text) :value))
-           (now (plist-get (techo-note-project new) :value)))
+           (was (plist-get (techo-note-project text config) :value))
+           (now (plist-get (techo-note-project new config) :value)))
       (if (and was now (equal (plist-get now :id) id)
                (equal (plist-put (copy-sequence now) :id nil)
                       (plist-put (copy-sequence was) :id nil)))
@@ -2427,7 +2440,7 @@ a stale one goes.  `CLOSED:' is never touched.  From
                                           (plist-get doc :drawer) property
                                           (and moment (concat when " " (cdr moment)))))))))))
 
-(defun techo-note--heading-apply (doc value zone &optional parent-title)
+(defun techo-note--heading-apply (doc value zone &optional parent-title index)
   "Return the heading DOC changed to hold the Task VALUE.
 Only what VALUE changes: the title's span of the heading line, the
 keyword only when it does not show VALUE's status already, the
@@ -2439,10 +2452,10 @@ headings made absolute (`techo-note--apply-body').  A `deadline' or
 never adds, changes or removes `CLOSED:' (decision 6).  A Contact has
 no keyword or planning line to write: its props go into its block
 \(`techo-note--contact-apply', slice M3d7).  Its `:expected' is as
-`techo-note--apply''s.  From `techo-body--apply', for a Task and a
-Contact."
+`techo-note--apply''s, and INDEX too (slice M3e2).  From
+`techo-body--apply', for a Task and a Contact."
   (let* ((context (plist-get doc :context))
-         (now (techo-note--heading-value doc))
+         (now (techo-note--heading-value doc index))
          (props (plist-get value :props))
          (task (equal (plist-get value :kind) "task"))
          (level (plist-get doc :level))
@@ -2502,7 +2515,8 @@ the drawers its settings name, or the detail is `:drawers'."
       (unless (equal (plist-get was :drawers) (plist-get now :drawers))
         (techo-note--refuse 'unrepresentable :drawers)))))
 
-(defun techo-note-heading-inject (text start end value &optional parent-title zone context)
+(defun techo-note-heading-inject (text start end value &optional parent-title zone context
+                                       config)
   "Write the Task VALUE into the heading from START to END of TEXT, a Task file.
 Return (:text SUBTREE :hash HASH), SUBTREE the heading's new subtree,
 ending in a newline, and HASH the SHA-256 of the bytes it replaces
@@ -2527,8 +2541,9 @@ context (`techo-note--context-kept').  A link property is never
 written, as in a Note (`techo-note--without-links', slice M3d3).  A
 Contact VALUE's props go into its block only when they are another
 JSON value than it holds, in any member order; :keep leaves it as it
-is (`techo-note--contact-apply', slice M3d7).  From
-`techo-body-inject', for a heading."
+is (`techo-note--contact-apply', slice M3d7).  CONFIG's `:index' reads
+the subtree and the one written as `techo-note-inject' reads a Note
+\(slice M3e2).  From `techo-body-inject', for a heading."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
            (techo-note--refuse 'unrepresentable :title))
@@ -2538,16 +2553,17 @@ is (`techo-note--contact-apply', slice M3d7).  From
     (unless (techo-note--subtree-level text start end)
       (techo-note--refuse 'not-a-subtree))
     (let* ((context (or context (techo-note-file-context text)))
+           (index (plist-get config :index))
            (want (techo-note--without-links (techo-note-normal value)))
            (changed (techo-note--heading-apply
                      (techo-note--parse-heading
                       (techo-note--normal-body (substring text start end)) context)
-                     want zone parent-title))
+                     want zone parent-title index))
            (new (techo-note--normal-body (concat (techo-note--heading-meta changed)
                                                  (mapconcat #'cdr (plist-get changed :elements) ""))))
            (back (catch 'techo-note-refused
                    (let ((doc (techo-note--parse-heading new context)))
-                     (list :value (techo-note--heading-value doc)
+                     (list :value (techo-note--heading-value doc index)
                            :runs (techo-note--runs (plist-get doc :elements)))))))
       (techo-note--read-back want changed back)
       (techo-note--context-kept text start end new)
@@ -2865,7 +2881,7 @@ TECHO_KIND lines, `unrepresentable'.  Pure."
           (techo-note--refuse 'unrepresentable))
         (list :text new)))))
 
-(defun techo-note-heading-new-id (text start id)
+(defun techo-note-heading-new-id (text start id &optional config)
   "Return TEXT with the managed heading at START holding ID: (:text NEW).
 Only the value of the `ID' line of its property drawer changes, the
 spacing Org aligned it with kept: the heading, its planning line, every
@@ -2873,9 +2889,10 @@ other line of the drawer, the subtree and the rest of TEXT keep their
 bytes.  NEW's heading projects to the Task
 TEXT's did, with ID for its ID; anything else is refused,
 `unrepresentable' (`:changed'), as is START at no managed heading,
-`not-managed'.  The heading form of `techo-note-new-id': a Task whose ID
-is another node's takes a new one before it is forgotten (slice M3c4's
-review).  Pure."
+`not-managed'.  Both are read under CONFIG, as `techo-note-new-id'
+reads them (slice M3e2).  The heading form of `techo-note-new-id': a
+Task whose ID is another node's takes a new one before it is forgotten
+\(slice M3c4's review).  Pure."
   (catch 'techo-note-refused
     (let* ((lines (and (<= 0 start) (< start (length text))
                        (or (= start 0) (eq (aref text (1- start)) ?\n))
@@ -2904,10 +2921,10 @@ review).  Pure."
                         (seq-find (lambda (node) (= (plist-get node :start) start))
                                   (techo-note-file-nodes text))))
              (was (plist-get (techo-note-heading-project
-                              text start (plist-get (funcall node-of text) :end))
+                              text start (plist-get (funcall node-of text) :end) nil config)
                              :value))
              (now (plist-get (techo-note-heading-project
-                              new start (plist-get (funcall node-of new) :end))
+                              new start (plist-get (funcall node-of new) :end) nil config)
                              :value)))
         (if (and was now (equal (plist-get now :id) id)
                  (equal (plist-put (copy-sequence now) :id nil)

@@ -705,7 +705,7 @@ kind.
     held, a `PUT` out): the model,
     which holds no feed, has no such offer. Keep-local's mark is a
     value here; it retires nothing.
-  - M3e2: re-key and keep-local in the shell, the same offer end to
+  - M3e2, done 2026-12-24: re-key and keep-local in the shell, the same offer end to
     end, and it retires O's slot and any request out at the choice.
   - M3e3: the lifecycle steps, pure. It regenerates the queue table
     anyway, so it adds a tabled exploration, "a Task command racing a

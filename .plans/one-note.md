@@ -1872,6 +1872,91 @@ rule there holds, with "Contact file" for "Task file".
   node carries `props` whole. Safe either way: the read is
   judged again.
 
+## Re-key and keep-local in the shell (M3e2)
+
+A node deleted on the server for good while this device holds what
+the server never took is offered the person's choice
+(`techo-sync-rekey-offer`, M3e1): `M-x techo-rekey` or `M-x
+techo-keep-local` at point, a file node or the Task or Contact heading
+at point, or `k` and `l` on its row of `M-x techo-missing`.
+
+- **No write is sent for a node its choice holds**, offered, kept or
+  re-keyed (D4, `techo-sync--rekey-held`): a save is taken as the
+  latest save and told why; no `PUT`, no retry (`techo-sync-retry`
+  says why, its links not retried), no resume, no link step; an owed
+  write, a resend of one that was out among them, stays owed and
+  unsent, and keeps nothing busy (`techo-sync--owed-held-p`). A node
+  only offered still reads: at a start again its settle read, and
+  an owed read, go, for a restore can bring it back, and its 200 then
+  settles it, offered no more. Once chosen, re-keyed or kept, no
+  request of it goes at all, no settle or catch-up read either. Dead
+  by a write's echoed 404 `not_found` is no stop: the record is marked
+  `:write-not-found`, listed `purged` by `techo-missing`, and the
+  person is told the choice. A read's 404 is no such mark.
+- **The choice retires the slot:** nothing in flight, owed, waiting
+  or in a backoff; an answer that comes later is passed over, a
+  move's, a link's and a feed read's too; the request IDs stay, with
+  the tombstone, read by nothing yet. A node chosen takes no restore
+  and no item.
+- **Keep-local:** `:kept-local`, listed `kept`; its saves are taken
+  and never sent, across a restart; it can be re-keyed later.
+- **A re-key is one event in three commits:**
+
+| Commit | What it holds |
+|---|---|
+| the intent | N minted; on O's record `:intent (:rekey t :old O :new N :shape S)` and `:rekeyed N`, its slot retired |
+| (the write) | `:TECHO_ID: N` after `:ID: O`, every other byte kept, by the guarded write, through the buffer visiting it |
+| the acknowledgement | N's create record, born as at a first save from the file as written, read under (O, N): held for a limit, `capture`, its link sets new, `:rekey-of` O; O's intent cleared, its mark and request IDs kept |
+| (then) | N's create, by the pump |
+
+- **Recovery** at the open and at each poll, by what the drawer
+  shows (`techo-note-rekey-recover`), never by bytes:
+
+| The drawer | Recovery |
+|---|---|
+| `ID` O and `TECHO_ID` N | synced, then acknowledged: N from the file as it is now |
+| `ID` O, no `TECHO_ID` | written again, as the first write is, then acknowledged |
+| another `TECHO_ID`, O twice, no heading of O, no file, a drawer refused | held with words, nothing written; a later poll decides again |
+| any of those, but a buffer with unsaved edits or other text, or a write blocked | held with words |
+| a file that cannot be read as text | held, never taken for one missing |
+
+- **From the intent on, O is its file's record no more**
+  (`techo-sync--file-record-p`): a save is N's once N is made, and
+  until then nobody's, told, nothing sent, no record touched. A
+  forget of the file, or of its heading, waits for that, as does a
+  promotion into the file (`techo-sync--rekeying-forget`). Another
+  file holding ID O, a copy from before, is never taken: O is neither
+  moved nor made again, and the person is told to give it a new ID; a
+  re-key waits while O's ID is in two files. An item for O is passed
+  over, nothing read or written; O shown alive again, after a restore,
+  is told once, a node apart from N. Nothing naming O moves to N
+  (D2).
+- **The index** (O . N) is the record's (`:rekey-of` on N, `:rekeyed`
+  on O): projections, writes, the read-only spans and the file
+  lookups take it; a new ID for a re-keyed node is refused.
+- **`make check-e2e`:** p.org re-keyed and q.org kept, across a
+  restart (`techo-e2e-rekey`). **The trash kill trip** holds kp.org's
+  re-key and kq.org's keep (`techo-e2e-kills-rekey-trip`): 84 points,
+  from 56, each finished right, the drawer holding N once and one new
+  node made once.
+- **Known:**
+  - `[[id:N]]`, another client's link, does not open the file: Org
+    reads only `ID` (M4b's lookup hook).
+  - A promotion out of a re-keyed Note is refused, `outside-slice`:
+    the promotion's projections take no index.
+  - N purged in turn is offered keep-local alone (no chains).
+  - O alive again after a restore stays apart: its items are passed
+    over, so its later changes never reach this device.
+  - A file deleted while its re-key is not finished: the intent waits
+    for the file to be put back under its name, and nothing abandons
+    it; a forget and a keep wait for it too.
+  - A re-keyed Note's file renamed is refused, `outside-slice`, till
+    it is renamed back: the new name has no record to read its pair
+    from. A re-keyed Task refiled into another Task file follows.
+  - `techo-sync-retry`'s guard on a held node's links has no test of
+    its own: no link step goes for a held node anyway
+    (`techo-sync--link-due` asks `techo-sync--may-step-p`).
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -2125,6 +2210,8 @@ the slice named ([milestones.md](milestones.md)).
 | A held edit goes by itself at the untrash | Told at the untrash; sent at the next save or resume, on its old base, through a `412` | M3e |
 | Decide asks the queue's rebase (M3a's plan) | A Note's only step sets no field, so the rebase always keeps it: Decide does not ask. The seam gates dispatch only | M3b, with the move |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
+| Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |
+| A re-key's `[[id:N]]` opens its file (D1) | Only `[[id:O]]`, Org's own `ID`, opens it; and a promotion out of a re-keyed Note is refused | M4b |
 
 ## The restore mark
 
@@ -2304,7 +2391,8 @@ decide each Note's step; around them:
   before it is taken, with each transport, and finished ([store.md](store.md)):
   slice 0k's (28 points); the local trash's (56, a held edit and its release among them, and a kill between a move's
   two names among them, and a restore of a file the other device edited
-  meanwhile); and the merge trip's (67, a merge into an archived Note among them). The merge trip's end works out
+  meanwhile; 84 since M3e2, a re-key's intent, write, acknowledgement
+  and new node's create and a keep-local among them); and the merge trip's (67, a merge into an archived Note among them). The merge trip's end works out
   the file's bytes and the server's title and body itself, and wants
   the revision and the feed's items to show no write went twice. Each
   of the person's saves leaves a marker, so a run that finishes the
