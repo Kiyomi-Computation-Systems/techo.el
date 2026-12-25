@@ -724,7 +724,14 @@ kind.
     may still send its lifecycle step, which carries no text. Left for
     M3e8: an untrash or purge that must pass an edit held for the trash
     while a newer trashed revision waits, waits for ever.
-  - M3e5: a folder's purge.
+  - M3e5, done 2026-12-25: a folder's purge. Departures: the phase is
+    on the record; a `DELETE` refused `has_children` is the review by
+    hand, not the core's loop; the review's cancel, and a `412`, `404`
+    or `400` to `move-children`, are taken by hand; the re-check is a
+    feed read; the wish is held to the revision too. Left for M3e8: a
+    head read's `404` after a `412`, a coded `400` to a lifecycle
+    step, and the cancel's words after a `404` to the compound's
+    untrash or trash.
   - M3e6: archive, pure.
   - M3e7: archive in the shell.
   - M3e8: the small rules, D8 and D9, and the keys phase.

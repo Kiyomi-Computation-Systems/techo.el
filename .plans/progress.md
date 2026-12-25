@@ -149,7 +149,8 @@ close-out under **Close-outs**, newest first.
   the same in the shell. M3e3 (2026-12-24): the lifecycle steps,
   pure. M3e4 (2026-12-24): trash, untrash and purge in the
   shell. A server address with a path (2026-12-24), a small
-  slice the owner asked for. **Next:** M3e5, a folder's purge.
+  slice the owner asked for. M3e5 (2026-12-25): a folder's
+  purge in the shell. **Next:** M3e6, archive, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -281,6 +282,61 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e5: a folder's purge in the shell (2026-12-25)
+
+- **`techo-purge` on a Project or Journal asks once and runs
+  the compound:** untrash if it is trashed, `move-children` to
+  its parent until none moves, trash, `DELETE`. The phase is on
+  the record (`:life-folder`); a restart goes on from it and
+  never asks again.
+- **The rule for an irreversible wish was in the brief this
+  time:** the wish lives only while the folder's base holds
+  what was asked, in the state and at the revision our own
+  steps left. Anything else drops the rest, sends no `DELETE`
+  and tells the person once what was done so far. Neither
+  review found a delete or a move nobody asked for.
+- **No `DELETE` unless the last call answered `moved` 0 and
+  `left` 0.** Nodes left over, or a `DELETE` refused
+  `has_children`, are the review `has_children`: resolve goes
+  on, cancel drops the rest and sends nothing.
+- **`move-children` carries no request ID**, so a lost answer
+  is assumed neither way: the call goes again, and each child
+  held here is read again.
+- **A child's unsent edit** meets a `412`, is merged on the
+  head under the new parent and sent once.
+- **The first review found the folder stuck for good** on a
+  `412`, `404` or `400` to the call: the tests decoded those
+  answers and never sent one through the transport. Now the
+  shell takes them by hand: a `412` reads the head, which
+  drops the wish; a `404` is never taken as purged, the
+  folder is read; anything else rests refused, with retry or
+  cancel. A stalled call can be cancelled.
+- **Refused before the question:** a folder whose parent is in
+  the trash, gone, or not synced here.
+- **Known, for M3e8, in [one-note.md](one-note.md):** a head
+  read after a `412` that answers `404` stops the node in
+  generic words; a coded `400` to a trash, untrash or `DELETE`
+  stops with the step out and no cancel; a `404` to the
+  compound's untrash or trash leaves false cancel words. All
+  three are older than this slice.
+- **A guide gap, for the owner:** "An answer to
+  `move-children`, or to a tag's rename or removal, that
+  carries a JSON `code` is Techo's; a 4xx without one is not."
+  These routes take no request ID, so there is no echo to tell
+  by. Today a 4xx with a code is Techo's and any other is sent
+  again.
+- 31 new ERT tests (1,890); 8 mutants, all killed; 10
+  re-pointed.
+- **Checked:** `make check-slice`, 1,078 s; the round
+  trip, 166 s (738 checks); both kill trips, 1,708 s
+  (118 and 160 points). **Not run:** the merge kill trip,
+  `make check-models` (no model or table changed), the
+  breakages whole.
+- **Agents (Opus):** the builder, 894k tokens over three
+  rounds; the first review, 327k and 18 minutes; the second,
+  228k and 10 minutes. The last, small fix round was read by
+  the session, not reviewed again.
 
 ### A server address with a path (2026-12-24)
 

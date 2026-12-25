@@ -83,6 +83,17 @@ An older answer never replaces a newer body. A head and a body make a
 head's snapshot, the node has no tombstone and is not being settled, and
 no landing of ours on it waits for a page ([below](#our-own-writes-in-the-feed)).
 
+**A folder's children are read again (production, M3e5).** Whatever a
+folder purge's move-children call answers, each node held under the
+folder is marked (`:recheck`), and the next poll reads it before the
+page, as a catch-up: the answer names no child, and a lost one cannot
+be replayed ([operations.md](operations.md#dependencies-across-nodes-e)).
+The read is taken as any read is; one showing the node at its base's
+revision writes nothing. A node its own edit or buffer holds from a
+read is not told behind for it: its next write meets a 412 and reads
+the head then. Its answer, or a base past the marked revision, ends
+the mark.
+
 ## Links
 
 **Built otherwise in M3d5**
