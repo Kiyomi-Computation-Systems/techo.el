@@ -38257,6 +38257,973 @@ n.org, synced no more"
                          "n.org is purged on the server, for good, as asked: its text is kept in \
 n.org, synced no more; its edit, never sent, stays only in that file")))))
 
+;;;; A folder's purge in the shell (slice M3e5)
+
+(defun techo-sync-test-winter-text (&optional body)
+  "Return p.org's text: Winter edition, a Project filed under q.org, Spring.
+BODY, its body, is \"* plans\\n\" unless given."
+  (string-replace "* plans\n" (or body "* plans\n")
+                  (string-replace ":TECHO_CONTENT_TYPE: text/org\n"
+                                  (concat ":TECHO_CONTENT_TYPE: text/org\n:TECHO_PARENT: [[id:"
+                                          techo-sync-test-other-parent "][Spring]]\n")
+                                  (techo-sync-test-project-text))))
+
+(defun techo-sync-test-winter-node (revision &optional fields)
+  "Return p.org's node at REVISION as the server has it, under q.org; FIELDS in."
+  (techo-sync-test-project-node revision nil nil
+                                (cons (cons 'parent techo-sync-test-other-parent) fields)))
+
+(defun techo-sync-test-winter-made ()
+  "Make q.org, Spring, at the top level; p.org under it; n.org in p.org.
+Each created, revision 1, at rest; nothing left on the wire."
+  (techo-sync-test-save (techo-sync-test-project-text nil techo-sync-test-other-parent "Spring")
+                        "q.org")
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node
+                                                      1 techo-sync-test-other-parent nil
+                                                      '((title . "Spring")))))
+  (techo-sync-test-save (techo-sync-test-winter-text) "p.org")
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-winter-node 1)))
+  (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))
+  (should-not techo-sync-test-wire))
+
+(defun techo-sync-test-winter ()
+  "Return p.org's record, the folder's."
+  (techo-sync-record techo-sync-test-parent))
+
+(defun techo-sync-test-children-url ()
+  "Return the URL of p.org's move-children call."
+  (concat (techo-sync-test-node-url-of techo-sync-test-parent) "/move-children"))
+
+(defun techo-sync-test-children-of (request)
+  "Return REQUEST, a move-children call, as (METHOD URL IF-MATCH MARK ID BODY).
+ID is its `Techo-Request-Id', nil for none."
+  (list (plist-get request :method) (plist-get request :url)
+        (techo-sync-test-header request "If-Match") (techo-sync-test-header request "Techo-Mark")
+        (techo-sync-test-header request "Techo-Request-Id") (techo-sync-test-body request)))
+
+(defun techo-sync-test-moved (moved left)
+  "Return a move-children call's 200: MOVED moved, LEFT left; no echo, no ETag."
+  (techo-sync-test-answer 200 `((moved . ,moved) (left . ,left))))
+
+(defun techo-sync-test-winter-away (revision state)
+  "Return a function answering p.org's lifecycle step: REVISION in STATE, echoed."
+  (techo-sync-test-echoed 200 (techo-sync-test-life-answer
+                               revision state techo-sync-test-parent
+                               `((kind . "project") (title . "Winter edition")
+                                 (parent . ,techo-sync-test-other-parent)))))
+
+(defun techo-sync-test-requests-since (count)
+  "Return each request the fake took after its first COUNT, as (METHOD URL)."
+  (mapcar (lambda (r) (list (plist-get r :method) (plist-get r :url)))
+          (nthcdr count techo-sync-test-sent)))
+
+(defun techo-sync-test-winter-purge-asked ()
+  "Ask for p.org's purge from here, answered yes; return the questions asked."
+  (techo-sync-test-answering t (techo-purge "p.org")))
+
+(ert-deftest techo-sync-test-a-folder-s-purge-moves-its-nodes-then-trashes-and-deletes ()
+  "A folder's purge: one question, move-children till none moves, trash, DELETE.
+The question names the folder, where its nodes go and that it is for
+good, and is asked before anything is sent.  The call goes with the
+folder's `If-Match', the mark and `{\"parent\": Q}', no request ID; it
+goes again while one moves some; then the trash, with its own ID, on
+the revision the folder is at; then the `DELETE' on the trash's.  The
+record ends Purged, p.org's text kept in its local trash, not enrolled,
+and the person is told where its nodes went."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (let ((count (length techo-sync-test-sent))
+          (asked (techo-sync-test-winter-purge-asked)))
+      (should (= 1 (length asked)))
+      (should (string-match-p "\\`Purge p\\.org on the server for good\\?  Its nodes move under \
+Spring, then it is deleted: it cannot be undone" (car asked)))
+      (should (equal (techo-sync-test-children-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-children-url) "\"1\"" techo-sync-test-m0 nil
+                           `((parent . ,techo-sync-test-other-parent)))))
+      (techo-sync-test-reply (techo-sync-test-moved 1 0))
+      (should (equal (techo-sync-test-children-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-children-url) "\"1\"" techo-sync-test-m0 nil
+                           `((parent . ,techo-sync-test-other-parent)))))
+      (techo-sync-test-reply (techo-sync-test-moved 0 0))
+      (let ((trash (techo-sync-test-request)))
+        (should (equal (techo-sync-test-life-of trash)
+                       (list "POST" (techo-sync-test-life-url 'trash techo-sync-test-parent) "\"1\""
+                             techo-sync-test-m0 nil)))
+        (should (techo-sync-test-rid trash)))
+      (let ((text (techo-sync-test-bytes "p.org")))
+        (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+        (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                       (list "DELETE" (techo-sync-test-life-url 'purge techo-sync-test-parent) "\"2\""
+                             techo-sync-test-m0 nil)))
+        (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+        (let ((record (techo-sync-test-winter)))
+          (should (equal (list (techo-sync--purged-here-p record) (plist-get record :life)
+                               (plist-get record :life-folder) (file-exists-p "p.org")
+                               (techo-sync-test-bytes-or-nil "p.org_trash") techo-sync-test-wire)
+                         (list t nil nil nil text nil)))
+          (should-not (member (file-truename "p.org_trash") (techo-sync-field :enrolled)))))
+      (should (equal (techo-sync-test-requests-since count)
+                     (list (list "POST" (techo-sync-test-children-url))
+                           (list "POST" (techo-sync-test-children-url))
+                           (list "POST" (techo-sync-test-life-url 'trash techo-sync-test-parent))
+                           (list "DELETE" (techo-sync-test-life-url 'purge techo-sync-test-parent)))))
+      (techo-sync-test-told-once "\\`p\\.org is purged on the server, for good, as asked: its text \
+is kept in .*; its nodes went under Spring first\\'"))))
+
+(ert-deftest techo-sync-test-a-trashed-folder-s-purge-untrashes-it-first ()
+  "D10(a): a folder in the server's trash comes out of it first, for a moment.
+The question says so.  The untrash goes on its trashed revision, and,
+answered, p.org comes back from its local trash; the move-children
+call goes on the revision the untrash made, never to the folder in
+the trash; then the trash and the `DELETE'."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-trash "p.org")
+    (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+    (should (file-exists-p "p.org_trash"))
+    (let ((asked (techo-sync-test-winter-purge-asked)))
+      (should (string-match-p "It comes out of the server's trash for a moment first" (car asked))))
+    (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                   (list "POST" (techo-sync-test-life-url 'untrash techo-sync-test-parent) "\"2\""
+                         techo-sync-test-m0 nil)))
+    (techo-sync-test-reply (techo-sync-test-winter-away 3 "active"))
+    (should (equal (list (file-exists-p "p.org") (file-exists-p "p.org_trash")) '(t nil)))
+    (should (equal (seq-take (techo-sync-test-children-of (techo-sync-test-request)) 3)
+                   (list "POST" (techo-sync-test-children-url) "\"3\"")))
+    (techo-sync-test-reply (techo-sync-test-moved 1 0))
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                   (list "POST" (techo-sync-test-life-url 'trash techo-sync-test-parent) "\"3\"")))
+    (techo-sync-test-reply (techo-sync-test-winter-away 4 "trashed"))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                   (list "DELETE" (techo-sync-test-life-url 'purge techo-sync-test-parent) "\"4\"")))
+    (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+    (should (techo-sync--purged-here-p (techo-sync-test-winter)))
+    (should (< 0 (techo-sync-test-told "\\`p\\.org is untrashed on the server, for its purge: its \
+nodes move under Spring next")))))
+
+(ert-deftest techo-sync-test-a-lost-move-children-answer-still-re-checks-the-nodes ()
+  "Whatever a move-children call answers, each node held under the folder is read.
+The first call's answer is lost, its move of n.org unseen; a lost
+answer marks nothing.  The same call goes again and answers moved 0,
+left 0: n.org is marked all the same, and the next poll reads it before
+the page, writing its TECHO_PARENT as the server has it, under Spring,
+though no item of the feed shows its move."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply '(:error timeout))
+    (should (equal (plist-get (techo-sync-test-request) :url) (techo-sync-test-children-url)))
+    (should-not (plist-get (techo-sync-test-record) :recheck))
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (should (eql (plist-get (techo-sync-test-record) :recheck) 1))
+    (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+    (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+    (techo-sync-poll)
+    (let ((read (techo-sync-test-reply
+                 (techo-sync-test-marked
+                  techo-sync-test-m0
+                  (techo-sync-test-answer 200 (techo-sync-test-child-node
+                                               2 techo-sync-test-other-parent))))))
+      (should (equal (list (plist-get read :method) (plist-get read :url))
+                     (list "GET" (techo-sync-test-node-url)))))
+    (techo-sync-test-reply (techo-sync-test-empty-page 0))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :revision)
+                           (plist-get (plist-get record :base) :parent)
+                           (plist-get record :recheck))
+                     (list 2 techo-sync-test-other-parent nil))))
+    (should (string-search (concat ":TECHO_PARENT: [[id:" techo-sync-test-other-parent "][Spring]]")
+                           (techo-sync-test-bytes "n.org")))))
+
+(ert-deftest techo-sync-test-a-re-check-that-finds-a-node-as-it-was-writes-nothing ()
+  "A node re-checked and found as it was ends its re-check, nothing written.
+Nothing is written, no revision waits for it, and the next poll reads
+it no more."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 0 1))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-answer 200 (techo-sync-test-child-node 1))))
+      (techo-sync-test-reply (techo-sync-test-empty-page 0))
+      (should (equal (list (techo-sync-test-bytes "n.org") (plist-get (techo-sync-test-record) :recheck)
+                           (plist-get (techo-sync-test-record) :behind))
+                     (list bytes nil nil)))
+      (techo-sync-poll)
+      (should (equal (plist-get (techo-sync-test-request) :url) (techo-sync-test-page-url "c0"))))))
+
+(ert-deftest techo-sync-test-nodes-left-in-a-folder-are-its-purge-s-review ()
+  "Left above 0 when moved is 0 is the review has_children: no trash, no DELETE.
+Its words name the count and both ways out, and `techo-sync-behind'
+lists it with the other reviews.  Nothing goes meanwhile.  Resolved,
+the purge goes on: the call again, which now leaves none, then the
+trash and the `DELETE'."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 1 1))
+    (techo-sync-test-reply (techo-sync-test-moved 0 1))
+    (should-not techo-sync-test-wire)
+    (should (techo-sync--children-review-p (techo-sync-test-winter)))
+    (techo-sync-test-told-once "\\`p\\.org's purge waits for you: it still holds 1 node on the \
+server, each in the server's trash or of a kind Spring cannot hold.  .*M-x techo-sync-resolve \
+goes on with the purge, and M-x techo-sync-cancel drops the rest of it, p\\.org staying active")
+    (should (string-match-p "\\`in review has_children: p\\.org's purge waits for you"
+                            (techo-sync-behind "p.org")))
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (techo-sync-resolve "p.org")
+    (should (equal (seq-take (techo-sync-test-children-of (techo-sync-test-request)) 3)
+                   (list "POST" (techo-sync-test-children-url) "\"1\"")))
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (should (equal (car (techo-sync-test-life-of (techo-sync-test-request))) "POST"))
+    (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+    (should (equal (car (techo-sync-test-life-of (techo-sync-test-request))) "DELETE"))
+    (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+    (should (techo-sync--purged-here-p (techo-sync-test-winter)))))
+
+(ert-deftest techo-sync-test-a-folder-s-review-waits-through-a-restore-learnt ()
+  "A restore learnt while a folder's purge is in its review leaves it there.
+Its queue-table record takes the restore as every node's does
+\(`techo-sync--restore-learned'): a review is no request out, so
+nothing of it is held or read, and it is not stopped; resolved after,
+the purge goes on."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 0 1))
+    (techo-sync--event (lambda () (techo-sync--move-step techo-sync-test-parent 'restore-learned)))
+    (let ((record (techo-sync-test-winter)))
+      (should (equal (list (plist-get record :stopped) (techo-sync--children-review-p record))
+                     '(nil t))))
+    (techo-sync-resolve "p.org")
+    (should (equal (plist-get (techo-sync-test-request) :url) (techo-sync-test-children-url)))))
+
+(ert-deftest techo-sync-test-a-folder-s-review-cancelled-drops-the-rest-of-its-purge ()
+  "Cancelled in its review has_children, the rest of the purge goes (D11).
+Nothing is sent, the folder stays active on the server as the
+compound left it, and the person is told what was done so far."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 1 1))
+    (techo-sync-test-reply (techo-sync-test-moved 0 1))
+    (setq techo-sync-log nil)
+    (techo-sync-cancel "p.org")
+    (techo-sync-push)
+    (let ((record (techo-sync-test-winter)))
+      (should (equal (list (plist-get record :life) (plist-get record :life-folder)
+                           (plist-get record :move) (plist-get (plist-get record :base) :state)
+                           techo-sync-test-wire)
+                     '(nil nil nil "active" nil))))
+    (techo-sync-test-told-once "\\`p\\.org's purge is cancelled: nothing more is sent for it; its \
+purge moved 1 of its nodes under Spring, and it stays active on the server\\'")))
+
+(ert-deftest techo-sync-test-a-folder-s-purge-cancelled-never-untrashes-or-trashes-it ()
+  "A cancel of a folder's purge sends nothing, at each phase whose step is not out.
+Asked offline of a folder in the trash, before its untrash; after our
+untrash, the folder active; after our trash, the folder trashed: each
+time nothing goes, the folder stays as the compound left it, and the
+words say where it stands."
+  (dolist (phase '(untrash children purge))
+    (techo-sync-test-session
+      (techo-sync-test-winter-made)
+      (techo-trash "p.org")
+      (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+      (when (eq phase 'untrash) (setq techo-sync--key nil))
+      (techo-sync-test-winter-purge-asked)
+      (unless (eq phase 'untrash)
+        (when (eq phase 'children) (setq techo-sync--key nil))
+        (techo-sync-test-reply (techo-sync-test-winter-away 3 "active"))
+        (when (eq phase 'purge)
+          (techo-sync-test-reply (techo-sync-test-moved 0 0))
+          (setq techo-sync--key nil)
+          (techo-sync-test-reply (techo-sync-test-winter-away 4 "trashed"))))
+      (should-not techo-sync-test-wire)
+      (should (eq (plist-get (plist-get (techo-sync-test-winter) :life-folder) :phase) phase))
+      (setq techo-sync-log nil)
+      (let ((sent (length techo-sync-test-sent))
+            (state (plist-get (plist-get (techo-sync-test-winter) :base) :state)))
+        (techo-sync-cancel (if (file-exists-p "p.org") "p.org" "p.org_trash"))
+        (techo-sync-test-key-again)
+        (techo-sync-push)
+        (should (equal (list phase (techo-sync-test-requests-since sent)
+                             (plist-get (techo-sync-test-winter) :life)
+                             (plist-get (plist-get (techo-sync-test-winter) :base) :state))
+                       (list phase nil nil state)))
+        (should (< 0 (techo-sync-test-told (format "\\`p\\.org's purge is cancelled: nothing more \
+is sent for it.*it stays %s on the server\\'" state))))))))
+
+(ert-deftest techo-sync-test-a-folder-s-purge-step-out-is-not-cancelled ()
+  "A cancel while the compound's step is out is refused in words; the rest goes on.
+Its answer comes first: the move-children call answered, the trash goes."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (setq techo-sync-log nil)
+    (techo-sync-cancel "p.org")
+    (techo-sync-test-told-once "\\`p\\.org's purge cannot be cancelled while its move-children is \
+out: once it is answered, M-x techo-sync-cancel drops the rest of it\\'")
+    (should (eq (plist-get (techo-sync-test-winter) :life) 'purge))
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 2)
+                   (list "POST" (techo-sync-test-life-url 'trash techo-sync-test-parent))))))
+
+(ert-deftest techo-sync-test-a-second-folder-purge-is-refused-before-its-question ()
+  "A folder's purge asked again while its compound runs is refused, no question.
+The words say it is asked already and that a cancel drops the rest;
+other lifecycle steps are refused too.  Signed in again, the first
+yes stands: one move-children call."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (setq techo-sync--key nil)
+    (techo-sync-test-winter-purge-asked)
+    (setq techo-sync-log nil)
+    (should-not (techo-sync-test-answering nil (techo-purge "p.org")))
+    (techo-sync-test-told-once "\\`p\\.org: its purge is asked for already, and goes on once it can; \
+M-x techo-sync-cancel drops the rest of it\\'")
+    (techo-trash "p.org")
+    (techo-sync-test-told-once "\\`p\\.org's purge is under way: M-x techo-sync-cancel drops the \
+rest of it first\\'")
+    (should (= 0 (techo-sync-test-told "you said no")))
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (should (equal (techo-sync-test-requests-since 3)
+                   (list (list "POST" (techo-sync-test-children-url)))))))
+
+(ert-deftest techo-sync-test-a-folder-s-purge-asked-while-it-changes-is-not-kept ()
+  "What a folder's question is asked of is taken before it is asked.
+While it is shown, another device renames the folder and the feed
+writes that version: the yes keeps no wish, nothing is sent, and the
+person is told it was not purged."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (setq techo-sync-log nil)
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-answering
+          (progn
+            (techo-sync-test-polled (techo-sync-test-item
+                                     1 techo-sync-test-parent 2 "update"
+                                     `((kind . "project") (title . "Theirs")
+                                       (parent . ,techo-sync-test-other-parent))))
+            (while techo-sync-test-wire
+              (techo-sync-test-reply (techo-sync-test-marked
+                                      techo-sync-test-m0
+                                      (techo-sync-test-answer
+                                       200 (techo-sync-test-winter-node 2 '((title . "Theirs")))))))
+            (should (equal (plist-get (plist-get (techo-sync-test-winter) :base) :revision) 2))
+            (setq sent (length techo-sync-test-sent))
+            t)
+        (techo-purge "p.org"))
+      (should (equal (list (plist-get (techo-sync-test-winter) :life)
+                           (plist-get (techo-sync-test-winter) :life-folder)
+                           (techo-sync-test-requests-since sent))
+                     '(nil nil nil))))
+    (techo-sync-test-told-once "\\`p\\.org was not purged: it changed on the server while you \
+were asked")))
+
+(ert-deftest techo-sync-test-a-folder-s-purge-wish-goes-at-a-state-change-elsewhere ()
+  "A folder's purge lives only on the state its own steps left the folder in.
+After our trash, before its `DELETE', another device untrashes it: the
+wish goes in that write's commit, the person told once what the purge
+did so far; that device's later trash sends no `DELETE' of ours.  And
+in its move-children phase, another device's archive drops it too."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 1 0))
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (setq techo-sync--key nil)
+    (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+    (techo-sync-test-key-again)
+    (setq techo-sync-log nil)
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items
+                            (techo-sync-test-item 1 techo-sync-test-parent 3 "untrash"
+                                                  `((kind . "project") (title . "Winter edition")
+                                                    (parent . ,techo-sync-test-other-parent)
+                                                    (snapshot . 1)))))
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-winter) :life) techo-sync-test-wire)
+                   '(nil nil)))
+    (techo-sync-test-told-once "\\`p\\.org was not purged: it is active on the server now, at \
+revision 3; its purge moved 1 of its nodes under Spring and put it in the server's trash, so \
+nothing is deleted")
+    (techo-sync-test-polled (techo-sync-test-item 2 techo-sync-test-parent 4 "trash"
+                                                  `((kind . "project") (title . "Winter edition")
+                                                    (state . "trashed")
+                                                    (parent . ,techo-sync-test-other-parent)
+                                                    (snapshot . 1))))
+    (techo-sync-push)
+    (should-not (techo-sync-test-deletes)))
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (setq techo-sync--key nil)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-key-again)
+    (setq techo-sync-log nil)
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items
+                            (techo-sync-test-item 1 techo-sync-test-parent 2 "archive"
+                                                  `((kind . "project") (title . "Winter edition")
+                                                    (state . "archived")
+                                                    (parent . ,techo-sync-test-other-parent)
+                                                    (snapshot . 1)))))
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-winter) :life) techo-sync-test-wire)
+                   '(nil nil)))
+    (techo-sync-test-told-once "\\`p\\.org was not purged: it is archived on the server now, at \
+revision 2, so nothing is deleted")))
+
+(ert-deftest techo-sync-test-a-folder-s-delete-past-a-write-elsewhere-goes-no-further ()
+  "A folder's DELETE whose 412 shows a write elsewhere sends no second DELETE.
+After our trash another device untrashed the folder and trashed it
+again, which no item showed: the head read after the 412 is in the
+trash, its content as asked, at a revision our own steps did not make.
+The wish is dropped, and the person told once what the purge did so far."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 1 0))
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+    (setq techo-sync-log nil)
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (let ((read (techo-sync-test-reply (techo-sync-test-marked
+                                        techo-sync-test-m0
+                                        (techo-sync-test-answer
+                                         200 (techo-sync-test-winter-node 4 '((state . "trashed"))))))))
+      (should (equal (list (plist-get read :method) (plist-get read :url))
+                     (list "GET" (techo-sync-test-node-url-of techo-sync-test-parent)))))
+    (techo-sync-push)
+    (should (equal (list (length (techo-sync-test-deletes)) (plist-get (techo-sync-test-winter) :life)
+                         techo-sync-test-wire)
+                   '(1 nil nil)))
+    (techo-sync-test-told-once "\\`p\\.org was not purged: it changed on the server since you asked, \
+now at revision 4; its purge moved 1 of its nodes under Spring and put it in the server's trash, so \
+nothing is deleted")))
+
+(ert-deftest techo-sync-test-a-folder-s-delete-refused-for-a-new-node-is-its-review ()
+  "A `DELETE' refused has_children, a node come in after the call, is the review.
+No `DELETE' goes again by itself.  Resolved, the purge goes on as the
+model has it: its untrash first, the folder in the trash, then the
+call, the trash and the `DELETE'."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (techo-sync-test-reply (techo-sync-test-winter-away 2 "trashed"))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "has_children"))))
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (should (techo-sync--children-review-p (techo-sync-test-winter)))
+    (should (< 0 (techo-sync-test-told "\\`p\\.org's purge waits for you: a node came into it on \
+the server before its DELETE")))
+    (techo-sync-resolve "p.org")
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                   (list "POST" (techo-sync-test-life-url 'untrash techo-sync-test-parent) "\"2\"")))
+    (techo-sync-test-reply (techo-sync-test-winter-away 3 "active"))
+    (should (equal (seq-take (techo-sync-test-children-of (techo-sync-test-request)) 3)
+                   (list "POST" (techo-sync-test-children-url) "\"3\"")))
+    (techo-sync-test-reply (techo-sync-test-moved 1 0))
+    (techo-sync-test-reply (techo-sync-test-moved 0 0))
+    (techo-sync-test-reply (techo-sync-test-winter-away 4 "trashed"))
+    (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 3)
+                   (list "DELETE" (techo-sync-test-life-url 'purge techo-sync-test-parent) "\"4\"")))
+    (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+    (should (= 2 (length (techo-sync-test-deletes))))
+    (should (techo-sync--purged-here-p (techo-sync-test-winter)))))
+
+(ert-deftest techo-sync-test-a-folder-s-purge-goes-on-after-a-restart-unasked ()
+  "After a kill, the compound goes on from its stored phase, asking nothing again.
+Lost with its move-children call out, the restart sends the same call
+again; lost after that answer's commit, the next call goes."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (should (= 1 (length (techo-sync-test-winter-purge-asked))))
+    (let ((asked (techo-sync-test-answering t
+                   (techo-sync-test-lost-wire)
+                   (should (equal (seq-take (techo-sync-test-children-of (techo-sync-test-request)) 5)
+                                  (list "POST" (techo-sync-test-children-url) "\"1\""
+                                        techo-sync-test-m0 nil)))
+                   (techo-sync-test-reply (techo-sync-test-moved 1 0))
+                   (techo-sync-test-lost-wire)
+                   (should (equal (plist-get (techo-sync-test-request) :url)
+                                  (techo-sync-test-children-url)))
+                   (techo-sync-test-reply (techo-sync-test-moved 0 0))
+                   (techo-sync-test-lost-wire)
+                   (should (equal (seq-take (techo-sync-test-life-of (techo-sync-test-request)) 2)
+                                  (list "POST" (techo-sync-test-life-url 'trash
+                                                                         techo-sync-test-parent)))))))
+      (should-not asked))))
+
+(ert-deftest techo-sync-test-a-child-s-edit-goes-on-its-new-revision-after-its-folder-s-call ()
+  "A child's edit not sent when its folder's call moves it loses nothing.
+n.org is saved while the call is out; the call moves it, and its PUT,
+sent on its old revision, meets a 412: the head is read, under Spring,
+and the edit merged and sent once on the new revision, with no parent;
+the file's line follows the server, and the edit is what lands."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (let ((mine (techo-sync-test-child-text techo-sync-test-parent "* apples\n* rye\n")))
+      (techo-sync-test-save mine)
+      (techo-sync-test-reply (techo-sync-test-moved 1 0))
+      (let ((put (techo-sync-test-request)))
+        (should (equal (techo-sync-test-put-of put) (list "\"1\"" techo-sync-test-m0 "* apples\n* rye\n")))
+        (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed")))))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-answer 200 (techo-sync-test-child-node
+                                                           2 techo-sync-test-other-parent))))
+      (let ((put (techo-sync-test-request)))
+        (should (equal (techo-sync-test-put-of put) (list "\"2\"" techo-sync-test-m0 "* apples\n* rye\n")))
+        (should-not (assq 'parent (techo-sync-test-body put)))
+        (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-child-node
+                                                            3 techo-sync-test-other-parent
+                                                            '((body . "* apples\n* rye\n")))))))
+    (should (string-search "* apples\n* rye\n" (techo-sync-test-bytes "n.org")))
+    (should (string-search (concat ":TECHO_PARENT: [[id:" techo-sync-test-other-parent "][Spring]]")
+                           (techo-sync-test-bytes "n.org")))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (plist-get (techo-sync-test-record) :recheck))
+                   '(3 nil)))))
+
+(ert-deftest techo-sync-test-a-folder-purged-elsewhere-drops-its-purge-and-says-so ()
+  "A folder purged elsewhere mid-compound: its wish goes, no DELETE of ours.
+The person is told once what its purge did so far."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (setq techo-sync--key nil)
+    (techo-sync-test-reply (techo-sync-test-moved 1 0))
+    (techo-sync-test-key-again)
+    (setq techo-sync-log nil)
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items
+                            (techo-sync-test-item 1 techo-sync-test-parent 3 "purge" :null)))
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-winter) :life)
+                         (plist-get (techo-sync-test-winter) :life-folder)
+                         techo-sync-test-wire (techo-sync-test-deletes))
+                   '(nil nil nil nil)))
+    (techo-sync-test-told-once "\\`p\\.org's purge stops: the node is gone on the server, deleted \
+elsewhere; its purge moved 1 of its nodes under Spring\\'")))
+
+(ert-deftest techo-sync-test-a-refused-move-children-call-is-retried-or-cancelled ()
+  "A refused move-children call: retry sends it, cancel drops the rest.
+Retried, the same call goes again, still with no request ID; cancelled,
+nothing goes, and the folder stays active."
+  (dolist (how '(retry cancel))
+    (techo-sync-test-session
+      (techo-sync-test-winter-made)
+      (techo-sync-test-winter-purge-asked)
+      (techo-sync-test-reply (techo-sync-test-answer 409 '((code . "invalid_parent"))))
+      (should (eq (plist-get (plist-get (techo-sync-test-winter) :move) :state) 'refused))
+      (should (< 0 (techo-sync-test-told "\\`p\\.org was not emptied of its nodes: the server \
+refused its move-children (409 invalid_parent)")))
+      (if (eq how 'retry)
+          (progn
+            (techo-sync-retry "p.org")
+            (should (equal (seq-take (techo-sync-test-children-of (techo-sync-test-request)) 5)
+                           (list "POST" (techo-sync-test-children-url) "\"1\"" techo-sync-test-m0
+                                 nil))))
+        (techo-sync-cancel "p.org")
+        (techo-sync-push)
+        (should (equal (list (plist-get (techo-sync-test-winter) :life)
+                             (techo-sync--move-busy-p (techo-sync-test-winter)) techo-sync-test-wire)
+                       '(nil nil nil)))))))
+
+(defun techo-sync-test-winter-held-p ()
+  "Return non-nil when the feed may not write into p.org now."
+  (and (techo-sync-note-hold (techo-sync-test-winter)) t))
+
+(defvar techo-sync-test-winter-read nil
+  "The answer `techo-sync-test-winter-reads' gives p.org's read.")
+
+(defun techo-sync-test-winter-reads (request)
+  "Answer REQUEST, a poll's: n.org's read as made, p.org's, a page empty.
+p.org's read is `techo-sync-test-winter-read'; each read shows the mark."
+  (let ((url (plist-get request :url)))
+    (cond ((string-match-p "/changes" url) (techo-sync-test-empty-page (techo-sync-field :seq)))
+          ((equal url (techo-sync-test-node-url))
+           (techo-sync-test-marked techo-sync-test-m0
+                                   (techo-sync-test-answer 200 (techo-sync-test-child-node 1))))
+          (t (techo-sync-test-marked techo-sync-test-m0 techo-sync-test-winter-read)))))
+
+(defun techo-sync-test-winter-calls ()
+  "Return the count of move-children requests the fake took."
+  (seq-count (lambda (r) (string-suffix-p "/move-children" (plist-get r :url))) techo-sync-test-sent))
+
+(ert-deftest techo-sync-test-a-move-children-412-reads-the-folder-and-drops-its-purge ()
+  "A 412 to a folder's call rests the compound and reads the folder's head.
+Asked offline, the folder renamed elsewhere meanwhile: the first call
+meets a 412.  The queue-table record is at rest, not out, nothing is
+stopped, and the one request is the folder's read.  Read, the head's
+other content drops the wish, told once; nothing more is sent, and the
+feed is not held.  A head with the same content and state, at a later
+revision, drops it too: any write elsewhere moves the folder's revision
+past the one our own steps left.  A cancel before the read's answer
+drops it too."
+  (dolist (how '(read same cancel))
+    (techo-sync-test-session
+      (techo-sync-test-winter-made)
+      (setq techo-sync--key nil)
+      (techo-sync-test-winter-purge-asked)
+      (techo-sync-test-key-again)
+      (techo-sync-push)
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 412 '((code . "precondition_failed"))))
+      (let ((record (techo-sync-test-winter)))
+        (should (equal (list how (plist-get (plist-get record :move) :state) (plist-get record :stopped)
+                             (mapcar (lambda (e) (list (plist-get (car e) :method) (plist-get (car e) :url)))
+                                     techo-sync-test-wire))
+                       (list how nil nil (list (list "GET" (techo-sync-test-node-url-of
+                                                            techo-sync-test-parent)))))))
+      (when (eq how 'cancel)
+        (techo-sync-cancel "p.org")
+        (should-not (plist-get (techo-sync-test-winter) :life)))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-answer
+                               200 (if (eq how 'same)
+                                       (techo-sync-test-winter-node 3)
+                                     (techo-sync-test-winter-node 2 '((title . "Theirs")))))))
+      (techo-sync-push)
+      (should (equal (list how (plist-get (techo-sync-test-winter) :life) techo-sync-test-wire
+                           (techo-sync-test-winter-held-p) (techo-sync-test-winter-calls))
+                     (list how nil nil nil 1)))
+      (should (= 1 (techo-sync-test-told (pcase how
+                                           ('read "\\`p\\.org was not purged: it changed on the server \
+since you asked, now at revision 2")
+                                           ('same "\\`p\\.org was not purged: it changed on the server \
+since you asked, now at revision 3")
+                                           (_ "\\`p\\.org's purge is cancelled"))))))))
+
+(ert-deftest techo-sync-test-a-move-children-404-reads-the-folder-never-purges-it ()
+  "A 404 to a folder's call, naming Techo's code, never ends it Purged.
+A server with no such route answers so too.  The compound rests
+refused, its queue-table record at rest, the feed not held, the file
+enrolled; words give retry and cancel, and nothing is sent until the
+next poll reads the folder.  That read's 404 ends it gone, its wish
+cleared, never purged from here; a read that finds it leaves it
+refused, and a cancel then drops the rest, nothing sent."
+  (dolist (read '(404 200))
+    (techo-sync-test-session
+      (setq techo-sync-test-winter-read
+            (if (eql read 404) (techo-sync-test-answer 404 '((code . "not_found")))
+              (techo-sync-test-answer 200 (techo-sync-test-winter-node 1))))
+      (techo-store-set-field techo-sync--store :enrolled (list (file-truename "p.org")))
+      (techo-sync-test-winter-made)
+      (techo-sync-test-winter-purge-asked)
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+      (techo-sync-push)
+      (let ((record (techo-sync-test-winter)))
+        (should (equal (list read (plist-get (plist-get record :move) :state) (plist-get record :stopped)
+                             (plist-get record :life) (techo-sync--purged-here-p record)
+                             (techo-sync-test-winter-held-p) techo-sync-test-wire)
+                       (list read nil nil 'purge nil nil nil))))
+      (should (< 0 (techo-sync-test-told "\\`p\\.org's purge stops: its move-children answered 404 \
+not_found.*M-x techo-sync-retry sends it again")))
+      (techo-sync-poll)
+      (while techo-sync-test-wire (techo-sync-test-reply #'techo-sync-test-winter-reads))
+      (should (= 1 (seq-count (lambda (r) (and (equal (plist-get r :method) "GET")
+                                              (equal (plist-get r :url)
+                                                     (techo-sync-test-node-url-of
+                                                      techo-sync-test-parent))))
+                              techo-sync-test-sent)))
+      (when (eql read 200)
+        (should (eq (plist-get (techo-sync-test-winter) :life) 'purge))
+        (techo-sync-cancel "p.org")
+        (techo-sync-push))
+      (let ((record (techo-sync-test-winter)))
+        (should (equal (list read (plist-get record :life) (techo-sync--purged-here-p record)
+                             (and (plist-get record :gone) t) (file-exists-p "p.org")
+                             (and (member (file-truename "p.org") (techo-sync-field :enrolled)) t)
+                             techo-sync-test-wire (techo-sync-test-winter-calls))
+                       (list read nil nil (eql read 404) t t nil 1)))))))
+
+(ert-deftest techo-sync-test-a-move-children-400-rests-refused-by-hand ()
+  "A 400 to a folder's call rests the compound refused, in words naming the call.
+Its queue-table record at rest, nothing stopped, the feed not held,
+nothing more sent; a retry sends the call again, with no request ID; a
+cancel drops the rest."
+  (dolist (how '(retry cancel))
+    (techo-sync-test-session
+      (techo-sync-test-winter-made)
+      (techo-sync-test-winter-purge-asked)
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 400 '((code . "invalid_request"))))
+      (techo-sync-push)
+      (let ((record (techo-sync-test-winter)))
+        (should (equal (list how (plist-get (plist-get record :move) :state) (plist-get record :stopped)
+                             (plist-get record :life) (techo-sync-test-winter-held-p) techo-sync-test-wire)
+                       (list how nil nil 'purge nil nil))))
+      (should (< 0 (techo-sync-test-told "\\`p\\.org's purge stops: the server refused its \
+move-children (400 invalid_request)")))
+      (if (eq how 'retry)
+          (progn
+            (techo-sync-retry "p.org")
+            (should (equal (seq-take (techo-sync-test-children-of (techo-sync-test-request)) 5)
+                           (list "POST" (techo-sync-test-children-url) "\"1\"" techo-sync-test-m0
+                                 nil))))
+        (techo-sync-cancel "p.org")
+        (techo-sync-push)
+        (should (equal (list (plist-get (techo-sync-test-winter) :life) techo-sync-test-wire)
+                       '(nil nil)))))))
+
+(ert-deftest techo-sync-test-a-move-children-4xx-without-a-code-goes-again ()
+  "A 4xx to a folder's call, naming no code, is no word of Techo's: sent again.
+Nothing ends or is dropped: the wish stays, the folder neither gone nor
+purged nor refused."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-answer 404 nil))
+    (let ((record (techo-sync-test-winter)))
+      (should (equal (list (plist-get (techo-sync-test-request) :url)
+                           (plist-get (plist-get record :move) :state) (plist-get record :life)
+                           (plist-get record :gone) (techo-sync--purged-here-p record)
+                           (plist-get (plist-get record :life-folder) :refused))
+                     (list (techo-sync-test-children-url) 'out 'purge nil nil nil))))))
+
+(ert-deftest techo-sync-test-any-other-stop-on-a-move-children-call-rests-refused ()
+  "Any answer to a folder's call the table stops on rests the compound refused.
+A 409 `request_id_reused', which a call with no ID never meets, and a
+412 `restored' with no mark, once the sync's read showed the mark the
+same: neither leaves the call out.  The words name the answer; a cancel
+drops the rest, nothing sent."
+  (dolist (how '(reused restored))
+    (techo-sync-test-session
+      (techo-sync-test-winter-made)
+      (techo-sync-test-winter-purge-asked)
+      (setq techo-sync-log nil)
+      (if (eq how 'reused)
+          (techo-sync-test-reply (techo-sync-test-answer 409 '((code . "request_id_reused"))))
+        (techo-sync-test-reply (techo-sync-test-answer 412 '((code . "restored"))))
+        (techo-sync-test-read-mark techo-sync-test-m0))
+      (techo-sync-push)
+      (let ((record (techo-sync-test-winter)))
+        (should (equal (list how (plist-get (plist-get record :move) :state) (plist-get record :stopped)
+                             (and (plist-get (plist-get record :life-folder) :refused) t)
+                             techo-sync-test-wire)
+                       (list how nil nil t nil))))
+      (should (< 0 (techo-sync-test-told (format "\\`p\\.org's purge stops: the server refused its \
+move-children (%s)" (if (eq how 'reused) "409 request_id_reused" "412 restored")))))
+      (techo-sync-cancel "p.org")
+      (techo-sync-push)
+      (should (equal (list how (plist-get (techo-sync-test-winter) :life) techo-sync-test-wire
+                           (techo-sync-test-winter-calls))
+                     (list how nil nil 1))))))
+
+(ert-deftest techo-sync-test-a-stalled-move-children-call-is-cancelled ()
+  "A folder's call stalled, its budget spent, may be cancelled: it carries no ID.
+A 4xx with no code four times stalls it; a cancel then drops the rest,
+sends nothing, and says nodes may already have moved.  An answer to
+that call arriving after changes nothing: no wish, no phase, no stop."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (dotimes (_ 4) (techo-sync-test-reply (techo-sync-test-answer 404 nil)))
+    (should (eq (plist-get (plist-get (techo-sync-test-winter) :move) :state) 'stalled))
+    (setq techo-sync-log nil)
+    (techo-sync-cancel "p.org")
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-winter) :life) (plist-get (techo-sync-test-winter) :move)
+                         techo-sync-test-wire (techo-sync-test-winter-calls))
+                   '(nil nil nil 4)))
+    (techo-sync-test-told-once "\\`p\\.org's purge is cancelled: nothing more is sent for it; its \
+move-children may have moved some of its nodes already")
+    (techo-sync--event (lambda () (techo-sync--move-answer techo-sync-test-parent nil
+                                                            (techo-sync-test-moved 1 0) 99)))
+    (techo-sync-push)
+    (let ((record (techo-sync-test-winter)))
+      (should (equal (list (plist-get record :life) (plist-get record :life-folder) (plist-get record :move)
+                           (plist-get record :stopped) techo-sync-test-wire)
+                     '(nil nil nil nil nil))))))
+
+(ert-deftest techo-sync-test-a-folder-whose-parent-cannot-take-its-nodes-is-refused ()
+  "A folder's purge whose parent is not ready is refused before its question.
+Its parent in the server's trash, or synced here no more: no question,
+no wish, nothing sent, and the words say why and what to do."
+  (dolist (how '(trashed forgotten))
+    (techo-sync-test-session
+      (techo-sync-test-winter-made)
+      (if (eq how 'trashed)
+          (progn
+            (techo-trash "q.org")
+            (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer
+                                                                2 "trashed" techo-sync-test-other-parent
+                                                                '((kind . "project") (title . "Spring"))))))
+        (techo-sync-forget "q.org"))
+      (setq techo-sync-log nil)
+      (let ((asked (techo-sync-test-winter-purge-asked)))
+        (should (equal (list how asked (plist-get (techo-sync-test-winter) :life) techo-sync-test-wire)
+                       (list how nil nil nil))))
+      (should (< 0 (techo-sync-test-told
+                    (format "\\`p\\.org cannot be purged now: its nodes would go under its parent, .*, \
+which %s; move p\\.org elsewhere first, or purge its nodes one by one"
+                            (if (eq how 'trashed) "is in the server's trash" "is not synced here"))))))))
+
+(ert-deftest techo-sync-test-a-folder-s-purge-waiting-on-its-parent-says-so ()
+  "A folder's purge whose parent leaves its ready state waits, and says so.
+Asked offline; the feed then shows Spring trashed: nothing is sent,
+`techo-sync-behind' says the purge waits on Spring, and a cancel drops
+it."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (setq techo-sync--key nil)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-key-again)
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items
+                            (techo-sync-test-item 1 techo-sync-test-other-parent 2 "trash"
+                                                  '((kind . "project") (title . "Spring")
+                                                    (state . "trashed") (snapshot . 1)))))
+    (techo-sync-push)
+    (should (equal (list (techo-sync-test-winter-calls) techo-sync-test-wire) '(0 nil)))
+    (should (string-match-p "\\`p\\.org's purge waits: its nodes go under Spring, which is in the \
+server's trash"
+                            (techo-sync-behind "p.org")))
+    (techo-sync-cancel "p.org")
+    (techo-sync-push)
+    (should (equal (list (plist-get (techo-sync-test-winter) :life) techo-sync-test-wire) '(nil nil)))))
+
+(ert-deftest techo-sync-test-a-folder-s-review-resumed-is-told-not-stopped ()
+  "A resume while a folder's purge is in its review tells the review; no stop.
+Resolved after, the purge goes on, with no second resume."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 0 1))
+    (setq techo-sync-log nil)
+    (techo-sync-resume "p.org")
+    (should-not (plist-get (techo-sync-test-winter) :stopped))
+    (techo-sync-test-told-once "\\`p\\.org's purge waits for you: it still holds 1 node")
+    (techo-sync-resolve "p.org")
+    (should (equal (list (plist-get (techo-sync-test-winter) :stopped) (plist-get (techo-sync-test-request) :url))
+                   (list nil (techo-sync-test-children-url))))))
+
+(ert-deftest techo-sync-test-a-folder-s-review-resolved-with-a-newer-version-says-it-is-read ()
+  "A review resolved while a newer version of the folder waits promises no purge.
+The feed showed the folder archived elsewhere while it was in review:
+resolved, the words say that version is read first, and the purge
+then stops on it, told once; nothing more is sent."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (techo-sync-test-winter-purge-asked)
+    (techo-sync-test-reply (techo-sync-test-moved 0 1))
+    (techo-sync--feed-ask)
+    (techo-sync-test-reply (techo-sync-test-items
+                            (techo-sync-test-item 1 techo-sync-test-parent 2 "archive"
+                                                  `((kind . "project") (title . "Winter edition")
+                                                    (state . "archived")
+                                                    (parent . ,techo-sync-test-other-parent)
+                                                    (snapshot . 1)))))
+    (setq techo-sync-log nil)
+    (techo-sync-resolve "p.org")
+    (should (= 0 (techo-sync-test-told "its purge goes on")))
+    (techo-sync-test-told-once "\\`p\\.org's review is resolved: the server's newer revision 2 is \
+read first")
+    (techo-sync-poll)
+    (let ((techo-sync-test-winter-read (techo-sync-test-answer
+                                        200 (techo-sync-test-winter-node 2 '((state . "archived"))))))
+      (while techo-sync-test-wire (techo-sync-test-reply #'techo-sync-test-winter-reads)))
+    (should (equal (list (plist-get (techo-sync-test-winter) :life) (techo-sync-test-winter-calls))
+                   '(nil 1)))
+    (techo-sync-test-told-once "\\`p\\.org was not purged: it is archived on the server now")))
+
+(ert-deftest techo-sync-test-a-move-children-answer-is-decoded-without-an-echo ()
+  "A move-children call's answer is decoded as the queue's event; no echo is asked.
+A 200 counting both is `applied'; one counting nothing, no answer, a
+5xx or a 429, and a status with no code, are `timeout'; a 404, 409 or
+412 with a code is Techo's word; a 401 decides nothing."
+  (dolist (case (list (list (techo-sync-test-moved 2 1) 'applied 2 1)
+                      (list (techo-sync-test-answer 200 '((done . t))) 'timeout)
+                      (list '(:error timeout) 'timeout)
+                      (list (techo-sync-test-answer 503 nil) 'timeout)
+                      (list (techo-sync-test-answer 404 nil) 'timeout)
+                      (list (techo-sync-test-answer 404 '((code . "not_found"))) 'not-found)
+                      (list (techo-sync-test-answer 409 '((code . "would_loop"))) 'refused)
+                      (list (techo-sync-test-answer 412 '((code . "precondition_failed")))
+                            'precondition-failed)
+                      (list (techo-sync-test-answer 401 nil) nil)))
+    (let ((decoded (techo-sync-children-answer (car case))))
+      (should (equal (list (car decoded) (plist-get (cdr decoded) :moved)
+                           (plist-get (cdr decoded) :left))
+                     (list (nth 1 case) (nth 2 case) (nth 3 case)))))))
+
+(ert-deftest techo-sync-test-a-move-children-request-carries-no-request-id ()
+  "A move-children call: `POST .../move-children', `If-Match' and the mark.
+Its body names the folder's parent, null for the top level; no
+`Techo-Request-Id' (the guide refuses one there).  A step frozen that
+is no move-children call builds none."
+  (let* ((techo-sync-server "http://techo.test")
+         (record (list :id techo-sync-test-parent
+                       :move (list :state 'out
+                                   :attempt (list :rid nil
+                                                  :step (techo-queue-note-step
+                                                         'children techo-sync-test-other-parent)
+                                                  :if-match 4 :mark techo-sync-test-m0)))))
+    (should (equal (techo-sync-test-children-of (techo-sync-children-request record))
+                   (list "POST" (techo-sync-test-children-url) "\"4\"" techo-sync-test-m0 nil
+                         `((parent . ,techo-sync-test-other-parent)))))
+    (should (equal (techo-sync-test-body
+                    (techo-sync-children-request
+                     (plist-put (copy-tree record) :move
+                                (list :state 'out
+                                      :attempt (list :step (techo-queue-note-step 'children nil)
+                                                     :if-match 4 :mark techo-sync-test-m0)))))
+                   '((parent . :null))))
+    (should-error (techo-sync-children-request
+                   (plist-put (copy-tree record) :move
+                              (list :state 'out
+                                    :attempt (list :step (techo-queue-note-step 'trash)
+                                                   :if-match 4 :mark techo-sync-test-m0)))))))
+
+(ert-deftest techo-sync-test-the-words-of-a-folder-s-purge ()
+  "The words of a folder's purge: its question, what it did so far, its review.
+This family's one spec."
+  (techo-sync-test-session
+    (techo-sync-test-winter-made)
+    (let* ((record (techo-sync-test-winter))
+           (trashed (plist-put (copy-sequence record) :base
+                               (plist-put (copy-sequence (plist-get record :base)) :state "trashed")))
+           (folder (list :phase 'trash :state "active" :parent techo-sync-test-other-parent
+                         :done '(untrash) :moved 3)))
+      (should (equal (list (techo-sync--folder-question record)
+                           (techo-sync--folder-question trashed)
+                           (techo-sync--folder-so-far (plist-put (copy-sequence record)
+                                                                 :life-folder folder))
+                           (techo-sync--folder-so-far
+                            (plist-put (copy-sequence record) :life-folder
+                                       (list :parent nil :done '(trash) :moved 1)))
+                           (techo-sync--children-review-words
+                            (thread-first (copy-sequence record)
+                                          (plist-put :move '(:state review :reason has_children))
+                                          (plist-put :life-folder (plist-put (copy-sequence folder)
+                                                                             :left 2)))))
+                     (list "Purge p.org on the server for good?  Its nodes move under Spring, then \
+it is deleted: it cannot be undone, the server's copy goes, and its text here is kept, synced no \
+more "
+                           "Purge p.org on the server for good?  It comes out of the server's trash \
+for a moment first.  Its nodes move under Spring, then it is deleted: it cannot be undone, the \
+server's copy goes, and its text here is kept, synced no more "
+                           "its purge took it out of the server's trash and moved 3 of its nodes \
+under Spring"
+                           "its purge moved 1 of its nodes to the top level and put it in the \
+server's trash"
+                           "p.org's purge waits for you: it still holds 2 nodes on the server, each \
+in the server's trash or of a kind Spring cannot hold.  Untrash and move each, file it elsewhere, \
+or purge it; then M-x techo-sync-resolve goes on with the purge, and M-x techo-sync-cancel drops \
+the rest of it, p.org staying active on the server"))))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

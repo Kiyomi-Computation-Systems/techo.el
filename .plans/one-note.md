@@ -2095,6 +2095,115 @@ offers the nodes missing here by title.
     by title; a file deleted here, trashed, is listed `held` (its
     move has no file), and `u` takes it.
 
+## A folder's purge in the shell (M3e5)
+
+`M-x techo-purge` on a Project or Journal file runs the compound the
+model has (operations.md E, D10(a)): untrash first when the folder is
+in the server's trash, then `move-children` to its own parent until a
+call moves none, then trash, then `DELETE`. Any other node purges as
+in M3e4. The wish is `:life purge` with `:life-seen`, and its phase is
+the record's too (`:life-folder`).
+
+| Phase (`:phase`) | The base held in (`:state`) | Its step | Its answer commits |
+|---|---|---|---|
+| `untrash` | trashed, as asked | `POST .../untrash`, its own ID | 200: phase `children`, state active; the file comes back from its local trash |
+| `children` | active (or archived, as asked) | `POST .../move-children` `{"parent": P}`, the folder's `If-Match` and mark, no request ID: the table's `folder-purge` compound's first step | any answer: each child held under the folder marked `:recheck`; `moved` 0 and `left` 0: phase `trash`; `left` above 0 with `moved` 0: the review `has_children` |
+| `trash` | as above | `POST .../trash`, its own ID | 200: phase `purge`, state trashed; the file to its local trash |
+| `purge` | trashed | `DELETE`, its own ID | 204: Purged, as M3e4's; 409 `has_children`: the review |
+
+- **One question, before anything is sent:** it names the folder, where
+  its nodes go, and that it cannot be undone; a folder in the trash
+  comes out for a moment first. Its content and revision are taken
+  before it is asked (`techo-sync--purge-asked`): a base that moved
+  meanwhile keeps no wish. A no commits nothing. Restarted after a
+  kill, the compound goes on from its phase and asks nothing.
+- **The wish lives only on what it was asked of, in the state and at
+  the revision our own steps left the folder**
+  (`techo-sync--purge-unasked`; `:state`, `:revision`): another
+  device's edit, untrash, trash or archive drops the rest at the commit
+  that shows it, nothing more goes, and the person is told once what
+  the purge did so far and where the folder stands. The revision
+  catches a state changed and changed back, seen only in a head read
+  after a 412. Purged elsewhere, the same (`techo-sync--gone`).
+- **Refused at the command, before any question:** a second purge
+  while the compound runs; any other lifecycle command of the folder
+  then; a lifecycle step of ours not answered; a folder whose own
+  parent cannot take its nodes, in the server's trash, gone, not on
+  the server yet or not synced here, for its call would wait for ever
+  (`techo-sync--folder-parent-unready`); a node waiting on it. A
+  parent that stops being ready after the wish holds the call, and
+  `techo-sync-behind` says the purge waits on it; a cancel drops it.
+- **No `DELETE` before a call answered `moved` 0 and `left` 0.**
+- **The re-check:** whatever a call answers, the core's answer
+  re-checks each child under the folder (the shell gives it their
+  views); the shell marks each `:recheck`, and the next poll reads it
+  before the page (incoming.md). Found as it was, nothing is written.
+  A child an edit not sent holds from the read is not told behind: its
+  `PUT`, sent on its old revision, meets a 412, the head is read and
+  the edit merged and sent once on the new revision, its TECHO_PARENT
+  following the server. Nothing of it is lost, nor lands on a stale
+  revision.
+- **The review `has_children` (D11):** told once and listed by
+  `techo-sync-behind`; nothing goes. `techo-sync-resolve` goes on: the
+  call again, or after a `DELETE` refused, the untrash first; its words
+  promise no more than the record holds (a wish dropped, or a newer
+  version to read first). `techo-sync-cancel` drops the rest. A resume
+  tells the review again, and stops nothing.
+- **Cancel:** whenever its step is not out or stalled: at rest,
+  refused (the table's cancel) or in the review (by hand); and with its
+  move-children call stalled, which carries no ID: one that landed only
+  moved nodes out, and the words say some may have moved. Nothing is
+  sent; it never untrashes or trashes the folder; the words say what
+  was done and where it stands. While a step is out, or a stalled
+  untrash, trash or `DELETE`, refused in words. An answer arriving for
+  a step no longer out is passed over.
+- **The call's answers.** It carries no echo: a 4xx is taken as
+  Techo's word only when it names a code. The table takes a 200 and a
+  409; it has no row for a 412 or a 404 on the call, nor the core a
+  rule for a 400, so the shell takes those by hand
+  (`techo-sync--children-refused`), its record never left out:
+
+  | Answer | Then |
+  |---|---|
+  | 200, `moved` and `left` both counted | the phase, as above |
+  | 409, Techo's code | refused (the table): words, retry, cancel |
+  | 412, Techo's code | the record at rest, the folder's head read and decided (`techo-sync--move-reread`); a 200 to that read gives a base that drops the wish, for a write elsewhere moved its revision, told what was done so far (a 404 to it: below, known) |
+  | 404, Techo's code | never Purged (a server without the route answers so too): refused at rest by hand (`:refused`), the feed not held, and the next poll reads the folder; that read's 404 marks it gone and clears the wish (`techo-sync--gone`), a 200 leaves it refused for retry or cancel |
+  | 400, Techo's code, or any other answer the table stops on (a 409 `request_id_reused`, a 412 `restored` no mark set aside) | refused at rest by hand: words naming the answer, retry, cancel |
+  | any other, a 4xx with no code, a 5xx, none | the same call again, as the guide makes safe |
+
+  Whatever it answers, the nodes under the folder are read again.
+- **`make check-e2e`:** `techo-e2e-folder-purge`, two nodes in a
+  folder, one trashed: the review, that node purged, resolve, the
+  folder gone. **The trash kill trip** holds kf.org's purge
+  (`techo-e2e-kills-folder-trip`), the call's applied answer a point.
+  A kill after our trash's answer and before its file's move leaves
+  the text where it was: the `DELETE` goes first, and a purged file
+  is owed no move (M3e4's rule, in its local trash or where it was).
+- **Known:**
+  - The folder's own edit not sent goes before its call, and its
+    landing drops the purge (its content changed); asked again, the
+    purge takes the new content.
+  - A node filed into the folder from here while it runs is sent, as
+    the folder is active; the next call moves it out, or the
+    `DELETE`'s `has_children` is the review.
+  - Against a server without the route, every call meets a 404 and the
+    folder is found: the purge rests refused till the person cancels;
+    a retry meets the 404 again.
+  - A folder's parent that leaves its ready state after the wish holds
+    the call for as long as it stays so; nothing goes, `techo-sync-behind`
+    says why, and a cancel drops it.
+  - A head read after the call's 412 that answers 404 stops the Note in
+    the upload table's no-row words, and the wish stays till the feed
+    shows the purge, or a cancel; a plain move's 412 does the same
+    (M3e8).
+  - A coded 400 to a lifecycle step, the compound's untrash, trash or
+    `DELETE`, stops the Note with the step out, and it cannot be
+    cancelled; M3e4's plain steps do the same (M3e8).
+  - A 404 to the compound's untrash or trash ends the record Dead, and
+    a cancel's words then describe a state the client no longer
+    believes (M3e8).
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and

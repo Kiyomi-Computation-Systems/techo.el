@@ -2120,6 +2120,120 @@ as asked: its text is kept in ")))
       (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
       (techo-e2e-since mark))))
 
+(defun techo-e2e-folder-under (id title parent)
+  "Return a Project file's text for node ID with TITLE, filed under PARENT, Spring."
+  (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: project\n:TECHO_PARENT: [[id:" parent
+          "][Spring]]\n:TECHO_CONTENT_TYPE: text/org\n:END:\n" (techo-e2e-plain-text title)))
+
+(defun techo-e2e-sent-since (count)
+  "Return the requests sent since COUNT of `techo-e2e-sent', oldest first.
+As (METHOD PATH REQUEST-ID IF-MATCH), node IDs in the path as ID."
+  (mapcar (lambda (s) (list (nth 1 s) (replace-regexp-in-string "[0-9a-f-]\\{36\\}" "ID" (nth 2 s))
+                            (nth 5 s) (nth 7 s)))
+          (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) count)))))
+
+(defun techo-e2e-folder-purge ()
+  "A folder's purge from here (slice M3e5): two nodes in it, one of them trashed.
+fg.org, Spring, a Project, holds fp.org, Winter edition, a Project,
+which holds fa.org and fb.org, Notes; fb.org is trashed from here.
+`techo-purge' on fp.org asks once, naming it and where its nodes go;
+then move-children calls, fp.org's `If-Match' and no request ID, till
+one moves none: fa.org goes under fg.org, and fb.org, in the trash, is
+left: the review has_children, and nothing more goes.  A poll reads
+fa.org again, and its TECHO_PARENT names fg.org.  fb.org is purged from
+here; then `techo-sync-resolve' on fp.org goes on: a call that moves
+none and leaves none, fp.org's trash, its `DELETE'.  The server holds
+no fp.org, its text is kept in fp.org_trash, and fa.org is under
+fg.org.  Then fg.org and fa.org are forgotten."
+  (let* ((start (float-time)) (stamp (truncate (* 1000 (float-time))))
+         (gid (techo-sync-uuid stamp)) (fid (techo-sync-uuid (1+ stamp)))
+         (aid (techo-sync-uuid (+ 2 stamp))) (bid (techo-sync-uuid (+ 3 stamp)))
+         (gfile (techo-e2e-write "purge/fg.org" (techo-e2e-folder-text gid "project" "Spring")))
+         (ffile (techo-e2e-write "purge/fp.org" (techo-e2e-folder-under fid "Winter edition" gid)))
+         (afile (techo-e2e-write "purge/fa.org" (techo-e2e-child-text aid fid "Kept")))
+         (bfile (techo-e2e-write "purge/fb.org" (techo-e2e-child-text bid fid "Binned")))
+         (ftext nil) (mark nil) (sent nil))
+    (dolist (file (list gfile ffile afile bfile))
+      (techo-e2e-enrol file)
+      (techo-e2e-wait))
+    (techo-e2e-check "folder purge: fp.org is under fg.org, fa.org and fb.org under fp.org"
+      (and (equal (alist-get 'parent (techo-e2e-node fid)) gid)
+           (equal (mapcar (lambda (id) (alist-get 'parent (techo-e2e-node id))) (list aid bid))
+                  (list fid fid)))
+      (techo-e2e-node fid))
+    (techo-trash bfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "folder purge: fb.org is trashed from here" (equal (techo-e2e-state bid) "trashed"))
+    (setq ftext (techo-e2e-bytes ffile))
+    ;; 1. The question, then the calls till one moves none: the review.
+    (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+    (let ((asked (techo-e2e-answering-yes (techo-purge ffile))))
+      (techo-e2e-wait)
+      (techo-e2e-check "folder purge: one question, naming fp.org, where its nodes go, for good"
+        (and (= 1 (length asked)) (string-search "fp.org" (car asked))
+             (string-search "under Spring" (car asked)) (string-search "cannot be undone" (car asked)))
+        asked))
+    (techo-e2e-check "folder purge: move-children till one moves none, no request ID, nothing more"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/move-children" 200)
+                                           ("POST" "/v1/nodes/ID/move-children" 200)))
+           (equal (techo-e2e-sent-since sent)
+                  '(("POST" "/v1/nodes/ID/move-children" nil "\"1\"")
+                    ("POST" "/v1/nodes/ID/move-children" nil "\"1\""))))
+      (techo-e2e-since mark) (techo-e2e-sent-since sent))
+    (techo-e2e-check "folder purge: fa.org is under fg.org, fb.org left in fp.org, fp.org active"
+      (and (equal (alist-get 'parent (techo-e2e-node aid)) gid)
+           (equal (alist-get 'parent (techo-e2e-node bid)) fid)
+           (equal (techo-e2e-state fid) "active"))
+      (techo-e2e-node aid) (techo-e2e-node bid))
+    (techo-e2e-check "folder purge: the review has_children, told once and listed"
+      (and (techo-sync--children-review-p (techo-sync-record fid))
+           (= 1 (techo-e2e-told-since start "\\`fp\\.org's purge waits for you: it still holds 1 \
+node on the server"))
+           (string-prefix-p "in review has_children" (techo-sync-behind ffile)))
+      (techo-sync-record fid))
+    ;; 2. A poll reads fa.org again: its TECHO_PARENT names fg.org.
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "folder purge: fa.org, read again, names fg.org, nothing of it waits"
+      (and (equal (techo-e2e-file-parent afile) gid)
+           (equal (plist-get (plist-get (techo-sync-record aid) :base) :parent) gid)
+           (null (plist-get (techo-sync-record aid) :recheck))
+           (null (plist-get (techo-sync-record bid) :recheck)))
+      (techo-e2e-bytes afile) (techo-sync-record aid))
+    ;; 3. fb.org purged; resolved, the purge goes on and ends.
+    (ignore (techo-e2e-answering-yes (techo-purge bfile)))
+    (techo-e2e-wait)
+    (techo-e2e-check "folder purge: fb.org is purged" (eql (techo-e2e-state bid) 404))
+    (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+    (techo-sync-resolve ffile)
+    (techo-e2e-wait)
+    (techo-e2e-check "folder purge: resolved, a call that moves none, the trash, the DELETE"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/move-children" 200)
+                                           ("POST" "/v1/nodes/ID/trash" 200)
+                                           ("DELETE" "/v1/nodes/ID" 204)))
+           (null (nth 2 (car (techo-e2e-sent-since sent))))
+           (nth 2 (nth 1 (techo-e2e-sent-since sent)))
+           (equal (nth 3 (nth 2 (techo-e2e-sent-since sent))) "\"2\""))
+      (techo-e2e-since mark) (techo-e2e-sent-since sent))
+    (let ((record (techo-sync-record fid)))
+      (techo-e2e-check "folder purge: fp.org is gone, its text kept in fp.org_trash, fa.org in fg.org"
+        (and (eql (techo-e2e-state fid) 404) (techo-sync--purged-here-p record)
+             (null (plist-get record :life)) (null (plist-get record :life-folder))
+             (not (file-exists-p ffile)) (equal (techo-e2e-bytes (concat ffile "_trash")) ftext)
+             (not (member (file-truename (concat ffile "_trash")) (techo-sync-field :enrolled)))
+             (equal (alist-get 'parent (techo-e2e-node aid)) gid)
+             (= 1 (techo-e2e-told-since start "\\`fp\\.org is purged on the server, for good, as \
+asked: .*its nodes went under Spring .* first\\'")))
+        record))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "folder purge: the feed's items after it send nothing but reads"
+      (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+      (techo-e2e-since mark))
+    (techo-sync-forget afile)
+    (techo-sync-forget gfile)))
+
 (defun techo-e2e-refusal (id)
   "Check the Note ID: a refused save stops with a message; a new save is sent.
 Return its buffer."
@@ -5474,8 +5588,10 @@ file holds it, nothing is sent"
           ;; after a restore that holds no node.  p.org's old node, re-keyed
           ;; and its new node forgotten (slice M3e2), keeps its record, gone,
           ;; read no more; so do w.org and the Task Wash, purged from here
-          ;; (slice M3e4).
-          (equal listed `(("a.org" . stopped) ("after.org" . gone) ("held.org" . synced)
+          ;; (slice M3e4), and fp.org, a folder, and fb.org, one of its
+          ;; Notes, purged from here (slice M3e5).
+          (equal listed `(("a.org" . stopped) ("after.org" . gone) ("fb.org" . gone)
+                          ("fp.org" . gone) ("held.org" . synced)
                           ("keep.org" . gone) ("late.org" . gone) ("p.org" . gone)
                           ("r1.org" . synced)
                           ("r2.org" . synced) ("r3.org" . synced) ("r4.org" . gone)
@@ -5809,6 +5925,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-rekey)
     ;; Slice M3e4: trash, untrash and purge from here.
     (techo-e2e-put-away-here)
+    ;; Slice M3e5: a folder's purge.
+    (techo-e2e-folder-purge)
     (techo-e2e-trash-held)
     (techo-e2e-held-at-the-proxy)
     (techo-e2e-archived)
@@ -5905,7 +6023,8 @@ M3c6) the server applied (200 or 201), arrived and not yet taken:
 none of it is committed, and the write landed.  A link's `PUT' is a
 PUT; a link's `DELETE' answered 204 is one too (slice M3d4); so are a
 trash's and an untrash's `POST', and a node's `DELETE' answered 204
-\(slice M3e4)."
+\(slice M3e4); and a folder's move-children call answered 200 (slice
+M3e5)."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -5934,6 +6053,10 @@ trash's and an untrash's `POST', and a node's `DELETE' answered 204
                                                  ;; A trash or an untrash (slice M3e4).
                                                  (string-suffix-p "/trash" (plist-get request :url))
                                                  (string-suffix-p "/untrash"
+                                                                  (plist-get request :url))
+                                                 ;; A folder's move-children call (slice
+                                                 ;; M3e5).
+                                                 (string-suffix-p "/move-children"
                                                                   (plist-get request :url)))))
                                     (memql (plist-get answer :status) '(200 201)))
                                ;; A purge of a node (slice M3e4).
@@ -6742,7 +6865,9 @@ untrashed, a poll tells, and a resume sends it, which lands (slice
 M3a4).  Then the other device trashes and deletes it, and a poll moves
 it to its trash again, gone and purged.  Then rd.org's restore
 \(`techo-e2e-kills-restore-trip'), and kp.org re-keyed and kq.org kept
-here only (`techo-e2e-kills-rekey-trip', slice M3e2)."
+here only (`techo-e2e-kills-rekey-trip', slice M3e2), kh.org put away
+from here (`techo-e2e-kills-away-trip', slice M3e4), and kf.org, a
+folder, purged from here (`techo-e2e-kills-folder-trip', slice M3e5)."
   (let ((file (techo-e2e-kills-trash-file)) (id nil))
     (techo-e2e-check "kills: signed in"
       (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
@@ -6805,7 +6930,9 @@ here only (`techo-e2e-kills-rekey-trip', slice M3e2)."
     ;; Slice M3e2: kp.org re-keyed, kq.org kept here only.
     (techo-e2e-kills-rekey-trip)
     ;; Slice M3e4: kh.org trashed, untrashed, trashed and purged from here.
-    (techo-e2e-kills-away-trip)))
+    (techo-e2e-kills-away-trip)
+    ;; Slice M3e5: kf.org, a folder, purged from here, its node moved out.
+    (techo-e2e-kills-folder-trip)))
 
 (defun techo-e2e-kills-restore-file ()
   "Return the path of rd.org, the restore's Note in the trash trip (M2d2)."
@@ -7103,6 +7230,91 @@ text/org\n:END:\n%s" id techo-e2e-kills-away-plain)))
                     (plist-get record :in-flight) (plist-get record :owed)))
            (not (member (file-truename (techo-e2e-kills-away-file)) (techo-sync-field :enrolled))))
       record)))
+
+;; A folder's purge from here, in the trash trip (slice M3e5): kf.org, a
+;; Project filed in kg.org, holds kc.org, a Note.  The kill sweep falls at
+;; the question's commit, each move-children call's commit, its applied
+;; answer before it is taken, its answer's commit, the trash's and the
+;; DELETE's, the file's move to its local trash, and the re-check's read.
+
+(defun techo-e2e-kills-folder-file (name &optional trash)
+  "Return the path of NAME, kg.org, kf.org or kc.org; with TRASH, its trash file's."
+  (concat (techo-e2e-file name) (if trash "_trash" "")))
+
+(defun techo-e2e-kills-folder-id (name)
+  "Return the ID in NAME's drawer, from the file or from its local trash; or nil."
+  (let ((file (seq-find #'file-exists-p (list (techo-e2e-kills-folder-file name)
+                                             (techo-e2e-kills-folder-file name t)))))
+    (and file (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+
+(defun techo-e2e-kills-folder-made (name text)
+  "Make NAME from TEXT, a whole drawer's, and enrol it, unless its record is made."
+  (let ((file (techo-e2e-kills-folder-file name)))
+    (unless (techo-e2e-kills-folder-id name)
+      (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil file nil 'silent)))
+    (unless (techo-sync-record (techo-e2e-kills-folder-id name))
+      (techo-e2e-enrol file))
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-folder-trip ()
+  "Purge kf.org, a folder holding kc.org, from here: each step once.
+kg.org and kf.org, Projects, kf.org in kg.org, and kc.org, a Note in
+kf.org, made by enrolment, their IDs made here.  The purge is asked
+once its node is on the server and its record holds no purge yet; a
+run after a kill that finds the compound stored asks nothing and goes
+on from its phase.  Then a poll, which reads kc.org again."
+  (let ((stamp (truncate (* 1000 (float-time)))))
+    (techo-e2e-kills-folder-made "kg.org" (techo-e2e-folder-text (techo-sync-uuid stamp) "project"
+                                                                 "Spring"))
+    (techo-e2e-kills-folder-made "kf.org" (techo-e2e-folder-under (techo-sync-uuid (1+ stamp))
+                                                                  "Kill folder"
+                                                                  (techo-e2e-kills-folder-id "kg.org")))
+    (techo-e2e-kills-folder-made "kc.org" (techo-e2e-child-text (techo-sync-uuid (+ 2 stamp))
+                                                                (techo-e2e-kills-folder-id "kf.org")
+                                                                "Kill child"))
+    (let* ((id (techo-e2e-kills-folder-id "kf.org")) (record (techo-sync-record id)))
+      (unless (or (plist-get record :life-folder) (techo-sync--purged-here-p record)
+                  (eql (techo-e2e-state id) 404))
+        (ignore (techo-e2e-answering-yes (techo-purge (techo-e2e-kills-folder-file "kf.org")))))
+      (techo-e2e-kills-wait)
+      (techo-sync-poll)
+      (techo-e2e-kills-wait))))
+
+(defun techo-e2e-kills-folder-end ()
+  "Check kf.org's end: purged from here, its node under kg.org, nothing undecided.
+The server holds no kf.org, and kc.org under kg.org, at revision 2:
+moved once.  kf.org's text is kept in one file, its record's, not
+enrolled: in kf.org_trash, or in kf.org when a kill fell after our
+trash's answer and before its file's move, which the purge then never
+owes (slice M3e4: in its local trash or held where it was).  Its
+record is purged from here, its compound gone, nothing out, owed or
+undecided.  kc.org's file names kg.org, agreed, its re-check done."
+  (let* ((gid (techo-e2e-kills-folder-id "kg.org")) (fid (techo-e2e-kills-folder-id "kf.org"))
+         (cid (techo-e2e-kills-folder-id "kc.org"))
+         (folder (techo-sync-record fid)) (child (techo-sync-record cid))
+         (node (techo-e2e-node cid)))
+    (techo-e2e-check "kills: kf.org's node is gone, kc.org under kg.org, moved once"
+      (and (eql (techo-e2e-state fid) 404)
+           (equal (alist-get 'parent node) gid) (eql (alist-get 'revision node) 2))
+      node)
+    (techo-e2e-check "kills: kf.org's text is kept in one file, purged from here, nothing undecided"
+      (and (= 1 (seq-count #'file-exists-p (list (techo-e2e-kills-folder-file "kf.org")
+                                                 (techo-e2e-kills-folder-file "kf.org" t))))
+           (file-exists-p (plist-get folder :file))
+           (string-search "#+title: Kill folder" (techo-e2e-bytes (plist-get folder :file)))
+           (not (member (plist-get folder :file) (techo-sync-field :enrolled)))
+           (techo-sync--purged-here-p folder)
+           (null (plist-get folder :life)) (null (plist-get folder :life-folder))
+           (not (or (plist-get folder :intent) (plist-get folder :stopped)
+                    (plist-get folder :in-flight) (plist-get folder :owed))))
+      folder)
+    (techo-e2e-check "kills: kc.org names kg.org, agreed, its re-check done, nothing undecided"
+      (and (equal (techo-e2e-file-parent (techo-e2e-kills-folder-file "kc.org")) gid)
+           (techo-e2e-agreed-p (techo-e2e-kills-folder-file "kc.org") cid)
+           (not (or (plist-get child :recheck) (plist-get child :intent)
+                    (plist-get child :in-flight) (plist-get child :owed)
+                    (plist-get child :behind) (plist-get child :review))))
+      child (techo-e2e-bytes (techo-e2e-kills-folder-file "kc.org")))))
 
 (defun techo-e2e-kills-trash-end ()
   "Check the trash trip's end: kt.org's text kept in its trash, the Note purged.
@@ -8041,7 +8253,9 @@ with the kill points passed and exit 0, or the failure and exit 1."
           ("trash" (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end)
            (techo-e2e-kills-restore-end) (techo-e2e-kills-rekey-end)
            ;; Slice M3e4.
-           (techo-e2e-kills-away-end))
+           (techo-e2e-kills-away-end)
+           ;; Slice M3e5.
+           (techo-e2e-kills-folder-end))
           ("merge" (techo-e2e-kills-merge-trip) (techo-e2e-kills-merge-end))
           (_ (techo-e2e-kills-trip) (techo-e2e-kills-end)))
         ;; Slice M3d5: whatever the trip, the store's links are the server's.

@@ -4320,6 +4320,12 @@ machine takes its %s" (techo-sync--name created)
 (defconst techo-sync--task-ops '(done wontdo reopen)
   "The Task commands: the ops of a status step (slice M3c6).")
 
+(defconst techo-sync--life-ops (append techo-queue-life-ops '(children))
+  "The steps a node's lifecycle wish runs on its queue-table record.
+The lifecycle steps (`techo-queue-life-ops', slice M3e3), and a folder
+purge's move-children call, `children' (slice M3e5), which the
+compound's wish asks for between its untrash and its trash.")
+
 (defconst techo-sync--move-rests '(idle out refused stalled purged)
   "The states of a Note's move record the shell carries a Note on from.
 A move's `read', after its 412 or a replay past the revision it was
@@ -4422,16 +4428,27 @@ store."
   "Return the queue's CONTEXT for a step of RECORD's move record MOVE.
 The views of the parents its steps, and the move RECORD's save asks
 for, name (`techo-sync--node-view'), the sync record and the client's
-step counter (`:queue-seq', 1 before the first step).  Reads the
-store."
+step counter (`:queue-seq', 1 before the first step).  A folder's
+purge (slice M3e5) adds the folder's own parent, where its children
+go, which the compound's command judges; and, while its move-children
+call is out, the view of each node held here under the folder, which
+the core's answer re-checks (`recheck-queued', operations.md E).
+Reads the store."
   (let ((parents (append (mapcar (lambda (step) (plist-get step :arg)) (techo-queue-steps move))
                          (techo-sync--move-wanted record)
                          ;; The step a refused move held, which the core
                          ;; judges a retry's orphan by before the take.
                          (mapcar (lambda (step) (plist-get step :arg))
-                                 (plist-get (plist-get record :move) :queue)))))
+                                 (plist-get (plist-get record :move) :queue))
+                         ;; A folder's purge: where its children go (slice M3e5).
+                         (and (plist-get record :life-folder)
+                              (list (plist-get (plist-get record :base) :parent)))))
+        ;; The children its move-children answer re-checks (slice M3e5).
+        (children (and (eq (techo-sync--step-op move) 'children)
+                       (techo-sync--children-held (plist-get record :id)))))
     (append context
-            (list :records (delq nil (mapcar #'techo-sync--node-view (delete-dups parents)))
+            (list :records (delq nil (mapcar #'techo-sync--node-view
+                                             (delete-dups (append parents children))))
                   :sync (techo-store-sync techo-sync--store)
                   :seq (or (techo-sync-field :queue-seq) 1)))))
 
@@ -4495,6 +4512,10 @@ handed back.  Pure."
               (agreed
                (setq record (plist-put record :agreed
                                        (funcall status (techo-sync--with-parent agreed parent))))))
+        ;; A folder's purge takes the state its own step made (slice M3e5),
+        ;; before its wish is judged on the base.
+        (setq record (techo-sync--folder-own-step record (techo-sync--step-op (plist-get record :move))
+                                                  landed))
         (setq record (techo-sync-behind-settled record))))
     (techo-sync--moves-settled
      (plist-put record :move (techo-queue-note-move-kept move)))))
@@ -4521,7 +4542,14 @@ holds it, and the shell puts it back at rest, its request given up
 in its own words (`techo-sync--life-said'); a plain purge's 409
 `has_children', which no row takes, rests refused
 \(`techo-sync--purge-refused'); and our purge's end, `purged', ends the
-record (`techo-sync--life-purged').  In the event open."
+record (`techo-sync--life-purged').  A folder's purge (slice M3e5):
+each child the core's answer to its move-children call re-checks is
+marked to be read (`techo-sync--rechecks-marked'), whatever the answer;
+the answer moves the compound on (`techo-sync--children-answered'),
+its review `has_children' among them; its `DELETE' refused
+`has_children' is that review too (`techo-sync--folder-review'); and a
+412, 404 or 400 to its call, which no row takes, is the shell's
+\(`techo-sync--children-refused').  In the event open."
   (let* ((record (techo-sync-record id))
          (move (or (techo-queue-note-move record (techo-sync--move-wanted record)
                                           (techo-sync--status-wanted record)
@@ -4529,21 +4557,38 @@ record (`techo-sync--life-purged').  In the event open."
                    (techo-queue-note-move-new record)))
          (op (techo-sync--step-op move))
          (status (memq op techo-sync--task-ops))
-         ;; A lifecycle step (slice M3e4).
-         (life (memq op techo-queue-life-ops))
+         ;; A lifecycle step (slice M3e4), or a folder purge's move-children
+         ;; call (slice M3e5).
+         (life (memq op techo-sync--life-ops))
+         (folder (plist-get record :life-folder))
          (taken (techo-sync--move-take record move event context))
          (after (plist-get taken :record))
          (landed (and (memq event '(applied replayed)) (eq (plist-get after :state) 'idle)
                       (plist-get after :base))))
+    ;; Whatever a move-children call answers, the children are read again
+    ;; (operations.md E, slice M3e5).
+    (unless (plist-get taken :stop) (techo-sync--rechecks-marked taken))
     (cond
+     ;; A folder purge's `DELETE' refused `has_children' anyway: its review
+     ;; (slice M3e5, D11), never a `DELETE' again by itself.
+     ((and folder (eq op 'purge) (plist-get taken :stop) (eq event 'has-children))
+      (techo-sync--folder-review id record move context))
+     ;; Its move-children call out met an answer no row takes, a 412, a 404,
+     ;; a 400 or any other: by the shell's hand, never left out (slice
+     ;; M3e5's review).
+     ((and folder (eq op 'children) (plist-get taken :stop)
+           (memq (plist-get move :state) '(out stalled)))
+      (techo-sync--children-refused id record move event context))
      ;; A plain purge's 409 `has_children' meets no row: it rests refused,
-     ;; in words, as a refusal does (slice M3e4; a folder's purge is M3e5's).
+     ;; in words, as a refusal does (slice M3e4).
      ((and life (plist-get taken :stop) (eq event 'has-children))
       (techo-sync--purge-refused id record move context))
      ((plist-get taken :stop)
       ;; A Task command's 409 meets no row of the queue table (slice M3c6).
       (techo-sync--stop id (format "its %s was not taken: %s"
-                                   (cond (status (car status)) (life (car life)) (t "move"))
+                                   (cond (status (car status))
+                                         (life (techo-sync--op-words (car life)))
+                                         (t "move"))
                                    (plist-get taken :stop))))
      ((and (eq event 'restore-learned) (eq (plist-get after :state) 'read))
       (techo-sync--move-restored id record move after))
@@ -4551,6 +4596,15 @@ record (`techo-sync--life-purged').  In the event open."
       ;; Carried on at once (slice M3b4b): the upload reads the head.
       (techo-sync--commit id (list :record (techo-sync--move-taken record after)))
       (techo-sync--move-reread id))
+     ;; A folder's move-children answered, at rest or in its review
+     ;; `has_children' (slice M3e5).
+     ((and folder (eq op 'children) (memq event '(applied replayed))
+           (memq (plist-get after :state) '(idle review)))
+      (techo-sync--children-answered id record taken context))
+     ;; Its review `has_children' takes any other event at rest, a restore
+     ;; learnt, and waits for the person: no stop (slice M3e5).
+     ((and folder (techo-sync--children-review-p (list :move after)))
+      (techo-sync--commit id (list :record (techo-sync--move-taken record after))))
      ((not (memq (plist-get after :state) techo-sync--move-rests))
       (techo-sync--commit id (list :record (techo-sync--move-taken record after)))
       (techo-sync--stop id (cond (status (techo-sync--status-stop-words record after context))
@@ -4589,11 +4643,12 @@ is told.  In the event open."
                                                  (and (plist-get held :rid) (list held))))))
     (techo-sync--commit id (list :record (techo-sync--move-taken record rest)))
     (if (memq (plist-get (plist-get held :step) :op)
-              (append techo-sync--task-ops techo-queue-life-ops))
-        ;; A Task command (slice M3c6), or a lifecycle step (slice M3e4).
+              (append techo-sync--task-ops techo-sync--life-ops))
+        ;; A Task command (slice M3c6), a lifecycle step (slice M3e4), or a
+        ;; folder purge's move-children call (slice M3e5).
         (techo-sync--log 'user "%s: the server was restored while its %s was out: once it \
 is read again, it goes again, or is found made" (techo-sync--name record)
-                         (plist-get (plist-get held :step) :op))
+                         (techo-sync--op-words (plist-get (plist-get held :step) :op)))
       (techo-sync--log 'user "%s: the server was restored while its move %s was out: once the \
 Note is read again, the move goes again, or is found made" (techo-sync--name record)
                        (techo-sync--parent-words (plist-get (plist-get held :step) :arg))))))
@@ -4723,17 +4778,29 @@ a mark sets aside changes nothing: the move is sent again once the
 sync decides, after the shell's backoff for a mark left behind.  An
 answer with no event leaves the move out, to go again.  An answer for
 a Note forgotten meanwhile is passed over, and so is one for a node
-re-keyed or kept here only (`techo-sync--chosen-p', slice M3e2)."
+re-keyed or kept here only (`techo-sync--chosen-p', slice M3e2), and
+one for a record whose queue-table record holds no step out or
+stalled, as a folder's stalled call cancelled (slice M3e5's review)."
   (let ((record (techo-sync-record id)))
-    (when (and record (not (techo-sync--chosen-p record)))
-      (techo-sync--move-answer-1 id rid answer token))))
+    (cond ((or (null record) (techo-sync--chosen-p record)))
+          ;; No step out to answer, a folder's stalled call cancelled say
+          ;; (slice M3e5's review): passed over, nothing decided.
+          ((not (memq (plist-get (plist-get record :move) :state) '(out stalled)))
+           (when (plist-get record :in-flight)
+             (techo-store-put-record techo-sync--store id (plist-put record :in-flight nil)))
+           (techo-sync--log 'step "%s: an answer for a step no longer out is passed over"
+                            (techo-sync--name record)))
+          (t (techo-sync--move-answer-1 id rid answer token)))))
 
 (defun techo-sync--move-answer-1 (id rid answer token)
   "Take ANSWER to node ID's move sent with RID; see `techo-sync--move-answer'.
 TOKEN is the request's callback token."
   (let* ((record (thread-first (techo-sync-record id) (plist-put :in-flight nil)))
          (sync (techo-store-sync techo-sync--store))
-         (decoded (techo-sync-move-answer answer rid))
+         ;; A move-children call carries no request ID (slice M3e5).
+         (decoded (if (eq (techo-sync--step-op (plist-get record :move)) 'children)
+                      (techo-sync-children-answer answer)
+                    (techo-sync-move-answer answer rid)))
          (event (car decoded)))
     (ignore token)
     (techo-store-put-record techo-sync--store id record)
@@ -5063,8 +5130,16 @@ reads the server's version and decides again" said op)))))
 
 (defconst techo-sync--life-made
   '((archive . "archived") (unarchive . "unarchived") (trash . "trashed")
-    (untrash . "untrashed") (purge . "purged"))
-  "What each lifecycle step makes of a node, in a person's words.")
+    (untrash . "untrashed") (purge . "purged") (children . "emptied of its nodes"))
+  "What each lifecycle step makes of a node, in a person's words.
+A folder purge's move-children call, `children', empties the folder
+\(slice M3e5).")
+
+(defun techo-sync--op-words (op)
+  "Return the name of OP, a step of a node's queue-table record, as told.
+A folder purge's move-children call is `move-children', the guide's
+name for its route (slice M3e5); any other step its own.  Pure."
+  (if (eq op 'children) "move-children" (format "%s" op)))
 
 (defun techo-sync--life-out (record)
   "Return the state RECORD's node will be in once its lifecycle step out is made.
@@ -5086,15 +5161,39 @@ made (`techo-sync--life-out'), in a state the server takes OP from:
 the guide's pairs (`techo-queue-life-steps'), and a purge from the
 trash alone (the guide, \"Putting a node away\").  So a wish made asks
 for nothing, nor does one the server would refuse, as the queue's
-pre-check refuses it (operations.md C).  Pure."
+pre-check refuses it (operations.md C).  A folder's purge, a
+compound (`:life-folder', slice M3e5), asks for the step of its phase
+\(`techo-sync--folder-wanted').  Pure."
   (let ((op (plist-get record :life)))
     (and (eq (plist-get record :machine) 'upload) (plist-get record :base)
          (memq op techo-queue-life-ops)
-         (let ((state (techo-sync--life-out record)))
-           (and (if (eq op 'purge)
-                    (equal state "trashed")
-                  (member (cons state op) techo-queue-life-steps))
-                (list op))))))
+         (if (plist-get record :life-folder)
+             (techo-sync--folder-wanted record)
+           (let ((state (techo-sync--life-out record)))
+             (and (if (eq op 'purge)
+                      (equal state "trashed")
+                    (member (cons state op) techo-queue-life-steps))
+                  (list op)))))))
+
+(defun techo-sync--folder-wanted (record)
+  "Return (OP), the step RECORD's folder purge asks for now; or nil.
+The compound's phase (`:life-folder''s `:phase', slice M3e5): `untrash',
+`children', the move-children call, `trash' or `purge', while the base
+is in the state the compound left it in (`:state'), and nothing of the
+queue-table record is out, stalled, read or in review: a step out asks
+for nothing more, its answer moves the phase on.  A refused step is the
+one the wish asks for, for a retry or a cancel; refused by the shell's
+hand (`:refused', `techo-sync--children-refused'), none.  Pure."
+  (let* ((folder (plist-get record :life-folder))
+         (move (plist-get record :move)))
+    (pcase (plist-get move :state)
+      ('refused (list (techo-sync--step-op move)))
+      ((or 'nil 'idle)
+       ;; Refused by the shell's hand, it waits for a retry or a cancel
+       ;; (`techo-sync--children-refused').
+       (and (not (plist-get folder :refused))
+            (equal (plist-get (plist-get record :base) :state) (plist-get folder :state))
+            (list (plist-get folder :phase)))))))
 
 (defun techo-sync-life-request (record)
   "Return the lifecycle step RECORD's queue-table record froze, as a request.
@@ -5128,15 +5227,16 @@ both ways out, `techo-sync-retry' and `techo-sync-cancel'.  Stalled:
 its budget spent, and the way on.  Gone: Dead, a POST's echoed 404, the
 node purged elsewhere.  A newer version met, a 412 or a replay past
 the revision it was sent on: read before anything more goes.  A
-request ID used twice: a client bug.  CONTEXT is the step's.  Nil for
-any other step.  Pure."
+request ID used twice: a client bug.  CONTEXT is the step's.  A
+folder purge's move-children call is told by its route's name
+\(`techo-sync--op-words', slice M3e5).  Nil for any other step.  Pure."
   (let* ((name (techo-sync--name before))
          (op (plist-get (plist-get (plist-get move :attempt) :step) :op))
          (decoded (plist-get context :answer))
          (said (if decoded
                    (techo-sync--status-words (plist-get decoded :status) (plist-get decoded :code))
                  "no answer")))
-    (and (memq op techo-queue-life-ops) (eq (plist-get move :state) 'out)
+    (and (memq op techo-sync--life-ops) (eq (plist-get move :state) 'out)
          (pcase (plist-get after :state)
            ('idle (format "%s is %s on the server" name (alist-get op techo-sync--life-made)))
            ('purged (format "%s is purged on the server, for good, as asked; its text here is kept"
@@ -5144,13 +5244,13 @@ any other step.  Pure."
            ('refused
             (format "%s was not %s: the server refused its %s (%s).  Nothing more is sent.  \
 M-x techo-sync-retry sends it again; M-x techo-sync-cancel drops it"
-                    name (alist-get op techo-sync--life-made) op said))
+                    name (alist-get op techo-sync--life-made) (techo-sync--op-words op) said))
            ('stalled (format "%s: its %s got no answer after %d requests; resume to send it again"
-                             name op techo-queue-attempt-budget))
+                             name (techo-sync--op-words op) techo-queue-attempt-budget))
            ('dead (format "%s: %s: the node is gone on the server, purged elsewhere, not by its %s"
-                          name said op))
+                          name said (techo-sync--op-words op)))
            ('read (format "%s: its %s met a newer version on the server than the one it was sent \
-on; that version is read before anything more goes" name op))
+on; that version is read before anything more goes" name (techo-sync--op-words op)))
            ('stopped (format "%s: %s: a request ID was used for another request, a client bug"
                              name said))))))
 
@@ -5187,8 +5287,9 @@ making that a purge's 204, its replay and an echoed 404 reach
 (defun techo-sync--life-step-p (record)
   "Return non-nil when a lifecycle step is the step of RECORD's queue-table record.
 Its frozen request's, else the landing it reads for, else its first
-step queued, a refused one (`techo-sync--step-op').  Pure."
-  (and (memq (techo-sync--step-op (plist-get record :move)) techo-queue-life-ops) t))
+step queued, a refused one (`techo-sync--step-op').  A folder purge's
+move-children call is one (`techo-sync--life-ops', slice M3e5).  Pure."
+  (and (memq (techo-sync--step-op (plist-get record :move)) techo-sync--life-ops) t))
 
 (defun techo-sync--life-seen-p (record)
   "Return non-nil when RECORD's purge wish still deletes what the person saw.
@@ -5208,11 +5309,12 @@ Its wish asks for one (`techo-sync--life-wanted'), and the queue's next
 step on its view is it (`techo-queue-eligible'): no edit to send first,
 no move or Task command ahead of it, or, on a base in the server's
 trash, an untrash or a purge passing the steps held there (operations.md
-C).  Then nothing else of the node goes before it.  Reads the store."
+C).  Then nothing else of the node goes before it.  A folder purge's
+move-children call too (slice M3e5), its parent ready.  Reads the store."
   (and (techo-sync--life-wanted record)
        (let ((view (techo-sync--queue-view record)))
          (memq (plist-get (car (techo-queue-eligible view (techo-sync--queue-context view))) :op)
-               techo-queue-life-ops))
+               techo-sync--life-ops))
        t))
 
 (defun techo-sync--life-due-p (record)
@@ -5236,7 +5338,10 @@ the table on the queue-table record handed the upload's base and mark
 as they are now, then frozen with a new request ID, as a Task command
 is (`techo-sync--status-dispatch').  A purge wish whose base left what
 the person was asked of is dropped before, wherever the base moves
-\(`techo-sync-behind-settled')."
+\(`techo-sync-behind-settled').  A folder purge's move-children call
+\(slice M3e5) is the table's own compound, the command `folder-purge',
+whose first step is the call: it is frozen with no request ID, and the
+answer moves the shell's phase on (`techo-sync--children-answered')."
   (let* ((record (techo-sync-record id))
          (wanted (techo-sync--life-wanted record))
          (move (or (techo-queue-note-move record (techo-sync--move-wanted record)
@@ -5249,13 +5354,17 @@ the person was asked of is dropped before, wherever the base moves
      ((null wanted) nil)
      (t
       (let* ((queued (techo-sync--move-take record move 'command
-                                            (list :command (list :op (car wanted)))))
+                                            (list :command
+                                                  (list :op (if (eq (car wanted) 'children)
+                                                                'folder-purge
+                                                              (car wanted))))))
              ;; Frozen with a new request ID, never a given-up one's.
              (sent (and (not (plist-get queued :stop)) (plist-get (plist-get queued :record) :queue)
                         (techo-sync--move-take record (plist-get queued :record) 'dispatch
                                                (list :rid-new (techo-sync-uuid))))))
         (if (or (null sent) (plist-get sent :stop))
-            (techo-sync--stop id (format "its %s was not taken: %s" (car wanted)
+            (techo-sync--stop id (format "its %s was not taken: %s"
+                                         (techo-sync--op-words (car wanted))
                                          (or (plist-get queued :stop) (plist-get sent :stop)
                                              "the queue refused it")))
           (techo-sync--commit id (list :record (techo-sync--move-taken record
@@ -5270,10 +5379,17 @@ In the words of `techo-sync--life-step-words': made, and for a
 heading trashed that it stays where it is, held (D6); refused, with
 both ways out; stalled, a stop; purged, the record's end
 \(`techo-sync--life-purged').  CONTEXT is the step's.  Nothing for any
-other step.  In the event open."
+other step.  A folder purge's own untrash and trash say what comes
+next (slice M3e5).  In the event open."
   (let ((words (techo-sync--life-step-words before move after context))
         (op (plist-get (plist-get (plist-get move :attempt) :step) :op)))
     (pcase (cons (plist-get move :state) (plist-get after :state))
+      ((and '(out . idle) (guard (plist-get before :life-folder)))
+       (techo-sync--log 'user "%s, for its purge: %s" words
+                        (if (eq op 'untrash)
+                            (format "its nodes move %s next, then it is trashed and deleted"
+                                    (techo-sync--children-where before))
+                          "it is deleted next")))
       ('(out . idle)
        (techo-sync--log 'user "%s%s" words
                         (if (and (eq op 'trash) (techo-sync--heading-p before))
@@ -5284,7 +5400,7 @@ till it is untrashed (M-x techo-untrash)"
       ('(out . stalled)
        (techo-sync--stop (plist-get before :id)
                          (format "its %s got no answer after %d requests; resume to send it again"
-                                 op techo-queue-attempt-budget)))
+                                 (techo-sync--op-words op) techo-queue-attempt-budget)))
       ('(out . purged) (techo-sync--life-purged (plist-get before :id) before)))))
 
 (defun techo-sync--life-stop-words (before move context)
@@ -5298,7 +5414,7 @@ is the step's.  Pure."
          (said (if decoded (format "%s %s: " (plist-get decoded :status)
                                    (or (plist-get decoded :code) ""))
                  ""))
-         (op (techo-sync--step-op (or (plist-get before :move) move))))
+         (op (techo-sync--op-words (techo-sync--step-op (or (plist-get before :move) move)))))
     (pcase (plist-get move :state)
       ('dead (format "%sthe node is gone on the server, purged elsewhere, not by its %s; once the \
 feed shows it purged, M-x techo-missing lists it" said op))
@@ -5311,7 +5427,8 @@ Nothing more is sent; M-x techo-sync-resume reads the server's version and decid
   "Rest node ID's purge refused: its `DELETE' answered 409 `has_children'.
 A plain purge of a Project or a Journal that holds nodes meets no row
 of the queue table, whose purge of a folder moves them out first
-\(operations.md E; M3e5's).  The shell rests it refused, as a refusal
+\(operations.md E): one asked before slice M3e5, whose `techo-purge' of
+a folder runs that compound.  The shell rests it refused, as a refusal
 does: its request given up, its step queued for a retry, the reason
 kept, by no row of the tables (a shell departure, as
 `techo-sync--move-restored' is).  `techo-sync-retry' sends it again,
@@ -5327,8 +5444,8 @@ In the event open."
                                                              (and (plist-get attempt :rid)
                                                                   (list attempt)))))))
     (techo-sync--commit id (list :record (techo-sync--move-taken record refused)))
-    (techo-sync--log 'refused "%s: it holds other nodes on the server; move or purge them first.  \
-A folder's purge that moves them out by itself is not in this slice"
+    (techo-sync--log 'refused "%s: it holds other nodes on the server; move or purge them first, or \
+M-x techo-sync-cancel this and M-x techo-purge it again, which moves them out first"
                      (techo-sync--life-step-words record move (list :state 'refused) context))))
 
 (defun techo-sync--life-purged (id before)
@@ -5342,17 +5459,16 @@ where it is, is no longer enrolled, so a save of it sends nothing; a
 heading is to lose its TECHO_KIND line, its ID kept, so it is never
 made again under that ID (`:unmanage', `techo-sync--unmanage-owed').
 The person is told where the text is, and when an edit was held, not
-sent, that it stays only in the file."
+sent, that it stays only in the file.  A folder's purge (slice M3e5)
+ends the same, its words saying where its nodes went."
   (let* ((record (techo-sync-record id))
          (file (plist-get record :file))
          (heading (techo-sync--heading-p record)))
     (techo-store-put-record
      techo-sync--store id
-     (thread-first (copy-sequence record)
+     (thread-first (techo-sync--life-cleared (copy-sequence record))
                    (plist-put :purged t)
                    (plist-put :gone "purged from here")
-                   (plist-put :life nil)
-                   (plist-put :life-seen nil)
                    (plist-put :settle nil)
                    (plist-put :untrashed nil)
                    (plist-put :behind nil)
@@ -5366,13 +5482,23 @@ sent, that it stays only in the file."
 (defun techo-sync--life-purged-words (before)
   "Return what the person is told of BEFORE's node, purged from here.
 Purged for good, as asked; where its text is kept, synced no more; an
-edit held, not sent, stays only in the file (slice M3e4).  Pure."
-  (format "%s is purged on the server, for good, as asked: its text is kept in %s, synced no \
-more%s%s" (techo-sync--name before) (abbreviate-file-name (plist-get before :file))
-          (if (techo-sync--heading-p before)
-              ", and its heading loses its TECHO_KIND line, its ID kept" "")
-          (if (techo-sync-pending-p before)
-              "; its edit, never sent, stays only in that file" "")))
+edit held, not sent, stays only in the file (slice M3e4).  A folder's
+purge (slice M3e5): where its nodes went.  Pure but for the store's
+reads."
+  (let ((folder (and (plist-get before :life-folder) (> (or (plist-get (plist-get before :life-folder)
+                                                                      :moved)
+                                                            0)
+                                                        0)
+                     (format "; its nodes went %s first" (techo-sync--children-where before)))))
+    (format "%s is purged on the server, for good, as asked: its text is kept in %s, synced no \
+more%s%s%s"
+            (techo-sync--name before)
+            (abbreviate-file-name (plist-get before :file))
+            (if (techo-sync--heading-p before)
+                ", and its heading loses its TECHO_KIND line, its ID kept" "")
+            (if (techo-sync-pending-p before)
+                "; its edit, never sent, stays only in that file" "")
+            (or folder ""))))
 
 (defun techo-sync--unmanage-owed (id)
   "Take node ID's heading, purged from here, out of its Task file's managed ones.
@@ -5472,6 +5598,10 @@ untrash from the trash; unless OP takes back a wish not made yet
      ((and (eq op 'untrash) (plist-get record :untrashed))
       (format "%s is on the server again already, as the feed showed: save it, or M-x \
 techo-sync-resume, to send its edit held for the trash" name))
+     ;; A folder's purge under way takes no other step of the person's
+     ;; (slice M3e5): a cancel drops the rest of it first.
+     ((and (plist-get record :life-folder) (not (eq op 'purge)))
+      (format "%s's purge is under way: M-x techo-sync-cancel drops the rest of it first" name))
      ;; Taking back a wish not made: a refused step of it is dropped then.
      ((techo-sync--life-back-p record op) nil)
      ;; Our purge out, its answer awaited: nothing more to ask of it.
@@ -5482,6 +5612,8 @@ techo-sync-resume, to send its edit held for the trash" name))
            (techo-sync--life-step-p record))
       (format "%s's %s was refused by the server: M-x techo-sync-retry sends it again, and M-x \
 techo-sync-cancel drops it" name (techo-sync--step-op (plist-get record :move))))
+     ;; A folder's purge is a compound of its own (slice M3e5).
+     ((and (eq op 'purge) (techo-sync--folder-p record)) (techo-sync--folder-purge-refusal record))
      ((eq op 'purge) (techo-sync--purge-refusal record))
      ((not (member (cons state op) techo-queue-life-steps))
       (pcase op
@@ -5584,11 +5716,13 @@ purge asks once first (`techo-sync--purge-question', D5): only a yes
 commits it, and a no changes nothing.  What it is asked of is taken
 before it is asked (`techo-sync--purge-asked').  Then the wish commits
 \(`techo-sync--life-wished'), judged again there; the caller pumps.
-Outside any event."
+A purge of a Project or a Journal is a folder's, its compound
+\(`techo-sync--folder-purge', slice M3e5).  Outside any event."
   (let ((refusal (techo-sync--life-refusal record op))
         ;; What the question is asked of, before it is asked (M3e4's review).
         (asked (and (eq op 'purge) (techo-sync--purge-asked record))))
-    (cond (refusal (techo-sync--log 'user "%s" refusal))
+    (cond ((and (eq op 'purge) (techo-sync--folder-p record)) (techo-sync--folder-purge record))
+          (refusal (techo-sync--log 'user "%s" refusal))
           ((and (eq op 'purge)
                 (not (yes-or-no-p (techo-sync--purge-question record))))
            (techo-sync--log 'user "%s is not purged: you said no, and nothing was asked of the \
@@ -5684,13 +5818,67 @@ store opens, return why (`techo-sync--command')."
   "Return non-nil when a cancel of RECORD drops its lifecycle step or wish.
 A refused lifecycle step (`techo-sync--life-step-p'), or, while nothing
 of RECORD's queue-table record is out, a wish that asks for its step,
-and any purge wish, asking now or not (slice M3e4's review).  Pure."
+and any purge wish, asking now or not (slice M3e4's review).  A
+folder's purge (slice M3e5) whose step is not out or stalled: at rest,
+refused, or in its review `has_children'; or whose move-children call
+is stalled, for it carries no request ID.  Pure."
   (and record
-       (if (techo-sync--move-busy-p record)
-           (and (eq (plist-get (plist-get record :move) :state) 'refused)
-                (techo-sync--life-step-p record))
-         (or (and (techo-sync--life-wanted record) t)
-             (eq (plist-get record :life) 'purge)))))
+       (cond ((plist-get record :life-folder)
+              (let ((move (plist-get record :move)))
+                ;; A stalled move-children call carries no ID, and one that
+                ;; landed only moved nodes out (slice M3e5's review).
+                (or (not (memq (plist-get move :state) '(out stalled)))
+                    (and (eq (plist-get move :state) 'stalled)
+                         (eq (techo-sync--step-op move) 'children)))))
+             ((techo-sync--move-busy-p record)
+              (and (eq (plist-get (plist-get record :move) :state) 'refused)
+                   (techo-sync--life-step-p record)))
+             (t (or (and (techo-sync--life-wanted record) t)
+                    (eq (plist-get record :life) 'purge))))))
+
+(defun techo-sync--folder-cancel (id)
+  "Drop the rest of node ID's folder purge, its step not out: in the event open.
+A refused step takes the queue table's `cancel', which drops the rest
+of its compound; the review `has_children', which no row cancels (the
+model takes none), is put back at rest by hand, its given-up ID kept
+till a base advance settles it (D11); so is a stalled move-children
+call, which carries no ID: one that landed only moved nodes out.
+Nothing is sent, and nothing untrashes or trashes the folder on its
+own: it stays as the compound left it (operations.md F).  The wish
+goes.  The person is told what was done so far and where the folder
+stands.  Slice M3e5."
+  (let* ((record (techo-sync-record id))
+         (state (plist-get (plist-get record :move) :state))
+         (taken (and (eq state 'refused)
+                     (techo-sync--move-take record (techo-queue-note-move
+                                                    record nil nil (techo-sync--life-wanted record))
+                                            'cancel nil)))
+         (rest (cond (taken (and (not (plist-get taken :stop))
+                                 (techo-sync--move-taken record (plist-get taken :record))))
+                     ((memq state '(review stalled))
+                      (techo-sync--move-taken record (techo-queue-note-move-rest
+                                                      (techo-queue-note-move record))))
+                     (t (copy-sequence record))))
+         (so-far (techo-sync--folder-so-far record)))
+    (if (null rest)
+        (techo-sync--log 'user "%s's purge was not cancelled: %s" (techo-sync--name record)
+                         (plist-get taken :stop))
+      ;; A stalled call's stop asked for a resume, which nothing needs now.
+      (when (eq state 'stalled) (setq rest (plist-put rest :stopped nil)))
+      (techo-store-put-record techo-sync--store id
+                              (techo-sync--moves-settled (techo-sync--life-cleared rest)))
+      (techo-sync--log 'user "%s's purge is cancelled: nothing more is sent for it%s%s, and it stays %s"
+                       (techo-sync--name record)
+                       (if (eq state 'stalled)
+                           "; its move-children may have moved some of its nodes already, its \
+answers lost"
+                         "")
+                       (if so-far (concat "; " so-far) "")
+                       ;; Where it stands as known here (slice M3e5's review).
+                       (if (techo-sync--newer-waits-p record)
+                           (format "on the server as its purge left it; a newer revision there, %s, \
+is read next" (plist-get (plist-get record :behind) :revision))
+                         (format "%s on the server" (plist-get (plist-get record :base) :state)))))))
 
 (defun techo-sync--life-cancel (id)
   "Drop node ID's refused lifecycle step, or its wish not sent yet.
@@ -5698,7 +5886,15 @@ In the event open.  A refused step takes the queue table's `cancel',
 its given-up ID kept till a base advance settles it, as a refused
 move's does; the wish
 goes with it (`:life'), so nothing asks for it again.  Nothing is
-written into the file: the wish is the record's.  The person is told."
+written into the file: the wish is the record's.  The person is told.
+A folder's purge drops the rest of its compound
+\(`techo-sync--folder-cancel', slice M3e5)."
+  (if (plist-get (techo-sync-record id) :life-folder)
+      (techo-sync--folder-cancel id)
+    (techo-sync--life-cancel-1 id)))
+
+(defun techo-sync--life-cancel-1 (id)
+  "Drop node ID's refused lifecycle step or its wish, as `techo-sync--life-cancel'."
   (let* ((record (techo-sync-record id))
          (refused (eq (plist-get (plist-get record :move) :state) 'refused))
          (op (if refused (techo-sync--step-op (plist-get record :move)) (plist-get record :life)))
@@ -5752,6 +5948,578 @@ As `techo-trash' does (slice M3e4)."
 As `techo-untrash' does (slice M3e4)."
   (interactive)
   (techo-missing--life 'untrash 'trashed))
+
+;;;; A folder's purge in the shell (slice M3e5)
+
+;; `techo-purge' on a Project or a Journal runs the compound the model
+;; has (operations.md E, D10(a)): untrash the folder first when it is in
+;; the server's trash, then `move-children' to its own parent until an
+;; answer moves none, then trash it, then `DELETE' it.  The wish is the
+;; record's (`:life' `purge', `:life-seen' what the question was asked
+;; of), and its phase is too (`:life-folder', `(:phase P :state S
+;; :revision R :parent ID :done DONE :moved N :left L)'): P the step it
+;; asks for next, S and R the state and revision the folder's base is at
+;; once our own steps so far are made, ID where its nodes go, as the
+;; question named it, DONE our own state changes made, N the nodes its
+;; calls moved, L those left at its review.  Each phase's step goes
+;; through the queue table at its turn, as a lifecycle step does
+;; (`techo-sync--life-dispatch'): the move-children call as the table's
+;; compound `folder-purge', whose first step it is, frozen with no
+;; request ID; its answer moves the phase on
+;; (`techo-sync--children-answered'), our untrash's and our trash's
+;; landings move it on (`techo-sync--folder-own-step').  The wish lives
+;; only while the base holds what the person was asked of, in the state
+;; and at the revision our own steps left it (`techo-sync--purge-unasked'),
+;; and till the person cancels.  Whatever a move-children call answers,
+;; each node held here under the folder is read again
+;; (`techo-sync--rechecks-marked', `:recheck'), the core's re-check, so
+;; its base takes its new parent and revision.  `left' above 0 when
+;; `moved' is 0, and a `DELETE' refused `has_children', are the review
+;; `has_children' (D11): resolve goes on, cancel drops the rest.
+
+(defun techo-sync--folder-p (record)
+  "Return non-nil when RECORD's node is a Project or a Journal on the server.
+A folder, by its base's kind (`techo-queue-folders').  Pure."
+  (and (member (plist-get (plist-get record :base) :kind) techo-queue-folders) t))
+
+(defun techo-sync--life-cleared (record)
+  "Return RECORD with no lifecycle wish: `:life', `:life-seen', `:life-folder'.
+Each key it holds is set to nil, in place, as a wish made or dropped
+leaves it (slice M3e5).  Pure."
+  (dolist (key '(:life :life-seen :life-folder))
+    (when (plist-get record key) (setq record (plist-put record key nil))))
+  record)
+
+(defun techo-sync--children-held (id)
+  "Return the IDs of the nodes held here whose base is under node ID, sorted.
+A folder's children as this client knows them, which its
+move-children answer re-checks (operations.md E, slice M3e5).  Reads
+the store."
+  (sort (cl-loop for other in (techo-store-ids techo-sync--store)
+                 for record = (techo-sync-record other)
+                 when (and (not (equal other id)) (plist-get record :base)
+                           (equal (plist-get (plist-get record :base) :parent) id))
+                 collect other)
+        #'string<))
+
+(defun techo-sync-children-request (record)
+  "Return the move-children call RECORD's queue-table record froze: a folder's.
+`POST /v1/nodes/{id}/move-children' with `{\"parent\": ID}', or null
+for the top level, the folder's own parent the step was frozen with
+\(the guide, \"Deleting a folder\"); `If-Match' the folder's revision it
+was frozen on, and the mark its base was read under, as every write
+carries them.  No request ID: the route refuses one (the guide,
+\"Request IDs\"), so a lost answer is never replayed, and the call is
+made again till one moves nothing (slice M3e5).  A step frozen that is
+no move-children call is an error: nothing is sent for it."
+  (let* ((attempt (plist-get (plist-get record :move) :attempt))
+         (step (plist-get attempt :step)))
+    (unless (eq (plist-get step :op) 'children)
+      (error "Techo: %s's step frozen, %S, is no move-children call" (plist-get record :id)
+             (plist-get step :op)))
+    (techo-http-with-mark
+     (techo-http-make-request
+      "POST" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id) "/move-children"))
+      `(("If-Match" . ,(concat "\"" (number-to-string (plist-get attempt :if-match)) "\"")))
+      `((parent . ,(or (plist-get step :arg) :null))))
+     (plist-get attempt :mark))))
+
+(defun techo-sync-children-answer (answer)
+  "Return ANSWER to a folder's move-children call, decoded for the queue.
+\(EVENT . DECODED): EVENT the queue's, DECODED its (:rid nil :status
+:code :replayed nil :moved :left).  A 200 that counts what it moved
+and what is left, each a whole number (the guide, \"Deleting a
+folder\"), is `applied'.  The call carries no request ID, so no answer
+is echoed: a 400, 404, 409 or 412 is taken as Techo's word when it
+names a code (`techo-queue-answer-event'), and anything else, no answer
+at all, a 5xx, a 429, a 200 that counts nothing, a status with no code,
+is `timeout': the same call goes again, which the guide makes safe.  A
+401, and a request the transport would not send, are nil: nothing is
+decided.  Pure; slice M3e5."
+  (let* ((status (plist-get answer :status))
+         (json (techo-sync--json answer))
+         (code (alist-get 'code json))
+         (moved (alist-get 'moved json))
+         (left (alist-get 'left json))
+         (decoded (list :rid nil :status status :code code :replayed nil
+                        :moved moved :left left)))
+    (cond ((memq (plist-get answer :error) '(refused)) nil)
+          ((eql status 401) nil)
+          ((techo-sync-failure answer) (cons 'timeout nil))
+          ((eql status 200)
+           (if (and (natnump moved) (natnump left)) (cons 'applied decoded) (cons 'timeout nil)))
+          ((and (memql status '(400 404 409 412)) (stringp code) (not (equal code "")))
+           (cons (techo-queue-answer-event decoded) decoded))
+          (t (cons 'timeout nil)))))
+
+(defun techo-sync--rechecks-marked (taken)
+  "Mark each node TAKEN re-checks, a folder's child, to be read again.
+The events TAKEN raises on other nodes (`:others'): the core's answer
+to a folder's move-children call queues a re-check on each child held
+under it, whatever the answer says (`recheck-queued', operations.md E),
+for an answer names no child and one lost cannot be replayed.  The
+shell's re-check is a read of the node by the feed
+\(`techo-sync-catch-up-p'), its writes not held: `:recheck', the base's
+revision now, till that read is answered or the base moves past it
+\(`techo-sync-behind-settled').  In the event open; slice M3e5."
+  (dolist (other (plist-get taken :others))
+    (when (eq (nth 1 other) 'recheck-queued)
+      (let ((child (techo-sync-record (car other))))
+        (when child
+          (techo-store-put-record
+           techo-sync--store (car other)
+           (plist-put (copy-sequence child) :recheck
+                      (or (plist-get (plist-get child :base) :revision) 0))))))))
+
+(defun techo-sync--recheck-only-p (record)
+  "Return non-nil when RECORD is to be read only for its folder's re-check.
+It holds `:recheck' (`techo-sync--rechecks-marked'), and nothing else
+would have the feed read it (`techo-sync-catch-up-p').  Held from a
+read, it is not told behind: its next write meets the server's
+version, and a base advance ends the re-check.  Pure; slice M3e5."
+  (and (plist-get record :recheck)
+       (not (techo-sync-catch-up-p (plist-put (copy-sequence record) :recheck nil)))))
+
+(defun techo-sync--folder-moved (folder moved left review)
+  "Return FOLDER, a purge's phase, once its move-children call answered.
+MOVED and LEFT are the answer's counts; REVIEW non-nil when the queue
+put the call in the review `has_children', LEFT nodes left that the
+call cannot move.  Only an answer that moved none and left none moves
+the phase on, to the trash: no `DELETE' goes before (the guide,
+\"Deleting a folder\": call it until `moved' is 0).  Pure; slice M3e5."
+  (let ((folder (plist-put (copy-sequence folder) :moved
+                           (+ moved (or (plist-get folder :moved) 0)))))
+    (cond (review (plist-put folder :left left))
+          ((and (zerop moved) (zerop left)) (plist-put (plist-put folder :phase 'trash) :left nil))
+          (t folder))))
+
+(defun techo-sync--children-answered (id record taken context)
+  "Take node ID's folder purge's move-children answer: TAKEN, the queue's step.
+RECORD is the folder's before.  The queue-table record rests, or rests
+in the review `has_children' (`techo-sync--folder-moved'), and the
+phase moves on: called again while one moves some, the trash once one
+moves none and leaves none.  The base moves not: a folder's revision is
+the same after the call (the guide).  One commit, with the client's
+step counter; the person is told the review, and the rest as steps.
+CONTEXT holds the answer.  In the event open."
+  (let* ((after (plist-get taken :record))
+         (answer (plist-get context :answer))
+         (moved (or (plist-get answer :moved) 0))
+         (left (or (plist-get answer :left) 0))
+         (review (eq (plist-get after :state) 'review))
+         (kept (techo-sync--move-taken record after (and (not review) (plist-get after :base)))))
+    ;; A wish the base no longer holds went at the take (`techo-sync-behind-settled').
+    (when (plist-get kept :life-folder)
+      (setq kept (plist-put kept :life-folder
+                            (techo-sync--folder-moved (plist-get kept :life-folder)
+                                                      moved left review))))
+    (techo-sync--commit id (list :record kept))
+    (let ((seq (plist-get (plist-get taken :client) :queue-seq)))
+      (unless (eql seq (techo-sync-field :queue-seq))
+        (techo-store-set-field techo-sync--store :queue-seq seq)))
+    (let ((now (techo-sync-record id)))
+      (cond ((not (plist-get now :life-folder)))
+            (review (techo-sync--log 'user "%s" (techo-sync--children-review-words now)))
+            ((> moved 0)
+             (techo-sync--log 'step "%s: its purge moved %d of its nodes %s; it asks again till none \
+moves" (techo-sync--name now) moved (techo-sync--children-where now)))
+            (t (techo-sync--log 'step "%s: nothing is left in it on the server; it is trashed next, \
+then deleted" (techo-sync--name now)))))))
+
+(defun techo-sync--folder-review (id record move context)
+  "Rest node ID's folder purge in the review `has_children': its `DELETE' refused.
+A node came into the folder after its last move-children call moved
+none and left none, and before the `DELETE' (the guide, \"Deleting a
+folder\"); no row of the queue table takes a plain purge's
+`has_children', so the shell puts the queue-table record in the
+review by hand, as `techo-sync--purge-refused' rests a plain one
+refused: its request given up (D1), nothing queued, nothing sent again
+by itself (D11).  `techo-sync-resolve' goes on with the purge, its
+untrash first, the folder in the server's trash; `techo-sync-cancel'
+drops the rest of it.  RECORD is the folder's before, MOVE its
+queue-table record as taken, CONTEXT the step's.  The person is told.
+In the event open; slice M3e5."
+  (ignore context)
+  (let* ((attempt (plist-get move :attempt))
+         (review (thread-first (techo-queue-note-move-rest move)
+                               (plist-put :state 'review)
+                               (plist-put :reason 'has_children)
+                               (plist-put :given-up (append (plist-get move :given-up)
+                                                            (and (plist-get attempt :rid)
+                                                                 (list attempt))))))
+         (kept (techo-sync--move-taken record review)))
+    (when (plist-get kept :life-folder)
+      (setq kept (plist-put kept :life-folder
+                            (plist-put (copy-sequence (plist-get kept :life-folder)) :left nil))))
+    (techo-sync--commit id (list :record kept))
+    (techo-sync--log 'user "%s" (techo-sync--children-review-words (techo-sync-record id)))))
+
+(defun techo-sync--children-marked (id)
+  "Mark each node held here under node ID, a folder, to be read again (`:recheck').
+As the core's answer to a move-children call marks them
+\(`techo-sync--rechecks-marked'), for an answer the shell takes by hand:
+whatever the call answers.  Nodes gone on the server, or re-keyed or
+kept here only, are read no more, and are not marked.  In the event
+open; slice M3e5."
+  (dolist (child (techo-sync--children-held id))
+    (let ((record (techo-sync-record child)))
+      (unless (or (plist-get record :gone) (techo-sync--chosen-p record))
+        (techo-store-put-record techo-sync--store child
+                                (plist-put (copy-sequence record) :recheck
+                                           (or (plist-get (plist-get record :base) :revision)
+                                               0)))))))
+
+(defun techo-sync--children-refused (id record move event context)
+  "Take node ID's folder purge's call answered so: EVENT, which no row takes.
+A 412, a 404 or a 400 naming Techo's code (`techo-sync-children-answer'),
+or any other answer the table stops on: it has no row for a 412 or a
+404 on a move-children call, nor the core a rule for a 400, so the
+shell takes each by hand, as
+`techo-sync--purge-refused' rests a plain purge, and the record is never
+left with its call out.  The nodes under the folder are read again, as
+for any answer (`techo-sync--children-marked').
+- `precondition-failed': the folder's revision moved, a write elsewhere.
+  The queue-table record is at rest and the folder's head is read and
+  decided, as a move's 412 is (`techo-sync--move-reread'); the base a
+  200 to that read gives it is judged as any (`techo-sync--purge-unasked'),
+  so a write elsewhere, which moved the revision, drops the rest of the
+  purge, told what it did so far.
+- `not-found': never taken as Purged, for a server without the route
+  answers so too.  The compound rests refused (`:refused'), its
+  queue-table record handed back, and the folder is read again
+  \(`:recheck'): that read's 404 marks it gone, which clears the wish
+  \(`techo-sync--gone'); found, it stays refused, for a retry or a cancel.
+- any other, a 400 or an answer no row takes, a 409 `request_id_reused'
+  or a 412 `restored' that no mark set aside: the compound rests
+  refused, for a retry or a cancel.
+RECORD is the folder's before, MOVE its queue-table record as handed
+over, CONTEXT the step's, its answer.  The person is told.  In the event
+open; slice M3e5's review."
+  (let* ((decoded (plist-get context :answer))
+         (said (and decoded (techo-sync--status-words (plist-get decoded :status)
+                                                      (plist-get decoded :code))))
+         (rest (techo-queue-note-move-rest move))
+         (name (techo-sync--name record)))
+    (techo-sync--children-marked id)
+    (pcase event
+      ('precondition-failed
+       (techo-sync--commit id (list :record (techo-sync--move-taken
+                                             record (thread-first rest
+                                                                  (plist-put :state 'read)
+                                                                  (plist-put :true-base
+                                                                             (plist-get move :base))))))
+       (techo-sync--move-reread id))
+      ('not-found
+       (techo-sync--commit id (list :record (techo-sync--children-rested
+                                             (techo-sync--move-taken record rest) said t)))
+       (techo-sync--log 'refused "%s's purge stops: its move-children answered %s, so the folder is \
+read again at the next poll: gone, the purge ends there; still on the server, M-x techo-sync-retry \
+sends it again, and M-x techo-sync-cancel drops the rest of the purge" name said))
+      (_
+       (techo-sync--commit id (list :record (techo-sync--children-rested
+                                             (techo-sync--move-taken record rest)
+                                             (or said (format "%s" event)))))
+       (techo-sync--log 'refused "%s's purge stops: the server refused its move-children (%s).  \
+Nothing more is sent.  M-x techo-sync-retry sends it again; M-x techo-sync-cancel drops the rest of \
+the purge" name (or said event))))))
+
+(defun techo-sync--children-rested (record said &optional read)
+  "Return RECORD, its folder purge refused by the shell's hand, SAID why.
+`:life-folder''s `:refused' holds SAID, the answer in words, so the
+wish asks for nothing (`techo-sync--folder-wanted') till a retry or a
+cancel.  READ non-nil: the folder is to be read again (`:recheck').
+Pure; slice M3e5's review."
+  (let ((folder (plist-get record :life-folder)))
+    (when folder
+      (setq record (plist-put record :life-folder
+                              (plist-put (copy-sequence folder) :refused said))))
+    (when read
+      (setq record (plist-put record :recheck
+                              (or (plist-get (plist-get record :base) :revision) 0))))
+    record))
+
+(defun techo-sync--folder-retried (id)
+  "Ask again for node ID's folder purge's refused call, in the event open.
+The compound refused by the shell's hand (`:refused') asks for its call
+again; the person is told whether it goes now, or waits: for a newer
+version of the folder to be read first, or for what else holds it.
+Slice M3e5's review."
+  (let* ((record (techo-sync-record id))
+         (folder (plist-get record :life-folder))
+         (now (plist-put (copy-sequence record) :life-folder
+                         (plist-put (copy-sequence folder) :refused nil))))
+    (techo-store-put-record techo-sync--store id now)
+    (techo-sync--log 'user "%s: its refused move-children %s" (techo-sync--name record)
+                     (cond ((techo-sync--due-p now) "goes again")
+                           ((techo-sync--newer-waits-p now)
+                            (format "goes once the server's newer revision %s is read; if the \
+folder changed there, the purge stops" (plist-get (plist-get now :behind) :revision)))
+                           (t "is asked for again, and goes once nothing holds it")))))
+
+(defun techo-sync--folder-parent-unready (parent)
+  "Return why PARENT, a folder's own parent, cannot take its nodes now; or nil.
+In words: not synced here, gone from the server, not on the server
+yet, or in the server's trash as this client knows it, its projected
+state.  The move-children call waits for a parent ready as a move's
+does (operations.md E), and waits for ever on one not held here.  PARENT
+nil, the top level, takes any.  Reads the store; slice M3e5's review."
+  (when parent
+    (let ((view (techo-sync--node-view parent)))
+      (cond ((null view) "is not synced here")
+            ((techo-queue-lost-p parent nil (list :records (list view)))
+             "is gone from the server")
+            ((null (plist-get view :base)) "is not on the server yet")
+            ((techo-sync--trashed-view-p view) "is in the server's trash")))))
+
+(defun techo-sync--folder-waits-words (record)
+  "Return why RECORD's folder purge sends nothing now, in words; or nil.
+Refused by the shell's hand (`:refused'), with both ways out; or its
+move-children call waiting for the folder's own parent
+\(`techo-sync--folder-parent-unready'), with a cancel's.  Reads the
+store; slice M3e5's review."
+  (let* ((folder (plist-get record :life-folder))
+         (parent (plist-get (plist-get record :base) :parent))
+         (unready (and folder (eq (plist-get folder :phase) 'children)
+                       (not (techo-sync--move-busy-p record))
+                       (techo-sync--folder-parent-unready parent))))
+    (cond ((null folder) nil)
+          ((plist-get folder :refused)
+           (format "%s's purge stops: its move-children answered %s; M-x techo-sync-retry sends it \
+again, and M-x techo-sync-cancel drops the rest of the purge" (techo-sync--name record)
+                   (plist-get folder :refused)))
+          (unready
+           (format "%s's purge waits: its nodes go under %s, which %s; it goes on once that \
+folder can take them, and M-x techo-sync-cancel drops the rest of it" (techo-sync--name record)
+                   (techo-sync--parent-name parent) unready)))))
+
+(defun techo-sync--folder-own-step (record op node)
+  "Return RECORD, its folder purge's phase moved on by OP, our own step, made.
+OP landed, leaving the base as NODE shows it, its state and revision:
+our untrash, the folder out of the server's trash, moves the phase to
+its move-children calls; our trash, the folder in it, to its
+`DELETE'.  The state and the revision the compound holds the base to
+are then NODE's (`:state', `:revision'), so the wish lives on our own
+writes, and on no other (`techo-sync--purge-unasked').  Any other
+RECORD, OP or NODE leaves RECORD as it is.  Changed in place.  Pure;
+slice M3e5."
+  (let ((folder (plist-get record :life-folder))
+        (state (plist-get node :state)))
+    (if (and folder (memq op '(untrash trash)) (eq (plist-get folder :phase) op)
+             (equal state (alist-get op techo-queue-targets)))
+        (plist-put record :life-folder
+                   (thread-first (copy-sequence folder)
+                                 (plist-put :phase (if (eq op 'untrash) 'children 'purge))
+                                 (plist-put :state state)
+                                 (plist-put :revision (plist-get node :revision))
+                                 (plist-put :done (append (plist-get folder :done) (list op)))))
+      record)))
+
+(defun techo-sync--children-where (record)
+  "Return in words the parent a folder purge's nodes go under: RECORD's.
+Under the folder its question named (`:life-folder''s `:parent'), or to
+the top level.  Reads the store."
+  (let ((parent (plist-get (plist-get record :life-folder) :parent)))
+    (if parent (concat "under " (techo-sync--parent-name parent)) "to the top level")))
+
+(defun techo-sync--folder-so-far (record)
+  "Return what RECORD's folder purge did on the server so far, in words; or nil.
+Our own untrash, the nodes its calls moved, our own trash
+\(`:life-folder''s `:done' and `:moved').  Nil when it did none of
+them.  Reads the store; slice M3e5."
+  (let* ((folder (plist-get record :life-folder))
+         (done (plist-get folder :done))
+         (moved (or (plist-get folder :moved) 0))
+         (parts (delq nil (list (and (memq 'untrash done) "took it out of the server's trash")
+                                (and (> moved 0)
+                                     (format "moved %d of its nodes %s" moved
+                                             (techo-sync--children-where record)))
+                                (and (memq 'trash done) "put it in the server's trash")))))
+    (and parts
+         (concat "its purge "
+                 (if (cdr parts)
+                     (concat (string-join (butlast parts) ", ") " and " (car (last parts)))
+                   (car parts))))))
+
+(defun techo-sync--children-review-p (record)
+  "Return non-nil when RECORD's folder purge is in the review `has_children'.
+Its queue-table record rests there (D11, slice M3e5).  Pure."
+  (let ((move (plist-get record :move)))
+    (and (eq (plist-get move :state) 'review) (eq (plist-get move :reason) 'has_children))))
+
+(defun techo-sync--children-review-words (record)
+  "Return the words of RECORD's review `has_children', or nil when it is in none.
+Why: nodes left in the folder that its move-children call cannot move,
+each in the server's trash or of a kind its parent cannot hold, or a
+node come into it before its `DELETE'; what to do; and both ways out,
+`techo-sync-resolve' goes on with the purge and `techo-sync-cancel'
+drops the rest of it (D11).  Reads the store; slice M3e5."
+  (when (techo-sync--children-review-p record)
+    (let* ((name (techo-sync--name record))
+           (folder (plist-get record :life-folder))
+           (left (plist-get folder :left))
+           (parent (plist-get folder :parent)))
+      (format "%s's purge waits for you: %s.  Untrash and move each, file it elsewhere, or purge \
+it; then M-x techo-sync-resolve goes on with the purge, and M-x techo-sync-cancel drops the rest \
+of it, %s staying %s on the server"
+              name
+              (if left
+                  (format "it still holds %d node%s on the server, each in the server's trash or \
+of a kind %s cannot hold" left (if (eql left 1) "" "s")
+                          (if parent (techo-sync--parent-name parent) "the top level"))
+                "a node came into it on the server before its DELETE, which the server refused \
+\(409 has_children)")
+              name (plist-get (plist-get record :base) :state)))))
+
+(defun techo-sync--folder-question (record)
+  "Return the one question a purge of RECORD's folder asks the person.
+It names the folder, where its nodes go, its own parent, and that the
+folder is deleted for good; a folder in the server's trash comes out
+of it for a moment first (D10(a)).  Reads the store; slice M3e5."
+  (let ((base (plist-get record :base)))
+    (format "Purge %s on the server for good?  %sIts nodes move %s, then it is deleted: it cannot \
+be undone, the server's copy goes, and its text here is kept, synced no more "
+            (techo-sync--name record)
+            (if (equal (plist-get base :state) "trashed")
+                "It comes out of the server's trash for a moment first.  " "")
+            (let ((parent (plist-get base :parent)))
+              (if parent (concat "under " (techo-sync--parent-name parent)) "to the top level")))))
+
+(defun techo-sync--folder-purge-refusal (record)
+  "Return why a purge of RECORD's folder is refused before its question; or nil.
+One asked for already, its compound running, is not asked again
+\(`techo-sync-cancel' drops the rest of it); a lifecycle step of ours
+out or stalled holds it till it is answered; a folder whose own
+parent cannot take its nodes is refused, for its call would wait for
+ever (`techo-sync--folder-parent-unready', slice M3e5's review); and so
+is one another node's step waits on (operations.md C, `depended-on').
+Any state of the folder takes one: a folder in the server's trash is
+untrashed first (D10(a)).  Pure but for the store's reads; slice M3e5."
+  (let ((name (techo-sync--name record))
+        (out (techo-sync--life-step-out record)))
+    (cond
+     ((or (plist-get record :life-folder) (eq (plist-get record :life) 'purge))
+      (format "%s: its purge is asked for already, and goes on once it can; M-x techo-sync-cancel \
+drops the rest of it" name))
+     (out (format "%s's %s is out, not answered yet: once it is, M-x techo-purge asks" name out))
+     ;; Its nodes' parent cannot take them: the call would wait for ever
+     ;; (slice M3e5's review).
+     ((techo-sync--folder-parent-unready (plist-get (plist-get record :base) :parent))
+      (format "%s cannot be purged now: its nodes would go under its parent, %s, which %s; move %s \
+elsewhere first, or purge its nodes one by one" name
+              (techo-sync--parent-name (plist-get (plist-get record :base) :parent))
+              (techo-sync--folder-parent-unready (plist-get (plist-get record :base) :parent))
+              name))
+     (t (let ((others (append (techo-sync--dependants (plist-get record :id))
+                              (techo-sync--promoted-from (plist-get record :id)))))
+          (and others
+               (format "%s cannot be purged: %s waits on it; cancel that first, or file it \
+elsewhere" name (string-join others ", "))))))))
+
+(defun techo-sync--folder-purge (record)
+  "Ask for the purge of RECORD's folder: one question, then the wish, in an event.
+Refused at once, the person told why (`techo-sync--life-refusal').  What
+the question is asked of, the base's content and revision, is taken
+before it is asked (`techo-sync--purge-asked'); a no commits nothing.
+Then the wish commits, judged again (`techo-sync--folder-wished'); the
+caller pumps.  Outside any event; slice M3e5."
+  (let ((refusal (techo-sync--life-refusal record 'purge))
+        ;; What the question is asked of, before it is asked (rule 1).
+        (asked (techo-sync--purge-asked record)))
+    (cond (refusal (techo-sync--log 'user "%s" refusal))
+          ((not (yes-or-no-p (techo-sync--folder-question record)))
+           (techo-sync--log 'user "%s is not purged: you said no, and nothing was asked of the \
+server" (techo-sync--name record)))
+          (t (techo-sync--event
+              (lambda () (techo-sync--folder-wished (plist-get record :id) asked)))))))
+
+(defun techo-sync--folder-wished (id asked)
+  "Commit the purge of node ID's folder, in the event open, on ASKED's base.
+Judged again on the record as it is now (`techo-sync--life-refusal'),
+and only on the base the question was asked of, ASKED
+\(`techo-sync--purge-asked'): moved while the person was asked, no wish
+is kept, and the person is told.  Else the wish, `:life' `purge', the
+content it was asked of, `:life-seen', and its phase, `:life-folder':
+`untrash' first for a folder in the server's trash, else its
+move-children calls, held to the base's state now, its nodes going
+under its parent now.  Nothing is sent here.  Return non-nil when the
+wish was committed."
+  (let* ((record (techo-sync-record id))
+         (refusal (and record (techo-sync--life-refusal record 'purge))))
+    (cond
+     ((null record) (techo-sync--log 'user "%s is no longer synced: nothing was done" id) nil)
+     (refusal (techo-sync--log 'user "%s" refusal) nil)
+     ((not (equal asked (techo-sync--purge-asked record)))
+      (techo-sync--log 'user "%s was not purged: it changed on the server while you were asked, \
+now at revision %s, so nothing is deleted.  M-x techo-purge asks again" (techo-sync--name record)
+                       (plist-get (plist-get record :base) :revision))
+      nil)
+     (t
+      (let ((base (plist-get record :base)))
+        (techo-store-put-record
+         techo-sync--store id
+         (thread-first (copy-sequence record)
+                       (plist-put :life 'purge)
+                       (plist-put :life-seen (plist-get asked :hash))
+                       (plist-put :life-folder
+                                  (list :phase (if (equal (plist-get base :state) "trashed")
+                                                   'untrash 'children)
+                                        :state (plist-get base :state)
+                                        :revision (plist-get base :revision)
+                                        :parent (plist-get base :parent)
+                                        :done nil :moved 0 :left nil))))
+        (techo-sync--log 'user "%s: its purge is asked for: its nodes move %s, then it is trashed \
+and deleted, once nothing of it waits ahead" (techo-sync--name record)
+                         (techo-sync--children-where (techo-sync-record id)))
+        t)))))
+
+(defun techo-sync--folder-resolve (file theirs)
+  "Go on with the purge of FILE's folder, in its review `has_children' (D11).
+The queue table's `resolve', the folder as last read here its head:
+the purge goes on where it was, its move-children call again, or, for
+a `DELETE' refused, its untrash first, the folder in the server's
+trash (D10(a)).  The words promise no more than the record holds: a
+wish dropped already is said so, and one a newer version of the folder
+waits behind, which is read before anything goes, may still stop.
+THEIRS, a prefix argument, takes no server's version here: refused, in
+words.  Then the pump.  Slice M3e5."
+  (if theirs
+      (techo-sync--log 'user "%s: a folder's review has_children keeps no version of the \
+server's to take: M-x techo-sync-resolve goes on with its purge, and M-x techo-sync-cancel drops \
+the rest of it" (file-name-nondirectory file))
+    (techo-sync--event
+     (lambda ()
+       (let* ((record (techo-sync--node-at file))
+              (taken (techo-sync--move-take record (techo-queue-note-move record) 'resolve
+                                            (list :head (techo-queue-note-node
+                                                         (plist-get record :base))))))
+         (if (plist-get taken :stop)
+             (techo-sync--log 'user "%s's review was not resolved: %s" (techo-sync--name record)
+                              (plist-get taken :stop))
+           (let* ((kept (techo-sync--move-taken record (plist-get taken :record)))
+                  (folder (plist-get kept :life-folder)))
+             ;; A `DELETE' refused: the folder is in the server's trash, so
+             ;; its untrash goes first (D10(a)).
+             (when (and folder (eq (plist-get folder :phase) 'purge))
+               (setq kept (plist-put kept :life-folder
+                                     (thread-first (copy-sequence folder)
+                                                   (plist-put :phase 'untrash)
+                                                   (plist-put :state "trashed")))))
+             (techo-sync--commit (plist-get record :id) (list :record kept))
+             (let ((now (techo-sync-record (plist-get record :id))))
+               (cond
+                ;; The words promise nothing the base does not hold (slice
+                ;; M3e5's review).
+                ((not (plist-get now :life))
+                 (techo-sync--log 'user "%s's review is resolved: its purge was dropped already, \
+so nothing more goes" (techo-sync--name record)))
+                ((techo-sync--newer-waits-p now)
+                 (techo-sync--log 'user "%s's review is resolved: the server's newer revision %s \
+is read first, and the purge goes on only if the folder there still holds what you were asked of"
+                                  (techo-sync--name record)
+                                  (plist-get (plist-get now :behind) :revision)))
+                (t (techo-sync--log 'user "%s's purge goes on: its nodes are moved %s again, then \
+it is trashed and deleted" (techo-sync--name record) (techo-sync--children-where now))))))))))
+    (techo-sync--pump)))
 
 ;;;; A Task command's 412 read, and the review `status' (slice M3c7)
 
@@ -7650,9 +8418,25 @@ one (`techo-sync--move-wanted', slice M3b4a), a Task command after
 that while its keyword asks for one (`techo-sync--status-wanted', slice
 M3c6), and a lifecycle step last while its wish asks for one
 \(`techo-sync--life-wanted', slice M3e3; the commands make it since
-M3e4, `techo-trash')."
-  (techo-queue-note-view record (techo-sync-pending-p record) (techo-sync--move-wanted record)
-                         (techo-sync--status-wanted record) (techo-sync--life-wanted record)))
+M3e4, `techo-trash').  A folder purge's move-children call, the step
+its wish asks for between its untrash and its trash (slice M3e5), goes
+to the folder's own parent: the core's view names no target for a
+wish's step, so the shell puts it in, and the call waits for that
+parent as a move waits for its new one (operations.md E)."
+  (let ((view (techo-queue-note-view record (techo-sync-pending-p record)
+                                     (techo-sync--move-wanted record)
+                                     (techo-sync--status-wanted record)
+                                     (techo-sync--life-wanted record))))
+    (if (seq-some (lambda (step) (eq (plist-get step :op) 'children)) (plist-get view :queue))
+        (plist-put view :queue
+                   (mapcar (lambda (step)
+                             (if (and (eq (plist-get step :op) 'children)
+                                      (not (techo-sync--move-busy-p record)))
+                                 (plist-put (copy-sequence step) :arg
+                                            (plist-get (plist-get record :base) :parent))
+                               step))
+                           (plist-get view :queue)))
+      view)))
 
 (defun techo-sync--node-view (id)
   "Return node ID's record as the queue sees it, or nil when none is held here.
@@ -7681,12 +8465,13 @@ nodes another node waits on or names.  Reads the store."
   "Return the queue's context for VIEW: the records of the nodes it waits on.
 `:records', the view of the parent each of VIEW's creates names, when
 it is held here (`techo-sync--node-view', operations.md E, slice
-M3b3), and each of its moves (slice M3b4a); and the Task its next
-edit waits for, a promotion's (`:dependency', slice M3c8b).  Reads the
-store."
+M3b3), and each of its moves (slice M3b4a), and a folder purge's
+move-children call, where its children go (slice M3e5); and the Task
+its next edit waits for, a promotion's (`:dependency', slice M3c8b).
+Reads the store."
   (list :records (delq nil (cons (techo-sync--node-view (plist-get view :dependency))
                                  (mapcar (lambda (step)
-                                           (and (memq (plist-get step :op) '(create move))
+                                           (and (memq (plist-get step :op) '(create move children))
                                                 (techo-sync--node-view (plist-get step :arg))))
                                          (techo-queue-steps view))))))
 
@@ -8031,11 +8816,14 @@ taken out after our purge (`techo-sync--unmanage-owed')."
   "Return the request RECORD's queue-table record froze, built by its step's op.
 A Task command's (`techo-sync-status-request', slice M3c6); a lifecycle
 step's, a `POST' or the `DELETE' (`techo-sync-life-request', slice
-M3e4); a move's (`techo-sync-move-request'), which refuses any other
-step, so no step goes as a move to the top level."
+M3e4); a folder purge's move-children call
+\(`techo-sync-children-request', slice M3e5); a move's
+\(`techo-sync-move-request'), which refuses any other step, so no step
+goes as a move to the top level."
   (let ((op (plist-get (plist-get (plist-get (plist-get record :move) :attempt) :step) :op)))
     (cond ((memq op techo-sync--task-ops) (techo-sync-status-request record))
           ((memq op techo-queue-life-ops) (techo-sync-life-request record))
+          ((eq op 'children) (techo-sync-children-request record))
           (t (techo-sync-move-request record)))))
 
 (defun techo-sync--note-answer (id kind rid answer token)
@@ -11081,6 +11869,11 @@ In a Task file it takes the Task at POSITION, point when interactive
         ((techo-sync--life-cancellable-p record)
          (techo-sync--event (lambda () (techo-sync--life-cancel (plist-get record :id))))
          (techo-sync--pump))
+        ;; A folder's purge whose step is out: its answer comes first (slice M3e5).
+        ((plist-get record :life-folder)
+         (techo-sync--log 'user "%s's purge cannot be cancelled while its %s is out: once it is \
+answered, M-x techo-sync-cancel drops the rest of it" (techo-sync--name record)
+                          (techo-sync--op-words (techo-sync--step-op (plist-get record :move)))))
         ((eq (plist-get (plist-get record :move) :state) 'refused)
            ;; A refused move (the owner's decision O6, slice M3b4a): its
            ;; file is written first, outside any event.
@@ -11320,6 +12113,8 @@ nothing of it is sent again.  Pure."
            (format "%s cannot be retried: %s" name (techo-sync--rekey-hold-words record)))
           ((techo-sync--own-hold record)
            (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))
+          ;; A folder purge's call refused by the shell's hand (slice M3e5's review).
+          ((plist-get (plist-get record :life-folder) :refused) nil)
           ((not (or (eq (plist-get record :state) 'refused)
                     ;; A refused move (slice M3b4a).
                     (eq (plist-get (plist-get record :move) :state) 'refused)))
@@ -11399,8 +12194,14 @@ else holds it; with no refused save, nothing more is said."
       (techo-sync--log 'user "%s: its links go again: %s" (techo-sync--name record)
                        (techo-sync--edges-words links)))
     (cond
-     ((and links (not refused)) (techo-sync--pump))
+     ((and links (not refused)
+           (not (plist-get (plist-get record :life-folder) :refused)))
+      (techo-sync--pump))
      (problem (techo-sync--log 'user "%s" problem))
+     ;; A folder purge's call refused by the shell's hand (slice M3e5's review).
+     ((plist-get (plist-get record :life-folder) :refused)
+      (techo-sync--folder-retried (plist-get record :id))
+      (techo-sync--pump))
      ((eq (plist-get (plist-get record :move) :state) 'refused)
       ;; The queue table's `retry': the step queued again, to go with a
       ;; new request ID at its dispatch (slice M3b4a).
@@ -11596,6 +12397,14 @@ event open."
     (pcase (plist-get (plist-get record :move) :state)
       ('stalled (techo-sync--move-step (plist-get record :id) 'resume))
       ('read (techo-sync--move-reread (plist-get record :id)))
+      ;; A folder purge's review `has_children' waits for the person's
+      ;; resolve or cancel, told so; no stop (slice M3e5's review).
+      ((and 'review (guard (techo-sync--children-review-p record)))
+       (techo-sync--log 'user "%s" (techo-sync--children-review-words record)))
+      ;; A folder's purge refused by hand, or waiting on its parent, says
+      ;; where it stands (slice M3e5's review).
+      ((and (or 'nil 'idle) (guard (techo-sync--folder-waits-words record)))
+       (techo-sync--log 'user "%s" (techo-sync--folder-waits-words record)))
       ((or 'look 'review 'dead 'stopped)
        (techo-sync--stop (plist-get record :id)
                          (cond ((techo-sync--status-step-p record)
@@ -11648,8 +12457,9 @@ A Task command's is read the same way (slice M3c7,
      (t
       (let* ((from (plist-get base :parent))
              ;; A lifecycle step's read (slice M3e4): the base it was sent on,
-             ;; or, past it, the state it made; no parent of its own.
-             (life (and (memq (techo-sync--step-op move) techo-queue-life-ops)
+             ;; or, past it, the state it made; no parent of its own.  A
+             ;; folder purge's move-children call's too (slice M3e5).
+             (life (and (memq (techo-sync--step-op move) techo-sync--life-ops)
                         (techo-sync--step-op move)))
              (base (thread-first (copy-sequence base)
                                  (plist-put :revision (plist-get true :revision))
@@ -11659,27 +12469,30 @@ A Task command's is read the same way (slice M3c7,
         (techo-sync--put-settled
          id
          (techo-sync-behind-settled
-          (thread-first (copy-sequence record)
-                        (plist-put :move (let ((rest (techo-queue-note-move-rest move)))
-                                           (and (plist-get rest :given-up) rest)))
-                        (plist-put :base base)
-                        (plist-put :outcome nil)
-                        (plist-put :may-have-landed nil)
-                        (plist-put :result nil)
-                        (plist-put :state 'checking)
-                        (plist-put :sends 0)
-                        (plist-put :attempt (append (list :value (plist-get record :save)
-                                                          :rid (techo-sync-uuid)
-                                                          :if-match (plist-get base :revision)
-                                                          :hash (plist-get record :hash)
-                                                          :mark (plist-get record :base-mark)
-                                                          :was base)
-                                                    ;; A lifecycle step's read names no
-                                                    ;; move (slice M3e4).
-                                                    (and (not life)
-                                                         (list :move-from from)))))))
+          ;; Past it, a folder purge's own untrash or trash made (slice M3e5).
+          (techo-sync--folder-own-step
+           (thread-first (copy-sequence record)
+                         (plist-put :move (let ((rest (techo-queue-note-move-rest move)))
+                                            (and (plist-get rest :given-up) rest)))
+                         (plist-put :base base)
+                         (plist-put :outcome nil)
+                         (plist-put :may-have-landed nil)
+                         (plist-put :result nil)
+                         (plist-put :state 'checking)
+                         (plist-put :sends 0)
+                         (plist-put :attempt (append (list :value (plist-get record :save)
+                                                           :rid (techo-sync-uuid)
+                                                           :if-match (plist-get base :revision)
+                                                           :hash (plist-get record :hash)
+                                                           :mark (plist-get record :base-mark)
+                                                           :was base)
+                                                     ;; A lifecycle step's read names no
+                                                     ;; move (slice M3e4).
+                                                     (and (not life)
+                                                          (list :move-from from)))))
+           life base)))
         (techo-sync--log 'step "%s: its %s met a newer version; the server's is read and \
-decided again" (techo-sync--name record) (or life "move")))))))
+decided again" (techo-sync--name record) (if life (techo-sync--op-words life) "move")))))))
 
 ;;;###autoload
 (defun techo-sync-resolve (file &optional theirs position)
@@ -11699,7 +12512,9 @@ into it and drops the move.  A review `status', both devices having
 changed a Task's status, is resolved on its status alone, the same way
 \(`techo-sync--resolve-status', slice M3c7): keeping the file keeps its
 keyword and sends its command; THEIRS writes the server's status into
-its keyword, and no command goes.  Either way nothing is changed when the
+its keyword, and no command goes.  A folder's purge in its review
+`has_children' goes on (`techo-sync--folder-resolve', slice M3e5,
+D11).  Either way nothing is changed when the
 command refuses (`techo-sync-resolve-problem'), and the person is
 told why.  During the client-wide wait the server is tried now, with
 one request (`techo-sync--ask-now').  When no store opens, return why
@@ -11719,6 +12534,8 @@ In a Task file it takes the Task at POSITION, point when interactive
        (cond ((null record)
               (techo-sync--log 'user "%s is not synced: there is nothing to resolve"
                                (file-name-nondirectory file)))
+             ;; A folder's purge in its review `has_children' (slice M3e5, D11).
+             ((techo-sync--children-review-p record) (techo-sync--folder-resolve file theirs))
              ((eq (plist-get (techo-sync-review-of record) :kind) 'parent)
               (techo-sync--resolve-parent file theirs))
              ;; Both sides changed a Task's status (slice M3c7).
@@ -16428,10 +17245,13 @@ lets one read more.  A Note to settle since the feed started again
 \(`:settle', either value) is read at every poll, gone or not, till
 its read settles it.  A node re-keyed or kept here only never is
 \(`techo-sync--chosen-p', slice M3e2); one only offered the choice is,
-for a restore can bring it back.  Its writes stay held."
+for a restore can bring it back.  Its writes stay held.  A child of a
+folder whose purge moved its children out, to re-check (`:recheck',
+slice M3e5), is read once, not gone."
   (let ((behind (plist-get record :behind)))
     (and (not (techo-sync--chosen-p record))
          (or (and (plist-get record :settle) t)
+             (and (plist-get record :recheck) (not (plist-get record :gone)) t)
              (and (techo-sync-behind-p record)
                   (< (or (plist-get behind :tried) 0) (plist-get behind :revision)))))))
 
@@ -16473,25 +17293,32 @@ peer's trash, never sends it again.  And with no purge wish once its
 base is no longer what the person was asked of
 \(`techo-sync--purge-unasked', slice M3e4): why rides the record, as
 `:life-dropped', for the commit that keeps it to tell the person, once
-\(`techo-sync--put-settled'); a record thrown away tells nothing.
-Changed in place, and only then; none is added where none was."
+\(`techo-sync--put-settled'); a record thrown away tells nothing.  A
+folder's purge (slice M3e5) lives on the state its own steps left the
+base in, and the rest of its compound goes with its wish.  And with no
+re-check of a folder's child (`:recheck', slice M3e5) once its base is
+past the revision it was marked at: the base moved, so the child holds
+its new parent and revision.  Changed in place, and only then; none is
+added where none was."
   (let ((behind (plist-get record :behind))
         (untrashed (plist-get record :untrashed))
         (life (plist-get record :life))
+        (recheck (plist-get record :recheck))
         (revision (or (plist-get (plist-get record :base) :revision) 0)))
     (when (and behind (>= revision (plist-get behind :revision)))
       (setq record (plist-put record :behind nil)))
     (when (and untrashed (>= revision (plist-get untrashed :revision)))
       (setq record (plist-put record :untrashed nil)))
+    (when (and recheck (> revision recheck))
+      (setq record (plist-put record :recheck nil)))
     (when (and life (equal (alist-get life techo-queue-targets)
                            (plist-get (plist-get record :base) :state)))
-      (setq record (plist-put (plist-put record :life nil) :life-seen nil)))
+      (setq record (techo-sync--life-cleared record)))
     ;; A purge wish lives only on the base it was asked about (slice M3e4).
     (when (and (eq life 'purge) (not (techo-sync--life-step-out record)))
       (let ((why (techo-sync--purge-unasked record)))
         (when why
-          (setq record (plist-put (plist-put (plist-put record :life nil) :life-seen nil)
-                                  :life-dropped why)))))
+          (setq record (plist-put (techo-sync--life-cleared record) :life-dropped why)))))
     record))
 
 (defun techo-sync--put-settled (id record)
@@ -16519,22 +17346,37 @@ again" (techo-sync--name record) why))))
 The base is not in the server's trash, out of it by another device or
 by a read after the purge's 412; or it holds other content than the
 person saw when asked (`techo-sync--life-seen-p'), changed elsewhere in
-between.  Nil while it is what they were asked of (slice M3e4).  Pure."
+between.  Nil while it is what they were asked of (slice M3e4).  A
+folder's purge (slice M3e5) holds its base to the state its own steps
+left it in (`:life-folder''s `:state'), the trash only after our own
+trash: a state changed elsewhere, a peer's untrash, trash or archive,
+drops it; and to the revision our own writes left it at
+\(`:revision'), for any write elsewhere moves it, a state changed and
+changed back among them.  The words say what its purge did so far
+\(`techo-sync--folder-so-far').  Pure but for the store's reads."
   (let* ((base (plist-get record :base))
-         (state (plist-get base :state)))
-    (cond ((not (equal state "trashed"))
-           (format "it is %s on the server now, at revision %s" state (plist-get base :revision)))
-          ((not (techo-sync--life-seen-p record))
-           (format "it changed on the server since you asked, now at revision %s"
-                   (plist-get base :revision))))))
+         (state (plist-get base :state))
+         (folder (plist-get record :life-folder))
+         (so-far (and folder (techo-sync--folder-so-far record)))
+         (tail (if so-far (concat "; " so-far) "")))
+    (cond ((not (equal state (if folder (plist-get folder :state) "trashed")))
+           (format "it is %s on the server now, at revision %s%s" state (plist-get base :revision)
+                   tail))
+          ((or (not (techo-sync--life-seen-p record))
+               ;; Any write elsewhere moves a folder's revision; our own are
+               ;; counted (`techo-sync--folder-own-step', slice M3e5).
+               (and folder (not (eql (plist-get base :revision) (plist-get folder :revision)))))
+           (format "it changed on the server since you asked, now at revision %s%s"
+                   (plist-get base :revision) tail)))))
 
 (defun techo-sync--life-step-out (record)
   "Return the op of RECORD's lifecycle step out or stalled; or nil.
-Its request is not answered yet.  Pure."
+Its request is not answered yet.  A folder purge's move-children call
+is one (`techo-sync--life-ops', slice M3e5).  Pure."
   (let* ((move (plist-get record :move))
          (op (and (memq (plist-get move :state) '(out stalled))
                   (plist-get (plist-get (plist-get move :attempt) :step) :op))))
-    (and (memq op techo-queue-life-ops) op)))
+    (and (memq op techo-sync--life-ops) op)))
 
 ;;;###autoload
 (defun techo-sync-poll ()
@@ -16664,6 +17506,12 @@ stalled (`techo-sync--links-words', slice M3d4)."
            (format "in review, revision %s: %s"
                    (plist-get (plist-get record :review) :revision)
                    (plist-get (plist-get record :review) :words)))
+          ;; A folder's purge in its review `has_children' (slice M3e5, D11).
+          ((and record (techo-sync--children-review-p record))
+           (format "in review has_children: %s" (techo-sync--children-review-words record)))
+          ;; A folder's purge refused by hand, or waiting on its parent (slice
+          ;; M3e5's review).
+          ((and record (techo-sync--folder-waits-words record)))
           ((and record (techo-sync--move-words record)))
           ((plist-get record :gone)
            (format "gone on the server: %s" (plist-get record :gone)))
@@ -16935,9 +17783,11 @@ review).  Then each Task made on another device that waits to arrive
                                   (techo-sync-note-hold record)
                                   (techo-sync--file-problem record)
                                   (techo-sync--write-problem id record)))))
-                  (if why
-                      (techo-sync--fall-behind id nil why)
-                    (push id ready)))
+                  (cond ((not why) (push id ready))
+                        ;; A folder's child held from its re-check's read is
+                        ;; not behind for it (slice M3e5).
+                        ((techo-sync--recheck-only-p record))
+                        (t (techo-sync--fall-behind id nil why))))
               (techo-sync-not-open (signal (car problem) (cdr problem)))
               (error (techo-sync--fall-behind
                       id nil (format "it could not be judged: %s"
@@ -16972,9 +17822,10 @@ page is asked once none is left.  In the pump's event."
                                           (cdr (plist-get techo-sync--feed :catch-up))))
         (when (techo-sync-catch-up-p record)
           (let ((hold (techo-sync--read-hold (techo-sync--conflict-settled record))))
-            (if hold
-                (techo-sync--fall-behind next nil hold)
-              (setq id next))))))
+            (cond ((not hold) (setq id next))
+                  ;; Held from its folder's re-check alone (slice M3e5).
+                  ((techo-sync--recheck-only-p record))
+                  (t (techo-sync--fall-behind next nil hold)))))))
     (cond (id (techo-sync--read-node id (techo-sync-record id) nil))
           ;; A Task made elsewhere that waits, ready to arrive (slice M3c8c).
           ((and (techo-sync-field :cursor) (techo-sync--next-arrival)))
@@ -17119,8 +17970,9 @@ read's 404 never marks it.  An edit held for the server's trash is
 held so for good: nothing out of the trash waits for the person
 \(`:untrashed' goes, slice M3a4).  A lifecycle wish whose step is not
 out goes too: there is nothing left to trash or purge, and a purge
-elsewhere is never told as one asked here (slice M3e4's second review)."
-  (let ((record (techo-sync-record id)))
+elsewhere is never told as one asked here (slice M3e4's second review).
+A folder's purge so dropped tells what it did so far (slice M3e5)."
+  (let ((record (techo-sync-record id)) (so-far nil))
     (when (and record purged) (setq record (plist-put record :purged t)))
     (when record
       (techo-sync--check-lock)
@@ -17129,8 +17981,12 @@ elsewhere is never told as one asked here (slice M3e4's second review)."
       ;; A wish whose step is not out asks nothing of a node gone (slice M3e4's
       ;; second review): no `DELETE' goes for one purged elsewhere.
       (when (and (plist-get record :life) (not (techo-sync--life-step-out record)))
-        (setq record (plist-put (plist-put record :life nil) :life-seen nil)))
+        (setq so-far (and (plist-get record :life-folder) (techo-sync--folder-so-far record)))
+        (setq record (techo-sync--life-cleared record)))
       (techo-store-put-record techo-sync--store id (plist-put record :gone why))
+      (when so-far
+        (techo-sync--log 'user "%s's purge stops: the node is gone on the server, deleted \
+elsewhere; %s" (techo-sync--name record) so-far))
       (techo-sync--log (if purged 'step 'user) "%s is gone on the server (%s): the feed \
 brings it nothing more" (techo-sync--name record) why))))
 
@@ -17919,14 +18775,22 @@ server (`techo-sync--gone'); any other answer but a 200 leaves it
 behind (`techo-sync--fall-behind').  A Note re-keyed or kept here only
 takes no answer (`techo-sync--chosen-p', slice M3e2): nothing of it is
 written or changed.  A 200 for a Note read again since
-the feed started again settles it (`techo-sync--settle').  Then the
-page being applied goes on."
+the feed started again settles it (`techo-sync--settle').  A Note read
+for its folder's re-check (`:recheck', slice M3e5) is so no more once
+the read is answered, and one found as it was writes nothing.  Then
+the page being applied goes on."
   (when (techo-sync--feed-marked-p answer)
-    (let ((status (plist-get answer :status)) (record (techo-sync-record id)))
+    (let ((status (plist-get answer :status)) (record (techo-sync-record id)) (rechecked nil))
       (if (techo-sync-read-unanswered-p status)
           (if (or (eql status 401) (plist-get techo-sync--feed :page))
               (techo-sync--feed-pause id record answer)
             (techo-sync--catch-up-unanswered id record answer))
+        ;; A folder's child re-checked (slice M3e5): its read is answered,
+        ;; and the answer is taken as any read's.
+        (when (and record (plist-get record :recheck))
+          (setq rechecked t)
+          (techo-store-put-record techo-sync--store id (plist-put (copy-sequence record) :recheck nil))
+          (setq record (techo-sync-record id)))
         (cond
          ((null record)
           (techo-sync--log 'step "%s, read for the feed, is no longer synced" id))
@@ -17934,6 +18798,14 @@ page being applied goes on."
          ((techo-sync--chosen-p record)
           (techo-sync--log 'step "%s, read for the feed, is re-keyed or kept here only: its \
 answer is passed over" (techo-sync--name record)))
+         ;; Re-checked and as it was, its folder's call having moved it not
+         ;; (slice M3e5): nothing to write.
+         ((and rechecked (eql status 200)
+               (<= (or (alist-get 'revision (techo-sync--json answer)) 0)
+                   (or (plist-get (plist-get record :base) :revision) 0)))
+          (techo-sync--log 'step "%s: its re-check read shows it as it was, revision %s"
+                           (techo-sync--name record)
+                           (plist-get (plist-get record :base) :revision)))
          ((and (eql status 200) (plist-get record :settle))
           (techo-sync--settle id record (techo-sync--node (techo-sync--json answer))
                               (techo-http-mark answer) generation))

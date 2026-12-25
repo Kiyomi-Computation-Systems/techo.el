@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1653 mutants: 1649 killed, 4 survived.
+1661 mutants: 1657 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1645 met only the tests the previous record names for them, and one of
+1653 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1579 tests.
+Baseline: `shell-ert` 1610 tests.
 
 ## Survivors
 
@@ -1691,3 +1691,11 @@ Baseline: `shell-ert` 1579 tests.
 | `life-sent-again-under-a-given-up-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-trash-is-retried-cancelled-or-dropped` (its recorded tests, run alone) |
 | `life-wish-outlives-a-purge-elsewhere` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purge-wish-goes-when-its-node-is-purged-elsewhere` (its recorded tests, run alone) |
 | `life-moved-parent-of-any-step` | `techo-sync.el` | killed | shell-ert: `sync-test-moved-parent-reads-only-a-move-step` (its recorded tests, run alone) |
+| `folder-delete-before-its-nodes-are-out` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-purge-goes-on-after-a-restart-unasked`, `sync-test-a-folder-s-purge-moves-its-nodes-then-trashes-and-deletes`, `sync-test-a-folder-s-review-cancelled-drops-the-rest-of-its-purge` (its recorded tests, run alone) |
+| `folder-move-children-sent-with-a-request-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-purge-goes-on-after-a-restart-unasked`, `sync-test-a-folder-s-purge-moves-its-nodes-then-trashes-and-deletes`, `sync-test-a-move-children-request-carries-no-request-id` (its recorded tests, run alone) |
+| `folder-lost-answer-not-re-checked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lost-move-children-answer-still-re-checks-the-nodes`, `sync-test-a-re-check-that-finds-a-node-as-it-was-writes-nothing` (its recorded tests, run alone) |
+| `folder-cancel-puts-the-folder-back` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-purge-cancelled-never-untrashes-or-trashes-it`, `sync-test-a-folder-s-review-cancelled-drops-the-rest-of-its-purge`, `sync-test-a-refused-move-children-call-is-retried-or-cancelled` (its recorded tests, run alone) |
+| `folder-purge-asked-after-its-question` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-purge-asked-while-it-changes-is-not-kept` (its recorded tests, run alone) |
+| `folder-wish-outlives-a-state-change` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-delete-past-a-write-elsewhere-goes-no-further`, `sync-test-a-folder-s-purge-wish-goes-at-a-state-change-elsewhere` (its recorded tests, run alone) |
+| `folder-purge-asked-twice` | `techo-sync.el` | killed | shell-ert: `sync-test-a-second-folder-purge-is-refused-before-its-question` (its recorded tests, run alone) |
+| `folder-404-taken-as-purged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-children-404-reads-the-folder-never-purges-it` (its recorded tests, run alone) |

@@ -47,6 +47,15 @@ Note round trip against a disposable server (`make check-e2e`).
   you are asked, even while you are asked; you are told. In
   `M-x techo-missing`, `t` trashes a node deleted here and `u`
   untrashes one.
+- `M-x techo-purge` on a Project or Journal first moves what it holds
+  into its own parent, then trashes and deletes it. It asks once,
+  saying where things go. A folder in the server's trash comes out of
+  it for a moment first. What cannot move, a node in the trash or one
+  the parent cannot hold, stops it for you: `M-x techo-sync-resolve`
+  goes on, `M-x techo-sync-cancel` drops the rest. It stops, saying
+  what it did, if the folder changes elsewhere meanwhile. It is
+  refused at once when the folder's own parent cannot take what it
+  holds: in the trash, or not synced here.
 - `techo-sync-server` may end in a path, such as
   `https://example.com/techo`, for a Techo behind a proxy that serves
   it there. A slash at its end does not change where requests go, but

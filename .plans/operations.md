@@ -167,7 +167,8 @@ dispatch, as 0c's upload does. One step of a node is frozen at a time. Its
   `has_children` ([below](#dependencies-across-nodes-e)). In the shell
   (M3e4) a plain purge's DELETE refused `has_children`, which no row of
   the queue table takes, rests refused by the shell's hand, its ID given
-  up, for retry and cancel; the folder's purge is M3e5's.
+  up, for retry and cancel; since M3e5 `techo-purge` on a folder runs
+  the compound, and its DELETE so refused is the review `has_children`.
 
 ## The rebase (D)
 
@@ -245,6 +246,36 @@ its ID is given up (D1), and **the loop goes back ahead of the DELETE**,
 untrash first, within the attempt budget; past it, the DELETE rests Refused.
 A purge is refused at the command while any step of ours depends on the
 folder (C), so a child of ours never arrives that way.
+
+- **Where the shell differs (M3e5):** the compound's phase is the
+  record's (`:life-folder`): the queue-table record at rest keeps no
+  step, so each phase's step is handed to the table at its turn, the
+  move-children call as the table's `folder-purge` command's first
+  step, the untrash, trash and DELETE as their own commands. Its DELETE
+  refused `has_children` is not looped by itself: it rests in the review
+  `has_children` by the shell's hand, its ID given up, and the person's
+  resolve sends the loop again, untrash first (D11). The review's cancel
+  is the shell's too, as the model has no cancel there; it drops the
+  rest of the compound, and nothing untrashes or trashes the folder (F).
+  The re-check is a read of each child by the feed, its writes not held:
+  a child with an edit not sent meets a 412 at its next write and reads
+  the head then. The wish lives only on what its question was asked of,
+  in the state and at the revision its own steps left the folder
+  (M3e4's rule, and the revision): any write elsewhere drops the rest,
+  a state changed and changed back among them, where the core keeps a
+  purge while the head is trashed. A move-children answer carries no echo: a
+  4xx is taken as Techo's word when it names a code, anything else sent
+  again. The table has no row for a 412 or a 404 to the call, nor the
+  core a rule for a 400: the shell takes each by hand, the record never
+  left out. A 412 reads the folder's head, as a move's does, and the
+  base a 200 to that read gives drops the wish; a 404 is never Purged,
+  for a server without the route answers so too: the compound rests
+  refused and the folder is read, whose 404 marks it gone; a 400, or
+  any other answer the table stops on, rests refused. A stalled call
+  may be cancelled: it carries no ID. A purge
+  whose folder's own parent is not ready is refused at the command, for
+  its call would wait for ever ([one-note.md](one-note.md#a-folders-purge-in-the-shell-m3e5)).
+  The model and the core are unchanged.
 
 A node that is Refused, in Review, Stalled or Dead blocks only the nodes
 whose steps wait on it. A child of a parent in review waits, naming the
