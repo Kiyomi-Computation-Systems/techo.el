@@ -39,6 +39,14 @@ Note round trip against a disposable server (`make check-e2e`).
   not sent. When the Note is on the server again you are told, and
   the edit goes at your next save of it or `M-x techo-sync-resume`.
   If it is still in the trash then, it is held again, saying so.
+- `M-x techo-trash`, `techo-untrash` and `techo-purge` put a Note,
+  a folder, a Task or a Contact away from here, offline too. A
+  trashed Note's file moves to `NAME_trash` and back; a heading
+  stays in place. A purge asks first and keeps your text, synced no
+  more. It is not sent if the node leaves the trash or changes after
+  you are asked, even while you are asked; you are told. In
+  `M-x techo-missing`, `t` trashes a node deleted here and `u`
+  untrashes one.
 - A new Note or folder can be filed under a Project or Journal
   with a `TECHO_PARENT` line. It is created after its parent, and
   says what it is waiting for. A parent that is not synced here,
