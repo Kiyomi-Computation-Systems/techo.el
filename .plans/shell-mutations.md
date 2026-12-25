@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1661 mutants: 1657 killed, 4 survived.
+1678 mutants: 1674 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1653 met only the tests the previous record names for them, and one of
+1670 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1610 tests.
+Baseline: `shell-ert` 1624 tests.
 
 ## Survivors
 
@@ -1699,3 +1699,20 @@ Baseline: `shell-ert` 1610 tests.
 | `folder-wish-outlives-a-state-change` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-delete-past-a-write-elsewhere-goes-no-further`, `sync-test-a-folder-s-purge-wish-goes-at-a-state-change-elsewhere` (its recorded tests, run alone) |
 | `folder-purge-asked-twice` | `techo-sync.el` | killed | shell-ert: `sync-test-a-second-folder-purge-is-refused-before-its-question` (its recorded tests, run alone) |
 | `folder-404-taken-as-purged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-children-404-reads-the-folder-never-purges-it` (its recorded tests, run alone) |
+| `archive-wished-from-the-place` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-that-sits-where-it-was-wishes-nothing` (its recorded tests, run alone) |
+| `unarchive-wished-from-the-place` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-that-sits-where-it-was-wishes-nothing`, `sync-test-an-archive-location-in-the-same-file-archives-nothing` (its recorded tests, run alone) |
+| `archive-edit-wishes-unarchive` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-that-sits-where-it-was-wishes-nothing` (its recorded tests, run alone) |
+| `archive-in-both-files-taken-as-moved` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-in-both-files-is-held` (its recorded tests, run alone) |
+| `archive-wished-when-the-base-shows-it` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-put-back-takes-back-its-archive`, `sync-test-an-archive-the-server-shows-already-is-not-wished` (its recorded tests, run alone) |
+| `archive-wish-not-taken-back` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-put-back-takes-back-its-archive` (its recorded tests, run alone) |
+| `archive-not-taken-back-while-another-step-is-out` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-is-taken-back-whatever-step-is-out` (its recorded tests, run alone) |
+| `archive-taken-back-past-its-own-step` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-is-taken-back-whatever-step-is-out` (its recorded tests, run alone) |
+| `archive-of-a-file-node-by-its-place` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-step-is-a-heading-s-of-these-files` (its recorded tests, run alone) |
+| `archive-another-file-s-record-held` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-step-is-a-heading-s-of-these-files` (its recorded tests, run alone) |
+| `archive-places-elsewhere-counted` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-step-is-a-heading-s-of-these-files` (its recorded tests, run alone) |
+| `archive-file-its-own-archive` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-location-in-the-same-file-archives-nothing` (its recorded tests, run alone) |
+| `archive-read-by-its-own-context` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-file-reads-by-its-source-s-context` (its recorded tests, run alone) |
+| `archive-with-no-source-read-by-its-own-context` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-file-reads-by-its-source-s-context` (its recorded tests, run alone) |
+| `archive-context-given-not-used` | `techo-note.el` | killed | shell-ert: `note-test-an-archived-task-reads-as-in-its-own-file`, `note-test-keywords-map-to-status`, `note-test-org-s-own-archive-keeps-the-value` (its recorded tests, run alone) |
+| `archive-property-sent` | `techo-note.el` | killed | shell-ert: `note-test-an-archived-task-reads-as-in-its-own-file`, `note-test-archive-properties-are-local-text`, `note-test-org-s-own-archive-keeps-the-value` (its recorded tests, run alone) |
+| `archive-file-in-the-same-file` | `techo-note.el` | killed | shell-ert: `note-test-a-file-s-archive-files` (its recorded tests, run alone) |

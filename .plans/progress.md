@@ -151,7 +151,8 @@ close-out under **Close-outs**, newest first.
   shell. A server address with a path (2026-12-24), a small
   slice the owner asked for. M3e5 (2026-12-25): a folder's
   purge in the shell. The server pin is `913a884` since
-  2026-12-25. **Next:** M3e6, archive, pure.
+  2026-12-25. M3e6 (2026-12-25): archive, pure. **Next:** M3e7,
+  archive in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -283,6 +284,49 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e6: archive, pure (2026-12-25)
+
+- **Pure code only: no hook, save or command calls it yet.**
+  Five functions for M3e7: a file's archive files
+  (`techo-note-archive-files`), where a heading is now, the
+  step that means (`techo-sync-archive-step`), the words for a
+  heading held, and an archived heading read under its source
+  file's context.
+- **The change, not the place.** A heading that left F for one
+  of F's archive files wishes `archive`; one back in F wishes
+  `unarchive`. One that only sits in an archive file, is
+  edited there, or was archived from the server wishes
+  nothing. Found in more than one place, it is held.
+- **`take-back`, from the review:** a wish not yet sent is
+  taken back when the heading is found once where it started,
+  whatever the server's state and whatever other step is out.
+  Before, the archive went later with the heading back in F.
+- **An archive file is read under F's context**, so a
+  `CANCELLED` Task is closed where the archive file has no
+  `#+TODO:`. `ARCHIVE_*` in the node's own drawer stays local.
+- **The lookup was held to real Org on about forty locations**
+  (the review's run). Three settings it does not see fail
+  safe: `#+SETUPFILE:`, `org-global-properties`, `:ARCHIVE+:`.
+- **Left for M3e7, in [one-note.md](one-note.md):** Org's own
+  edits that would send a `PUT` nobody made (blank lines, tag
+  realignment, indentation, `org-archive-mark-done`); a wish
+  made before the create is answered; a keyword changed in the
+  archive buffer read as title text; the record's file moved
+  in the same commit as a step of nothing; never an offer to
+  trash a heading the lookup cannot see.
+- 14 new ERT tests (1,904); 17 mutants, all killed.
+- **Seen once, not explained:** in the builder's quick mutation
+  run the test Emacs for one older mutant stopped after 15
+  specs, at the first transport spec. It ran whole three times
+  after, and the gate's run did not meet it.
+- **Checked:** `make check-slice`, 1,030 s; the round
+  trip, 160 s (738 checks); both kill trips, 1,653 s (118 and 160 points).
+  **Not run:** the merge kill trip, `make check-models`, the
+  breakages whole.
+- **Agents (Opus):** the builder, 307k tokens over two rounds;
+  the review, on forty Org cases. The fix round was read by
+  the session, not reviewed again.
 
 ### The server pin moves to `913a884` (2026-12-25)
 

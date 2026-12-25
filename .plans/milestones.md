@@ -732,7 +732,11 @@ kind.
     head read's `404` after a `412`, a coded `400` to a lifecycle
     step, and the cancel's words after a `404` to the compound's
     untrash or trash.
-  - M3e6: archive, pure.
+  - M3e6, done 2026-12-25: archive, pure. `techo-sync-archive-step`
+    answers `archive`, `unarchive`, `held`, `take-back` or nothing. M3e7
+    clears the wish on `take-back`, commits only through
+    `techo-sync--life-wished`, and takes the list "Left for M3e7" in
+    one-note.md.
   - M3e7: archive in the shell.
   - M3e8: the small rules, D8 and D9, and the keys phase.
   - M3e9: a Task fetched again (D13).

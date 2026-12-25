@@ -6521,6 +6521,89 @@ is read first, and the purge goes on only if the folder there still holds what y
 it is trashed and deleted" (techo-sync--name record) (techo-sync--children-where now))))))))))
     (techo-sync--pump)))
 
+;;;; Archive, pure (slice M3e6)
+
+;; What archives is the change, not the place (D7, body-contract.md,
+;; "Delete and archive"): a heading whose record is F's, found once in
+;; one of F's archive files and no longer in F, wishes `archive'; one
+;; whose record is an archive file's, found once back in F, `unarchive'.
+;; These are the pure parts: the shell reads the files and commits the
+;; wish and the record's new file, at F's save (slice M3e7).  The files
+;; are `techo-note-archive-files'; an archive file's text is read by F's
+;; context (`techo-sync--archive-facts', in the node seam).
+
+(defun techo-sync--archive-places (id texts)
+  "Count node ID in each file of TEXTS: a list of (FILE . COUNT).
+TEXTS lists (FILE . TEXT), F's and its archive files', by truename; one
+listed twice is read once.  COUNT is of the managed headings whose ID
+is ID (`techo-note-file-nodes').  A file that could not be read must
+not be left out as if it held none: the caller holds instead.  Pure."
+  (mapcar (lambda (file)
+            (cons (car file)
+                  (cl-count id (techo-sync--file-nodes (cdr file))
+                            :key (lambda (node) (plist-get node :id)) :test #'equal)))
+          (seq-uniq texts (lambda (a b) (equal (car a) (car b))))))
+
+(defun techo-sync-archive-step (record file archives places)
+  "Return what RECORD's heading asks for by where it is now, or nil.
+`archive', `unarchive', `take-back' or `held' (D7).  FILE is F, ARCHIVES its
+archive files, PLACES where RECORD's ID is among them
+\(`techo-sync--archive-places'), all by truename; F is never its own
+archive file.
+
+The change asks, never the place: RECORD's file (`:file') against the
+one file that holds the heading now.  From F to an archive file is
+`archive', back is `unarchive'; anywhere else, nil: a heading that sits
+in an archive file, whatever its base shows, an edit there, an archive
+or an untrash from another device.  Found twice, in F and an archive
+file or in any two places, it is `held': Org saves the archive file
+before it cuts the heading from F.  Found nowhere, nil: it is missing.
+
+`take-back' is a move undone: the record's wish (`:life') is `archive'
+and the heading is in F, or `unarchive' and it is in an archive file,
+the wish's own step neither out nor stalled.  The caller clears the
+wish.  It comes before any step, whatever the base's state and whatever
+other step is out: left, the wish would go once those are past.
+
+Else the step is one the server takes from the state the node will be
+in \(`techo-sync--life-out'; a node not made yet will be active), so
+none is asked for that the base shows already; the wish's own step out,
+that is the state it leaves, and a move back asks for the opposite.
+Nil for a node that is no heading, gone, or its file's no more.  Pure."
+  (let* ((own (plist-get record :file))
+         (archives (remove file archives))
+         (here (seq-filter (lambda (place)
+                             (and (< 0 (cdr place)) (member (car place) (cons file archives))))
+                           places))
+         (at (and here (null (cdr here)) (= 1 (cdar here)) (caar here)))
+         (op (cond ((and (equal own file) (member at archives)) 'archive)
+                   ((and (member own archives) (equal at file)) 'unarchive)))
+         (life (plist-get record :life))
+         (state (if (plist-get record :base) (techo-sync--life-out record) "active")))
+    (cond
+     ((or (not (techo-sync--heading-p record)) (techo-sync--retired-p record)
+          (plist-get record :gone) (plist-get record :purged)
+          (not (member own (cons file archives))))
+      nil)
+     ((and here (null at)) 'held)
+     ((and at (eq life (if (equal at file) 'archive 'unarchive))
+           (not (eq (techo-sync--life-step-out record) life)))
+      'take-back)
+     ((and op (member (cons state op) techo-queue-life-steps)) op))))
+
+(defun techo-sync--archive-held-words (record places)
+  "Return what the person is told of RECORD's heading, held in PLACES at once.
+PLACES as `techo-sync-archive-step' takes them.  Pure."
+  (format "%s: its heading is %s: nothing of it is sent, and it is not archived or unarchived, \
+until only one is left; if you just archived it, save the file it left"
+          (techo-sync--name record)
+          (string-join
+           (cl-loop for (file . count) in places
+                    when (< 0 count)
+                    collect (format (if (< 1 count) "twice in %s" "in %s")
+                                    (file-name-nondirectory file)))
+           ", ")))
+
 ;;;; A Task command's 412 read, and the review `status' (slice M3c7)
 
 ;; After a Task command's 412, or its replay past the revision it was
@@ -9268,18 +9351,36 @@ RECORD's: `node-missing' when none holds it, `id-twice' when two do
           ((cdr found) (list :refused 'id-twice :detail (plist-get record :id)))
           (t (list :node (car found))))))
 
-(defun techo-sync--task-file-facts (text)
+(defun techo-sync--task-file-facts (text &optional context)
   "Return the nodes of TEXT, a Task file's: (:nodes NODES :context CONTEXT).
 NODES its managed headings as `techo-note-file-nodes' lists them, each
 with `:hash', its subtree's (`techo-note-node-hash'); CONTEXT how they
-read (`techo-note-file-context').  Each is worked out once for a text,
-for every node of it (slice M3c4's cost).  Pure."
+read, TEXT's own (`techo-note-file-context') unless given, as an
+archive file's is (`techo-sync--archive-facts', slice M3e6).  Each is
+worked out once for a text, for every node of it (slice M3c4's cost).
+Pure."
   (list :nodes (mapcar (lambda (node)
                          (append node (list :hash (techo-note-node-hash
                                                    text (plist-get node :start)
                                                    (plist-get node :end)))))
                        (techo-sync--file-nodes text))
-        :context (techo-note-file-context text)))
+        :context (or context (techo-note-file-context text))))
+
+(defun techo-sync--archive-facts (record text source)
+  "Return the facts of TEXT, an archive file's, to read RECORD's heading by.
+As `techo-sync--task-file-facts' gives them, but for the context: that
+of SOURCE, the text of the file TEXT's headings were archived from (D7),
+for an archive file mostly has no #+TODO: line, and a `CANCELLED' Task
+would read there as an open one of another title.  SOURCE nil, that
+file not here: the context RECORD keeps from when it was last read
+\(`:context').  With neither, (:refused archive-source-missing :detail
+NAME), never TEXT's own context, whose reading could be sent.  NAME is
+the file RECORD names (`:file'), with no directory: the archive file
+once the record has moved there, F before.  Pure; slice M3e6."
+  (let ((context (if source (techo-note-file-context source) (plist-get record :context))))
+    (if context (techo-sync--task-file-facts text context)
+      (list :refused 'archive-source-missing
+            :detail (file-name-nondirectory (plist-get record :file))))))
 
 (defun techo-sync--file-drawer-p (text)
   "Return non-nil when TEXT, a file's, opens with a Techo drawer of its own.

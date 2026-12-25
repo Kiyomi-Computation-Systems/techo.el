@@ -357,10 +357,10 @@ case or twin cell is blank, when a case is not an ERT spec under
   Org's archive file `NAME.org_archive` is no longer skipped (M3e0's
   A3): it is listed and read as one more Org file, and an ID in it and in
   `NAME.org` is an identity conflict like any other.
-  `techo-lb-archive-source` names its source; nothing reads the file
-  under its source's context yet (M3e6's, with an `x.org_archive` that
-  has no `x.org`). The archive file of a file that is not Org is
-  skipped.
+  `techo-lb-archive-source` names its source; nothing here reads the
+  file under its source's context, which the production core does
+  ([M3e6](one-note.md#archive-pure-m3e6)). The archive file of a file
+  that is not Org is skipped.
 - **A named conflict copy is shown, not indexed.** The scan returns the
   copies it skipped (`:conflict-copies`) for the shell to show the
   person: a copy may hold the other device's only edit, and the client

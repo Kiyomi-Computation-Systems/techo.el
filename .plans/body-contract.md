@@ -587,32 +587,46 @@ Decision 2, closing D3; the Org half of D4.
   trashed silently: the missing-nodes list shows it with one key to trash
   it, one to restore the local copy (sync.md, "Local removal").
 - **What archives is the change, not the place** (D7, the owner,
-  2026-12-23). A managed heading that leaves file F for one of F's
-  archive files (`%s_archive` by default, or what
-  `org-all-archive-files` shows) wishes an archive, judged at F's save;
-  one moved back into F wishes an unarchive. `org-archive-hook` only
-  marks where the heading went, so an undo before the save sends
-  nothing. A location in the same file archives nothing. Where Org's
-  archive files do not show the target, the heading is missing, with
-  words. Org saves the archive file before it cuts the subtree from F,
-  so until F's save the ID is in two files: the heading is held, with
-  words. The archive file is read under F's context (its `#+TODO:` and
-  local drawers), and its headings stay synced: an edit there is an
-  edit, and the node stays archived. An incoming archive moves nothing:
-  the node shows as archived where it is. A file node is archived with
-  `techo-archive` and unarchived with `techo-unarchive`.
+  2026-12-23). A managed heading whose record is F's, found once in one
+  of F's archive files and no longer in F, wishes an archive, judged at
+  F's save; one whose record is an archive file's, found once back in F,
+  wishes an unarchive. A heading that only sits in an archive file
+  wishes nothing. `org-archive-hook` only marks where the heading went,
+  so an undo before the save sends nothing. Moved back before its
+  archive is sent, the wish is taken back.
+- **F's archive files** are F's first `#+ARCHIVE:` line, which Org
+  applies to the whole file, or `org-archive-location` (`%s_archive` by
+  default), and each `ARCHIVE` property in F, as `org-all-archive-files` lists them, and F's
+  `#+PROPERTY: ARCHIVE`, which that list leaves out. A location in F
+  itself is none: it archives nothing. Where these do not show the
+  target, the heading is missing, with words.
+- **In both files, a heading is held,** with words: Org saves the archive
+  file before it cuts the subtree from F, so until F's save the ID is on
+  disk twice. Nothing is wished, and nothing of it is sent.
+- **An archive file is read under F's context** (its `#+TODO:` and local
+  drawers), never its own, whether or not it has keyword lines; its new
+  level changes nothing. With F not here (an `x.org_archive` with no
+  `x.org`), it is read under the context the record keeps, F's when it
+  was last read; with neither it is refused, `archive-source-missing`.
+  Its headings stay synced: an edit there is an edit, and the node stays
+  archived. An incoming archive moves nothing: the node shows as
+  archived where it is. A file node is archived with `techo-archive` and
+  unarchived with `techo-unarchive`.
 - **The `ARCHIVE_*` properties** Org's archive writes (`ARCHIVE_TIME`,
   `ARCHIVE_FILE`, `ARCHIVE_OLPATH`, `ARCHIVE_CATEGORY`, `ARCHIVE_TODO`,
   `ARCHIVE_ITAGS`) are local-only text (A4): never sent, kept in place.
+  That is the node's own drawer, where Org writes them. In a heading
+  inside the node's body, as `org-archive-to-archive-sibling` leaves
+  one, they are body text, as every property there is.
 - **The scan.** Since M3e0 (A3) slice 0i's scan prototype no longer
   skips `NAME.org_archive` as `not-org`: it lists and reads it as one
   more Org file, and `techo-lb-scan-skips-lock-backup-and-conflict-files`
   holds that. `techo-lb-archive-source` names `NAME.org` as its source,
-  but nothing in the prototype reads it under `NAME.org`'s context yet,
-  and an ID in both files is the prototype's identity conflict. Reading
-  it under F's context, and an `x.org_archive` with no `x.org`, are
-  M3e6's to decide and pin. The production scan stays M5a's; M3e6 and
-  M3e7 build the rest
+  but nothing in the prototype reads it under `NAME.org`'s context,
+  and an ID in both files is the prototype's identity conflict. The
+  rules above are built pure in `techo-note.el` and `techo-sync.el`
+  ([one-note.md](one-note.md#archive-pure-m3e6)). The production scan
+  stays M5a's; the shell is M3e7's
   ([milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
 - **A trashed folder above a node (D4).** The node keeps its file or
   heading and stays writable: it is active ("Trashing a folder does not
