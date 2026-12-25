@@ -206,6 +206,26 @@ A save is believed only when a fresh search returns the same secret
 prompt, a read-only file, a backend with no create (`auth-source-pass`),
 and an old entry under the same user.
 
+**A server under a base path** (decided 2026-12-24). `techo-sync-server`
+may end in a path, `https://example.com/techo`, for a server a reverse
+proxy serves there and strips the path from: each request's path goes
+after it (`techo-sync-server-base`), and slashes at its end do not
+change where requests go. A query, a fragment, a user name or password,
+a character outside printable ASCII, a host or port of characters no
+host or port holds, a path character RFC 3986 does not let a path hold
+as it is, or a `.` or `..` segment is refused at login
+(`techo-sync-server-problem`, beside I9). No redirect is followed, by
+either transport, and curl never globs a URL: a followed redirect sends
+the body again to any host it names. The entry above and
+the login wait stay by host and port, not path, and nothing is
+migrated: two Techo servers under two paths of one host and port share
+their stored keys, so keep one Techo to a host and port. The key stays
+bound to the URL as written (I6): a path or a slash added is a new
+address, and the next login reads the key stored for that host and
+port. The request log shows the path the server sees
+(`techo-sync-request-path`); `make check-e2e E2E_PREFIX=/techo` runs the
+round trip under one.
+
 **Never logged** (`key-never-logged`). Every `auth-source` call that
 carries the key binds four variables:
 

@@ -283,7 +283,18 @@
 ;;;; Settings
 
 (defcustom techo-sync-server nil
-  "The Techo server's URL, such as \"https://techo.example.com\", with no path."
+  "The Techo server's URL, such as \"https://techo.example.com\".
+It may end in a base path, as \"https://example.com/techo\" for a
+server a proxy serves under /techo: each request's path goes after it,
+and a slash at its end does not change where requests go.  Any change
+to it, a slash too, is a new address, though: the key is not sent
+there until a login (decision I6).  A URL with a query, a fragment, a
+user name or password, a . or .. in its path, or a character a URL
+cannot hold as it is, is refused at login
+\(`techo-sync-server-problem').  The key is stored in auth-source by
+host and port, not by path, so two Techo servers under two paths of
+one host and port would share their stored keys: keep one Techo to a
+host and port."
   :type '(choice (const :tag "None" nil) string)
   :group 'techo)
 
@@ -1210,10 +1221,28 @@ line of a body that is not Org is an edit, held (`techo-sync--body-held')."
 
 ;;;; Requests
 
+(defun techo-sync-server-base (server)
+  "Return SERVER, a Techo server's URL, without the slashes at its end.
+Each request's path goes after it, base path and all.  SERVER nil
+gives nil, so a request built with no server set is its path alone.
+Pure."
+  (and server (string-trim-right server "/+")))
+
 (defun techo-sync--url (path &optional query)
-  "Return the URL of PATH on `techo-sync-server', with QUERY, an alist."
-  (concat (string-remove-suffix "/" techo-sync-server) path
+  "Return the URL of PATH on `techo-sync-server', with QUERY, an alist.
+PATH goes after the server's base path, when it has one."
+  (concat (techo-sync-server-base techo-sync-server) path
           (if query (concat "?" (url-build-query-string query)) "")))
+
+(defun techo-sync-request-path (server url)
+  "Return the path and query of URL as the server at SERVER sees them.
+That is without SERVER's base path, as the guide names its routes,
+such as \"/v1/account\".  A URL not under SERVER, a URL or nil, keeps
+its whole path.  Pure."
+  (let ((base (and (stringp server) (techo-sync-server-base server))))
+    (if (and base (string-prefix-p (concat base "/") url))
+        (substring url (length base))
+      (url-filename (url-generic-parse-url url)))))
 
 (defun techo-sync--props-object (value)
   "Return VALUE's props as a JSON object: `{}' for none."
@@ -7284,8 +7313,8 @@ can resume."
         (setq techo-sync-requests
               (techo-sync--bounded
                (cons (list :label label :method (plist-get request :method)
-                           :path (url-filename (url-generic-parse-url
-                                                (plist-get request :url)))
+                           :path (techo-sync-request-path techo-sync-server
+                                                          (plist-get request :url))
                            :status (or (plist-get answer :status)
                                        (plist-get answer :error))
                            :echo (and (techo-sync--echo-p
@@ -14106,11 +14135,47 @@ kept: log in again."))
 (defun techo-sync-server-problem (server allow-plain)
   "Return why SERVER, a URL or nil, may not be logged in to; or nil.
 Decision I9: https:, or plain http: to this machine; plain http: to
-another host only when ALLOW-PLAIN is non-nil."
+another host only when ALLOW-PLAIN is non-nil.  SERVER is a scheme, a
+host, a port and a base path, and no more: printable ASCII, with no
+user name or password, no query and no fragment; a host of the
+characters RFC 3986 lets a host hold, a port of digits, and a path of
+those it lets a path hold as they are, with no . or .. segment.  A
+query or a fragment would take in every request's path after it; a
+character a transport could take apart could send a request as two,
+or as something else.  These are refused in words that do not repeat
+SERVER."
   (let* ((url (and (stringp server) (url-generic-parse-url server)))
          (scheme (and url (url-type url)))
-         (host (and url (url-host url))))
+         (host (and url (url-host url)))
+         ;; The authority and the path, as url.el splits them.
+         (parts (and (stringp server)
+                     (string-match "\\`[^/?#]*//\\([^/?#]*\\)" server)
+                     (cons (match-string 1 server) (substring server (match-end 0))))))
     (cond ((or (null host) (string-empty-p host)) "no server is set")
+          ((string-match-p "\\`[^/?#]*//[^/?#]*@" server)
+           "the server's address has a user name or a password in it (an @): \
+leave it out, and the login asks for the password")
+          ((string-search "?" server)
+           "the server's address has a query (a ?): give it without one")
+          ((string-search "#" server)
+           "the server's address has a fragment (a #): give it without one")
+          ((string-match-p "[^!-~]" server)
+           "the server's address has a space, a control character or a \
+character that is not ASCII in it: give it in ASCII, its path percent-encoded")
+          ((not (and parts
+                     (string-match-p
+                      (concat "\\`\\(?:\\(?:[-A-Za-z0-9._~!$&'()*+,;=]\\|%[0-9A-Fa-f]\\{2\\}\\)+"
+                              "\\|\\[[0-9A-Fa-f:.]+\\]\\)\\(?::[0-9]*\\)?\\'")
+                      (car parts))))
+           "the server's host or port has a character no host or port holds: \
+give a name or an address, and a port of digits")
+          ((not (string-match-p
+                 "\\`\\(?:[-A-Za-z0-9._~!$&'()*+,;=:@/]\\|%[0-9A-Fa-f]\\{2\\}\\)*\\'"
+                 (cdr parts)))
+           "the server's path has a character a path cannot hold as it is, such \
+as {, [ or \\: percent-encode it")
+          ((string-match-p "\\(?:\\`\\|/\\)\\.\\.?\\(?:/\\|\\'\\)" (cdr parts))
+           "the server's path has a . or .. segment: give the path without it")
           ((equal scheme "https") nil)
           ((not (equal scheme "http"))
            (format "the server's address is neither https: nor http: (%s)" server))

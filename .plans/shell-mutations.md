@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1649 mutants: 1645 killed, 4 survived.
+1653 mutants: 1649 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1641 met only the tests the previous record names for them, and one of
+1645 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1571 tests.
+Baseline: `shell-ert` 1579 tests.
 
 ## Survivors
 
@@ -124,6 +124,10 @@ Baseline: `shell-ert` 1571 tests.
 | `url-no-timeout` | `techo-http.el` | killed | shell-ert: `http-test-url-closes-a-request-with-no-answer` (its recorded tests, run alone) |
 | `http-curl-reads-curlrc` | `techo-http.el` | killed | shell-ert: `http-test-curl-reads-no-curlrc` (its recorded tests, run alone) |
 | `http-curl-stderr-kept` | `techo-http.el` | killed | shell-ert: `http-test-no-failure-carries-the-key` (its recorded tests, run alone) |
+| `url-redirect-followed` | `techo-http.el` | killed | shell-ert: `http-test-url-follows-no-redirect` (its recorded tests, run alone) |
+| `url-redirect-followed-mid-body` | `techo-http.el` | killed | shell-ert: `http-test-url-follows-no-redirect-answered-mid-body` (its recorded tests, run alone) |
+| `curl-globs-the-url` | `techo-http.el` | killed | shell-ert: `http-test-curl-neither-globs-nor-follows` (its recorded tests, run alone) |
+| `curl-follows-redirects` | `techo-http.el` | killed | shell-ert: `http-test-curl-neither-globs-nor-follows` (its recorded tests, run alone) |
 | `http-redact-skips-body` | `techo-http.el` | killed | shell-ert: `http-test-no-failure-carries-the-key` (its recorded tests, run alone) |
 | `http-redact-bare-key-kept` | `techo-http.el` | killed | shell-ert: `http-test-no-failure-carries-the-key` (its recorded tests, run alone) |
 | `sync-412-is-a-refusal` | `techo-sync.el` | killed | shell-ert: `create-trace-test-answer-events`, `sync-test-a-412-looks-up-the-id-given-up-before-it-merges`, `sync-test-a-412-reads-the-head` (its recorded tests, run alone) |

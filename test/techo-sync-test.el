@@ -10397,6 +10397,117 @@ A login to such an address sends nothing, the password least of all."
       (should-not techo-sync--key)
       (should (techo-sync-test-logged "plain http")))))
 
+;;;; A server under a base path
+
+(ert-deftest techo-sync-test-a-request-goes-under-the-server-s-base-path ()
+  "A server's URL may end in a base path, which every request's path follows.
+Slashes at its end do not matter, a URL with no path is as it always
+was, and a query goes after the whole path."
+  (dolist (server '("https://h/techo" "https://h/techo/" "https://h/techo//"))
+    (should (equal (techo-sync-server-base server) "https://h/techo"))
+    (let ((techo-sync-server server))
+      (should (equal (techo-sync--url "/v1/nodes") "https://h/techo/v1/nodes"))
+      (should (equal (techo-sync--url "/v1/changes" '((after "c1") (limit 50)))
+                     "https://h/techo/v1/changes?after=c1&limit=50"))))
+  (dolist (server '("https://h" "https://h/" "https://h//"))
+    (should (equal (techo-sync-server-base server) "https://h"))
+    (let ((techo-sync-server server))
+      (should (equal (techo-sync--url "/v1/nodes") "https://h/v1/nodes"))
+      (should (equal (techo-sync--url "/v1/changes" '((after "c1") (limit 50)))
+                     "https://h/v1/changes?after=c1&limit=50"))))
+  (let ((techo-sync-server "http://127.0.0.1:8080/a/techo/"))
+    (should (equal (techo-sync--url "/v1/login") "http://127.0.0.1:8080/a/techo/v1/login"))))
+
+(ert-deftest techo-sync-test-a-server-url-with-a-query-a-fragment-or-a-user-is-refused ()
+  "A server's URL is a scheme, a host, a port and a path, and no more.
+A query or a fragment would take in every request's path after it; a
+user name or a password is refused too, in words that do not repeat
+the password.  A login to such an address sends nothing."
+  (dolist (server '("https://h/techo" "https://h/techo/" "https://h:8443/a/techo"
+                    "http://127.0.0.1:8080/techo"))
+    (should-not (techo-sync-server-problem server nil)))
+  (dolist (refused '(("https://h/techo?x=1" . "query") ("https://h/techo?" . "query")
+                     ("https://h?@other.test/" . "query")
+                     ("https://h/techo#top" . "fragment") ("https://h/techo#" . "fragment")
+                     ("https://ada@h/techo" . "user") ("https://ada:s3cret@h/techo" . "user")
+                     ("https://:s3cret@h" . "user") ("https://@h/techo" . "user")
+                     ("ftp://ada:s3cret@h" . "user")))
+    (let ((problem (techo-sync-server-problem (car refused) t)))
+      (should (stringp problem))
+      (should (string-search (cdr refused) problem))
+      (should-not (string-search "s3cret" problem))))
+  (dolist (server '("https://ada:s3cret@techo.test/techo" "https://techo.test/techo?x=1"
+                    "https://techo.test/techo#top"))
+    (techo-sync-test-session
+      (setq techo-sync--key nil techo-sync-server server)
+      (let ((auth-sources (list (expand-file-name "authinfo"))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'plain-http))
+        (should-not techo-sync-test-sent)
+        (should-not techo-sync--key)
+        (should-not (cl-some (lambda (entry) (string-search "s3cret" (nth 2 entry)))
+                             techo-sync-log))))))
+
+(ert-deftest techo-sync-test-a-server-url-a-transport-could-take-apart-is-refused ()
+  "A server's URL is printable ASCII, its host a host and its path a path.
+The path holds only what RFC 3986 lets a path hold as it is, and no .
+or .. segment, which a proxy may resolve where the client does not.
+So no {, [, space, control character or backslash a transport could
+take apart or send as more than one request.  The words do not
+repeat the URL."
+  (dolist (server '("https://h/te%2Fcho" "https://h/a-b_c.d~e/!$&'()*+,;=:@/x"
+                    "https://h/.well/x..y" "https://h//" "http://[::1]:8080/techo"
+                    "https://my-host.example.com:8443/techo/"))
+    (should-not (techo-sync-server-problem server nil)))
+  (dolist (refused `(("https://h/te cho" . "ASCII") ("https://h/te\tcho" . "ASCII")
+                     ("https://h/techo\r\nX-Evil: 1" . "ASCII") ("https://h/café" . "ASCII")
+                     (,(concat "https://h/te" (string 127) "cho") . "ASCII")
+                     ("https://h x/techo" . "ASCII") ("https://h\n/techo" . "ASCII")
+                     ("https://h/{a,b}" . "path") ("https://h/[1-2]" . "path")
+                     ("https://h/te\\cho" . "path") ("https://h/te\"cho" . "path")
+                     ("https://h/te<cho>" . "path") ("https://h/te^cho" . "path")
+                     ("https://h/te|cho" . "path") ("https://h/te`cho" . "path")
+                     ("https://h/te%2" . "path") ("https://h/te%zz" . "path")
+                     ("https://h/." . "segment") ("https://h/./techo" . "segment")
+                     ("https://h/techo/.." . "segment") ("https://h/a/../techo" . "segment")
+                     ("https://h/techo/./" . "segment")
+                     ("https://{a,b}/techo" . "host") ("https://h^x/techo" . "host")
+                     ("https://h:80a/techo" . "host") ("https://[::1x]/techo" . "host")))
+    (let ((problem (techo-sync-server-problem (car refused) t)))
+      (should (stringp problem))
+      (should (string-search (cdr refused) problem))
+      (should-not (string-search (car refused) problem))
+      (should-not (string-search "cho" problem)))))
+
+(ert-deftest techo-sync-test-a-key-is-stored-by-host-and-port-not-by-path ()
+  "The key's auth-source entry is by host and port: no base path is in it.
+So two Techo servers under two paths of one host and port share their
+stored keys."
+  (dolist (server '("https://h" "https://h/" "https://h/techo" "https://h/techo//"
+                    "https://h/other"))
+    (let ((techo-sync-server server))
+      (should (equal (techo-sync--server-address) '("h" . "443")))))
+  (let ((techo-sync-server "http://127.0.0.1:8080/techo/"))
+    (should (equal (techo-sync--server-address) '("127.0.0.1" . "8080")))))
+
+(ert-deftest techo-sync-test-the-request-log-shows-the-path-the-server-sees ()
+  "The request log's path is the one the server sees: no base path.
+A URL that is not under the server's address keeps its whole path."
+  (should (equal (techo-sync-request-path "https://h/techo/"
+                                          "https://h/techo/v1/changes?limit=5")
+                 "/v1/changes?limit=5"))
+  (should (equal (techo-sync-request-path "https://h" "https://h/v1/account") "/v1/account"))
+  (dolist (server '("https://h/tech" "https://h/other" "https://g/techo" nil))
+    (should (equal (techo-sync-request-path server "https://h/techo/v1/account")
+                   "/techo/v1/account")))
+  (techo-sync-test-session
+    (setq techo-sync-server "http://techo.test/techo/"
+          techo-sync--key-server techo-sync-server)
+    (techo-sync--send (techo-http-make-request "GET" (techo-sync--url "/v1/account") nil nil)
+                      "account" #'ignore)
+    (should (equal (plist-get (techo-sync-test-reply (techo-sync-test-answer 200 nil)) :url)
+                   "http://techo.test/techo/v1/account"))
+    (should (equal (plist-get (car techo-sync-requests) :path) "/v1/account"))))
+
 (ert-deftest techo-sync-test-a-login-for-another-account-is-refused ()
   "The store is one account's: a login that answers for another is refused.
 Its fresh key is revoked with itself and stored nowhere; the cursor and

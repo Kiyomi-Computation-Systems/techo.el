@@ -235,6 +235,23 @@ MUTANTS = (
     (HTTP, 'http-curl-reads-curlrc', '(list techo-http-curl-program "-q" "--silent"',
      '(list techo-http-curl-program "--silent"'),
     (HTTP, 'http-curl-stderr-kept', '(techo-http--curl-said\n', '(identity\n'),
+    # A base path (behind a proxy): no redirect is followed, by either transport. Followed, it sends
+    # the body again, a login's password or a Note's text, to any host. url.el reads its limit in the
+    # request's buffer when the answer comes, or, for an answer taken while a large body is still being
+    # written on a reused connection, from the binding around `url-retrieve'. And curl never globs the
+    # URL: {a,b} in it is a request for each, every one with the key and the body.
+    (HTTP, 'url-redirect-followed',
+     '            (when (buffer-live-p buffer)\n'
+     '              (with-current-buffer buffer (setq-local url-max-redirections 0)))\n', ''),
+    (HTTP, 'url-redirect-followed-mid-body',
+     '                (url-request-noninteractive t)\n'
+     '                ;; For an answer taken while the request is still being\n'
+     '                ;; written, on a connection url.el reuses.\n'
+     '                (url-max-redirections 0))\n',
+     '                (url-request-noninteractive t))\n'),
+    (HTTP, 'curl-globs-the-url', '"--include"\n        "--globoff" "--config" "-"))',
+     '"--include"\n        "--config" "-"))'),
+    (HTTP, 'curl-follows-redirects', '"--globoff" "--config" "-"))', '"--globoff" "--location" "--config" "-"))'),
     # M1d4: survivors of the third blind set: curl's own lines quoting the body or the bare key.
     (HTTP, 'http-redact-skips-body', '(dolist (secret (cons (plist-get request :body)', '(dolist (secret (cons nil'),
     (HTTP, 'http-redact-bare-key-kept', '(dolist (word (split-string (or (cdr (assoc "Authorization"',

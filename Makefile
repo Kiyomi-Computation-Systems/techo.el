@@ -212,10 +212,14 @@ renumber-citations: ## (host) Renumber the records' server citations from commit
 # with curl when the host has it (.plans/one-note.md).
 # TRANSPORT picks the transports, as --transport takes them: `both' unless
 # set; a slice runs `url', the transport the client uses unless told.
+# E2E_PREFIX=/techo serves the server under that base path, as a reverse
+# proxy does: Emacs is given the proxy's URL with it, and the proxy refuses
+# any request outside it and strips it from the rest (--prefix).
 TRANSPORT ?= both
-check-e2e: ## (host) One Note round trip, every stop and the measurements, against a real Techo server at the pin; TRANSPORT=url|curl|both (default both)
+E2E_PREFIX ?=
+check-e2e: ## (host) One Note round trip, every stop and the measurements, against a real Techo server at the pin; TRANSPORT=url|curl|both (default both), E2E_PREFIX=/techo under a base path
 	@scripts/require-tools "$(GOAL)" guix git
-	scripts/server-env python3 -B test/check-e2e.py --transport $(TRANSPORT)
+	scripts/server-env python3 -B test/check-e2e.py --transport $(TRANSPORT)$(if $(E2E_PREFIX), --prefix $(E2E_PREFIX))
 
 # For k = 1, 2, ...: the round trip killed with SIGKILL right after its k-th
 # kill point (a commit that writes, or a worker's write of a Note file), then

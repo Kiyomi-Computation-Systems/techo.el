@@ -26,6 +26,16 @@ the round trip sees from outside the client what reached the server.
                                                     [--report PATH] [--script FILE] [--kills]
                                                     [--trip 0k|trash|merge|both|all]
                                                     [--sample N [--offset K] [--sampled all|merge]]
+                                                    [--prefix /PATH]
+
+--prefix /PATH (`make check-e2e E2E_PREFIX=/techo`) serves the server under a
+base path, as a reverse proxy does: Emacs is given the proxy's URL with PATH
+after it, and the proxy answers a bare 404 to any request whose path is not
+under PATH, and strips PATH from the others before anything else reads them.
+The round trip fails if any request came outside PATH. A create's answer
+carries `Location` without PATH, as the server sends it, unrewritten: a client
+that followed it would be refused. For the round trip and --script; not for
+--kills.
 
 --script runs FILE, an Emacs Lisp file, instead of the round trip, with the
 same environment: for reproducing what a transport does.
@@ -235,9 +245,12 @@ class Proxy(http.server.ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, port, techo=None):
+    def __init__(self, port, techo=None, prefix=''):
         self.upstream = port
         self.techo = techo          # the Server, for the round trip's control requests
+        self.prefix = prefix        # a base path the server is served under ('' for none), stripped
+        self.outside = []           # with a prefix: each request outside it, refused, (METHOD PATH)
+        self.locations = []         # with a prefix: each answer's Location header, as the server sent it
         self.strip = None           # a route whose answers lose their Techo-Mark
         self.fail = None            # the next requests to fail: method (None: any), prefix, count, status,
                                     # retry_after (None: no header)
@@ -351,6 +364,16 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
     def forward(self):
         length = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(length) if length else b''
+        if self.server.prefix:
+            # Served under a base path, as a reverse proxy serves it: a path outside it is no
+            # route of Techo's (a bare 404, no Techo code), and the server sees the rest without it.
+            if not self.path.startswith(self.server.prefix + '/'):
+                with self.server.lock:
+                    self.server.outside.append([self.command, self.path])
+                self.wfile.write(b'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n')
+                self.wfile.flush()
+                return
+            self.path = self.path[len(self.server.prefix):]
         if self.path.startswith('/__e2e/'):
             self.control(body)
             return
@@ -455,6 +478,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                                     'status': answer.status, 'answer_bytes': len(data),
                                     'agent': (self.headers.get('User-Agent') or '').split('/')[0],
                                     'header_names': sorted(k.lower() for k in self.headers.keys())})
+            if self.server.prefix and answer.getheader('Location'):
+                self.server.locations.append(answer.getheader('Location'))
         # One write for the whole answer: two (headers, then body) make a
         # client on a reused connection wait for a delayed ACK, about 40 ms,
         # which is the proxy's cost, not the transport's.
@@ -520,12 +545,13 @@ def run_emacs(script, function, env, timeout):
     return done.returncode, done.stdout + done.stderr
 
 
-def one_run(server_dir, transport, script, revision):
-    """The round trip (or SCRIPT) with one TRANSPORT; return its result."""
+def one_run(server_dir, transport, script, revision, prefix=''):
+    """The round trip (or SCRIPT) with one TRANSPORT; return its result.
+    PREFIX, when given, is the base path the proxy serves the server under."""
     with tempfile.TemporaryDirectory(prefix='techo-e2e-') as temp:
         directory = Path(temp)
         with Server(server_dir, revision, directory) as server:
-            proxy = Proxy(server.port, server)
+            proxy = Proxy(server.port, server, prefix)
             if script:
                 # A script may run a kill trip whole, whose end reads the node log, and the
                 # link log (slice M3d4).
@@ -543,7 +569,7 @@ def one_run(server_dir, transport, script, revision):
                 secret.write_text(server.password)
                 secret.chmod(0o600)
                 env = {k: v for k, v in os.environ.items() if 'proxy' not in k.lower()}
-                env.update(HOME=str(home), TECHO_E2E_URL=f'http://127.0.0.1:{proxy.server_address[1]}',
+                env.update(HOME=str(home), TECHO_E2E_URL=f'http://127.0.0.1:{proxy.server_address[1]}{prefix}',
                            TECHO_E2E_DIRECT=f'http://127.0.0.1:{server.port}',
                            TECHO_E2E_EMAIL=server.email, TECHO_E2E_PASSWORD_FILE=str(secret),
                            TECHO_E2E_DIR=str(directory), TECHO_E2E_TRANSPORT=transport,
@@ -559,9 +585,16 @@ def one_run(server_dir, transport, script, revision):
     if script:
         print(output)
         print('proxy: ' + json.dumps([(r['method'], r['path'], r['status'], r['header_names']) for r in proxy.log]))
+        if prefix:
+            print('proxy: outside ' + prefix + ': ' + json.dumps(proxy.outside))
         return {'exit': code}
     tail = failure_tail(output, 40)
     assert server.password not in output, f'{transport}: the password is in the output'
+    if prefix:
+        # Before the key and the round trip's own result: a request outside the base path
+        # (the login's, first) is what failed.
+        assert not proxy.outside, \
+            f'{transport}: {len(proxy.outside)} requests came outside {prefix}: {proxy.outside[:5]}\n{tail}'
     assert keys, f'{transport}: no key was stored in auth-source\n{tail}'
     for key in keys:
         assert key not in output, f'{transport}: a key is in the output'
@@ -571,6 +604,8 @@ def one_run(server_dir, transport, script, revision):
     result = json.loads(lines[-1].removeprefix('TECHO_E2E_RESULT '))
     assert result.get('ok') is True, f'{transport}: the round trip failed:\n{tail}'
     result['wire'] = proxy.log
+    if prefix:
+        result['prefix'] = {'path': prefix, 'outside': proxy.outside, 'locations': proxy.locations}
     return result
 
 
@@ -750,7 +785,14 @@ def main():
     parser.add_argument('--sampled', choices=('all', 'merge'), default='all',
                         help='with --sample: the trips sampled, every one run (default), or the merge trip '
                              'alone, the others run whole')
+    parser.add_argument('--prefix', default='',
+                        help='serve the server under this base path, such as /techo, as a reverse proxy '
+                             'does (the round trip and --script only)')
     args = parser.parse_args()
+    if args.prefix and not re.fullmatch(r'(/[A-Za-z0-9._~-]+)+', args.prefix):
+        parser.error('--prefix is a path such as /techo or /a/techo: no slash at its end')
+    if args.prefix and args.kills:
+        parser.error('--prefix is for the round trip and --script, not --kills')
     if args.sample < 1:
         parser.error('--sample is 1 or more')
     if args.offset is not None and not 0 <= args.offset < args.sample:
@@ -796,9 +838,16 @@ def main():
         return
     results = {}
     for transport in transports:
-        results[transport] = one_run(server, transport, args.script and args.script.resolve(), revision)
+        results[transport] = one_run(server, transport, args.script and args.script.resolve(), revision,
+                                     args.prefix)
         if not args.script:
             print(f'check-e2e: {transport}: the round trip passed', flush=True)
+        if args.prefix and not args.script:
+            locations = results[transport]['prefix']['locations']
+            bare = [where for where in locations if not where.startswith(args.prefix + '/')]
+            print(f'check-e2e: {transport}: under {args.prefix}: no request came outside it; '
+                  f'{len(bare)} of the {len(locations)} answers with a Location named a path outside it '
+                  f'(such as {bare[0] if bare else "none"}), and the client asked for none', flush=True)
     if args.script:
         return
     report = {'server_revision': revision, 'source': 'temporary git archive snapshot', 'runs': results}

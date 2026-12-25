@@ -304,6 +304,82 @@ to answer never."
     (should (equal answer '(:error timeout)))
     (should (< (- (float-time) start) 3))))
 
+(ert-deftest techo-http-test-url-follows-no-redirect ()
+  "A 3xx is the answer: url.el sends nothing to where its `Location' points.
+Followed, a 301, 307 or 308 would send the body again, a login's
+password or a Note's text, to any host it names."
+  (dolist (status '(301 302 303 307 308))
+    (let* ((techo-http-test-heard nil) (elsewhere nil)
+           (other (techo-http-test-listen
+                   (lambda (request) (push request elsewhere) (techo-http-test-ok request))))
+           (port (techo-http-test-listen
+                  (lambda (_)
+                    (format (concat "HTTP/1.1 %d Moved\r\n"
+                                    "Location: http://127.0.0.1:%d/v1/login\r\n"
+                                    "Content-Length: 0\r\n\r\n")
+                            status other))))
+           (answer (techo-http-test-call
+                    #'techo-http-url-transport
+                    (techo-http-make-request
+                     "POST" (format "http://127.0.0.1:%d/v1/login" port) nil
+                     '((password . "a password of mine"))))))
+      ;; Time for a request that follows the answer to arrive.
+      (accept-process-output nil 0.2)
+      (should (equal (list status (plist-get answer :status)
+                           (length techo-http-test-heard) elsewhere)
+                     (list status status 1 nil))))))
+
+(ert-deftest techo-http-test-url-follows-no-redirect-answered-mid-body ()
+  "A 3xx that comes while the body is still being written is the answer too.
+On a connection url.el reuses, it writes a large body before
+`url-retrieve' returns, taking answers meanwhile: a proxy that
+redirects on the headers alone answers then.  Followed, the body would
+go to the host the `Location' names."
+  (let* ((elsewhere 0)
+         (other (process-contact
+                 (make-network-process
+                  :name "techo-http-test-elsewhere" :server t :host "127.0.0.1"
+                  :service t :family 'ipv4 :coding 'binary :noquery t
+                  :filter (lambda (_ chunk) (setq elsewhere (+ elsewhere (length chunk)))))
+                 :service))
+         (port (process-contact
+                (make-network-process
+                 :name "techo-http-test-early" :server t :host "127.0.0.1"
+                 :service t :family 'ipv4 :coding 'binary :noquery t
+                 :filter
+                 (lambda (connection chunk)
+                   (unless (process-get connection :redirected)
+                     (let ((data (concat (or (process-get connection :data) "") chunk)))
+                       (cond ((not (string-match "\r\n\r\n" data))
+                              (process-put connection :data data))
+                             ((string-prefix-p "GET" data)
+                              (process-put connection :data (substring data (match-end 0)))
+                              (process-send-string
+                               connection "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"))
+                             ;; A PUT: redirected once its headers are in.
+                             (t (process-put connection :redirected t)
+                                (process-send-string
+                                 connection
+                                 (format (concat "HTTP/1.1 307 Moved\r\n"
+                                                 "Location: http://127.0.0.1:%d/v1/nodes/x\r\n"
+                                                 "Content-Length: 0\r\n\r\n")
+                                         other))))))))
+                :service))
+         (url (format "http://127.0.0.1:%d/v1/nodes/x" port)))
+    ;; First a GET, so the PUT goes on the connection it leaves open.
+    (should (eql (plist-get (techo-http-test-call #'techo-http-url-transport
+                                                  (techo-http-make-request "GET" url nil nil))
+                            :status)
+                 200))
+    (let ((answer (techo-http-test-call
+                   #'techo-http-url-transport
+                   ;; More than the loopback socket takes at once.
+                   (list :method "PUT" :url url :headers nil
+                         :body (make-string (* 8 1024 1024) ?a))
+                   5)))
+      (accept-process-output nil 0.2)
+      (should (equal (list (plist-get answer :status) elsewhere) '(307 0))))))
+
 (defun techo-http-test-program (body)
   "Write an executable sh script running BODY in a temporary file; return it."
   (let ((file (make-temp-file "techo-fake-curl")))
@@ -327,6 +403,37 @@ to answer never."
                                                               (buffer-string))
                                             "\n"))
                          "-q")))
+      (delete-file techo-http-curl-program)
+      (delete-file args))))
+
+(ert-deftest techo-http-test-curl-neither-globs-nor-follows ()
+  "Curl is told not to glob the URL, and never to follow a redirect.
+Globbed, a URL with {a,b} or [1-2] in it is two requests, each with the
+key and the body; a redirect followed sends the body to any host."
+  (let ((command (techo-http-curl-command))
+        (config (decode-coding-string
+                 (techo-http-curl-config
+                  (techo-http-make-request "POST" "http://127.0.0.1:1/{a,b}/[1-2]" nil
+                                           '((password . "a password of mine"))))
+                 'utf-8)))
+    (should (member "--globoff" command))
+    (should-not (cl-some (lambda (word)
+                           (or (member word '("--location" "--location-trusted"))
+                               (string-match-p "\\`-[^-]*L" word)))
+                         command))
+    (should-not (string-match-p "^\\(?:location\\|globoff\\)" config))
+    (should (string-search "url = \"http://127.0.0.1:1/{a,b}/[1-2]\"\n" config)))
+  (let* ((args (make-temp-file "techo-curl-args"))
+         (techo-http-curl-program
+          (techo-http-test-program (format "printf '%%s\\n' \"$@\" > %s\nexit 7" args))))
+    (unwind-protect
+        (progn
+          (techo-http-test-call #'techo-http-curl-transport
+                                (techo-http-make-request "GET" "http://127.0.0.1:1/{a,b}" nil nil))
+          (should (member "--globoff"
+                          (split-string (with-temp-buffer (insert-file-contents args)
+                                                          (buffer-string))
+                                        "\n"))))
       (delete-file techo-http-curl-program)
       (delete-file args))))
 
