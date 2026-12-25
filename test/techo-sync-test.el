@@ -39224,6 +39224,202 @@ in the server's trash or of a kind Spring cannot hold.  Untrash and move each, f
 or purge it; then M-x techo-sync-resolve goes on with the purge, and M-x techo-sync-cancel drops \
 the rest of it, p.org staying active on the server"))))))
 
+;;;; Archive, pure (slice M3e6)
+
+(defun techo-sync-test-archive-record (file &rest fields)
+  "Return a Task's upload record at rest in FILE, its base active, with FIELDS."
+  (apply #'techo-sync-test-life-record :shape 'heading :file file fields))
+
+(defun techo-sync-test-archive-step (record &rest places)
+  "Return what RECORD's Task found in PLACES asks for, /t.org's archives two.
+PLACES are the files whose text holds its heading, one for each time."
+  (techo-sync-archive-step
+   record "/t.org" '("/t.org_archive" "/old.org")
+   (techo-sync--archive-places
+    techo-sync-test-id
+    (mapcar (lambda (file)
+              (cons file
+                    (concat "#+TODO: TODO | DONE\n"
+                            (apply #'concat
+                                   (mapcar (lambda (place)
+                                             (if (equal place file)
+                                                 (concat "* TODO T\n:PROPERTIES:\n:ID: "
+                                                         techo-sync-test-id
+                                                         "\n:TECHO_KIND: task\n:END:\n")
+                                               ""))
+                                           places)))))
+            '("/t.org" "/t.org_archive" "/old.org")))))
+
+(ert-deftest techo-sync-test-a-heading-that-moves-to-an-archive-file-archives ()
+  "The change archives: the record's file is F, the heading once in its archive.
+Any of F's archive files.  Back in F alone it unarchives.  The wish is
+the lifecycle step's own, asked for once, and goes when the base shows
+its target."
+  (let ((record (techo-sync-test-archive-record "/t.org"))
+        (archived (techo-sync-test-archive-record
+                   "/t.org_archive" :base (techo-sync-test-life-base "archived"))))
+    (should (eq (techo-sync-test-archive-step record "/t.org_archive") 'archive))
+    (should (eq (techo-sync-test-archive-step record "/old.org") 'archive))
+    (should (eq (techo-sync-test-archive-step archived "/t.org") 'unarchive))
+    (pcase-dolist (`(,record ,op ,state) (list (list record 'archive "archived")
+                                               (list archived 'unarchive "active")))
+      (let ((wished (plist-put (copy-sequence record) :life op)))
+        (should (equal (techo-sync--life-wanted wished) (list op)))
+        (should-not (plist-get (techo-sync-behind-settled
+                                (plist-put wished :base (techo-sync-test-life-base state 3)))
+                               :life))))))
+
+(ert-deftest techo-sync-test-a-heading-that-sits-where-it-was-wishes-nothing ()
+  "A heading in an archive file wishes nothing for being there.
+An archive from another device leaves it in F; an edit made in the
+archive file finds it where its record says; an untrash there leaves
+it active (A6).  Nor from one archive file to another, nor gone from
+both, nor for a file that is not F's."
+  (dolist (state '("active" "archived" "trashed"))
+    (let ((base (techo-sync-test-life-base state)))
+      (dolist (file '("/t.org" "/t.org_archive"))
+        (let ((record (techo-sync-test-archive-record file :base base)))
+          (should-not (techo-sync-test-archive-step record file))
+          (should-not (techo-sync-test-archive-step record))))
+      (should-not (techo-sync-test-archive-step
+                   (techo-sync-test-archive-record "/t.org_archive" :base base) "/old.org"))
+      (should-not (techo-sync-test-archive-step
+                   (techo-sync-test-archive-record "/u.org" :base base) "/t.org_archive")))))
+
+(ert-deftest techo-sync-test-an-archive-the-server-shows-already-is-not-wished ()
+  "A moved heading wishes only what the node's state takes.
+Archived elsewhere already, then archived here, nothing more goes; nor
+from the server's trash, nor for a node gone there.  A step out counts
+as made."
+  (pcase-dolist (`(,from ,to ,state) '(("/t.org" "/t.org_archive" "archived")
+                                       ("/t.org_archive" "/t.org" "active")
+                                       ("/t.org" "/t.org_archive" "trashed")
+                                       ("/t.org_archive" "/t.org" "trashed")))
+    (should-not (techo-sync-test-archive-step
+                 (techo-sync-test-archive-record from :base (techo-sync-test-life-base state)) to)))
+  (dolist (gone '((:gone t) (:purged t) (:rekeyed "x")))
+    (should-not (techo-sync-test-archive-step
+                 (apply #'techo-sync-test-archive-record "/t.org" gone) "/t.org_archive")))
+  (let ((out (techo-sync-test-life-out 'archive)))
+    (should-not (techo-sync-test-archive-step
+                 (techo-sync-test-archive-record "/t.org" :move out) "/t.org_archive"))
+    (should (eq (techo-sync-test-archive-step
+                 (techo-sync-test-archive-record "/t.org_archive" :move out) "/t.org")
+                'unarchive))))
+
+(ert-deftest techo-sync-test-a-heading-put-back-takes-back-its-archive ()
+  "A move undone before its wish is sent takes the wish back: `take-back'.
+Nothing else would drop it, and it would go later, the heading not
+where it says.  A node whose create is not answered the same.  With no
+wish, nothing."
+  (dolist (fields '(nil (:machine create :base nil)))
+    (let ((of (lambda (file &rest more)
+                (apply #'techo-sync-test-archive-record file (append fields more)))))
+      (should (eq (techo-sync-test-archive-step (funcall of "/t.org") "/t.org_archive") 'archive))
+      (should (eq (techo-sync-test-archive-step (funcall of "/t.org_archive" :life 'archive) "/t.org")
+                  'take-back))
+      (should-not (techo-sync-test-archive-step (funcall of "/t.org_archive") "/t.org"))))
+  (should (eq (techo-sync-test-archive-step
+               (techo-sync-test-archive-record "/t.org" :life 'unarchive
+                                               :base (techo-sync-test-life-base "archived"))
+               "/t.org_archive")
+              'take-back))
+  ;; Where the wish says, it stands.
+  (should-not (techo-sync-test-archive-step
+               (techo-sync-test-archive-record "/t.org_archive" :life 'archive) "/t.org_archive")))
+
+(ert-deftest techo-sync-test-an-archive-is-taken-back-whatever-step-is-out ()
+  "A wish not sent is taken back while another step is out or stalled.
+A Task's done, a move, or the opposite lifecycle step.  Only the wish's
+own step, out or stalled, is past taking back: the opposite is asked
+for then."
+  (pcase-dolist (`(,own ,to ,life ,opposite ,state)
+                 '(("/t.org_archive" "/t.org" archive unarchive "active")
+                   ("/t.org" "/t.org_archive" unarchive archive "archived")))
+    (dolist (sent '(out stalled))
+      (let ((of (lambda (op)
+                  (techo-sync-test-archive-step
+                   (techo-sync-test-archive-record
+                    own :life life :base (techo-sync-test-life-base state)
+                    :move (list :id techo-sync-test-id :state sent
+                                :attempt (list :rid "r1" :step (list :op op) :if-match 2)))
+                   to))))
+        (dolist (op (list 'done 'move opposite))
+          (should (eq (funcall of op) 'take-back)))
+        (should (eq (funcall of life) opposite))))))
+
+(ert-deftest techo-sync-test-an-archive-is-taken-back-from-the-server-s-trash ()
+  "A wish not sent is taken back though the feed showed the node trashed.
+No step goes from there, but the wish would go once it is untrashed."
+  (pcase-dolist (`(,own ,to ,life) '(("/t.org_archive" "/t.org" archive)
+                                     ("/t.org" "/t.org_archive" unarchive)))
+    (should (eq (techo-sync-test-archive-step
+                 (techo-sync-test-archive-record own :life life
+                                                 :base (techo-sync-test-life-base "trashed"))
+                 to)
+                'take-back))))
+
+(ert-deftest techo-sync-test-an-archive-step-is-a-heading-s-of-these-files ()
+  "Only a heading of F's or its archive files' record is judged here.
+A Note's file is archived by its command, never by where its ID is.  A
+record of another file is not held by copies here, nor is F's by one
+elsewhere."
+  (should-not (techo-sync-test-archive-step
+               (techo-sync-test-archive-record "/t.org" :shape 'file) "/t.org_archive"))
+  (should-not (techo-sync-test-archive-step
+               (techo-sync-test-archive-record "/u.org") "/t.org" "/t.org_archive"))
+  (let ((step (lambda (at)
+                (techo-sync-archive-step (techo-sync-test-archive-record "/t.org") "/t.org"
+                                         '("/t.org_archive") (list (cons at 1) '("/u.org" . 1))))))
+    (should-not (funcall step "/t.org"))
+    (should (eq (funcall step "/t.org_archive") 'archive))))
+
+(ert-deftest techo-sync-test-a-heading-in-both-files-is-held ()
+  "A heading in F and its archive file is held: no move is read into it.
+Org saves the archive file before it cuts the heading from F.  Twice
+in one of them holds too.  The words name each file."
+  (dolist (record (list (techo-sync-test-archive-record "/t.org")
+                        (techo-sync-test-archive-record
+                         "/t.org_archive" :base (techo-sync-test-life-base "archived"))))
+    (dolist (places '(("/t.org" "/t.org_archive") ("/t.org_archive" "/old.org")
+                      ("/t.org_archive" "/t.org_archive") ("/t.org" "/t.org")))
+      (should (eq (apply #'techo-sync-test-archive-step record places) 'held))))
+  (let ((words (techo-sync--archive-held-words
+                (techo-sync-test-archive-record "/t.org")
+                '(("/t.org" . 1) ("/t.org_archive" . 2) ("/old.org" . 0)))))
+    (should (string-search "in t.org, twice in t.org_archive:" words))
+    (should-not (string-search "old.org" words))))
+
+(ert-deftest techo-sync-test-an-archive-location-in-the-same-file-archives-nothing ()
+  "A heading archived inside F, or tagged ARCHIVE, stays where its record says.
+F given as an archive file of its own, by a link's name, is none."
+  (let ((record (techo-sync-test-archive-record "/t.org")))
+    (should-not (techo-sync-archive-step record "/t.org" '("/t.org") '(("/t.org" . 1))))
+    (should-not (techo-sync-archive-step
+                 (plist-put (copy-sequence record) :base (techo-sync-test-life-base "archived"))
+                 "/t.org" '("/t.org") '(("/t.org" . 1))))))
+
+(ert-deftest techo-sync-test-an-archive-file-reads-by-its-source-s-context ()
+  "An archive file's nodes read by the context of the file they came from.
+Never by its own, whether or not it has keyword lines.  With no source
+to read, by the context the Task's record keeps; with neither, it is
+refused, never read as it would read alone."
+  (let* ((source "#+TODO: TODO | DONE CANCELLED\n")
+         (heading (concat "* CANCELLED T\n:PROPERTIES:\n:ID: " techo-sync-test-id
+                          "\n:TECHO_KIND: task\n:ARCHIVE_TODO: CANCELLED\n:END:\n"))
+         (record (techo-sync-test-archive-record "/t.org_archive"))
+         (kept (plist-put (copy-sequence record) :context (techo-note-file-context source)))
+         (read (lambda (record text source)
+                 (let ((value (plist-get (techo-sync--node-project
+                                          record text (techo-sync--archive-facts record text source))
+                                         :value)))
+                   (list (plist-get value :title) (alist-get 'status (plist-get value :props)))))))
+    (dolist (text (list heading (concat "#+TODO: CANCELLED | X\n" heading)))
+      (should (equal (funcall read record text source) '("T" "WONTDO")))
+      (should (equal (funcall read kept text nil) '("T" "WONTDO")))
+      (should (equal (techo-sync--archive-facts record text nil)
+                     '(:refused archive-source-missing :detail "t.org_archive"))))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

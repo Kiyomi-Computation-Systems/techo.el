@@ -2932,6 +2932,71 @@ Task whose ID is another node's takes a new one before it is forgotten
             (list :text new)
           (techo-note--refuse 'unrepresentable :changed))))))
 
+;;;; Archive files, pure (slice M3e6)
+
+;; `org-archive-subtree' moves a heading into one of its file's archive
+;; files (body-contract.md, "Delete and archive").  Which files those are
+;; is read here from the file's text, as Org reads them.  A heading in one
+;; is projected as any other, by `techo-note-heading-project' and
+;; `techo-note-heading-inject', with the CONTEXT of the file it came from,
+;; never the archive file's own: that file mostly has no #+TODO: line.
+;; What Org writes there, the `ARCHIVE_*' properties, is no key of
+;; `techo-note--managed-keys', so local text as any other property is, and
+;; stars are counted from the heading, so its new level changes nothing.
+
+(defconst techo-note--archive-line-re
+  "^[ \t]*\\(?:#\\+\\(?:ARCHIVE\\|PROPERTY\\)\\|:ARCHIVE\\):"
+  "A line that may say where Org archives a file's headings, in any case.")
+
+(defun techo-note--archive-file (location file)
+  "Return the absolute name of the file LOCATION archives FILE's headings in.
+LOCATION is as `org-archive-location' is, \"FILE::HEADING\", its `%s'
+FILE's name with no directory, a relative name FILE's directory's.  Nil
+for a location in FILE itself, by no name or by its own, and for one
+Org cannot read.  Pure: names are compared as written, no link followed."
+  (when (string-match "::" location)
+    (let* ((name (condition-case nil
+                     (format (substring location 0 (match-beginning 0))
+                             (file-name-nondirectory file))
+                   (error nil)))
+           (full (and name (string-match-p "[^ \t\r\n]" name)
+                      (expand-file-name name (file-name-directory file)))))
+      (and full (not (equal full file)) full))))
+
+(defun techo-note-archive-files (text file location)
+  "Return the files Org archives the headings of TEXT, FILE's text, into.
+Absolute names, each once, the file's own setting's first.  That is
+its first `#+ARCHIVE:' line, else LOCATION, the value of
+`org-archive-location' outside the file; then each `ARCHIVE' property
+of a drawer, as `org-all-archive-files' lists them, and the file's
+`#+PROPERTY: ARCHIVE', which `org-archive-subtree' follows and that
+list leaves out.  FILE is the name TEXT's buffer visits, which `%s'
+stands for.  FILE itself is never one, so a location inside it
+archives nothing (D7).  Whether a file is there is not asked, and no
+link is followed: the caller's.  Pure, as `techo-note-file-context'
+is: Org's parser looks only at a line that may set a location."
+  (let ((file (expand-file-name file)) (own nil) (lines nil) (places nil)
+        (case-fold-search t))
+    (when (string-match-p techo-note--archive-line-re text)
+      (with-temp-buffer
+        (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+        (insert text)
+        (goto-char (point-min))
+        (let ((case-fold-search t) (org-element-use-cache nil))
+          (while (re-search-forward techo-note--archive-line-re nil t)
+            (let* ((element (org-element-at-point))
+                   (key (upcase (or (org-element-property :key element) "")))
+                   (value (or (org-element-property :value element) "")))
+              (pcase (cons (org-element-type element) key)
+                ('(keyword . "ARCHIVE") (unless own (setq own value)))
+                ('(keyword . "PROPERTY") (push (cons key value) lines))
+                ('(node-property . "ARCHIVE") (push value places))))))))
+    (let ((property (cdr (assoc-string "ARCHIVE" (techo-note--file-properties (nreverse lines))
+                                       t))))
+      (seq-uniq (delq nil (mapcar (lambda (place) (techo-note--archive-file place file))
+                                  (append (list (or own location)) (nreverse places)
+                                          (and property (list property)))))))))
+
 ;;;; Re-key: a node purged elsewhere published as a new one (slice M3e1)
 
 (defun techo-note--node-drawer (text heading)

@@ -1103,7 +1103,9 @@ their own after the restore.
   its look are two steps, though: a restore and a sync can come between
   them, and the sync reads again (the M1r2 review's case).
 - **0e:** where each step comes from in Org. A TODO keyword change is a Task
-  command, `org-archive-subtree` an archive, a killed heading a trash after
+  command, a heading moved to its file's archive file an archive and back
+  an unarchive ([body-contract.md](body-contract.md#delete-and-archive)),
+  a killed heading a trash after
   review (decision 2), a `TECHO_PARENT` change a move (a refile is
   location only: F4, decided 2026-12-02, [body-contract.md](body-contract.md#links-and-the-parent)),
   and properties carry `mentions`, `related` and `blocks` (an `id:` link

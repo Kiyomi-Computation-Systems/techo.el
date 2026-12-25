@@ -15,6 +15,7 @@
 
 (require 'cl-lib)
 (require 'ert)
+(require 'org-archive)
 (require 'org-clock)
 (require 'seq)
 
@@ -5947,6 +5948,124 @@ change.  A body that is not Org is read-only only once its node reads."
                           "#+title: T\n#+begin_src markdown\nx\n#+end_src\n"))))
       (should-not (techo-note-read-only-spans typed))
       (should (techo-note-read-only-spans typed nil config)))))
+
+;;;; Archive files, pure (slice M3e6)
+
+(defconst techo-note-test-archive-lines
+  (concat ":ARCHIVE_TIME: 2026-12-25 Fri 10:00\n:ARCHIVE_FILE: ~/t.org\n:ARCHIVE_OLPATH: Errands\n"
+          ":ARCHIVE_CATEGORY: t\n:ARCHIVE_TODO: TODO\n:ARCHIVE_ITAGS: home\n"
+          ":ARCHIVE_LTAGS: a\n:ARCHIVE_PRIORITY: B\n")
+  "Every line `org-archive-subtree' may write into a heading's drawer.")
+
+(defun techo-note-test-archived-text (heading &optional level lines)
+  "Return an archive file, Org's header first, with HEADING's Task at LEVEL.
+LEVEL is 1 unless given; LINES, `ARCHIVE_*' lines, go last in its drawer."
+  (concat "#    -*- mode: org -*-\n\n\nArchived entries from file /t.org\n\n\n"
+          (if (and level (> level 1)) (concat (make-string (1- level) ?*) " Old\n\n") "")
+          (string-replace "\n:END:\n" (concat "\n" lines ":END:\n")
+                          (techo-note-test-task-at (or level 1) "Body.\n* Sub\nx\n" nil heading))))
+
+(defun techo-note-test-archive-read (text &optional context)
+  "Return the value of TEXT's one Task under CONTEXT, or the rule refusing it."
+  (let* ((node (techo-note-test-node text))
+         (read (techo-note-heading-project text (plist-get node :start) (plist-get node :end)
+                                           context)))
+    (or (plist-get read :value) (plist-get read :refused))))
+
+(ert-deftest techo-note-test-an-archived-task-reads-as-in-its-own-file ()
+  "An archive file with no `#+TODO:' read under its source's context: one value.
+A `CANCELLED' Task stays won't-do and its keyword is no title text; a
+level change and the `ARCHIVE_*' lines change nothing.  Under the
+archive file's own context the same bytes read otherwise."
+  (let* ((source (concat "#+TODO: NEXT | FINISHED CANCELLED\n"
+                         (techo-note-test-task-at 3 "Body.\n* Sub\nx\n" nil "CANCELLED Task")))
+         (context (techo-note-file-context source))
+         (value (techo-note-test-archive-read source)))
+    (should (equal (plist-get value :title) "Task"))
+    (should (equal (alist-get 'status (plist-get value :props)) "WONTDO"))
+    (dolist (level '(1 2 5))
+      (let ((archive (techo-note-test-archived-text "CANCELLED Task" level
+                                                    techo-note-test-archive-lines)))
+        (should (equal (techo-note-test-archive-read archive context) value))
+        (should-not (equal (techo-note-test-archive-read archive) value))))))
+
+(ert-deftest techo-note-test-archive-properties-are-local-text ()
+  "The `ARCHIVE_*' properties are in no value, and an incoming write keeps them.
+Org writes them into the archived heading's own drawer (A4): the value
+is the same with them and without, and a write changes no byte of them."
+  (let* ((context (techo-note-file-context techo-note-test-keywords-line))
+         (bare (techo-note-test-archived-text "TODO Task"))
+         (text (techo-note-test-archived-text "TODO Task" 1 techo-note-test-archive-lines))
+         (value (techo-note-test-archive-read text context))
+         (node (techo-note-test-node text)))
+    (should (equal value (techo-note-test-archive-read bare context)))
+    (should-not (string-search "ARCHIVE" (prin1-to-string value)))
+    (let ((written (plist-get (techo-note-heading-inject
+                               text (plist-get node :start) (plist-get node :end)
+                               (techo-note-test-change value :title "Other" :body "New.\n"
+                                                       :props '((status . "WONTDO")))
+                               nil nil context)
+                              :text)))
+      (should (string-prefix-p "* CANCELLED Other\n" written))
+      (should (string-search techo-note-test-archive-lines written))
+      (should (string-suffix-p ":END:\nNew.\n" written)))))
+
+(ert-deftest techo-note-test-org-s-own-archive-keeps-the-value ()
+  "`org-archive-subtree' itself changes nothing of a Task's value.
+Archived at the top level, under a heading and in a datetree, each read
+under its source's context.  The file it goes to is the one
+`techo-note-archive-files' names."
+  (dolist (location '("%s_archive::" "%s_archive::* Old" "old/%s::datetree/"))
+    (let* ((dir (file-name-as-directory (make-temp-file "techo-archive" t)))
+           (file (concat dir "t.org"))
+           (text (concat "#+TODO: TODO | DONE CANCELLED\n* Errands\n"
+                         (techo-note-test-task-at 2 "Body.\n* Sub\nx\n" nil "CANCELLED Task")
+                         "* Next\n"))
+           (org-archive-location location) (org-archive-hook nil) (inhibit-message t))
+      (unwind-protect
+          (progn
+            (make-directory (concat dir "old"))
+            (write-region text nil file nil 'silent)
+            (let ((buffer (find-file-noselect file)))
+              (unwind-protect
+                  (with-current-buffer buffer
+                    (goto-char (point-min))
+                    (search-forward "** CANCELLED")
+                    (org-archive-subtree)
+                    (set-buffer-modified-p nil))
+                (kill-buffer buffer)))
+            (let ((names (techo-note-archive-files text file location)))
+              (should (equal (length names) 1))
+              (should (equal (techo-note-test-archive-read
+                              (with-temp-buffer (insert-file-contents (car names)) (buffer-string))
+                              (techo-note-file-context text))
+                             (techo-note-test-archive-read text)))))
+        (dolist (buffer (buffer-list))
+          (when (string-prefix-p dir (or (buffer-file-name buffer) ""))
+            (with-current-buffer buffer (set-buffer-modified-p nil))
+            (kill-buffer buffer)))
+        (delete-directory dir t)))))
+
+(ert-deftest techo-note-test-a-file-s-archive-files ()
+  "The files Org archives a file's headings into, from its text and the setting.
+The file's `#+ARCHIVE:' line, the first, stands for the setting; an
+`ARCHIVE' property, a heading's or the file's, adds its own.  A
+location in the file itself, by no name or its own, is none (decision
+2); nor is one Org cannot read, or a line that is no setting."
+  (let ((of (lambda (text &optional location)
+              (techo-note-archive-files text "/d/t.org" (or location "%s_archive::")))))
+    (should (equal (funcall of "* a\n") '("/d/t.org_archive")))
+    (should (equal (funcall of "* a\n" "/x/all.org::* From %s") '("/x/all.org")))
+    (should (equal (funcall of "* a\n" "../old/%s::datetree/") '("/old/t.org")))
+    (should (equal (funcall of "#+archive: one.org::\n#+ARCHIVE: two.org::\n* a\n") '("/d/one.org")))
+    (should (equal (funcall of "* a\n:PROPERTIES:\n:ARCHIVE: b.org::\n:END:\n* c\n:PROPERTIES:\n\
+:archive: b.org::* C\n:END:\n#+PROPERTY: ARCHIVE p.org::\n")
+                   '("/d/t.org_archive" "/d/b.org" "/d/p.org")))
+    (dolist (location '("::* Old" " ::" "%s::* Old" "/d/t.org::" "no-place" "%d::" "50%::" ""))
+      (should-not (funcall of "* a\n" location)))
+    (should (equal (funcall of "#+begin_example\n#+ARCHIVE: one.org::\n#+end_example\n\
+:ARCHIVE: two.org::\n")
+                   '("/d/t.org_archive")))))
 
 (provide 'techo-note-test)
 

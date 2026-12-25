@@ -4717,6 +4717,56 @@ MUTANTS = (
      "       (techo-sync--commit id (list :record (techo-sync--move-taken\n"
      "                                             record (plist-put (copy-sequence rest) :state 'purged))))\n"
      "       (techo-sync--life-purged id record)\n"),
+    # M3e6: archive, pure.  The change archives, never the place: a heading that sits in an archive
+    # file sends nothing, nor one that sits in F archived elsewhere; in both files it is held; the
+    # archive file reads by its source's context, never its own; `ARCHIVE_*' is local text; a location
+    # in F itself is none; a wish not sent is taken back by the move back, whatever else is out.
+    (SYNC, 'archive-wished-from-the-place',
+     "(cond ((and (equal own file) (member at archives)) 'archive)", "(cond ((member at archives) 'archive)"),
+    (SYNC, 'unarchive-wished-from-the-place',
+     "((and (member own archives) (equal at file)) 'unarchive)", "((equal at file) 'unarchive)"),
+    (SYNC, 'archive-edit-wishes-unarchive',
+     "((and (member own archives) (equal at file)) 'unarchive)", "((member own archives) 'unarchive)"),
+    (SYNC, 'archive-in-both-files-taken-as-moved',
+     "         (at (and here (null (cdr here)) (= 1 (cdar here)) (caar here)))\n",
+     "         (at (car (or (assoc (car (seq-difference (mapcar #'car here) (list own))) here) (car here))))\n"),
+    (SYNC, 'archive-wished-when-the-base-shows-it',
+     "     ((and op (member (cons state op) techo-queue-life-steps)) op))))\n", "     (op op))))\n"),
+    (SYNC, 'archive-wish-not-taken-back',
+     "     ((and at (eq life (if (equal at file) 'archive 'unarchive))\n", "     ((and nil at\n"),
+    # An archive nobody wants would go once that step is answered.
+    (SYNC, 'archive-not-taken-back-while-another-step-is-out',
+     "           (not (eq (techo-sync--life-step-out record) life)))\n      'take-back)\n",
+     "           (not (memq (plist-get (plist-get record :move) :state) '(out stalled))))\n      'take-back)\n"),
+    (SYNC, 'archive-taken-back-past-its-own-step',
+     "           (not (eq (techo-sync--life-step-out record) life)))\n      'take-back)\n",
+     "           )\n      'take-back)\n"),
+    (SYNC, 'archive-of-a-file-node-by-its-place',
+     "     ((or (not (techo-sync--heading-p record)) (techo-sync--retired-p record)\n          (plist-get record :gone)",
+     "     ((or (techo-sync--retired-p record)\n          (plist-get record :gone)"),
+    (SYNC, 'archive-another-file-s-record-held',
+     "          (not (member own (cons file archives))))\n      nil)\n", "          )\n      nil)\n"),
+    (SYNC, 'archive-places-elsewhere-counted',
+     "(and (< 0 (cdr place)) (member (car place) (cons file archives)))", "(< 0 (cdr place))"),
+    (SYNC, 'archive-file-its-own-archive',
+     "         (archives (remove file archives))\n", ""),
+    (SYNC, 'archive-read-by-its-own-context',
+     "    (if context (techo-sync--task-file-facts text context)\n",
+     "    (if context (techo-sync--task-file-facts text)\n"),
+    (SYNC, 'archive-with-no-source-read-by-its-own-context',
+     "    (if context (techo-sync--task-file-facts text context)\n",
+     "    (if t (techo-sync--task-file-facts text context)\n"),
+    (NOTE, 'archive-context-given-not-used',
+     "                    (techo-note--parse-heading (substring text start end) context)\n"
+     "                    (plist-get config :index))))))\n",
+     "                    (techo-note--parse-heading (substring text start end) (techo-note-file-context text))\n"
+     "                    (plist-get config :index))))))\n"),
+    (NOTE, 'archive-property-sent',
+     "                            (and deadline (list (cons 'deadline deadline)))\n",
+     "                            (and (funcall get \"ARCHIVE_TIME\")\n"
+     "                                 (list (cons 'archive_time (funcall get \"ARCHIVE_TIME\"))))\n"
+     "                            (and deadline (list (cons 'deadline deadline)))\n"),
+    (NOTE, 'archive-file-in-the-same-file', "      (and full (not (equal full file)) full))))", "      full)))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

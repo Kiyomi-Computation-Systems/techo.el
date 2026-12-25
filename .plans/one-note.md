@@ -2204,6 +2204,82 @@ the record's too (`:life-folder`).
     a cancel's words then describe a state the client no longer
     believes (M3e8).
 
+## Archive, pure (M3e6)
+
+Pure code only: no command, hook or save asks for an archive till M3e7.
+The rules are [body-contract.md's](body-contract.md#delete-and-archive)
+(D7, A4).
+
+| Function | From | Gives |
+|---|---|---|
+| `techo-note-archive-files` | F's text and name, `org-archive-location`'s value | F's archive files, absolute names, F never one |
+| `techo-sync--archive-places` | an ID, the texts of F and those files | how often each file holds the ID |
+| `techo-sync-archive-step` | the record, F, its archive files, those counts | `archive`, `unarchive`, `take-back`, `held` or nil |
+| `techo-sync--archive-held-words` | the record, those counts | the words for `held` |
+| `techo-sync--archive-facts` | the record, the archive file's text, F's text or nil | the facts `techo-sync--node-project` reads by, under F's context; or the refusal `archive-source-missing` |
+
+- **The change asks:** the record's `:file` against the one file that
+  holds the heading. The same file, another archive file, or no file at
+  all: nil.
+- **The state** the step must be one the server takes from is the one
+  the node will be in once its lifecycle step out is made
+  (`techo-sync--life-out`), as for a trash. With none out that is the
+  base's, so nothing is asked for that the base shows already.
+- **Taken back:** a move undone while its wish waits gives `take-back`,
+  whatever the base's state and whatever other step is out: a `done`
+  out, or a trash from the feed, would else let the wish go later. Only
+  the wish's own step, out or stalled, is past it; the move back then
+  asks for the opposite step.
+- **A node not made yet** (a create's record, no base) counts as active,
+  so its move gives `archive` too.
+- **What the core does not look at:** the disk. Names must be truenames
+  before they are compared, F's own among them, and an archive file that
+  cannot be read must hold its nodes, not count as holding none.
+- **Left for M3e7:**
+  - On `take-back`, clear `:life`. Commit `archive` and `unarchive`
+    through `techo-sync--life-wished`, never by setting `:life`: it
+    refuses a node kept here only, a folder's purge under way and a
+    refused trash.
+  - The record follows its heading to the new file even when the step
+    is nil (archived elsewhere first, then here), in the same commit.
+    Else two files that archive into each other can wish an
+    `unarchive` nobody made.
+  - A create's record cannot carry the wish:
+    `techo-sync--life-refusal` refuses it, and `:life` is not one of
+    `techo-sync--hand-off-keys`.
+  - The seam's other readers of a file's context take the file's own:
+    `techo-sync--heading-inject`, `techo-sync--context-moved-p`,
+    `techo-sync--context-changes` and `techo-sync--with-context`.
+  - An archive file two files share does not say which of them a
+    heading came from.
+  - Org puts a blank line before each subtree it adds to an archive
+    file, but in a datetree. It joins the body of the heading above, so
+    the next archive makes the last one's body differ by that line: a
+    `PUT` once the archive file is saved. Run with Org 9.7.11.
+  - More `PUT`s nobody made, from the same Org. Under a heading
+    location the next archive also takes trailing blank lines out of
+    the heading above, and an empty body becomes one blank line. A
+    level change realigns the tags of headings in the body
+    (`org-auto-align-tags`). `org-adapt-indentation` t indents the body
+    again. `org-archive-mark-done` t turns TODO into DONE, a real
+    status change that comes with the archive.
+  - Org gives the archive buffer its own keywords. One set there that F
+    does not have reads as title text under F's context; so does an
+    archived `* CANCELLED T` once F drops that keyword, a new title and
+    a reopen. Hold, with words, an archived heading whose first title
+    word is a keyword in the archive file's own context and not in F's,
+    and run the guard for a changed context
+    (`techo-sync--context-changed`) on archived nodes when F's keywords
+    change.
+  - Settings `techo-note-archive-files` does not see: `:ARCHIVE+:` with
+    no `:ARCHIVE:`, an `#+ARCHIVE:` in a `#+SETUPFILE:`, and
+    `org-global-properties`. Nothing is wished, and the heading shows
+    as missing, where the list offers to trash it. Read them, or offer
+    no trash for a heading not found while F uses one.
+  - Call `techo-note-archive-files` with the name the buffer visits,
+    then take the truenames of F and of what it gives.
+  - The words of an untrash in an archive file (A6). The step is nil.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -2455,7 +2531,7 @@ the slice named ([milestones.md](milestones.md)).
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
 | An edit brings a Note out of the archive (the owner, 2026-12-18) | The edit goes into the archived Note, which stays archived; the words promise no un-archive | M3e8 (D8) |
 | A held edit goes by itself at the untrash | Told at the untrash; sent at the next save or resume, on its old base, through a `412` | M3e8 (D9) |
-| A lifecycle wish on the record, run on its move's record (A1) | Done (M3e4): `techo-trash`, `techo-untrash`, `techo-purge`; archive and unarchive make no wish yet | M3e6, M3e7 for archive |
+| A lifecycle wish on the record, run on its move's record (A1) | Done (M3e4): `techo-trash`, `techo-untrash`, `techo-purge`; archive and unarchive are worked out, pure (M3e6), and make no wish yet | M3e7 for archive |
 | A purge after a `412` goes again whenever the head is still trashed (the queue core's rebase) | The shell drops the wish wherever the base leaves the trash or holds other content than the person was asked of (M3e4); the core is unchanged | |
 | Decide asks the queue's rebase (M3a's plan) | A Note's only step sets no field, so the rebase always keeps it: Decide does not ask. The seam gates dispatch only | M3b, with the move |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
