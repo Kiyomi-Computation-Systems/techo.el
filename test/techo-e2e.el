@@ -5773,8 +5773,9 @@ No poll timer: the round trip polls by hand."
   (advice-add 'techo-sync--send :before
               (lambda (request label &rest _)
                 (push (list label (plist-get request :method)
-                            (car (split-string (url-filename (url-generic-parse-url
-                                                              (plist-get request :url)))
+                            ;; The path the server sees: the run may be under a base path.
+                            (car (split-string (techo-sync-request-path techo-sync-server
+                                                                        (plist-get request :url))
                                                "?"))
                             (cdr (assoc "Techo-Mark" (plist-get request :headers)))
                             (float-time)

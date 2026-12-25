@@ -148,8 +148,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-24): re-key and keep-local, pure. M3e2 (2026-12-24):
   the same in the shell. M3e3 (2026-12-24): the lifecycle steps,
   pure. M3e4 (2026-12-24): trash, untrash and purge in the
-  shell. **Next:** a server address with a path, a small slice
-  the owner asked for 2026-12-24; then M3e5, a folder's purge.
+  shell. A server address with a path (2026-12-24), a small
+  slice the owner asked for. **Next:** M3e5, a folder's purge.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -281,6 +281,46 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### A server address with a path (2026-12-24)
+
+- **`techo-sync-server` may carry a base path**, such as
+  `https://kishu.lan/techo`, for a reverse proxy that strips
+  it. The owner asked for it 2026-12-24; it is no M3e slice.
+- **A path mostly worked before:** one function builds every
+  request URL. Two or more slashes at the end built a broken
+  URL; that is fixed. A slash at the end does not change where
+  requests go, but any change to the address needs a login
+  (I6).
+- **Refused at login now**, in words that do not repeat the
+  address: a user name or password, a query, a fragment, a
+  character a path cannot hold, a `.` or `..` segment.
+- **Keys stay stored by host, port and user:** one Techo per
+  host and port. Recorded in [identity.md](identity.md).
+- **`Location` is never read.** In the prefixed round trip 74
+  answers named `/v1/nodes/ID` without the prefix and no
+  request left the prefix: the proxy strips and forwards, no
+  more.
+- **The review found two older faults, fixed here.** url.el
+  followed a `301`, `307` or `308` and sent the body again, a
+  login's password or a Note's text, to the host `Location`
+  named. And curl took `{a,b}` in the address as two requests,
+  each with the key. The client now follows no redirect and
+  curl runs with `--globoff`.
+- **The round trip runs under a prefix:** `make check-e2e
+  E2E_PREFIX=/techo`. Its proxy answers `404` outside the
+  prefix and the run fails on any such request. The kill trips
+  do not take a prefix. The gate does not run the prefixed trip.
+- 8 new ERT tests (1,859); 4 mutants, all killed. None for the
+  address refusals: they guard no text.
+- **Checked:** `make check-slice`, 1,096 s; the round trip,
+  164 s (727 checks), again under `/techo`, 162 s,
+  and by curl, 174 s; both kill trips, 1,613 s.
+  **Not run:** the merge kill trip, `make check-models`, the
+  breakages whole.
+- **Agents (Opus):** the builder, 345k tokens over two rounds;
+  the review, 128k and 8 minutes. The fix round was read by the
+  session, not reviewed again.
 
 ### M3 slice M3e4: trash, untrash and purge in the shell (2026-12-24)
 

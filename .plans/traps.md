@@ -1663,3 +1663,21 @@ rule that avoids it.
 - **Rule:** assert a count with a comparison, `(< 0 ...)` or
   the told-once helper; a surviving mutant is read before it is
   called equivalent.
+
+## A `let` around `url-retrieve` did not stop a redirect
+
+- **Expected:** binding `url-max-redirections` to 0 around
+  `url-retrieve` stops url.el following a redirect.
+- **Happened:** url.el reads the variable in the request's
+  buffer when the answer comes, after the `let` has ended. On a
+  `307` it sent the `POST` again, body and all, to the host
+  `Location` named. Setting it buffer-locally after
+  `url-retrieve` returns stops that, but not an answer taken
+  while a large body is still being written on a reused
+  connection: that one reads the `let`. Both are needed.
+- **See it again:** `.plans/check-shell-mutations.py --only
+  url-redirect-followed`, and `url-redirect-followed-mid-body`:
+  each mutant removes one and its own test fails. Reproduced
+  2026-12-24.
+- **Rule:** a variable a library reads in a callback is set in
+  the buffer the callback runs in; a mutant holds each window.

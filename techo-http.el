@@ -216,6 +216,7 @@ written."
 (defvar url-request-extra-headers)
 (defvar url-request-data)
 (defvar url-request-noninteractive)
+(defvar url-max-redirections)
 (defvar url-debug)
 (declare-function url-retrieve "url"
                   (url callback &optional cbargs silent inhibit-cookies))
@@ -269,7 +270,10 @@ a login's password included, into its debug buffer.
 `url-request-noninteractive' is bound, so url.el never asks for a user
 name or password, and the Bearer scheme is registered with no
 credentials (`techo-http--url-no-bearer'), so a 401 reaches CALLBACK.
-A request with no answer after `techo-http-timeout' seconds is closed
+No redirect is followed: a 3xx reaches CALLBACK as its status.
+Followed, url.el would send the body again, a login's password or a
+Note's text, to whatever host the answer's `Location' names.  A
+request with no answer after `techo-http-timeout' seconds is closed
 and answered (:error timeout)."
   (require 'url)
   (require 'url-auth)
@@ -293,7 +297,10 @@ would write the key and any password into *URL-DEBUG*; turn it off")))
           (let ((url-request-method (plist-get sendable :method))
                 (url-request-extra-headers (plist-get sendable :headers))
                 (url-request-data (plist-get sendable :body))
-                (url-request-noninteractive t))
+                (url-request-noninteractive t)
+                ;; For an answer taken while the request is still being
+                ;; written, on a connection url.el reuses.
+                (url-max-redirections 0))
             (setq buffer
                   (url-retrieve (plist-get sendable :url)
                                 (lambda (status)
@@ -302,6 +309,10 @@ would write the key and any password into *URL-DEBUG*; turn it off")))
                                     (kill-buffer (current-buffer))
                                     (funcall finish answer)))
                                 nil t t))
+            ;; url.el reads the limit in the request's buffer when the
+            ;; answer comes, after this `let' has ended.
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (setq-local url-max-redirections 0)))
             ;; Answer first: closing runs url.el's sentinel, which would
             ;; call back with an empty buffer.
             (setq timer (run-at-time techo-http-timeout nil
@@ -360,9 +371,12 @@ Anything else a program prints there could be the request it read."
                "; "))
 
 (defun techo-http-curl-command ()
-  "Return the curl command line: `-q' first, so no ~/.curlrc is read."
+  "Return the curl command line: `-q' first, so no ~/.curlrc is read.
+`--globoff' makes {a,b} and [1-2] in the URL the characters they are,
+never a request for each, every one with the key and the body.  No
+`--location': a redirect is not followed, and a 3xx is the answer."
   (list techo-http-curl-program "-q" "--silent" "--show-error" "--include"
-        "--config" "-"))
+        "--globoff" "--config" "-"))
 
 (defun techo-http-curl-transport (request callback)
   "Send REQUEST with a curl subprocess; call CALLBACK once with the answer.

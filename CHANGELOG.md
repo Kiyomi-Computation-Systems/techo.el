@@ -47,6 +47,14 @@ Note round trip against a disposable server (`make check-e2e`).
   you are asked, even while you are asked; you are told. In
   `M-x techo-missing`, `t` trashes a node deleted here and `u`
   untrashes one.
+- `techo-sync-server` may end in a path, such as
+  `https://example.com/techo`, for a Techo behind a proxy that serves
+  it there. A slash at its end does not change where requests go, but
+  any change to the address, a slash too, means logging in again. A
+  URL with a query, a fragment, a user name or password, a `.` or
+  `..` in its path, or a character a URL cannot hold as it is, is
+  refused at login. The key is stored by host and port, so keep one
+  Techo to a host and port.
 - A new Note or folder can be filed under a Project or Journal
   with a `TECHO_PARENT` line. It is created after its parent, and
   says what it is waiting for. A parent that is not synced here,
@@ -296,6 +304,12 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Fixed
 
+- Security: the client no longer follows a redirect. Emacs's own
+  transport sent the request's body again, a login's password or a
+  Note's text, to whatever host the redirect named. A redirect now
+  ends the request with its status, and nothing more is sent.
+- With curl, a `{}` or `[]` in a request's URL is sent as it is, never
+  as several requests, each with the key and the text.
 - A save made while a Note was stopped could be lost: at the resume
   the save before it was sent, and the next change from the server
   replaced the later one in the file. The latest save is now the
