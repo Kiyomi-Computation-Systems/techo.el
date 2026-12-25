@@ -2,7 +2,7 @@
 
 Status: **proposed**. Slice 0k of [M0](m0.md): the thin slice. An
 imperative shell around slice 0j's tables ([machines.md](machines.md)),
-run against a real Techo server at the pin (`4891289` since 2026-12-23, `99b1b40` from 2026-12-22, `d05caf1` from 2026-12-19, `3a37dba` from 2026-12-18, `da5e736` from 2026-12-17, `c2e63f0` from 2026-12-16, `aab486a` from 2026-12-15, `fc17c17` from 2026-12-14, `4b829a3` from 2026-12-13, `748a236` from 2026-12-06,
+run against a real Techo server at the pin (`913a884` since 2026-12-25, `4891289` from 2026-12-23, `99b1b40` from 2026-12-22, `d05caf1` from 2026-12-19, `3a37dba` from 2026-12-18, `da5e736` from 2026-12-17, `c2e63f0` from 2026-12-16, `aab486a` from 2026-12-15, `fc17c17` from 2026-12-14, `4b829a3` from 2026-12-13, `748a236` from 2026-12-06,
 `6c2d7a1` from slice M1r1; built at `453cf48`; [server_pin.py](server_pin.py)). Since slice M1r3 it
 reads and sends the restore mark and runs the shared sync table
 ([below](#the-restore-mark), [restore-mark.md](restore-mark.md)). Since slice
@@ -2435,7 +2435,7 @@ they come from the live checkout.
    table does not repeat it. So this is contract, not only what this
    build does; the question was a miss in reading the guide.
 
-   **And of a login's 401 at the pin, `4891289`** (since `76314ad`), in
+   **And of a login's 401 at the pin, `913a884`** (since `76314ad`), in
    "Authenticate": "Every `401` has `WWW-Authenticate: Bearer`, a login's
    too." So [what this build does](#what-this-build-does) no longer lists
    it; this build does it at `src/techo/errors.sls:170-171`.
@@ -2570,7 +2570,7 @@ decide each Note's step; around them:
   never calls the callback of a `401` with no key sent.
 - **Tags compare as sets, with no preview:** a raw tag the server folds
   costs one needless replace before its acknowledgment. The guide at the
-  pin, `4891289`, has the server's own fold ("Ask what a tag would be
+  pin, `913a884`, has the server's own fold ("Ask what a tag would be
   stored as", `POST /v1/tags/normalise`); M4a's preview may ask it.
 - **The sync's own read is `GET /v1/changes/latest`**, a changes answer
   with the mark. One request is on the wire at a time, so a read goes

@@ -4,13 +4,13 @@ Status: **proposed**. Written 2026-11-30 during [M0](m0.md) slice 0c, for
 the Techo server's planning session. The ask at the top is as first
 written. The later sections record, in order, the server's plan, the
 client's reviews and the owner's rulings. Techo built it as its slice 10,
-merged on 2026-12-01; it is at the pin, `4891289`, and its guide, "Request
+merged on 2026-12-01; it is at the pin, `913a884`, and its guide, "Request
 IDs", is the contract.
 
 Server facts were cited at Techo `main` `eec26de`, before slice 10; slice
 0g re-checked each at `453cf48`, M1r1 at `6c2d7a1`, the move of
 2026-12-06 at `748a236`, the move of 2026-12-13 at `4b829a3`, and the move of 2026-12-14 at
-the pin, `4891289`, and gives its lines there. Paths
+the pin, `913a884`, and gives its lines there. Paths
 are in the Techo repository.
 
 ## The problem
@@ -249,6 +249,6 @@ The server's traces are in [request-traces/](request-traces/), copied
 `techo-request-traces/1`, described in its `scripts/request-traces.sps`).
 Slice M1r1 exported them again at `6c2d7a1`, from a `git archive`
 of it: the 21 files are byte for byte the same, and six new ones (slice
-11's restore runs) show the mark. At the pin, `4891289`, as at `99b1b40`, `d05caf1`, `3a37dba`, `da5e736`, `c2e63f0`, `aab486a`, `fc17c17`, `4b829a3` and `748a236` before it, the export's
+11's restore runs) show the mark. At the pin, `913a884`, as at `4891289`, `99b1b40`, `d05caf1`, `3a37dba`, `da5e736`, `c2e63f0`, `aab486a`, `fc17c17`, `4b829a3` and `748a236` before it, the export's
 script and every library it loads are those of `6c2d7a1` (`git diff`), so
 the 27 files stand.

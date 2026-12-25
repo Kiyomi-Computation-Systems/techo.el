@@ -141,7 +141,7 @@ close-out under **Close-outs**, newest first.
   Contact, pure. M3d8 (2026-12-23): Contact files in the shell.
   M3d8b (2026-12-23): Contacts made elsewhere arrive. **M3d's
   exit passed on 2026-12-23** (M3d9); the canary ran with it.
-  The server pin is `4891289` since 2026-12-23. M3e is planned
+  The server pin was `4891289` from 2026-12-23. M3e is planned
   and decided (the owner, 2026-12-23;
   [milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
   M3e0 (2026-12-24): the model and the contract. M3e1
@@ -150,7 +150,8 @@ close-out under **Close-outs**, newest first.
   pure. M3e4 (2026-12-24): trash, untrash and purge in the
   shell. A server address with a path (2026-12-24), a small
   slice the owner asked for. M3e5 (2026-12-25): a folder's
-  purge in the shell. **Next:** M3e6, archive, pure.
+  purge in the shell. The server pin is `913a884` since
+  2026-12-25. **Next:** M3e6, archive, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -282,6 +283,43 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### The server pin moves to `913a884` (2026-12-25)
+
+- **Four PRs on the server's `main` (#59 to #62), no server
+  code.** #61 and #62 are the server's CI and its image. #59 and
+  #60 answer the nine guide gaps on props sent 2026-12-23. The
+  guide now says:
+  - `props` is always an object, `{}` when a node has none,
+    whole on a node, in the list, in a feed item's `node` and
+    on a revision;
+  - only three things differ between sent and stored: the order
+    of members and of a map's entries, a member left out at its
+    default, and `"@type"`;
+  - `props` sent back exactly as an answer gave them are stored
+    unchanged;
+  - a name given twice is a `400`, at any depth;
+  - a number is whole, in digits alone, and below 2^53: 2^53
+    itself is refused, where our sentence had said "at most";
+  - a Task's `status` and `closed` are set at its create and
+    after that only by `done`, `wontdo` and `reopen`; an answer
+    shows `status` always and `closed` while the Task is closed.
+- **The client is unchanged.** It holds no number range of its
+  own, and a create's answer is trusted as it comes
+  ([note-create.md](note-create.md), "Agreement").
+- **Still gaps, sent to the server session 2026-12-25** (the
+  owner's word): a `409 wrong_state` with the echo is final; a
+  node deleted after the backup is there again after a restore;
+  an answer to `move-children` or a tag's rename or removal
+  with a JSON `code` is Techo's. None is in the guide at the
+  pin.
+- 14 citations renumbered; one read by hand (`api.md:614-623`,
+  its text extended, still what is cited).
+- **Checked at the pin:** both server probes; `make
+  check-slice`, 1,102 s; the round trip, 160 s (738
+  checks); the two shorter kill trips, 1,683 s (118 and 160 points). Not run:
+  the merge kill trip and the breakages (no server code
+  changed).
 
 ### M3 slice M3e5: a folder's purge in the shell (2026-12-25)
 
