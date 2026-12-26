@@ -336,9 +336,9 @@ MUTANTS = (
      "('stalled (cond (nil"),
     (SYNC, 'sync-tags-never-acknowledged', '         (cons raw (plist-get node :tags)))))', '         nil)))'),
     (SYNC, 'sync-save-clears-live',
-     '          (setq record (techo-sync--released record))\n          (techo-store-put-record techo-sync--store id record)',
+     '          (setq record (techo-sync--released record))\n          (techo-sync--put-settled id record)',
      '          (setq record (techo-sync--released record))\n'
-     '          (techo-store-put-record techo-sync--store id (plist-put record :live nil))'),
+     '          (techo-sync--put-settled id (plist-put record :live nil))'),
     (SYNC, 'sync-stopped-answer-dropped',
      '          (techo-sync--commit id taken)\n          (techo-sync--log \'step "%s: an answer to a stopped Note settled: %s"',
      '          (techo-sync--log \'step "%s: an answer to a stopped Note settled: %s"'),
@@ -1870,8 +1870,11 @@ MUTANTS = (
     # M3a4: a head at or below the revision sent stops at once (the owner's decision 9).
     (SYNC, 'head-not-past-decided', '         (natnump expected)\n         (not (techo-sync-head-past-p expected node))',
      '         nil\n         (not (techo-sync-head-past-p expected node))'),
-    (SYNC, 'head-with-no-revision-decided', '             (not (natnump (plist-get node :revision))))\n        \'fault',
-     '             nil)\n        \'fault'),
+    # M3e8a: re-pointed; a 404 not Techo's is a fault there too.
+    (SYNC, 'head-with-no-revision-decided',
+     '             (or (and node (natnump (plist-get (plist-get record :attempt) :if-match))\n'
+     '                      (not (natnump (plist-get node :revision))))\n',
+     '             (or nil\n'),
     (SYNC, 'head-read-not-sent', "    ('send-get 'get)",
      "    ('send-get nil)"),
     (SYNC, 'head-read-lost-not-due', "         ('(upload . checking) 'recover)",
@@ -2901,8 +2904,8 @@ MUTANTS = (
     # one; a hold judged again at the hand-off and where a step moves the base; the save and the freeze
     # judged on the base, not as a create; a removal of `at' made on a copy; no answer freezing a save;
     # a merge past a limit said as such; a review's ways out by its version; a hold said with the rest.
-    (SYNC, 'stopped-save-not-kept', '      (techo-store-put-record techo-sync--store id (techo-sync--stopped-save record value events))\n',
-     '      (techo-store-put-record techo-sync--store id record)\n'),
+    (SYNC, 'stopped-save-not-kept', '      (techo-sync--put-settled id (techo-sync--stopped-save record value events))\n',
+     '      (techo-sync--put-settled id record)\n'),
     (SYNC, 'stopped-save-unkept-without-a-row', '    (or stepped (techo-sync--review-save record value))))', '    (or stepped record)))'),
     (SYNC, 'hold-not-judged-again-at-the-hand-off', '     ;; Judged as a create, a hold is judged again as the replace it is now.\n     (techo-sync--held-again\n      (append\n', '     ;; Judged as a create, a hold is judged again as the replace it is now.\n     (progn\n      (append\n'),
     (SYNC, 'hold-not-judged-again-when-the-base-moves', '    (setq record (techo-sync--held-again record))\n', ''),
@@ -3016,10 +3019,18 @@ MUTANTS = (
     # M3a4: Notes meet the queue core through a seam; an archived or trashed head after a
     # 412; the held edit and its way out; retry, cancel, forget; a lost write noted.
     (SYNC, 'held-gate-dropped', '       (not (techo-sync-held record))\n       (pcase (cons', '       (pcase (cons'),
-    (SYNC, 'held-untrashed-not-held', "          ((not (plist-get untrashed :released)) 'untrashed))))",
-     "          (nil 'untrashed))))"),
-    (SYNC, 'held-release-ignored', "    (cond ((null untrashed) (techo-sync--queue-why record))\n",
-     "    (cond ((or (null untrashed) (plist-get untrashed :released)) (techo-sync--queue-why record))\n"),
+    # M3e8a (D9): the edit goes by itself once its node is shown out of the trash, on the old
+    # base; `held-release-ignored' and `trash-words-untrashed-unsaid' are retired: nothing waits
+    # for the person there.
+    (SYNC, 'shown-out-of-the-trash-still-held',
+     "  (if (and (plist-get record :untrashed) (plist-get view :base))\n",
+     "  (if (and nil (plist-get record :untrashed) (plist-get view :base))\n"),
+    (SYNC, 'held-edit-released-in-the-trash',
+     '          ((and (techo-sync--trash-held-p record) (not (equal (plist-get node :state) "trashed")))\n',
+     '          ((techo-sync--trash-held-p record)\n'),
+    (SYNC, 'purge-kept-when-untrashed-elsewhere',
+     "                    (car (memq (plist-get record :life) '(untrash purge))))))\n",
+     "                    (car (memq (plist-get record :life) '(untrash))))))\n"),
     (SYNC, 'queue-why-judges-a-frozen-request', "    (and (eq (plist-get view :state) 'idle)\n",
      "    (and t\n"),
     (SYNC, 'held-wait-tried-again', "         (not (and (eq (plist-get waiting :event) 'dispatch) (techo-sync-held record)))\n",
@@ -3030,10 +3041,11 @@ MUTANTS = (
     (SYNC, 'lost-answer-only-an-error', '  (and (plist-get answer :error)\n       (member (cons', '  (and t\n       (member (cons'),
     (SYNC, 'feed-untrash-not-noted', "          ((and (techo-sync--trash-held-p record) (not (equal (plist-get node :state) \"trashed\")))\n",
      "          ((and nil (techo-sync--trash-held-p record) (not (equal (plist-get node :state) \"trashed\")))\n"),
-    (SYNC, 'feed-retrash-not-noted', '          ((and (equal (plist-get node :state) "trashed") (techo-sync--untrash-at-rest-p record))\n',
-     '          ((and nil (equal (plist-get node :state) "trashed") (techo-sync--untrash-at-rest-p record))\n'),
-    (SYNC, 'trash-held-when-stopped', '  (and (not (techo-sync--own-hold record))\n       (memq (techo-sync-held record)',
-     '  (and t\n       (memq (techo-sync-held record)'),
+    (SYNC, 'feed-retrash-not-noted',
+     "          ((techo-sync--untrash-at-rest-p record)\n           (cons 'retrashed",
+     "          ((and nil (techo-sync--untrash-at-rest-p record))\n           (cons 'retrashed"),
+    (SYNC, 'trash-held-when-stopped', '  (and (not (techo-sync--own-hold record))\n       (or (eq (techo-sync-held record) \'held)',
+     '  (and t\n       (or (eq (techo-sync-held record) \'held)'),
     (SYNC, 'untrashed-revision-not-kept', '                     (plist-put :untrashed\n                                (and (not again)',
      '                     (plist-put :untrashed\n                                (and nil (not again)'),
     (SYNC, 'untrashed-kept-when-trashed-again', '                                (and (not again)\n', '                                (and t\n'),
@@ -3047,7 +3059,6 @@ MUTANTS = (
      "    (let ((trash nil))"),
     (SYNC, 'trash-words-purged-as-trashed', '                (cond ((plist-get record :purged) (techo-sync--kept-words record))',
      '                (cond (nil (techo-sync--kept-words record))'),
-    (SYNC, 'trash-words-untrashed-unsaid', "    ('untrashed (techo-sync--untrashed-words record))))", "    ('untrashed nil)))"),
     (SYNC, 'kept-words-held-unsaid', '          ((and (not (techo-sync--own-hold record)) (techo-sync--trash-words record)))\n', ''),
     (SYNC, 'judge-untrashed-unsaid', '                                       (techo-sync--trash-words record))\n',
      '                                       nil)\n'),
@@ -3094,8 +3105,8 @@ MUTANTS = (
      '    (when (and untrashed (>= revision (plist-get untrashed :revision)))\n',
      '    (when (and untrashed (> revision (plist-get untrashed :revision)))\n'),
     (SYNC, 'unread-release-ignored',
-     '                     (techo-sync--unread-past-trash record))))\n    (cond ((null revision) record)',
-     '                     nil)))\n    (cond ((null revision) record)'),
+     '        (unread (techo-sync--unread-past-trash record)))\n',
+     '        (unread nil))\n'),
     (SYNC, 'unread-of-a-node-shown-trashed', '         (not (techo-sync--trashed-held record))\n', ''),
     (SYNC, 'unread-of-a-gone-note',
      "    (and (eq (techo-sync-held record) 'held)\n         (not (plist-get record :gone))\n",
@@ -3105,15 +3116,9 @@ MUTANTS = (
      "    (and t\n         (not (plist-get record :gone))\n"),
     # M3c6's second review: re-pointed; a Task command left to send counts.
     (SYNC, 'release-leaves-a-spent-mark',
-     "          ((not (or (techo-sync-pending-p record) (techo-sync--status-wanted record)))\n"
-     "           (plist-put (copy-sequence record) :untrashed nil))\n",
-     ''),
-    (SYNC, 'release-marked-seen-when-unread', '                                (and (null untrashed) (list :unread t))))))))',
-     '                                nil))))))'),
-    # M3c6's second review: re-pointed; a Task command alone has words of its own.
-    (SYNC, 'release-words-unread-as-seen',
-     '   ((plist-get (plist-get record :untrashed) :unread)\n    (format "%s: the server has revision',
-     '   (nil\n    (format "%s: the server has revision'),
+     '           (plist-put (copy-sequence record) :untrashed nil))\n          (untrashed record)\n',
+     '           record)\n          (untrashed record)\n'),
+    (SYNC, 'release-marked-seen-when-unread', '(list :revision unread :unread t)', '(list :revision unread)'),
     (SYNC, 'release-said-with-nothing-to-send', '        (when (plist-get record :untrashed)\n          (techo-sync--log',
      '        (when t\n          (techo-sync--log'),
     (SYNC, 'trashed-again-said-when-unread',
@@ -3123,9 +3128,11 @@ MUTANTS = (
     (SYNC, 'adopted-again-unsaid',
      '           ("trashed" (if (equal was "trashed") (techo-sync--trashed-again-words before)\n',
      '           ("trashed" (if (equal was "trashed") nil\n'),
+    # M3e8a: re-pointed; the clause before decides what is out of the trash.
     (SYNC, 'retrash-of-a-node-out-of-the-trash',
-     '          ((and (equal (plist-get node :state) "trashed") (techo-sync--untrash-at-rest-p record))\n',
-     '          ((and t (techo-sync--untrash-at-rest-p record))\n'),
+     '          ((and (techo-sync--trash-held-p record) (not (equal (plist-get node :state) "trashed")))\n',
+     '          ((and (techo-sync--trash-held-p record) (not (techo-sync--untrash-at-rest-p record))\n'
+     '                (not (equal (plist-get node :state) "trashed")))\n'),
     (SYNC, 'untrash-at-rest-unmarked', "  (and (plist-get record :untrashed)\n       (not (techo-sync--own-hold record))\n       (eq (plist-get record :state) 'idle)))",
      "  (and t\n       (not (techo-sync--own-hold record))\n       (eq (plist-get record :state) 'idle)))"),
     (SYNC, 'untrash-at-rest-when-stopped', "  (and (plist-get record :untrashed)\n       (not (techo-sync--own-hold record))\n       (eq (plist-get record :state) 'idle)))",
@@ -3152,8 +3159,8 @@ MUTANTS = (
      ':content-type (plist-get node :content-type) :props (plist-get node :props))',
      ':content-type (plist-get node :content-type) :props nil)'),
     (SYNC, 'cancel-forgets-what-left', '                ((techo-sync-never-left-p record)\n', '                (t\n'),
-    (SYNC, 'cancel-of-an-upload-says-a-create', "                                    (if (eq (plist-get record :machine) 'create)\n",
-     '                                    (if t\n'),
+    (SYNC, 'cancel-of-an-upload-says-a-create', "                                       ((eq (plist-get record :machine) 'create)\n                                        \"its create was sent",
+     '                                       (t\n                                        "its create was sent'),
     # M3b1: a write of ours found landed is read back and decided from; a create's echoed 412 runs the give-up
     # rule's lookups, after it, in the guide's order (the guide, "Giving a request up").
     (SYNC, 'getrev-not-sent', "    ('send-getrev 'getrev)", "    ('send-getrev nil)"),
@@ -3324,8 +3331,8 @@ MUTANTS = (
      "         (decoded (list :rid rid :status (if (eql status 412) 200 status) :code (alist-get 'code json)"),
     # The 412'd move sent again as if unanswered: the same request ID, on the stale revision.
     (SYNC, 'move-412-sent-again-with-its-id',
-     "          ((or (techo-sync-failure answer) (not (techo-sync--echo-p answer rid)))\n           (cons 'timeout nil))\n          (t (cons (techo-queue-answer-event decoded) decoded)))))",
-     "          ((or (eql status 412) (techo-sync-failure answer) (not (techo-sync--echo-p answer rid)))\n           (cons 'timeout nil))\n          (t (cons (techo-queue-answer-event decoded) decoded)))))"),
+     "          ((or (techo-sync-failure answer) (not (techo-sync--echo-p answer rid))\n               ;; A 200 is the node",
+     "          ((or (eql status 412) (techo-sync-failure answer) (not (techo-sync--echo-p answer rid))\n               ;; A 200 is the node"),
     # No head read: the move goes again on the revision its 412 refused.
     # M3e4: re-pointed; the read's record is settled now, for a lifecycle step's state.  M3e5:
     # re-pointed; a folder purge's own step past it moves its phase on first.
@@ -3392,7 +3399,7 @@ MUTANTS = (
     # M3e4: re-pointed; the request names a lifecycle step's read too.  M3e5: re-pointed, as above.
     (SYNC, 'move-read-request-without-an-id',
      "                         (plist-put :attempt (append (list :value (plist-get record :save)\n"
-     "                                                           :rid (techo-sync-uuid)\n",
+     "                                                           :rid stand-in\n",
      "                         (plist-put :attempt (append (list :value (plist-get record :save)\n"
      "                                                           :rid nil\n"),
     # M3c6's review: re-pointed; so does a command to send.
@@ -3423,17 +3430,9 @@ MUTANTS = (
      "                  (plist-get record :purged)\n"
      "                  (techo-sync-trashed-above record #'techo-sync-record)))"),
     (SYNC, 'folder-trash-holds-the-save',
-     "    (cond ((null untrashed) (techo-sync--queue-why record))",
-     "    (cond ((techo-sync-trashed-above record #'techo-sync-record) 'held)\n"
-     "          ((null untrashed) (techo-sync--queue-why record))"),
-    # Review round: a folder the feed showed out of the trash, its own edit held, judged
-    # in the trash by a child's pre-check and dependency: told it is on the server again,
-    # the child is held as in the trash.
-    (SYNC, 'untrashed-folder-judged-trashed',
-     "                 ((and (equal (plist-get (plist-get view :base) :state) \"trashed\")\n"
-     "                       (not (techo-sync--folder-in-trash-p record)))",
-     "                 ((and nil (equal (plist-get (plist-get view :base) :state) \"trashed\")\n"
-     "                       (not (techo-sync--folder-in-trash-p record)))"),
+     "  (techo-sync--queue-why record))\n",
+     "  (if (techo-sync-trashed-above record #'techo-sync-record) 'held (techo-sync--queue-why record)))\n"),
+    # `untrashed-folder-judged-trashed' is `shown-out-of-the-trash-still-held' since M3e8a: one view.
     # M3c4: Task files.  A Task's hash is its subtree's, never its file's; each record projects its own
     # heading; a replace never sends status or closed, and sends back what it does not know; closed only
     # for a finished Task; a Note's file is never offered as a Task file, nor taken as one; the local trash
@@ -4541,10 +4540,8 @@ MUTANTS = (
     # M3e4: re-pointed; the wish made goes wherever the base shows its target, a landing too.
     # M3e5: re-pointed; a folder purge's phase goes with it.
     (SYNC, 'life-wish-kept-once-made',
-     "                           (plist-get (plist-get record :base) :state)))\n"
-     "      (setq record (techo-sync--life-cleared record)))\n",
-     "                           (plist-get (plist-get record :base) :state)))\n"
-     "      (ignore record))\n"),
+     "          ((and life state (techo-sync--life-rests-p record)\n",
+     "          ((and nil life state (techo-sync--life-rests-p record)\n"),
     # M3e3's review: the shell's view holds the wish; a trash is a POST; the wish goes only at a
     # landing of its own target; neither request is built for another step, so a lifecycle step
     # never goes as a move to the top level.
@@ -4557,9 +4554,25 @@ MUTANTS = (
      "(if (eq op 'purge) \"DELETE\" \"POST\")", "(if (memq op '(purge trash)) \"DELETE\" \"POST\")"),
     # M3e4: re-pointed; the wish goes when the base shows its target, by a landing or otherwise.
     (SYNC, 'life-wish-cleared-at-any-landing',
-     "    (when (and life (equal (alist-get life techo-queue-targets)\n"
-     "                           (plist-get (plist-get record :base) :state)))\n",
-     "    (when (and life t)\n"),
+     "                (if (eq life 'untrash) (not (equal state \"trashed\"))\n"
+     "                  (equal state (alist-get life techo-queue-targets))))\n",
+     "                t)\n"),
+    # M3e8a's review: the person's next step, dropped at a save while another is out.
+    (SYNC, 'life-wish-cleared-while-another-step-is-out',
+     "       (not (memq (plist-get (plist-get record :move) :state) '(out stalled read)))))\n",
+     "       t))\n"),
+    # And while that step's 412 is being read: the base is the one it was sent on.
+    (SYNC, 'life-wish-judged-while-a-412-is-read',
+     "  (and (eq (plist-get record :state) 'idle)\n       (not (plist-get record :settle))\n",
+     "  (and t\n       (not (plist-get record :settle))\n"),
+    # And while the read owed after a restore is out: the step given up may have landed.
+    (SYNC, 'life-wish-judged-while-a-restore-s-read-is-owed',
+     "  (and (eq (plist-get record :state) 'idle)\n       (not (plist-get record :settle))\n",
+     "  (and (eq (plist-get record :state) 'idle)\n"),
+    # An untrash wished of a node archived elsewhere: kept, a later trash there is undone from here.
+    (SYNC, 'untrash-wish-kept-on-a-node-not-trashed',
+     "                (if (eq life 'untrash) (not (equal state \"trashed\"))\n",
+     "                (if nil (not (equal state \"trashed\"))\n"),
     (SYNC, 'life-request-for-another-step',
      "    (unless (memq op techo-queue-life-ops)\n      (error \"Techo: %s's step frozen, %S, is no lifecycle step\"",
      "    (when nil\n      (error \"Techo: %s's step frozen, %S, is no lifecycle step\""),
@@ -4649,7 +4662,9 @@ MUTANTS = (
      "                             ((ignore file))\n"),
     (SYNC, 'life-due-ahead-of-a-newer-version',
      "       (null (plist-get record :given-up)) (not (techo-sync--move-busy-p record))\n"
-     "       (not (techo-sync--newer-waits-p record))\n"
+     "       (or (not (techo-sync--newer-waits-p record))\n"
+     "           (and (equal (plist-get (plist-get record :base) :state) \"trashed\")\n"
+     "                (or (techo-sync-pending-p record) (techo-sync--move-pending-p record))))\n"
      "       (not (plist-get record :intent))\n"
      "       (techo-sync--life-next-p record)))",
      "       (null (plist-get record :given-up)) (not (techo-sync--move-busy-p record))\n"
@@ -4816,7 +4831,7 @@ MUTANTS = (
      "     (refusal (techo-sync--log 'user \"%s\" refusal) nil)\n     ;; The base moved",
      "     ((and refusal (not (eq op 'archive))) (techo-sync--log 'user \"%s\" refusal) nil)\n     ;; The base moved"),
     (SYNC, 'archive-move-back-leaves-its-wish',
-     "          (when (eq step 'take-back)\n", "          (when nil\n"),
+     "          (when (eq step 'take-back) (setq moved", "          (when nil (setq moved"),
     (SYNC, 'archive-file-unreadable-taken-as-empty',
      "              ((null unreadable)\n               (setq unreadable (cons file (or (plist-get read :detail)\n",
      "              ((and nil (null unreadable))\n               (setq unreadable (cons file (or (plist-get read :detail)\n"),
@@ -4867,6 +4882,55 @@ MUTANTS = (
     (SYNC, 'archive-old-copy-s-links-taken-as-a-wish',
      "     ((and (plist-get record :old-copy) (not (plist-get (plist-get record :old-copy) :linked)))\n",
      "     (nil\n"),
+    # M3e8a: the small rules.  An edit of an archived node asks for its `unarchive', which lives on that
+    # edit: not before the replace landed, nor when it did not (D8).
+    (SYNC, 'edit-s-unarchive-before-the-replace',
+     "         (not (eq (plist-get record :life-edit) 'waits))\n", ""),
+    (SYNC, 'edit-s-unarchive-kept-though-it-did-not-land',
+     "        ((and (eq (plist-get record :life-edit) 'waits) (eq (plist-get record :state) 'idle)\n",
+     "        ((and nil (eq (plist-get record :state) 'idle)\n"),
+    (SYNC, 'edit-taken-as-landed-at-the-save',
+     "                     (append (and edit (list :life-edit 'waits)))))\n",
+     "                     (append (and edit (list :life-edit 'landed)))))\n"),
+    (SYNC, 'edit-taken-as-landed-by-its-412',
+     "               (natnump (cdr (plist-get record :outcome))))\n", "               t)\n"),
+    (SYNC, 'edit-in-an-archive-file-unarchives',
+     "       (not (plist-get record :source)) (not (plist-get record :life))\n",
+     "       (not (plist-get record :life))\n"),
+    (SYNC, 'edit-replaces-the-person-s-wish',
+     "       (not (plist-get record :source)) (not (plist-get record :life))\n",
+     "       (not (plist-get record :source))\n"),
+    # An untrash passes an edit held while a newer trashed revision waits, or waits for ever.
+    (SYNC, 'untrash-waits-behind-a-held-edit-s-version',
+     "                (or (techo-sync-pending-p record) (techo-sync--move-pending-p record))))\n"
+     "       (not (plist-get record :intent))\n",
+     "                nil))\n       (not (plist-get record :intent))\n"),
+    # Answered 200, the node as it was: the same step again at each answer, for ever.
+    (SYNC, 'step-answered-not-made-goes-again',
+     "           ((and op (or 'archive 'unarchive 'trash 'untrash))\n",
+     "           ((and op (or 'archive 'unarchive 'trash 'untrash) (guard nil))\n"),
+    (SYNC, 'move-answered-not-made-goes-again',
+     "           ('move (not (equal (plist-get landed :parent) (plist-get step :arg))))\n",
+     "           ('move nil)\n"),
+    # A 200 naming no node, no Techo's: a purge taken as made ends the record.
+    (SYNC, 'step-s-200-with-no-node-taken',
+     "                    (not (and (natnump (alist-get 'revision json))\n",
+     "                    (not (or t (natnump (alist-get 'revision json))\n"),
+    (SYNC, 'replay-with-no-node-taken',
+     "                              (if replayed (assq 'node json)\n",
+     "                              (if replayed t\n"),
+    # Its node is there still: ended, the text is no longer synced.
+    (SYNC, 'purge-s-200-taken-as-made',
+     "                                (and (assq 'state json) (not (eq op 'purge))))))))\n",
+     "                                (and (assq 'state json) t))))))\n"),
+    # M3e8a's review: the state the feed only showed, stored at a revision that was trashed.
+    (SYNC, 'shown-state-stored',
+     "                                 (plist-put :state (or (and (not (eql (plist-get true :revision)\n"
+     "                                                                      (plist-get base :revision)))\n",
+     "                                 (plist-put :state (or (and t\n"),
+    # An untrash or purge of ours, unsent or refused, hides the hold: the edit never goes by itself.
+    (SYNC, 'edit-behind-our-untrash-not-held',
+     "           (techo-sync--trash-held-by-wish-p record))\n", "           nil)\n"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

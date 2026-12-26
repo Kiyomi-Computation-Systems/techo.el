@@ -258,11 +258,11 @@ edit to a Note in the server's trash is kept in the file and not
 sent: the queue core judges the step ineligible
 (`techo-queue-note-view`, `techo-sync-held`), and the words say so
 at each save, at a resume, in `techo-sync-behind` and in
-`techo-missing`. Nothing goes by itself:
+`techo-missing`. Nothing goes while it is there:
 
 | What happens | The edit |
 |---|---|
-| the feed shows the Note out of the trash | told once; released at the next save of the file or `techo-sync-resume` |
+| the feed shows the Note out of the trash | told once; released at once, by itself (M3e8a, D9) |
 | a newer revision came unread (the Note was stopped, in review, or in two files) | the words say so; released at the next save, a resume, or a resolve that keeps the file |
 | released | sent on its old base: a `412`, the head read, then merged and sent; a head still in the trash holds it again, in words |
 | trashed again before it is frozen | held again, told once |
@@ -2026,7 +2026,7 @@ offers the nodes missing here by title.
   trash or an untrash out), and a purge asked for already (no second
   question: `techo-sync-cancel` drops the first); a purge
   another node's step waits on; an untrash of a node the feed showed
-  out of the trash, its edit held (a save or a resume sends that); a
+  out of the trash, its edit held (that goes by itself, M3e8a); a
   second step while one is refused. A command that takes back a wish
   not made yet (an untrash after a trash not sent) drops it.
 - **A trash answered:** a file node moves to `NAME_trash` (A5); a
@@ -2054,7 +2054,7 @@ offers the nodes missing here by title.
   trash and holds what the person was asked of** (its body and every
   field `techo-sync-state-only-p` compares, `techo-sync--life-content`),
   **and until they say otherwise.** Anything else drops it where the
-  base moves (`techo-sync-behind-settled`, which every base path goes
+  base moves (`techo-sync--life-judged` since M3e8a, which every base path goes
   through: a feed write, a read after a `412`, a settle), and the
   commit that keeps that tells the person once that the node was not
   purged, why, and that they may ask again (`techo-sync--put-settled`;
@@ -2070,10 +2070,10 @@ offers the nodes missing here by title.
   step and its wish dropped, nothing written). A refused step the
   wish no longer asks for is dropped at the next turn. A plain
   purge's `409 has_children`, which no row of the queue table takes,
-  rests refused by hand (`techo-sync--purge-refused`), its ID given
+  rests refused by hand (`techo-sync--life-rested`), its ID given
   up; a folder's purge is M3e5's.
 - **The wish goes** when the base shows its target, by our answer, a
-  feed write or a read (`techo-sync-behind-settled`), and at a
+  feed write or a read (`techo-sync--life-judged`), and at a
   cancel: a peer's untrash after a peer's trash never sends ours
   again. A cancel also drops a wish whose step is not out: any purge
   wish, asking now or not, and any other that asks for its step. So
@@ -2086,11 +2086,6 @@ offers the nodes missing here by title.
   (`techo-e2e-put-away-here`). **The trash kill trip** holds kh.org's
   trash, untrash, trash and purge (`techo-e2e-kills-away-trip`).
 - **Known:**
-  - A wish the queue takes next, with a newer version waiting that
-    cannot be written (an edit held for the trash, a tag renamed
-    while in the trash), waits till that version is written: an
-    untrash or a purge then waits with it. The rule is a Task
-    command's; sent, the step would meet a 412 and read the head.
   - A heading deleted here is offered by `techo-trash`'s completion
     by title; a file deleted here, trashed, is listed `held` (its
     move has no file), and `u` takes it.
@@ -2167,7 +2162,7 @@ the record's too (`:life-folder`).
   |---|---|
   | 200, `moved` and `left` both counted | the phase, as above |
   | 409, Techo's code | refused (the table): words, retry, cancel |
-  | 412, Techo's code | the record at rest, the folder's head read and decided (`techo-sync--move-reread`); a 200 to that read gives a base that drops the wish, for a write elsewhere moved its revision, told what was done so far (a 404 to it: below, known) |
+  | 412, Techo's code | the record at rest, the folder's head read and decided (`techo-sync--move-reread`); a 200 to that read gives a base that drops the wish, for a write elsewhere moved its revision, told what was done so far (a 404 to it: [the node's end](#the-small-rules-m3e8a)) |
   | 404, Techo's code | never Purged (a server without the route answers so too): refused at rest by hand (`:refused`), the feed not held, and the next poll reads the folder; that read's 404 marks it gone and clears the wish (`techo-sync--gone`), a 200 leaves it refused for retry or cancel |
   | 400, Techo's code, or any other answer the table stops on (a 409 `request_id_reused`, a 412 `restored` no mark set aside) | refused at rest by hand: words naming the answer, retry, cancel |
   | any other, a 4xx with no code, a 5xx, none | the same call again, as the guide makes safe |
@@ -2193,16 +2188,6 @@ the record's too (`:life-folder`).
   - A folder's parent that leaves its ready state after the wish holds
     the call for as long as it stays so; nothing goes, `techo-sync-behind`
     says why, and a cancel drops it.
-  - A head read after the call's 412 that answers 404 stops the Note in
-    the upload table's no-row words, and the wish stays till the feed
-    shows the purge, or a cancel; a plain move's 412 does the same
-    (M3e8).
-  - A coded 400 to a lifecycle step, the compound's untrash, trash or
-    `DELETE`, stops the Note with the step out, and it cannot be
-    cancelled; M3e4's plain steps do the same (M3e8).
-  - A 404 to the compound's untrash or trash ends the record Dead, and
-    a cancel's words then describe a state the client no longer
-    believes (M3e8).
 
 ## Archive, pure (M3e6)
 
@@ -2375,6 +2360,113 @@ files.
   it goes.
 - A folder's children, `org-archive-to-archive-sibling` and the `ARCHIVE`
   tag archive nothing.
+
+## The small rules (M3e8a)
+
+**An edit brings an archived node out** (D8). A save changes the text of a
+node whose stored base is archived, its heading in no archive file (a Note;
+a Task archived elsewhere): in that commit its record wishes `unarchive`
+(`techo-sync--edit-unarchives-p`), and `:life-edit` says an edit asked.
+
+| `:life-edit` | Means | Leaves when |
+|---|---|---|
+| `waits` | the wish asks for nothing (`techo-sync--life-wanted`) | one of our replaces lands, by its answer, a replay or a lookup: `landed` |
+| `landed` | the step goes, after any other edit not sent | the base is active |
+
+- **It lapses, told once at the commit** (`techo-sync--edit-lapsed`, in
+  `techo-sync--put-settled`): the base trashed; the node gone; or, `waits`,
+  the record at rest with nothing of the text to send (the server's version
+  taken, the edit taken back, or the same text on the server by another
+  hand). The base active: it goes with no words.
+- **The person's own word wins.** `techo-archive` after the edit drops the
+  wish, and the node stays archived; with the `unarchive` out, `archive`
+  follows it, a save in between or not. Their wish pending, an edit asks for
+  nothing. A cancel drops it.
+- **An edit is any save that sends the replace:** a tag, the title or a
+  blank line at the end changed alone brings the node out too.
+- **No edit:** a keyword, a parent or a link changed alone; a move of the
+  heading; an edit in an archive file.
+- **Known:** the file kept after `techo-sync-undo-merge`, on a Note known to
+  be archived, sends its `PUT` and asks for no `unarchive`: the undo is no save.
+- An edit made while the base was active, whose `412` shows the node
+  archived, goes to the archived node, as before (M3a4): the person did not
+  know. Their next edit brings it out.
+
+**A held edit goes by itself** (D9). The feed shows the node out of the
+trash: `:untrashed` is kept, told once, and the queue's view of the node is
+active from then on (`techo-sync--shown-base`), so what was held goes at the
+pump's next turn: the replace, or a move held alone. The stored base does not
+move under an edit, so it goes on the trashed revision: a `412`, the head
+read, merged, or the review. A save or a resume meanwhile finds it going.
+Shown in the trash again before it went, it is held again. Our own `untrash`,
+not sent yet or refused, is dropped, being made; a purge too, told; and the
+edit goes (`techo-sync--trash-held-by-wish-p`). One whose answer was lost is
+asked again first, and its replay moves the base: one path. The state shown is
+the queue's view's alone: the stored base stays in the trash till an answer or
+a read moves it, so a purge asked meanwhile is judged on that read.
+A node stopped, in two files or in review at that item is still released by
+the person's save, resume or resolve (M3a4).
+
+**When a lifecycle wish ends** (`techo-sync--life-judged`, at every commit of
+`techo-sync--put-settled`, and nowhere else by the base): judged only at rest,
+the upload idle, no step out, stalled or read, and no read owed since the feed
+started again (`:settle`). So never on the base a step or an edit ahead of it
+was sent on, nor while its `412` is read, nor after a restore learnt while it
+was out, till the node is read: the step given up may have landed.
+
+| The wish | Ends at rest when the base is |
+|---|---|
+| `archive`, `unarchive`, `trash` | archived, active, trashed: no words |
+| `untrash` | in any state but the trash: no words |
+| `purge` | not what the person was asked of: dropped, told (M3e4) |
+
+A step ahead refused moves nothing, so the wish after it is judged then. The
+feed's word that a held edit's node is out of the trash ends an untrash or a
+purge too (D9, above).
+
+**Answers that left a node stuck:**
+
+| Answer | Now |
+|---|---|
+| an untrash or purge behind an edit held for the trash, a newer trashed revision waiting | goes on the old base: its `412` reads that revision and merges the edit; the untrash then goes on it, and the purge is dropped, told, if the content changed |
+| the head read after a step's or an edit's `412`: `404 not_found` | the node's end: Dead, nothing sent, its wish gone, listed once the feed shows the purge |
+| that read: a `404` with another code or none | a fault, read again within the budget, then a stop that a resume carries on. So is a `5xx` to a move's or a lifecycle step's read, which no row took |
+| a coded `400` to a lifecycle step, a folder purge's own among them | refused at rest (`techo-sync--life-rested`): retry with a new request ID, or cancel |
+| a `404` to one | the wish or the compound goes too; a cancel says the node is gone |
+| a `200` whose node is not as the step leaves it: a lifecycle step's state, a move's parent | refused at rest, told once, the base as it was. Before, the same step went again at each answer, with no limit |
+| a `200` that shows no node at a revision; any to a `DELETE` but a replay (its applied answer is a `204`) | not Techo's word: the same request again, within its budget. One with no request-ID echo was that already |
+
+**A save behind a refused step** is kept, told at that save with both ways
+out, and listed by `techo-sync-behind`, as behind a refused move
+(`techo-sync--life-refused-words`). It is not sent past the step: the queue
+core lets nothing of a node past its refused step, and the step shares the
+node's one queue-table record. A cancel sends the save; a retry sends it, then
+the step.
+
+**Known:**
+
+- A `409 request_id_reused` to a step stops the node with the step out, and it
+  cannot be cancelled. The guide calls it a client's bug.
+- A Task command (`done`, `wontdo`, `reopen`) answered `200` with the old
+  status is not judged so, and goes again at each answer, with no limit, told
+  as made each time (the next slice's).
+- A restore learnt while a Task command's `412` is read: its stand-in is
+  dropped by a store write of its own (`techo-sync--stand-in-dropped`), which
+  judges no wish. One the base shows made may stay till the next commit.
+- While a step is out, a second wish cannot be taken back: the command that
+  would, and a cancel, are refused till the first is answered.
+
+**A node's own `409 wrong_state`** rests refused, with retry and cancel, as
+before. The guide at the pin (`99c8f03`, "What you may rely on", 3) calls it
+final: "a `409` `wrong_state` on a node's own routes, when your `If-Match` was
+a revision the server gave you. The node was at that revision in a state that
+refuses the request, and a state changes only with the revision. A link's
+`wrong_state` is not final". Either way nothing is sent till the person asks,
+so nothing was changed: final or not, a retry is safe.
+
+**`make check-e2e`:** an.org archived, then edited: one `PUT`, one
+`unarchive`; h.org, h2.org and p2.org held for the trash and untrashed by the
+other device: each edit goes at the poll.
 
 ## Pre-checks
 
@@ -2625,8 +2717,8 @@ the slice named ([milestones.md](milestones.md)).
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. A read-only buffer, read-only text or a file in another encoding holds the Note back the same way, in words naming the cause, tried again at each poll: the owner accepted this as final (2026-12-17), and no durable review is built | Closed (M2c1) |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
-| An edit brings a Note out of the archive (the owner, 2026-12-18) | The edit goes into the archived Note, which stays archived; the words promise no un-archive | M3e8 (D8) |
-| A held edit goes by itself at the untrash | Told at the untrash; sent at the next save or resume, on its old base, through a `412` | M3e8 (D9) |
+| An edit brings a Note out of the archive (the owner, 2026-12-18) | Done (M3e8a, D8): the replace, then `unarchive`; not in an archive file, nor for an edit made before the client knew of the archive | |
+| A held edit goes by itself at the untrash | Done (M3e8a, D9): sent once the feed shows the node out of the trash, on its old base, through a `412` | |
 | A lifecycle wish on the record, run on its move's record (A1) | Done (M3e4): `techo-trash`, `techo-untrash`, `techo-purge`; Org's archive, `techo-archive` and `techo-unarchive` (M3e7) | |
 | A purge after a `412` goes again whenever the head is still trashed (the queue core's rebase) | The shell drops the wish wherever the base leaves the trash or holds other content than the person was asked of (M3e4); the core is unchanged | |
 | Decide asks the queue's rebase (M3a's plan) | A Note's only step sets no field, so the rebase always keeps it: Decide does not ask. The seam gates dispatch only | M3b, with the move |
@@ -2802,7 +2894,7 @@ decide each Note's step; around them:
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
 - `make check-e2e` (host): the round trip with url.el and with curl, 453
-  checks each, an edit merged into a Note archived meanwhile, edits held for the server's trash and sent at a resume and at a save, a refused save retried under a new request ID, a create cancelled before it left (M3a4), a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
+  checks each, an edit merged into a Note archived meanwhile, edits held for the server's trash and sent by themselves once out of it, a refused save retried under a new request ID, a create cancelled before it left (M3a4), a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap

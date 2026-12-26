@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1707 mutants: 1703 killed, 4 survived.
+1723 mutants: 1719 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1699 met only the tests the previous record names for them, and one of
+1715 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1687 tests.
+Baseline: `shell-ert` 1716 tests.
 
 ## Survivors
 
@@ -1085,7 +1085,7 @@ Baseline: `shell-ert` 1687 tests.
 | `missing-held-not-listed` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-held`, `sync-test-missing-entries-precedence`, `sync-test-missing-lists-a-move-the-file-system-refused-as-held` (its recorded tests, run alone) |
 | `missing-purged-not-listed` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-precedence`, `sync-test-missing-entries-purged`, `sync-test-missing-says-what-behind-says-of-a-local-trash` (its recorded tests, run alone) |
 | `missing-trashed-not-listed` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-precedence`, `sync-test-missing-entries-trashed`, `sync-test-missing-keys-visit-restore-and-list-again` (its recorded tests, run alone) |
-| `missing-lists-untrashed-as-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed` (its recorded tests, run alone) |
+| `missing-lists-untrashed-as-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-by-itself-once-untrashed` (its recorded tests, run alone) |
 | `missing-held-above-unavailable` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-precedence` (its recorded tests, run alone) |
 | `missing-purged-above-held` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-precedence`, `sync-test-missing-entries-purged` (its recorded tests, run alone) |
 | `missing-trashed-above-purged` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-precedence`, `sync-test-missing-entries-purged`, `sync-test-missing-entries-trashed` (its recorded tests, run alone) |
@@ -1249,27 +1249,27 @@ Baseline: `shell-ert` 1687 tests.
 | `recovery-done-keeps-the-list` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-recovered-at-the-open-refreshes-an-open-list` (its recorded tests, run alone) |
 | `missing-header-says-only-why` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-lists-a-deleted-file-and-sends-nothing` (its recorded tests, run alone) |
 | `held-gate-dropped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-trashed-head-is-taken-and-the-edit-held`, `sync-test-a-hand-off-onto-a-trashed-node-is-held`, `sync-test-a-held-edit-and-the-local-trash` (its recorded tests, run alone) |
-| `held-untrashed-not-held` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed`, `sync-test-a-held-edit-goes-at-a-save-once-untrashed`, `sync-test-a-held-edit-trashed-again-stays-held` (its recorded tests, run alone) |
-| `held-release-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed`, `sync-test-a-held-edit-goes-at-a-save-once-untrashed` (its recorded tests, run alone) |
+| `shown-out-of-the-trash-still-held` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-held-edit-goes-by-itself-once-untrashed`, `sync-test-a-held-edit-in-the-trash-still-is-behind-in-true-words` (its recorded tests, run alone) |
+| `held-edit-released-in-the-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-by-itself-once-untrashed`, `sync-test-a-held-edit-in-the-trash-still-is-behind-in-true-words`, `sync-test-a-held-edit-trashed-again-stays-held` (its recorded tests, run alone) |
+| `purge-kept-when-untrashed-elsewhere` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrash-elsewhere-ends-our-wish` (its recorded tests, run alone) |
 | `queue-why-judges-a-frozen-request` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-head-not-past-the-revision-sent-stops-at-once`, `sync-test-a-head-read-with-no-body-stops-saying-so` (its recorded tests, run alone) |
 | `held-wait-tried-again` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-is-sent-by-no-path` (its recorded tests, run alone) |
 | `lost-write-set-aside` | `techo-sync.el` | killed | shell-ert: `sync-test-a-write-s-lost-answer-while-a-sync-is-due-may-have-landed` (its recorded tests, run alone) |
 | `lost-read-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-read-s-lost-answer-while-a-sync-is-due-is-set-aside` (its recorded tests, run alone) |
 | `lost-answer-only-an-error` | `techo-sync.el` | killed | shell-ert: `sync-test-a-reorder-after-a-restore-learnt-at-rest`, `sync-test-an-answer-showing-a-mark-left-behind-is-dropped`, `sync-test-an-answer-the-mark-sets-aside-never-reaches-the-table` (its recorded tests, run alone) |
-| `feed-untrash-not-noted` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed`, `sync-test-a-held-edit-goes-at-a-save-once-untrashed`, `sync-test-a-held-edit-trashed-again-stays-held` (its recorded tests, run alone) |
+| `feed-untrash-not-noted` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-held-edit-goes-by-itself-once-untrashed`, `sync-test-a-held-edit-in-the-trash-still-is-behind-in-true-words` (its recorded tests, run alone) |
 | `feed-retrash-not-noted` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-trashed-again-stays-held` (its recorded tests, run alone) |
 | `trash-held-when-stopped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-held-edit-is-behind-for-its-stop` (its recorded tests, run alone) |
-| `untrashed-revision-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed`, `sync-test-a-held-edit-trashed-again-stays-held` (its recorded tests, run alone) |
+| `untrashed-revision-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-held-edit-goes-by-itself-once-untrashed`, `sync-test-a-held-edit-in-the-trash-still-is-behind-in-true-words` (its recorded tests, run alone) |
 | `untrashed-kept-when-trashed-again` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-trashed-again-stays-held` (its recorded tests, run alone) |
-| `untrashed-revision-the-oldest` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed` (its recorded tests, run alone) |
-| `release-at-save-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-save-once-untrashed` (its recorded tests, run alone) |
-| `release-at-resume-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed` (its recorded tests, run alone) |
+| `untrashed-revision-the-oldest` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-stopped-note-shown-out-of-the-trash-keeps-its-mark` (its recorded tests, run alone) |
+| `release-at-save-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-in-two-files-goes-at-a-save-once-in-one`, `sync-test-an-untrash-mark-goes-once-nothing-waits-on-it` (its recorded tests, run alone) |
+| `release-at-resume-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-held-edit-is-behind-for-its-stop`, `sync-test-an-untrash-mark-goes-once-nothing-waits-on-it` (its recorded tests, run alone) |
 | `held-save-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-is-sent-by-no-path`, `sync-test-a-save-of-a-note-trashed-while-open-says-it-is-in-the-trash` (its recorded tests, run alone) |
 | `held-resume-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-is-sent-by-no-path` (its recorded tests, run alone) |
 | `trash-words-purged-as-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-purged-is-kept-and-never-sent` (its recorded tests, run alone) |
-| `trash-words-untrashed-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed` (its recorded tests, run alone) |
-| `kept-words-held-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-trashed-head-is-taken-and-the-edit-held`, `sync-test-a-held-edit-goes-at-a-resume-once-untrashed`, `sync-test-a-save-held-for-a-limit-and-the-trash-says-both` (its recorded tests, run alone) |
-| `judge-untrashed-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed` (its recorded tests, run alone) |
+| `kept-words-held-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-trashed-head-is-taken-and-the-edit-held`, `sync-test-a-held-edit-in-two-files-goes-at-a-save-once-in-one`, `sync-test-a-save-held-for-a-limit-and-the-trash-says-both` (its recorded tests, run alone) |
+| `judge-untrashed-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-in-two-files-goes-at-a-save-once-in-one` (its recorded tests, run alone) |
 | `adopted-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-archived-head-is-taken-and-the-edit-sent`, `sync-test-a-412-s-trashed-head-is-taken-and-the-edit-held`, `sync-test-a-held-edit-is-sent-by-no-path` (its recorded tests, run alone) |
 | `adopted-said-of-the-same-state` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-archived-head-is-taken-and-the-edit-sent` (its recorded tests, run alone) |
 | `adopted-archive-says-review-sends` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-archived-head-in-review-says-what-keeping-sends` (its recorded tests, run alone) |
@@ -1286,7 +1286,7 @@ Baseline: `shell-ert` 1687 tests.
 | `forget-anyway-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-enrolment-adds-a-drawer-and-a-save-sends`, `sync-test-forget-warns-of-a-create-that-may-have-landed` (its recorded tests, run alone) |
 | `never-left-never` | `techo-sync.el` | killed | shell-ert: `sync-test-cancel-forgets-a-create-that-never-left` (its recorded tests, run alone) |
 | `gone-keeps-the-untrash-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-purged-is-kept-and-never-sent` (its recorded tests, run alone) |
-| `untrashed-not-settled-by-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-goes-at-a-resume-once-untrashed`, `sync-test-a-released-edit-shown-in-the-trash-again-is-held-in-words`, `sync-test-a-stopped-held-edit-is-behind-for-its-stop` (its recorded tests, run alone) |
+| `untrashed-not-settled-by-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-released-edit-shown-in-the-trash-again-is-held-in-words`, `sync-test-a-stopped-held-edit-is-behind-for-its-stop`, `sync-test-a-stopped-note-shown-out-of-the-trash-keeps-its-mark` (its recorded tests, run alone) |
 | `untrashed-settled-only-past-its-revision` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-held-edit-is-behind-for-its-stop`, `sync-test-an-untrash-mark-goes-once-nothing-waits-on-it` (its recorded tests, run alone) |
 | `unread-release-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-in-two-files-goes-at-a-save-once-in-one`, `sync-test-a-review-on-a-trashed-head-resolved-keeping-is-held-or-sent`, `sync-test-a-stopped-held-edit-is-behind-for-its-stop` (its recorded tests, run alone) |
 | `unread-of-a-node-shown-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-edit-in-the-trash-still-is-behind-in-true-words`, `sync-test-a-held-edit-trashed-again-stays-held`, `sync-test-a-released-edit-shown-in-the-trash-again-is-held-in-words` (its recorded tests, run alone) |
@@ -1294,7 +1294,6 @@ Baseline: `shell-ert` 1687 tests.
 | `unread-of-a-base-not-in-the-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-edit-never-in-the-trash-resumes-with-no-word-of-it` (its recorded tests, run alone) |
 | `release-leaves-a-spent-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrash-mark-goes-once-nothing-waits-on-it` (its recorded tests, run alone) |
 | `release-marked-seen-when-unread` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-held-edit-is-behind-for-its-stop` (its recorded tests, run alone) |
-| `release-words-unread-as-seen` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-held-edit-is-behind-for-its-stop` (its recorded tests, run alone) |
 | `release-said-with-nothing-to-send` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrash-mark-goes-once-nothing-waits-on-it` (its recorded tests, run alone) |
 | `trashed-again-said-when-unread` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-held-edit-is-behind-for-its-stop` (its recorded tests, run alone) |
 | `adopted-said-in-a-held-review` | `techo-sync.el` | killed | shell-ert: `sync-test-a-hold-s-review-says-a-change-of-life` (its recorded tests, run alone) |
@@ -1346,7 +1345,7 @@ Baseline: `shell-ert` 1687 tests.
 | `move-taken-as-state-alone` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-set-where-the-feed-showed-the-move-is-taken`, `sync-test-a-note-moved-under-a-folder-not-held-syncs-on`, `sync-test-state-takeable-any-state-and-a-move` (its recorded tests, run alone) |
 | `move-sent-on-a-remembered-base` | `techo-queue.el` | killed | shell-ert: `sync-test-a-move-retried-after-a-restore-goes-on-the-base-now`, `sync-test-a-refused-move-cancelled-puts-the-server-s-parent-back`, `sync-test-a-retried-move-goes-on-the-revision-the-edit-before-it-made` (its recorded tests, run alone) |
 | `move-sent-without-a-request-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-not-taken-writes-nothing`, `sync-test-a-cancelled-move-that-lands-late-is-told`, `sync-test-a-move-404-is-dead` (its recorded tests, run alone) |
-| `move-409-taken-as-applied` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-not-taken-writes-nothing`, `sync-test-a-cancelled-move-that-lands-late-is-told`, `sync-test-a-move-refused-is-kept-and-retried-with-a-new-id` (its recorded tests, run alone) |
+| `move-409-taken-as-applied` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-refused-is-kept-and-retried-with-a-new-id` (its recorded tests, run alone) |
 | `move-sent-before-its-parent-is-made` | `techo-queue.el` | killed | shell-ert: `sync-test-a-move-into-a-new-project-waits-and-the-content-goes`, `sync-test-a-move-survives-a-restart`, `sync-test-a-move-waits-while-its-content-passes` (its recorded tests, run alone) |
 | `content-held-while-a-move-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-set-where-the-server-moves-it-with-an-edit-is-held-truly`, `sync-test-a-merge-keeps-a-parent-saved-while-it-waited`, `sync-test-a-move-behind-an-edit-given-up-says-why-and-goes-after-one` (its recorded tests, run alone) |
 | `cancel-leaves-the-refused-parent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancelled-move-that-lands-late-is-told`, `sync-test-a-refused-move-cancelled-puts-the-server-s-parent-back`, `sync-test-cancel-takes-back-only-a-refused-move` (its recorded tests, run alone) |
@@ -1380,7 +1379,6 @@ Baseline: `shell-ert` 1687 tests.
 | `trashed-itself-told-in-the-folder-s-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s` (its recorded tests, run alone) |
 | `folder-trash-moves-the-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active`, `sync-test-in-the-trash-with-a-folder-is-not-told-again-after-a-restart` (its recorded tests, run alone) |
 | `folder-trash-holds-the-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active` (its recorded tests, run alone) |
-| `untrashed-folder-judged-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes` (its recorded tests, run alone) |
 | `task-hash-is-the-file-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-context-held-task-s-saved-edit-waits`, `sync-test-a-file-s-context-change-alone-sends-no-task`, `sync-test-a-sibling-s-edit-leaves-the-other-task-agreed` (its recorded tests, run alone) |
 | `task-projects-another-heading` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-s-context-change-alone-sends-no-task`, `sync-test-a-missing-task-s-edit-is-not-sent-at-its-create-s-201` (its recorded tests, run alone) |
 | `task-replace-sends-status-and-closed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-s-replace-sends-its-dates-and-what-it-does-not-know` (its recorded tests, run alone) |
@@ -1670,6 +1668,10 @@ Baseline: `shell-ert` 1687 tests.
 | `life-wish-not-in-the-shell-s-view` | `techo-sync.el` | killed | shell-ert: `sync-test-the-shell-s-view-holds-the-lifecycle-wish` (its recorded tests, run alone) |
 | `life-trash-sent-as-a-delete` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-request-carries-if-match-its-id-and-the-mark` (its recorded tests, run alone) |
 | `life-wish-cleared-at-any-landing` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-landing-gives-the-base-its-state-and-makes-the-wish` (its recorded tests, run alone) |
+| `life-wish-cleared-while-another-step-is-out` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-while-a-step-is-out-keeps-the-next-one` (its recorded tests, run alone) |
+| `life-wish-judged-while-a-412-is-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-step-asked-for-outlives-the-412-of-the-one-out` (its recorded tests, run alone) |
+| `life-wish-judged-while-a-restore-s-read-is-owed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-step-asked-for-outlives-a-restore-of-the-one-out` (its recorded tests, run alone) |
+| `untrash-wish-kept-on-a-node-not-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wish-the-base-shows-at-rest-goes` (its recorded tests, run alone) |
 | `life-request-for-another-step` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-request-carries-if-match-its-id-and-the-mark` (its recorded tests, run alone) |
 | `move-request-for-another-step` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-request-is-built-for-a-move-alone` (its recorded tests, run alone) |
 | `life-landing-keeps-the-old-state` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lifecycle-landing-gives-the-base-its-state-and-makes-the-wish` (its recorded tests, run alone) |
@@ -1745,3 +1747,17 @@ Baseline: `shell-ert` 1687 tests.
 | `archive-old-mark-kept-on-the-same-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-s-mark-ends-with-it` (its recorded tests, run alone) |
 | `archive-old-mark-kept-past-its-review` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-s-mark-ends-with-it` (its recorded tests, run alone) |
 | `archive-old-copy-s-links-taken-as-a-wish` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-s-links-take-nothing-back`, `sync-test-an-old-copy-the-base-says-asks-for-no-review` (its recorded tests, run alone) |
+| `edit-s-unarchive-before-the-replace` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-brings-an-archived-note-out` (its recorded tests, run alone) |
+| `edit-s-unarchive-kept-though-it-did-not-land` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-in-review-holds-its-unarchive`, `sync-test-an-edit-taken-back-asks-for-no-unarchive` (its recorded tests, run alone) |
+| `edit-taken-as-landed-at-the-save` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-brings-an-archived-note-out`, `sync-test-an-edit-in-review-holds-its-unarchive`, `sync-test-an-edit-taken-back-asks-for-no-unarchive` (its recorded tests, run alone) |
+| `edit-taken-as-landed-by-its-412` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-in-review-holds-its-unarchive` (its recorded tests, run alone) |
+| `edit-in-an-archive-file-unarchives` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-in-an-archive-file-stays-archived` (its recorded tests, run alone) |
+| `edit-replaces-the-person-s-wish` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-brings-an-archived-note-out` (its recorded tests, run alone) |
+| `untrash-waits-behind-a-held-edit-s-version` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrash-passes-a-held-edit-with-a-newer-trashed-revision` (its recorded tests, run alone) |
+| `step-answered-not-made-goes-again` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-purge-steps-refused-or-not-made-rest`, `sync-test-a-lifecycle-step-answered-200-not-made-is-asked-once` (its recorded tests, run alone) |
+| `move-answered-not-made-goes-again` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-answered-200-not-made-is-asked-once` (its recorded tests, run alone) |
+| `step-s-200-with-no-node-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s` (its recorded tests, run alone) |
+| `replay-with-no-node-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s` (its recorded tests, run alone) |
+| `purge-s-200-taken-as-made` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s` (its recorded tests, run alone) |
+| `shown-state-stored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-shown-untrashed-keeps-its-stored-base` (its recorded tests, run alone) |
+| `edit-behind-our-untrash-not-held` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrash-elsewhere-ends-our-refused-step`, `sync-test-an-untrash-elsewhere-ends-our-wish` (its recorded tests, run alone) |

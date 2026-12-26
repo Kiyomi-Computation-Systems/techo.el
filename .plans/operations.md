@@ -199,6 +199,11 @@ Handoff for state and parent.
   read and a feed write alike
   ([one-note.md](one-note.md#trash-untrash-and-purge-in-the-shell-m3e4)).
   The model and the core are unchanged.
+- **Where the shell differs (M3e8a):** an edit of a node whose stored base
+  is archived adds an `unarchive` after its replace, which lives on that
+  edit; a lifecycle step answered `200` with the node in another state, and
+  a `400` to one, rest refused by hand
+  ([one-note.md](one-note.md#the-small-rules-m3e8a)).
 - **Where the shell differs (M3e7):** an archive wished on a node whose
   create is not answered waits on the create's record (`:life`), not as
   a step behind the create in the queue. It is handed over with the
@@ -762,7 +767,10 @@ past the base, has no row and stops.
 (`:life`), the step last in the Note's view, after its content slot,
 its move and its Task command, run on the move's queue-table record;
 on a trashed base an untrash, or a purge, passes the steps held there,
-and nothing passes a move waiting on its parent. A purge is asked for
+and nothing passes a move waiting on its parent. Once the feed shows the
+node out of the trash, the view's base is active though the stored one is
+not, so what was held goes (M3e8a,
+[one-note.md](one-note.md#the-small-rules-m3e8a)). A purge is asked for
 only from the server's trash. Its request, its answers and its words
 are the shell's pure parts
 ([one-note.md](one-note.md#a-nodes-lifecycle-step-pure-m3e3)); since
