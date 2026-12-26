@@ -690,7 +690,7 @@ MUTANTS = (
      '            (max 1 (string-to-number (or (cadr parts) "1"))))))'),
     (SYNC, 'rotated-user-not-recorded',
      "       (lambda () (techo-store-set-field techo-sync--store :key-user new)))", "       (lambda () nil))"),
-    (SYNC, 'lost-rotation-not-tried', "               (t (techo-sync--try-old-secret)))))", "               (t 'unknown))))"),
+    (SYNC, 'lost-rotation-not-tried', "               (t (techo-sync--try-old-secret))))", "               (t 'unknown)))"),
     (SYNC, 'refused-rotation-tries-the-old-secret', "               ((memq status '(400 403 404 409)) 'refused)\n", ''),
     # M1b3: the data directory and the login's wait.
     (SYNC, 'login-wait-not-checked', '      (if (techo-sync--login-wait address)\n',
@@ -4912,6 +4912,14 @@ MUTANTS = (
     (SYNC, 'move-answered-not-made-goes-again',
      "           ('move (not (equal (plist-get landed :parent) (plist-get step :arg))))\n",
      "           ('move nil)\n"),
+    # M3e8b: a Task command's too.
+    (SYNC, 'command-answered-not-made-goes-again',
+     "           ((and op (or 'done 'wontdo 'reopen))\n",
+     "           ((and op (or 'done 'wontdo 'reopen) (guard nil))\n"),
+    # No status in the answer read as TODO: a `reopen' not made taken as made.
+    (SYNC, 'command-answered-with-no-status-taken',
+     "    (and (stringp status) status)))\n",
+     '    (if (stringp status) status "TODO")))\n'),
     # A 200 naming no node, no Techo's: a purge taken as made ends the record.
     (SYNC, 'step-s-200-with-no-node-taken',
      "                    (not (and (natnump (alist-get 'revision json))\n",

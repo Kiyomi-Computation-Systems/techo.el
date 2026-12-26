@@ -11114,6 +11114,26 @@ one, never the old."
       (should (equal (techo-sync--key-user) techo-sync-test-k1))
       (should (techo-sync-test-logged "could not store it")))))
 
+(ert-deftest techo-sync-test-a-rotation-says-when-the-old-line-stays ()
+  "The old secret's entry not deleted is told, by its user; deleted, not.
+As a logout tells it (M3e8b's review).  Never the secret."
+  (dolist (stays '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-keyed)
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer 200 `((id . ,techo-sync-test-k1)
+                                                             (key . ,techo-sync-test-key))))))
+            (dropped nil))
+        (cl-letf (((symbol-function 'techo-sync--key-save) (lambda (&rest _) t))
+                  ((symbol-function 'techo-sync--key-drop)
+                   (lambda (user) (push user dropped) stays)))
+          (should (eq (techo-sync-rotate-key) 'rotated)))
+        (should (equal dropped (list techo-sync-test-k1)))
+        (should (= (if stays 1 0)
+                   (techo-sync-test-told (concat "still in auth-source (login "
+                                                 techo-sync-test-k1 ")"))))
+        (should-not (string-search "techo_k" (format "%S" techo-sync-log)))))))
+
 (ert-deftest techo-sync-test-a-rotation-with-no-answer-tries-the-old-secret ()
   "The guide: if a regenerate's answer never arrives, try the old secret once.
 It works: nothing changed.  A 401: the key is gone, as any refused key
@@ -11720,6 +11740,61 @@ login's key."
                                         t)
                              (techo-sync-field :revoke))
                        (list first t nil)))))))
+
+(ert-deftest techo-sync-test-a-kill-inside-a-rotation-costs-one-login ()
+  "A kill between the server's regenerate and the store's record of it (M3e8b).
+Before the new secret is in auth-source, or after, the store still
+names the old one, dead on the server.  The next session tries it once,
+meets the 401, says so and drops it for good, and logs in; the new key
+revokes the old one, and an edit saved during the rotation goes once,
+under the new key."
+  (dolist (how '(before after))
+    (ert-info ((format "%s" how))
+      (techo-sync-test-scoped
+        (let ((techo-sync-test-script
+               (append (techo-sync-test-login-script techo-sync-test-k1 "techo_old")
+                       (list (lambda (_)
+                               (techo-sync-test-marked
+                                techo-sync-test-m0
+                                (techo-sync-test-answer 200 '((cursor . "c9") (seq . 9)))))))))
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+          (while (techo-sync-busy-p) (accept-process-output nil 0.01)))
+        (let ((techo-sync-test-script
+               (list (lambda (_)
+                       (techo-sync-test-save (techo-sync-test-text))
+                       (techo-sync-test-answer 200 `((id . ,techo-sync-test-k1)
+                                                     (key . "techo_new")))))))
+          (should (eq t (techo-sync-test-killed-at 'techo-sync--key-save 1 how
+                                                   #'techo-sync-rotate-key))))
+        (should-not techo-sync-test-wire)
+        (techo-sync-test-restart)
+        (setq techo-sync-log nil)
+        (let ((techo-sync-test-script
+               (append (list (lambda (_) (techo-sync-test-answer 401 '((code . "unauthorized")))))
+                       (seq-take (techo-sync-test-login-script techo-sync-test-k2
+                                                               "techo_second")
+                                 2)
+                       (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+        (should (equal (seq-take (techo-sync-test-paths) 4)
+                       (list "/v1/account" "/v1/login" "/v1/account"
+                             (format "/v1/keys/%s/revoke" techo-sync-test-k1))))
+        (should (equal (mapcar #'techo-sync-test-authorization '(0 1 2 3))
+                       '("Bearer techo_old" nil "Bearer techo_second" "Bearer techo_second")))
+        (techo-sync-test-told-once "stored key was refused")
+        (should (equal (list (techo-sync-field :key-user) (techo-sync-field :revoke)
+                             (techo-sync-field :dead))
+                       (list techo-sync-test-k2 nil (list techo-sync-test-k1))))
+        ;; The edit kept goes once, under the new key.
+        (should (equal (length techo-sync-test-wire) 1))
+        (let ((put (techo-sync-test-request)))
+          (should (equal (list (plist-get put :method) (techo-sync-test-header put "Authorization"))
+                         '("PUT" "Bearer techo_second"))))
+        (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+        (techo-sync-push)
+        (should-not techo-sync-test-wire)
+        (should (= 1 (seq-count (lambda (r) (equal (plist-get r :method) "PUT"))
+                                techo-sync-test-sent)))))))
 
 (ert-deftest techo-sync-test-a-first-scope-that-does-not-open-says-why ()
   "A first login whose scope does not open tells the person why, once.
@@ -25962,13 +26037,17 @@ holds it, and the latest save's DONE then goes as `done' on revision 1."
     (techo-sync-test-reply (techo-sync-test-echoed
                             201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk"
                                                            nil "Two litres.\n")))
-    (let ((urls (techo-sync-test-urls)))
-      (techo-sync-test-reply (techo-sync-test-echoed
-                              201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread")))
-      (should (member (techo-sync-test-command-url "done")
-                      (append urls (techo-sync-test-urls)))))
+    ;; Milk's command first, then Bread's create, each given its own answer.
     (should (equal (techo-sync-test-command-of (techo-sync-test-request))
-                   (list "POST" (techo-sync-test-command-url "done") "\"1\"" techo-sync-test-m0 nil)))))
+                   (list "POST" (techo-sync-test-command-url "done") "\"1\"" techo-sync-test-m0 nil)))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-command-node 2 "DONE")))
+    (should (equal (techo-sync-test-urls)
+                   (list (techo-sync-test-node-url-of techo-sync-test-task-b))))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread")))
+    (should (equal (list techo-sync-test-wire (techo-sync-test-commands-sent)
+                         (techo-sync--server-status (techo-sync-record techo-sync-test-task-a)))
+                   '(nil ("done") "DONE")))))
 
 (defun techo-sync-test-milk-state-item (seq revision state)
   "Return feed item SEQ: Milk at REVISION in STATE, nothing else of it changed."
@@ -41654,6 +41733,225 @@ new request ID, a cancel puts the TECHO_PARENT back."
           (if (eq way 'cancel)
               (should-not (plist-get (plist-get (techo-sync-test-record) :save) :parent))
             (should-not (equal rid (techo-sync-test-rid (techo-sync-test-request))))))))))
+
+(defun techo-sync-test-command-unmade (status)
+  "Answer Milk's command, while one is out, with a 200 that has STATUS.
+At most five answers, each at a newer revision; return how many it took."
+  (let ((n 0))
+    (while (and techo-sync-test-wire (< n 5))
+      (cl-incf n)
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-command-node (1+ n) status))))
+    n))
+
+(ert-deftest techo-sync-test-a-command-answered-200-not-made-is-asked-once ()
+  "A Task command's 200 that shows another status than its own is no loop (M3e8b).
+It rests refused, told once and never as made, its base as it was and
+its keyword kept.  A retry sends it with a new request ID; a cancel, or
+the keyword put back and saved, sends nothing."
+  (dolist (case '(("DONE" "done" "TODO") ("CANCELLED" "wontdo" "TODO")
+                  ("DONE" "done" "WONTDO") ("TODO" "reopen" "DONE")))
+    (dolist (way '(retry cancel save))
+      (ert-info ((format "%S %s" case way))
+        (techo-sync-test-session
+          (let ((op (nth 1 case)) (rid nil) (base nil) (before nil) (after-save-hook nil))
+            (techo-sync-test-milk-commanded (if (equal op "reopen") "DONE" (car case)))
+            (when (equal op "reopen")
+              (techo-sync-test-reply (techo-sync-test-echoed
+                                      200 (techo-sync-test-command-node 2 "DONE")))
+              (techo-sync-test-save (techo-sync-test-cancelled-file
+                                     (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                           :body "Two litres.\n"))
+                                    "t.org"))
+            (setq rid (techo-sync-test-rid (techo-sync-test-request))
+                  base (plist-get (techo-sync-record techo-sync-test-task-a) :base)
+                  before (techo-sync-test-commands-sent) techo-sync-log nil)
+            (should (equal (car (last before)) op))
+            (should (= 1 (techo-sync-test-command-unmade (nth 2 case))))
+            (techo-sync-push)
+            (should (equal (list techo-sync-test-wire (techo-sync-test-commands-sent)
+                                 (techo-sync-test-milk-step))
+                           (list nil before 'refused)))
+            (should (equal (plist-get (techo-sync-record techo-sync-test-task-a) :base) base))
+            (techo-sync-test-told-once (format "answered its %s with a 200" op))
+            (should (= 0 (techo-sync-test-told "Milk is [A-Z]+ on the server")))
+            (should (string-search (concat "* " (car case) " Milk") (techo-sync-test-bytes "t.org")))
+            (pcase way
+              ('retry (techo-sync-test-at-milk (techo-sync-retry "t.org" (point))))
+              ('cancel (techo-sync-test-at-milk (techo-sync-cancel "t.org" (point))))
+              ('save (techo-sync-test-save
+                      (techo-sync-test-cancelled-file
+                       (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                             :keyword (if (equal op "reopen") "DONE" "TODO")
+                                             :body "Two litres.\n"))
+                      "t.org")))
+            (techo-sync-push)
+            (should (equal (techo-sync-test-commands-sent)
+                           (append before (and (eq way 'retry) (list op)))))
+            (if (eq way 'retry)
+                (should-not (equal rid (techo-sync-test-rid (techo-sync-test-request))))
+              (should-not techo-sync-test-wire)
+              (should-not (eq (techo-sync-test-milk-step) 'refused))
+              (should-not (techo-sync-test-at-milk (techo-sync-behind "t.org" nil (point))))
+              (should (string-search (if (equal op "reopen") "* DONE Milk" "* TODO Milk")
+                                     (techo-sync-test-bytes "t.org"))))))))))
+
+(ert-deftest techo-sync-test-a-keyword-changed-while-a-command-is-out-goes-next ()
+  "A keyword saved while `done' is out: once it lands, the next command goes.
+Answered 200 and not made, the keyword put back asks for nothing, and
+its refused step is dropped."
+  (dolist (made '(t nil))
+    (ert-info ((format "made %s" made))
+      (techo-sync-test-session
+        (techo-sync-test-milk-commanded "DONE")
+        (techo-sync-test-save (techo-sync-test-cancelled-file
+                               (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                     :body "Two litres.\n"))
+                              "t.org")
+        (if made
+            (techo-sync-test-reply (techo-sync-test-echoed
+                                    200 (techo-sync-test-command-node 2 "DONE")))
+          (should (= 1 (techo-sync-test-command-unmade "TODO"))))
+        (techo-sync-push)
+        (should (equal (techo-sync-test-commands-sent) (if made '("done" "reopen") '("done"))))
+        (should-not (eq (techo-sync-test-milk-step) 'refused))
+        (when made
+          (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                         "\"2\"")))))))
+
+(ert-deftest techo-sync-test-an-edit-behind-a-command-not-made-is-said ()
+  "An edit saved behind a Task command at rest refused is kept, told and listed.
+The queue lets nothing of a node past its refused step: a cancel or a
+retry lets the edit go."
+  (dolist (way '(cancel retry))
+    (ert-info ((format "%s" way))
+      (techo-sync-test-session
+        (let ((after-save-hook nil) (puts nil))
+          (setq puts (lambda () (seq-count (lambda (r) (string-search "Three litres."
+                                                                      (or (plist-get r :body) "")))
+                                           techo-sync-test-sent)))
+          (techo-sync-test-milk-commanded "DONE")
+          (should (= 1 (techo-sync-test-command-unmade "TODO")))
+          (techo-sync-test-save (techo-sync-test-cancelled-file
+                                 (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword "DONE"
+                                                       :body "Three litres.\n"))
+                                "t.org")
+          (should-not techo-sync-test-wire)
+          (techo-sync-test-told-once "this save is kept and not sent")
+          (should (string-match-p "its edit waits behind it"
+                                  (or (techo-sync-test-at-milk
+                                        (techo-sync-behind "t.org" nil (point)))
+                                      "")))
+          (techo-sync-test-at-milk
+            (if (eq way 'cancel) (techo-sync-cancel "t.org" (point))
+              (techo-sync-retry "t.org" (point))))
+          (techo-sync-push)
+          (should (= 1 (funcall puts))))))))
+
+(ert-deftest techo-sync-test-a-command-answered-200-with-no-status-is-not-made ()
+  "A Task command's 200 that names no status shows nothing made (M3e8b's review).
+Its props missing, empty, null, or their status null: `reopen' as `done'
+rests refused, after one request, the base as it was."
+  (dolist (op '("done" "reopen"))
+    (dolist (props (list 'missing (make-hash-table) :null '((status . :null))))
+      (ert-info ((format "%s %S" op props))
+        (techo-sync-test-session
+          (let ((after-save-hook nil) (base nil) (before nil) (n 0))
+            (techo-sync-test-milk-commanded "DONE")
+            (when (equal op "reopen")
+              (techo-sync-test-reply (techo-sync-test-echoed
+                                      200 (techo-sync-test-command-node 2 "DONE")))
+              (techo-sync-test-save (techo-sync-test-milk-as "TODO" "Two litres.\n") "t.org"))
+            (setq base (plist-get (techo-sync-record techo-sync-test-task-a) :base)
+                  before (techo-sync-test-commands-sent))
+            (should (equal (car (last before)) op))
+            (while (and techo-sync-test-wire (< n 5))
+              (cl-incf n)
+              (let ((node (assq-delete-all
+                           'props (techo-sync-test-command-node (+ n 2) "DONE"))))
+                (techo-sync-test-reply
+                 (techo-sync-test-echoed
+                  200 (if (eq props 'missing) node (cons (cons 'props props) node))))))
+            (techo-sync-push)
+            (should (equal (list n (techo-sync-test-commands-sent) (techo-sync-test-milk-step))
+                           (list 1 before 'refused)))
+            (should (equal (plist-get (techo-sync-record techo-sync-test-task-a) :base) base))))))))
+
+(ert-deftest techo-sync-test-a-parent-saved-behind-a-refused-step-names-the-step ()
+  "A TECHO_PARENT saved behind a refused step is told of that step.
+Its move was never sent, so none is said to be refused (M3e8b's review):
+the step named is the one refused, a Task command or a lifecycle step.
+Nothing goes."
+  (dolist (step '("done" "trash"))
+    (ert-info ((format "%s" step))
+      (techo-sync-test-session
+        (let ((after-save-hook nil) (sent nil))
+          (techo-sync-test-project-created)
+          (if (equal step "trash")
+              (progn (techo-sync-test-tasks-created)
+                     (techo-sync-test-at-milk (techo-trash "t.org" (point)))
+                     (techo-sync-test-reply (techo-sync-test-echoed
+                                             400 '((code . "invalid_request")))))
+            (techo-sync-test-milk-commanded "DONE")
+            (should (= 1 (techo-sync-test-command-unmade "TODO"))))
+          (should (eq (techo-sync-test-milk-step) 'refused))
+          (setq sent (length techo-sync-test-sent) techo-sync-log nil)
+          (techo-sync-test-save
+           (techo-sync-test-cancelled-file
+            (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                  :keyword (if (equal step "trash") "TODO" "DONE")
+                                  :body "Two litres.\n" :parent techo-sync-test-parent))
+           "t.org")
+          (should (= sent (length techo-sync-test-sent)))
+          (should (= 0 (techo-sync-test-told "move is refused\\|move was refused")))
+          (techo-sync-test-told-once (concat "Milk's " step " was refused")))))))
+
+(ert-deftest techo-sync-test-a-keyword-saved-behind-a-refused-command-is-said ()
+  "A keyword alone saved behind a refused command is told (M3e8b's review).
+The command it asks for is named, at the save and by `techo-sync-behind',
+beside the one refused; it is the one a retry sends.  The same bytes
+saved again say nothing, nor does a keyword put back, which asks for none."
+  (dolist (again '(nil t))
+    (ert-info ((format "put back %s" again))
+      (techo-sync-test-session
+        (let ((after-save-hook nil)
+              (milk (lambda (keyword)
+                      (techo-sync-test-cancelled-file
+                       (techo-sync-test-task techo-sync-test-task-a "Milk" :keyword keyword
+                                             :body "Two litres.\n")))))
+          (techo-sync-test-milk-commanded "DONE")
+          (should (= 1 (techo-sync-test-command-unmade "TODO")))
+          (setq techo-sync-log nil)
+          (techo-sync-test-save (funcall milk "DONE") "t.org")
+          (should (= 0 (techo-sync-test-told "not sent")))
+          (techo-sync-test-save (funcall milk (if again "TODO" "CANCELLED")) "t.org")
+          (should (= (if again 0 1) (techo-sync-test-told "done was refused.*wontdo")))
+          (let ((behind (techo-sync-test-at-milk (techo-sync-behind "t.org" nil (point)))))
+            (if again (should-not behind)
+              (should (string-match-p "done was refused.*wontdo" behind))
+              (techo-sync-test-at-milk (techo-sync-retry "t.org" (point)))))
+          (techo-sync-push)
+          (should (equal (techo-sync-test-commands-sent)
+                         (if again '("done") '("done" "wontdo")))))))))
+
+(ert-deftest techo-sync-test-a-refused-command-is-not-said-to-go-by-itself ()
+  "A newer version shown while a command is refused promises no command.
+It waits for a retry or a cancel, not for that version."
+  (dolist (refused '(nil t))
+    (ert-info ((format "refused %s" refused))
+      (techo-sync-test-session
+        (let ((after-save-hook nil))
+          (techo-sync-test-tasks-created)
+          (if refused
+              (progn (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org")
+                     (should (= 1 (techo-sync-test-command-unmade "TODO"))))
+            (techo-sync-poll)
+            (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Two litres.\n") "t.org"))
+          (setq techo-sync-log nil)
+          (techo-sync--fall-behind techo-sync-test-task-a 2 "for the test")
+          (should (= (if refused 0 1) (techo-sync-test-told "goes once")))
+          (should (eq refused (null (techo-sync--status-waits-words
+                                     (techo-sync-record techo-sync-test-task-a))))))))))
 
 (ert-deftest techo-sync-test-a-200-with-no-node-is-not-techo-s ()
   "A lifecycle step's 200 that shows no node decides nothing: the budget holds it.

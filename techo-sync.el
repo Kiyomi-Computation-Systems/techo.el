@@ -4639,8 +4639,9 @@ M-x techo-sync-cancel this and M-x techo-purge it again, which moves them out fi
      ;; Answered as made, the node not so: never asked again by itself (M3e8a).
      ((techo-sync--step-unmade-p move landed)
       (techo-sync--life-rested id record move 'unmade
-                               (if life (techo-sync--life-unmade-words record op landed)
-                                 (techo-sync--move-unmade-words record move))))
+                               (cond (life (techo-sync--life-unmade-words record op landed))
+                                     (status (techo-sync--status-unmade-words record op landed))
+                                     (t (techo-sync--move-unmade-words record move)))))
      ((plist-get taken :stop)
       ;; A Task command's 409 meets no row of the queue table (slice M3c6).
       (techo-sync--stop id (format "its %s was not taken: %s"
@@ -5069,12 +5070,14 @@ revision.  Pure."
 Its latest save asks for one (`techo-sync--status-wanted'), and a newer
 version waits (`techo-sync--newer-waits-p'): the command, sent on the
 base, would meet a 412, so it waits till that version, or a later one,
-is written (slice M3c6's second review).  The words name the command,
+is written (slice M3c6's second review).  None while a step rests
+refused: it goes by a retry or a cancel alone, not by that version
+\(`techo-sync--life-refused-words').  The words name the command,
 the revision that waits and why it is not written yet, and when the
 command goes.  Pure but for the store's reads."
   (let ((wanted (techo-sync--status-wanted record))
         (behind (plist-get record :behind)))
-    (and wanted (techo-sync--newer-waits-p record)
+    (and wanted (not (techo-sync--step-refused-p record)) (techo-sync--newer-waits-p record)
          (format "%s's %s waits: the server's revision %s is not written into its file yet (%s), \
 and the %s, sent before it, would meet a newer version; it goes once that version, or a later one \
 its file can hold, is written, its keyword kept%s"
@@ -5512,15 +5515,15 @@ Nothing more is sent; M-x techo-sync-resume reads the server's version and decid
                  said op)))))
 
 (defun techo-sync--life-rested (id record move reason words)
-  "Rest node ID's step, a lifecycle one or a move, refused by hand, for REASON.
+  "Rest node ID's step out, whichever it is, refused by hand, for REASON.
 No row of the queue table takes its answer, or a row would ask for the
 step again at once: a 400, the request itself wrong (the guide, \"What
 you may rely on\"); a plain purge's 409 `has_children', whose rows are
 a folder's compound's (slice M3e4); a 200 that shows the node not as
-the step leaves it, a move's too (`techo-sync--step-unmade-p', slice
-M3e8a).  The step rests as a refusal
-does: its request given up, its step queued for a retry, the base as
-it was, by no row of the tables (a shell departure, as
+the step leaves it, a move's and a Task command's too
+\(`techo-sync--step-unmade-p', slices M3e8a, M3e8b).  The step rests
+as a refusal does: its request given up, its step queued for a retry,
+the base as it was, by no row of the tables (a shell departure, as
 `techo-sync--move-restored' is).  `techo-sync-retry' sends it again
 with a new request ID, `techo-sync-cancel' drops it.  RECORD is the
 node's before, MOVE its queue-table record as taken.  The person is
@@ -5536,35 +5539,79 @@ told WORDS.  In the event open."
     (techo-sync--commit id (list :record (techo-sync--move-taken record refused)))
     (techo-sync--log 'refused "%s" words)))
 
+(defun techo-sync--step-refused-p (record)
+  "Return non-nil when RECORD's queue-table step rests refused.
+Nothing of the node goes then till a retry or a cancel.  Pure."
+  (eq (plist-get (plist-get record :move) :state) 'refused))
+
 (defun techo-sync--life-refused-words (record)
-  "Return the words of RECORD's lifecycle step refused and still asked for; or nil.
-With both ways out.  The queue lets nothing of a node past its refused
-step (`techo-queue-eligible'), so an edit saved since waits behind it,
-as behind a refused move: said at that save, and listed by
-`techo-sync-behind' (slice M3e8a's review).  Pure."
-  (and (eq (plist-get (plist-get record :move) :state) 'refused)
-       (techo-sync--life-step-p record) (techo-sync--life-wanted record)
-       (let ((op (techo-sync--op-words (techo-sync--step-op (plist-get record :move))))
-             (pending (techo-sync-pending-p record)))
-         (format "%s's %s was refused by the server%s.  M-x techo-sync-retry sends it again%s; \
-M-x techo-sync-cancel drops it%s" (techo-sync--name record) op
-                 (if pending ", and its edit waits behind it" "")
-                 (if pending ", and the edit" "")
-                 (if pending ", and the edit goes" "")))))
+  "Return the words of RECORD's step refused and still asked for; or nil.
+A lifecycle step, or a Task command (slice M3e8b).  With both ways out.
+The queue lets nothing of a node past its refused step
+\(`techo-queue-eligible'), so what is saved since waits behind it, and
+is named: another Task command its keyword asks for, which a retry of a
+refused one sends instead; a move; an edit.  As behind a refused move:
+said at that save, and listed by `techo-sync-behind' (slice M3e8a's
+review).  Pure."
+  (and (techo-sync--step-refused-p record)
+       (or (and (techo-sync--life-step-p record) (techo-sync--life-wanted record))
+           (and (techo-sync--status-step-p record) (techo-sync--status-wanted record)))
+       (let* ((op (techo-sync--step-op (plist-get record :move)))
+              (command (car (techo-sync--status-wanted record)))
+              (command (and (not (eq command op)) command))
+              ;; The refused command's place is the wanted one's.
+              (instead (and command (techo-sync--status-step-p record)))
+              (after (delq nil (list (and (not instead) command (format "%s" command))
+                                     (and (techo-sync--move-wanted record) "move")
+                                     (and (techo-sync-pending-p record) "edit"))))
+              (waits (append (and instead (list (format "%s" command))) after))
+              (rest (if after (concat ", and the " (string-join after " and the ")) "")))
+         (format "%s's %s was refused by the server%s.  M-x techo-sync-retry sends %s%s; \
+M-x techo-sync-cancel drops it%s%s" (techo-sync--name record) (techo-sync--op-words op)
+                 (cond ((null waits) "")
+                       ((cdr waits) (format ", and its %s wait behind it"
+                                            (string-join waits " and its ")))
+                       (t (format ", and its %s waits behind it" (car waits))))
+                 (if instead (format "the %s" command) "it again") rest
+                 (if (techo-sync--status-step-p record) " and puts its keyword back" "")
+                 (cond ((null after) "")
+                       ((cdr after) (concat rest " go"))
+                       (t (concat rest " goes")))))))
 
 (defun techo-sync--step-unmade-p (move landed)
   "Return non-nil when LANDED, a landing's node, is not as MOVE asks.
 MOVE is a queue-table record whose step is out.  Techo's 200 shows a
-lifecycle step's state (`techo-queue-targets'), and a move's node under
-the parent it names; a purge, a move-children call and a Task command
-are not judged.  One that does not would leave the step asked for, and
-it would go again, once an answer, for ever (slice M3e8a).  Pure."
+lifecycle step's state and a Task command's status
+\(`techo-queue-targets'; one that shows no status shows none made),
+and a move's node under the parent it names; a purge and a
+move-children call are not judged.  One that does not would leave the
+step asked for, and it would go again, once an answer, for ever
+\(slices M3e8a, M3e8b).  Pure."
   (let ((step (plist-get (plist-get move :attempt) :step)))
     (and landed
          (pcase (plist-get step :op)
            ('move (not (equal (plist-get landed :parent) (plist-get step :arg))))
+           ((and op (or 'done 'wontdo 'reopen))
+            (not (equal (techo-sync--landed-status landed) (techo-sync--op-status op))))
            ((and op (or 'archive 'unarchive 'trash 'untrash))
             (not (equal (plist-get landed :state) (alist-get op techo-queue-targets))))))))
+
+(defun techo-sync--landed-status (landed)
+  "Return the status LANDED, a landing's node, names; nil when it names none.
+Its props missing, empty or null, or no text there.  Pure."
+  (let* ((props (plist-get landed :props))
+         (status (and (consp props) (alist-get 'status props))))
+    (and (stringp status) status)))
+
+(defun techo-sync--status-unmade-words (record op landed)
+  "Return the words of RECORD's Task command OP answered 200 by LANDED, not made.
+Pure."
+  (format "%s was not made %s: the server answered its %s with a 200, the Task %s.  Its \
+keyword is kept here, and nothing more is sent.  M-x techo-sync-retry sends it again; M-x \
+techo-sync-cancel drops it and puts its keyword back to %s"
+          (techo-sync--name record) (techo-sync--op-status op) op
+          (or (techo-sync--landed-status landed) "in no status it names")
+          (techo-sync--server-status record)))
 
 (defun techo-sync--move-unmade-words (record move)
   "Return the words of RECORD's MOVE answered 200, its node not moved.  Pure."
@@ -11762,10 +11809,10 @@ queue holds it, its base in the server's trash (`techo-sync-held'):
 nothing is sent to a node there (operations.md C).  It goes once the
 feed shows the Task out of the trash (slice M3c6).  A newer version
 shown already is read and written first, which the words say
-\(`techo-sync--status-waits-words', slice M3c6's second review).  Pure
-but for the store's reads."
+\(`techo-sync--status-waits-words', slice M3c6's second review).  None
+while a step rests refused, as there.  Pure but for the store's reads."
   (let ((wanted (techo-sync--status-wanted record)))
-    (and wanted (eq (techo-sync-held record) 'held)
+    (and wanted (not (techo-sync--step-refused-p record)) (eq (techo-sync-held record) 'held)
          ;; A newer version shown: it is read and written first (slice M3c6's
          ;; second review).
          (or (techo-sync--status-waits-words record)
@@ -11970,9 +12017,10 @@ server's next change is written into them."
          ;; A Task's keyword saved alone, its status another (slice M3c5):
          ;; no event, but the latest save holds the status its bytes show,
          ;; so an answer never agrees those bytes for the status sent.
-         (record (if (and (eq (plist-get record :machine) 'upload) old
+         (restatused (and (eq (plist-get record :machine) 'upload) old
                           (not (equal (car (techo-sync--finished value))
-                                      (car (techo-sync--finished old)))))
+                                      (car (techo-sync--finished old))))))
+         (record (if restatused
                      (plist-put record :save (techo-sync--with-status (plist-get record :save)
                                                                       value))
                    record))
@@ -12036,14 +12084,19 @@ server's next change is written into them."
           (when (or events moved) (techo-sync--say-wait id))
           ;; A refused move holds this save back (round 2).
           (when (and (or events moved)
-                     (eq (plist-get (plist-get record :move) :state) 'refused)
+                     (techo-sync--step-refused-p record)
+                     ;; The step refused, not a move that waits behind one
+                     ;; (slice M3e8b's review).
+                     (eq (techo-sync--step-op (plist-get record :move)) 'move)
                      (techo-sync--move-wanted record))
             (techo-sync--log 'refused "%s's move is refused: this save is kept and not sent.  M-x \
 techo-sync-retry sends the move, %s now, and the save after it; M-x techo-sync-cancel drops the \
 move" (techo-sync--name record)
                              (techo-sync--parent-words (car (techo-sync--move-wanted record)))))
-          ;; A refused lifecycle step too (slice M3e8a's review).
-          (let ((refused (and events (techo-sync--life-refused-words record))))
+          ;; A refused lifecycle step or Task command too (slice M3e8a's
+          ;; review), for a parent or a keyword saved alone as well (M3e8b's).
+          (let ((refused (and (or events moved restatused)
+                              (techo-sync--life-refused-words record))))
             (when refused
               (techo-sync--log 'refused "%s: this save is kept and not sent" refused)))
           ;; A save while merging may free the merge's write: tried once
@@ -17051,11 +17104,17 @@ or `not-signed-in'; when no store opens, why (`techo-sync--command')."
                 (techo-sync--rotated user secret))
                ((memq status '(400 403 404 409)) 'refused)
                ((eq (plist-get answer :error) 'busy) 'busy)
-               (t (techo-sync--try-old-secret)))))
+               (t (techo-sync--try-old-secret))))
+             ;; The store names the new secret now: the old entry goes.
+             (left (and (eq outcome 'rotated) (techo-sync--key-drop user))))
         (techo-sync--log
          'user "%s"
          (pcase outcome
-           ('rotated "The key has a new secret.")
+           ('rotated
+            (concat "The key has a new secret."
+                    (if left (format "  The old one, which no longer works, is still in \
+auth-source (login %s): remove its line." user)
+                      "")))
            ('not-stored "The key has a new secret, but auth-source could not \
 store it: this session goes on, and the next needs a login.")
            ('unchanged "No answer to the rotation; the old secret still works.")
@@ -17070,6 +17129,7 @@ Rotate the key again.")
 
 (defun techo-sync--rotated (user secret)
   "Hold SECRET, the new secret of the key stored under USER, and store it.
+The old secret's entry is the caller's to drop.
 Return `rotated', or `not-stored'."
   (setq techo-sync--key secret)
   (let ((address (techo-sync--server-address))
@@ -17078,7 +17138,6 @@ Return `rotated', or `not-stored'."
         'not-stored
       (techo-sync--event
        (lambda () (techo-store-set-field techo-sync--store :key-user new)))
-      (techo-sync--key-drop user)
       'rotated)))
 
 (defun techo-sync--try-old-secret ()
@@ -19196,8 +19255,10 @@ part of it.  The person is told when the words change."
       (techo-sync--log (if (equal why (plist-get old :why)) 'step 'user)
                        "%s is behind the server, revision %s waits: %s%s"
                        (techo-sync--name record) (plist-get behind :revision) why
-                       ;; A Task command waits for it (slice M3c6's second review).
-                       (let ((wanted (techo-sync--status-wanted record)))
+                       ;; A Task command waits for it (slice M3c6's second
+                       ;; review); refused, it waits for the person instead.
+                       (let ((wanted (and (not (techo-sync--step-refused-p record))
+                                          (techo-sync--status-wanted record))))
                          (if wanted
                              (format "; its %s waits for it, and goes once a version its file \
 can hold is written" (car wanted))

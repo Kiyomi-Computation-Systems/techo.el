@@ -2433,7 +2433,7 @@ purge too (D9, above).
 | that read: a `404` with another code or none | a fault, read again within the budget, then a stop that a resume carries on. So is a `5xx` to a move's or a lifecycle step's read, which no row took |
 | a coded `400` to a lifecycle step, a folder purge's own among them | refused at rest (`techo-sync--life-rested`): retry with a new request ID, or cancel |
 | a `404` to one | the wish or the compound goes too; a cancel says the node is gone |
-| a `200` whose node is not as the step leaves it: a lifecycle step's state, a move's parent | refused at rest, told once, the base as it was. Before, the same step went again at each answer, with no limit |
+| a `200` whose node is not as the step leaves it: a lifecycle step's state, a move's parent, a Task command's status (M3e8b; an answer that names none shows none made) | refused at rest, told once, the base as it was. Before, the same step went again at each answer, with no limit |
 | a `200` that shows no node at a revision; any to a `DELETE` but a replay (its applied answer is a `204`) | not Techo's word: the same request again, within its budget. One with no request-ID echo was that already |
 
 **A save behind a refused step** is kept, told at that save with both ways
@@ -2441,18 +2441,23 @@ out, and listed by `techo-sync-behind`, as behind a refused move
 (`techo-sync--life-refused-words`). It is not sent past the step: the queue
 core lets nothing of a node past its refused step, and the step shares the
 node's one queue-table record. A cancel sends the save; a retry sends it, then
-the step.
+the step. A refused Task command holds a save back the same way (M3e8b); its
+cancel puts the keyword back, and so does saving it back by hand. The words
+name the step refused and what waits behind it: an edit, a move
+(`TECHO_PARENT` saved alone too), or the command another keyword saved since
+asks for, which a retry sends in the refused one's place. While a step rests
+refused, a newer version on the server is not said to send the command.
 
 **Known:**
 
 - A `409 request_id_reused` to a step stops the node with the step out, and it
   cannot be cancelled. The guide calls it a client's bug.
-- A Task command (`done`, `wontdo`, `reopen`) answered `200` with the old
-  status is not judged so, and goes again at each answer, with no limit, told
-  as made each time (the next slice's).
 - A restore learnt while a Task command's `412` is read: its stand-in is
   dropped by a store write of its own (`techo-sync--stand-in-dropped`), which
   judges no wish. One the base shows made may stay till the next commit.
+- A `200` at a revision equal to or older than the one the step was sent on is
+  accepted. The guide's server gives none. The next `PUT` would meet a `412`
+  and a read: no text is lost.
 - While a step is out, a second wish cannot be taken back: the command that
   would, and a cancel, are refused till the first is answered.
 
@@ -2467,6 +2472,48 @@ so nothing was changed: final or not, a retry is safe.
 **`make check-e2e`:** an.org archived, then edited: one `PUT`, one
 `unarchive`; h.org, h2.org and p2.org held for the trash and untrashed by the
 other device: each edit goes at the poll.
+
+## The keys phase (M3e8b)
+
+The last phase of `make check-e2e` (`techo-e2e-keys`), on a Note of its own,
+keys.org, through the client's commands. A raw request, sent straight to the
+server, says whether a secret works. It makes 19 checks of its own; the run's
+count grows by 23, the harness checking its proxy's answer at each of the four
+reads of the wire log.
+
+| Step | Shown |
+|---|---|
+| `techo-sync-keys` | one `GET /v1/keys`; this client's key alone is marked "(this Emacs)"; no secret in the listing or the answer |
+| `techo-sync-rotate-key` (I7) | one `regenerate`; the old secret gets a `401`; the new one is held, stored in `auth-source` under the user the store names, and sends the next edit; a later sign-in reads it, with no password |
+| the other device revokes this client's key (I12) | the next `PUT` meets a `401`: the key is dropped for good, nothing more reaches the server, the edit is kept; a login goes straight to the password, and the edit goes once |
+| `techo-sync-logout` (I4) | one `revoke`; the secret gets a `401` and is gone from the store; an edit saved then is kept, sends nothing, and goes once after a login |
+
+No file under the data directory, the store and the scope's lock among them,
+holds a secret: the old and the new of the rotation, the one revoked, the one
+logged out, and the two later logins'. A child process reads them, for
+opening `lock.db` in this Emacs would free the lock.
+
+**What the real server showed.** No bug in a key command. Its answers were
+those the fake transport gives.
+
+**Known:**
+
+- A `401` to a Note's request is told in two lines: the client's, that the key
+  was refused, and the Note's, that it stopped for it.
+- A netrc file cannot delete a line. The old secret of a rotation, dead on the
+  server, stays in it; the person is told which line to remove, as at a logout.
+  No login reads it: the store names the new one.
+- **A kill inside a rotation costs one login.** Between the server's
+  regenerate and the store's record of the new secret, the store still names
+  the old one, which is dead. The next session tries it once, meets the
+  `401`, drops it for good, says so and asks for the password; the new key
+  revokes the old one, and an edit saved meanwhile goes once. No text is lost
+  (`techo-sync-test-a-kill-inside-a-rotation-costs-one-login`: the kill before
+  the new secret is in `auth-source`, and after).
+- The phase is in no kill trip, and adds no kill point. The sweep kills after
+  commits and at the answers to writes of nodes and links; that window is
+  neither, so it would need a point of its own, and a mark of each step done
+  for the second Emacs. The ERT spec holds it.
 
 ## Pre-checks
 
