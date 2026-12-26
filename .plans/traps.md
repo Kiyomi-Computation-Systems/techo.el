@@ -1681,3 +1681,37 @@ rule that avoids it.
   2026-12-24.
 - **Rule:** a variable a library reads in a callback is set in
   the buffer the callback runs in; a mutant holds each window.
+
+## A mutant killed under `ert-info` was called an error
+
+- **Expected:** a mutant whose one failing test fails an
+  assertion is `killed`.
+- **Happened:** ERT prints `Info:` lines between `condition:`
+  and the condition when the test is inside `ert-info`. The
+  runner read the condition only on the next line, found none,
+  and said "killed only by an error, not an assertion": the
+  whole gate failed, twice, after eighteen minutes each. The
+  first fix was a guess at the cause.
+- **See it again:** `test_ert_info_lines_hide_no_condition` in
+  `.plans/check-mutation-runner.py`, run against the runner of
+  `2f594a5`. Reproduced 2026-12-25.
+- **Rule:** the runner skips `Info:` lines now. A gate's failure
+  is reproduced with the runner's own parser before the gate is
+  run again.
+
+## A test helper that answers until nothing is out never ended
+
+- **Expected:** a mutant's test run ends, killed or not.
+- **Happened:** a helper answered every request out with the
+  same state until none was left. Under the mutant
+  `archive-asked-before-f-is-saved` that answer never satisfied
+  the wish, so the client asked again, for ever. An ad hoc
+  mutation run with no timeout held one Emacs at full CPU for
+  fourteen hours, and the builder waiting on it.
+- **See it again:** take the bound out of the helper `take` in
+  `techo-sync-test-an-undone-archive-s-copy-holds-the-heading`
+  and run it under that mutant. Seen 2026-12-25 to 26.
+- **Rule:** a helper that loops on what is out stops after a
+  fixed number of answers and fails. An ad hoc run gives every
+  subprocess a timeout. An agent past its expected time is
+  looked at, not waited for.

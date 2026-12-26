@@ -16,6 +16,7 @@
 
 (require 'cl-lib)
 (require 'ert)
+(require 'org-archive)
 (require 'seq)
 
 (eval-and-compile
@@ -39411,7 +39412,9 @@ refused, never read as it would read alone."
          (kept (plist-put (copy-sequence record) :context (techo-note-file-context source)))
          (read (lambda (record text source)
                  (let ((value (plist-get (techo-sync--node-project
-                                          record text (techo-sync--archive-facts record text source))
+                                          record text (techo-sync--archive-facts
+                                                       record text
+                                                       (and source (techo-note-file-context source))))
                                          :value)))
                    (list (plist-get value :title) (alist-get 'status (plist-get value :props)))))))
     (dolist (text (list heading (concat "#+TODO: CANCELLED | X\n" heading)))
@@ -39419,6 +39422,1566 @@ refused, never read as it would read alone."
       (should (equal (funcall read kept text nil) '("T" "WONTDO")))
       (should (equal (techo-sync--archive-facts record text nil)
                      '(:refused archive-source-missing :detail "t.org_archive"))))))
+
+;;;; Archive in the shell (slice M3e7)
+
+(defmacro techo-sync-test-in-file (file &rest body)
+  "Visit FILE as on disk and run BODY there with the session's hooks.
+Then kill its buffers.  An archive file Org visits goes too; what was
+not saved is lost."
+  (declare (indent 1) (debug t))
+  `(let ((after-save-hook (list #'techo-sync--after-save))
+         (org-archive-hook (list #'techo-sync--archived))
+         (inhibit-message t) (dir (file-truename default-directory)))
+     (unwind-protect
+         (with-current-buffer (find-file-noselect ,file) ,@body)
+       (dolist (buffer (buffer-list))
+         (when (string-prefix-p dir
+                                (or (buffer-file-name buffer) ""))
+           (with-current-buffer buffer (set-buffer-modified-p nil))
+           (kill-buffer buffer))))))
+
+(defun techo-sync-test-org-archive (title &optional then)
+  "Archive TITLE's heading of t.org with Org; call THEN before t.org is saved."
+  (techo-sync-test-in-file "t.org"
+    (goto-char (point-min))
+    (search-forward title)
+    (org-archive-subtree)
+    (when then (funcall then))
+    (save-buffer)))
+
+(defun techo-sync-test-text-of (file)
+  "Return the text of FILE on disk."
+  (with-temp-buffer (insert-file-contents file) (buffer-string)))
+
+(defun techo-sync-test-life-reply (op state revision &optional id status)
+  "Answer OP on Task ID, Milk by default, the one request out: STATE at REVISION.
+STATUS is the Task's, TODO by default."
+  (let ((id (or id techo-sync-test-task-a)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-life-url op id))))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-life-answer revision state id
+                                                             `((kind . "task")
+                                                               (props . ((status . ,(or status
+                                                                                        "TODO"))))))))))
+
+(defun techo-sync-test-polled-nothing ()
+  "Poll, and answer that nothing changed on the server."
+  (techo-sync-poll)
+  (let ((feed (seq-find (lambda (entry)
+                          (string-search "/v1/changes" (plist-get (car entry) :url)))
+                        techo-sync-test-wire)))
+    ;; A step the poll made due goes first.
+    (when feed
+      (setq techo-sync-test-wire (cons feed (remq feed techo-sync-test-wire)))
+      (techo-sync-test-reply (techo-sync-test-feed-page)))))
+
+(defun techo-sync-test-milk ()
+  "Return Milk's record."
+  (techo-sync-record techo-sync-test-task-a))
+
+(defun techo-sync-test-milk-archived ()
+  "Make Milk and Bread, archive Milk with Org, and answer its archive."
+  (techo-sync-test-tasks-created)
+  (techo-sync-test-org-archive "Milk")
+  (techo-sync-test-life-reply 'archive "archived" 2)
+  (should-not (techo-sync-test-urls)))
+
+(defun techo-sync-test-move-text (from to id)
+  "Move the subtree of ID from FROM's text to TO's, on disk; save neither."
+  (let* ((text (techo-sync-test-text-of from))
+         (node (seq-find (lambda (node) (equal (plist-get node :id) id))
+                         (techo-note-file-nodes text)))
+         (cut (substring text (plist-get node :start) (plist-get node :end))))
+    (write-region (concat (substring text 0 (plist-get node :start))
+                          (substring text (plist-get node :end)))
+                  nil from nil 'silent)
+    (write-region (concat (if (file-exists-p to) (techo-sync-test-text-of to) "") cut)
+                  nil to nil 'silent)))
+
+(ert-deftest techo-sync-test-an-archived-heading-archives-its-node-once-its-file-is-saved ()
+  "Org's archive, then F's save: the record follows, and `archive' goes once.
+Not at the hook, nor at the archive file's own save, which comes before
+the heading leaves F: the person may still undo it."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-org-archive
+     "Milk"
+     (lambda ()
+       (should-not (techo-sync-test-urls))
+       (should-not (plist-get (techo-sync-test-milk) :life))
+       (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "t.org")))
+       (should (equal (plist-get (techo-sync-test-milk) :archiving)
+                      (file-truename "t.org_archive")))))
+    (let ((record (techo-sync-test-milk)))
+      (should (equal (plist-get record :file) (file-truename "t.org_archive")))
+      (should (equal (plist-get record :source) (file-truename "t.org")))
+      (should-not (plist-get record :archiving))
+      (should (eq (plist-get record :life) 'archive)))
+    (techo-sync-test-told-once "its archive is asked for")
+    (should (= 0 (techo-sync-test-told "same ID\\|only one is left")))
+    (techo-sync-test-life-reply 'archive "archived" 2)
+    (should-not (techo-sync-test-urls))
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    ;; Its file's saves are taken, and one that changes nothing sends nothing.
+    (techo-sync-saved "t.org_archive")
+    (techo-sync-saved "t.org")
+    (should-not (techo-sync-test-urls))
+    (should-not (plist-get (techo-sync-test-milk) :missing))))
+
+(ert-deftest techo-sync-test-an-edit-in-an-archive-file-is-sent-and-stays-archived ()
+  "An archived heading edited where it is: one replace, and no `unarchive'."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (techo-sync-test-save (string-replace "Two litres." "Three litres."
+                                          (techo-sync-test-text-of "t.org_archive"))
+                          "t.org_archive")
+    (should (equal (mapcar (lambda (entry) (plist-get (car entry) :method)) techo-sync-test-wire)
+                   '("PUT")))
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 200 (append (techo-sync-test-task-node techo-sync-test-task-a 3 "Milk"
+                                                                   nil "Three litres.\n"))))
+    (should-not (techo-sync-test-urls))
+    (should-not (plist-get (techo-sync-test-milk) :life))))
+
+(ert-deftest techo-sync-test-a-heading-moved-back-is-unarchived ()
+  "Cut from the archive file and put back in F, whichever is saved first."
+  (dolist (order '(("t.org_archive" "t.org") ("t.org" "t.org_archive")))
+    (techo-sync-test-session
+      (techo-sync-test-milk-archived)
+      (techo-sync-test-move-text "t.org_archive" "t.org" techo-sync-test-task-a)
+      (dolist (file order) (techo-sync-saved file))
+      (let ((record (techo-sync-test-milk)))
+        (should (equal (list (plist-get record :file) (plist-get record :source)
+                             (plist-get record :missing) (plist-get record :conflict))
+                       (list (file-truename "t.org") nil nil nil))))
+      (techo-sync-test-life-reply 'unarchive "active" 3)
+      (should-not (techo-sync-test-urls)))))
+
+(ert-deftest techo-sync-test-a-heading-moved-by-hand-to-an-archive-file-is-archived ()
+  "Cut and pasted with no hook, whichever file is saved first."
+  (dolist (order '(("t.org_archive" "t.org") ("t.org" "t.org_archive") ("t.org")))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-move-text "t.org" "t.org_archive" techo-sync-test-task-a)
+      (dolist (file order)
+        (when (techo-sync--enrolled-p (file-truename file)) (techo-sync-saved file)))
+      (should (equal (plist-get (techo-sync-test-milk) :source) (file-truename "t.org")))
+      (techo-sync-test-life-reply 'archive "archived" 2)
+      (should-not (techo-sync-test-urls)))))
+
+(ert-deftest techo-sync-test-a-heading-pasted-after-its-file-is-saved-is-found ()
+  "Cut, F saved, then pasted in the archive file and saved: missing between.
+The poll looks in F's archive files, one not enrolled among them."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-move-text "t.org" "held.org" techo-sync-test-task-a)
+    (techo-sync-saved "t.org")
+    (should (plist-get (techo-sync-test-milk) :missing))
+    (should-not (techo-sync-test-urls))
+    (rename-file "held.org" "t.org_archive")
+    (techo-sync-test-polled-nothing)
+    (should-not (plist-get (techo-sync-test-milk) :missing))
+    (techo-sync-test-life-reply 'archive "archived" 2)))
+
+(ert-deftest techo-sync-test-an-archive-not-sent-is-taken-back-by-the-move-back ()
+  "Archived and moved back while a request of the Task is out: nothing goes.
+The wish is cleared in the commit that moves the record, told once."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (string-replace "Two litres." "Three." (techo-sync-test-text-of "t.org"))
+                          "t.org")
+    (techo-sync-test-org-archive "Milk")
+    (should (eq (plist-get (techo-sync-test-milk) :life) 'archive))
+    (techo-sync-test-move-text "t.org_archive" "t.org" techo-sync-test-task-a)
+    (techo-sync-saved "t.org_archive")
+    (techo-sync-saved "t.org")
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    (techo-sync-test-told-once "its archive, not sent yet, is dropped")
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-task-node techo-sync-test-task-a 2 "Milk"
+                                                           nil "Three.\n")))
+    (should-not (techo-sync-test-urls))))
+
+(ert-deftest techo-sync-test-a-heading-in-its-archive-file-twice-is-held ()
+  "Gone from F and twice in the archive file: nothing is asked for it.
+Its record moves only once it is there once."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-move-text "t.org" "t.org_archive" techo-sync-test-task-a)
+    (let ((once (techo-sync-test-text-of "t.org_archive")))
+      (write-region (concat once once) nil "t.org_archive" nil 'silent)
+      (techo-sync-saved "t.org")
+      (should-not (techo-sync-test-urls))
+      (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "t.org")))
+      (should-not (plist-get (techo-sync-test-milk) :life))
+      (techo-sync-test-told-once "twice in t.org_archive")
+      (write-region once nil "t.org_archive" nil 'silent)
+      (techo-sync-saved "t.org")
+      (techo-sync-test-life-reply 'archive "archived" 2))))
+
+(ert-deftest techo-sync-test-a-heading-in-two-archive-files-is-held ()
+  "Gone from F and once in each of two archive files: its record stays F's.
+Whichever file is saved, nothing is asked; one copy gone, it is archived
+in the other."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (concat (techo-sync-test-text-of "t.org")
+                                  "* Old\n:PROPERTIES:\n:ARCHIVE: b.org::\n:END:\n")
+                          "t.org")
+    (techo-sync-test-move-text "t.org" "t.org_archive" techo-sync-test-task-a)
+    (copy-file "t.org_archive" "b.org")
+    (dolist (file '("t.org_archive" "b.org")) (techo-sync-test-task-file file))
+    (dolist (file '("t.org" "t.org_archive" "b.org" "t.org")) (techo-sync-saved file))
+    (should-not (techo-sync-test-urls))
+    (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "t.org")))
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    (techo-sync-test-told-once "in t.org_archive, in b.org")
+    (techo-sync-test-save "" "b.org")
+    (techo-sync-test-polled-nothing)
+    (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "t.org_archive")))
+    (techo-sync-test-life-reply 'archive "archived" 2)))
+
+(ert-deftest techo-sync-test-a-heading-archived-elsewhere-first-moves-its-record ()
+  "The server shows it archived already: nothing is sent, and the record moves.
+Then an edit there is a replace, and the move back an `unarchive':
+its record left at F would make either one wrong.  F and its archive
+file each the other's archive too."
+  (dolist (line '("" "#+ARCHIVE: t.org::\n"))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (unless (equal line "")
+        (write-region line nil "t.org_archive" nil 'silent)
+        (techo-sync-test-task-file "t.org_archive"))
+      (techo-sync-test-polled
+       (techo-sync-test-item 1 techo-sync-test-task-a 2 "archive"
+                             '((kind . "task") (title . "Milk") (state . "archived"))))
+      (while (techo-sync-test-urls)
+        (techo-sync-test-reply
+         (techo-sync-test-echoed
+          200 (techo-sync-test-node techo-sync-test-task-a 2
+                                    '((kind . "task") (title . "Milk") (state . "archived")
+                                      (body . "Two litres.\n") (props . ((status . "TODO"))))))))
+      (should (equal (plist-get (plist-get (techo-sync-test-milk) :base) :state) "archived"))
+      (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "t.org")))
+      (techo-sync-test-org-archive "Milk")
+      (should-not (techo-sync-test-urls))
+      (should (equal (list (plist-get (techo-sync-test-milk) :file)
+                           (plist-get (techo-sync-test-milk) :source))
+                     (list (file-truename "t.org_archive") (file-truename "t.org"))))
+      (dolist (file '("t.org_archive" "t.org" "t.org_archive")) (techo-sync-saved file))
+      (should-not (techo-sync-test-urls))
+      (should-not (plist-get (techo-sync-test-milk) :life))
+      (techo-sync-test-move-text "t.org_archive" "t.org" techo-sync-test-task-a)
+      (techo-sync-saved "t.org_archive")
+      (techo-sync-saved "t.org")
+      (techo-sync-test-life-reply 'unarchive "active" 3))))
+
+(ert-deftest techo-sync-test-org-s-own-archive-edits-send-nothing ()
+  "A second Task archived: the first, a blank line longer, sends nothing.
+Its tags realigned neither.  A title from another device then lands in
+its line alone: Org's blank line stays, as does the other Task."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (techo-sync-test-save
+     (concat "* Errands\n"
+             (string-replace "* TODO" "** TODO"
+                             (concat (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                           :body "One.\n*** Sub                 :aa:\n")
+                                     (techo-sync-test-task techo-sync-test-task-b "Bread"))))
+     "t.org")
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk" nil
+                                                           "One.\n* Sub                 :aa:\n")))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread")))
+    (techo-sync-test-org-archive "Milk")
+    (techo-sync-test-life-reply 'archive "archived" 2)
+    (let ((before (techo-sync-test-text-of "t.org_archive")))
+      (techo-sync-test-org-archive "Bread")
+      ;; Org did change Milk's subtree.
+      (should (string-prefix-p (concat before "\n") (techo-sync-test-text-of "t.org_archive")))
+      (techo-sync-test-life-reply 'archive "archived" 2 techo-sync-test-task-b)
+      (should-not (techo-sync-test-urls))
+      (techo-sync-saved "t.org_archive")
+      (should-not (techo-sync-test-urls)))
+    (let ((before (techo-sync-test-text-of "t.org_archive")))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 3 "Oat milk"))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed
+        200 (techo-sync-test-node techo-sync-test-task-a 3
+                                  '((kind . "task") (title . "Oat milk") (state . "archived")
+                                    (body . "One.\n* Sub                 :aa:\n")
+                                    (props . ((status . "TODO")))))))
+      (should (equal (techo-sync-test-text-of "t.org_archive")
+                     (string-replace "* TODO Milk" "* TODO Oat milk" before)))
+      (techo-sync-saved "t.org_archive")
+      (should-not (techo-sync-test-urls)))))
+
+(ert-deftest techo-sync-test-an-archive-made-before-its-create-goes-after-it ()
+  "Offline: a new Task saved, archived, saved; signed in, both go.
+The create, then `archive', each once, in that order.
+Moved back before the sign-in, only the create goes."
+  (dolist (back '(nil t))
+    (techo-sync-test-session
+      (setq techo-sync--key nil)
+      (techo-sync-test-task-file)
+      (techo-sync-test-save (concat (techo-sync-test-task techo-sync-test-task-a "Milk") "* Notes\n")
+                            "t.org")
+      (techo-sync-test-org-archive "Milk")
+      (should (equal (list (plist-get (techo-sync-test-milk) :machine)
+                           (plist-get (techo-sync-test-milk) :life))
+                     '(create archive)))
+      (when back
+        (techo-sync-test-move-text "t.org_archive" "t.org" techo-sync-test-task-a)
+        (dolist (file '("t.org_archive" "t.org")) (techo-sync-saved file))
+        (should-not (plist-get (techo-sync-test-milk) :life)))
+      (should-not (techo-sync-test-urls))
+      (techo-sync-test-key-again)
+      (techo-sync-push)
+      (let ((create (techo-sync-test-reply
+                     (techo-sync-test-echoed
+                      201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk")))))
+        (should (equal (list (plist-get create :method) (plist-get create :url)
+                             (techo-sync-test-header create "If-None-Match"))
+                       (list "PUT" (techo-sync-test-node-url-of techo-sync-test-task-a) "*"))))
+      (unless back
+        (should (equal (plist-get (techo-sync-test-milk) :source) (file-truename "t.org")))
+        (techo-sync-test-life-reply 'archive "archived" 2))
+      (should-not (techo-sync-test-urls)))))
+
+(ert-deftest techo-sync-test-an-archived-heading-reads-by-its-file-s-keywords ()
+  "An archived `CANCELLED' heading, its file with no #+TODO: line, sends nothing.
+An edit of it is sent with the title F reads, and a title from another
+device leaves its keyword."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (techo-sync-test-save
+     (concat "#+TODO: TODO | DONE CANCELLED\n"
+             (string-replace "* TODO" "* CANCELLED"
+                             (techo-sync-test-task techo-sync-test-task-a "Milk" :body "One.\n")))
+     "t.org")
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk"
+                                                            '((status . "WONTDO")) "One.\n")))
+    (techo-sync-test-org-archive "Milk")
+    (techo-sync-test-life-reply 'archive "archived" 2 nil "WONTDO")
+    (techo-sync-saved "t.org_archive")
+    (should-not (techo-sync-test-urls))
+    (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 3 "Oat milk"
+                                                       '((status . "WONTDO"))))
+    (techo-sync-test-reply
+     (techo-sync-test-echoed
+      200 (techo-sync-test-node techo-sync-test-task-a 3
+                                '((kind . "task") (title . "Oat milk") (state . "archived")
+                                  (body . "One.\n") (props . ((status . "WONTDO")))))))
+    (should (string-search "\n* CANCELLED Oat milk\n" (techo-sync-test-text-of "t.org_archive")))
+    (techo-sync-test-save (string-replace "One." "Two." (techo-sync-test-text-of "t.org_archive"))
+                          "t.org_archive")
+    (let ((body (json-parse-string (plist-get (techo-sync-test-request) :body)
+                                   :object-type 'alist)))
+      (should (equal (alist-get 'title body) "Oat milk")))))
+
+(ert-deftest techo-sync-test-a-keyword-only-the-archive-file-knows-is-held ()
+  "A keyword of the archive file's own #+TODO: line is never sent as title text.
+Held, told once; it goes again once the heading has one of F's, or F
+gains the keyword."
+  (dolist (way '(heading source))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (write-region "#+TODO: TODO LATER | DONE\n" nil "t.org_archive" nil 'silent)
+      (techo-sync-test-org-archive "Milk")
+      (techo-sync-test-life-reply 'archive "archived" 2)
+      (let ((text (techo-sync-test-text-of "t.org_archive")))
+        (techo-sync-test-save (string-replace "* TODO Milk" "* LATER Milk" text) "t.org_archive")
+        (techo-sync-saved "t.org_archive")
+        (should-not (techo-sync-test-urls))
+        (should (equal (plist-get (plist-get (techo-sync-test-milk) :save) :title) "Milk"))
+        (techo-sync-test-told-once "its keyword LATER is one of t.org_archive's")
+        (if (eq way 'heading)
+            (techo-sync-test-save text "t.org_archive")
+          (techo-sync-test-save (concat "#+TODO: TODO LATER | DONE\n"
+                                        (techo-sync-test-text-of "t.org"))
+                                "t.org"))
+        (should-not (plist-get (techo-sync-test-milk) :held-context))
+        (should-not (techo-sync-test-urls))))))
+
+(ert-deftest techo-sync-test-a-file-s-keywords-changed-judge-its-archived-headings ()
+  "F's #+TODO: line changed: a heading archived from F may be held for it.
+As one in F is (M3c4): the change is the line's, not the person's edit.
+The line put back, it syncs again, and nothing was sent."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (let ((text (concat "#+TODO: TODO | DONE CANCELLED\n"
+                        (string-replace "* TODO" "* CANCELLED"
+                                        (techo-sync-test-task techo-sync-test-task-a "Milk"))
+                        "* Notes\n")))
+      (techo-sync-test-save text "t.org")
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk"
+                                                              '((status . "WONTDO")))))
+      (techo-sync-test-org-archive "Milk")
+      (techo-sync-test-life-reply 'archive "archived" 2 nil "WONTDO")
+      (techo-sync-test-save "#+TODO: TODO | DONE\n* Notes\n" "t.org")
+      (should (plist-get (techo-sync-test-milk) :held-context))
+      (techo-sync-test-told-once "now reads otherwise")
+      (techo-sync-test-save "#+TODO: TODO | DONE CANCELLED\n* Notes\n" "t.org")
+      (should-not (plist-get (techo-sync-test-milk) :held-context))
+      (should-not (techo-sync-test-urls)))))
+
+(ert-deftest techo-sync-test-a-heading-with-no-record-in-an-archive-file-is-no-node ()
+  "In a file that is only an archive file, a heading Techo has no record of.
+Another file's, or one never saved in its own: nothing is made of it,
+told once; nor is one enrolled there."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (techo-sync-test-save (concat (techo-sync-test-text-of "t.org_archive")
+                                  (techo-sync-test-task techo-sync-test-task-c "Eggs"))
+                          "t.org_archive")
+    (techo-sync-saved "t.org_archive")
+    (should-not (techo-sync-test-urls))
+    (should-not (techo-sync-record techo-sync-test-task-c))
+    (techo-sync-test-told-once "a heading in it that Techo does not sync is not sent")
+    (techo-sync-test-in-file "t.org_archive"
+      (goto-char (point-max))
+      (insert "* TODO Tea\n")
+      (forward-line -1)
+      (should (string-search "is an archive file"
+                             (cadr (should-error (techo-sync-enrol nil (point))
+                                                 :type 'user-error)))))))
+
+(ert-deftest techo-sync-test-an-archive-file-that-cannot-be-read-holds-its-headings ()
+  "Not text: the heading gone from F may be in it, so it is held.
+The file is named.  Never missing as if deleted, and no trash is
+offered; once it reads, a
+poll finds the heading there."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-move-text "t.org" "t.org_archive" techo-sync-test-task-a)
+    (let ((good (techo-sync-test-text-of "t.org_archive")) (coding-system-for-write 'no-conversion))
+      (write-region (concat good "\377\376\n") nil "t.org_archive" nil 'silent)
+      (techo-sync-saved "t.org")
+      (should-not (techo-sync-test-urls))
+      (should (plist-get (techo-sync-test-milk) :missing))
+      (techo-sync-test-told-once "t.org_archive, where it may be archived, cannot be read")
+      (should (eq (nth 3 (assoc techo-sync-test-task-a (techo-sync--missing-now))) 'archive))
+      (should-error (techo-sync--missing-choice "Trash") :type 'user-error)
+      (write-region good nil "t.org_archive" nil 'silent)
+      (techo-sync-test-polled-nothing)
+      (techo-sync-test-life-reply 'archive "archived" 2))))
+
+(ert-deftest techo-sync-test-a-heading-perhaps-archived-out-of-sight-offers-no-trash ()
+  "Gone from F while F has a setting Techo cannot follow: its row says so.
+With none, it is `deleted', as before, and may be trashed.  One Org
+archived to a file never saved says that instead."
+  (dolist (case '(("#+SETUPFILE: s.org\n" archive "#\\+SETUPFILE") ("" deleted "missing here")))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-save (concat (car case) (techo-sync-test-text-of "t.org")) "t.org")
+      (techo-sync-test-move-text "t.org" "gone.org" techo-sync-test-task-a)
+      (techo-sync-saved "t.org")
+      (let ((row (assoc techo-sync-test-task-a (techo-sync--missing-now))))
+        (should (eq (nth 3 row) (nth 1 case)))
+        (should (string-match-p (nth 2 case) (nth 4 row))))))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-in-file "t.org"
+      (let ((org-archive-subtree-save-file-p nil))
+        (goto-char (point-min))
+        (search-forward "Milk")
+        (org-archive-subtree)
+        (save-buffer)
+        (should-not (techo-sync-test-urls))
+        (techo-sync-test-told-once "archived to t.org_archive, which is not saved")
+        (should (eq (nth 3 (assoc techo-sync-test-task-a (techo-sync--missing-now))) 'archive)))
+      (with-current-buffer (get-file-buffer "t.org_archive") (save-buffer)))
+    (techo-sync-test-life-reply 'archive "archived" 2)))
+
+(ert-deftest techo-sync-test-an-archive-file-only-org-knew-is-kept ()
+  "A location only Org resolved, an `:ARCHIVE+:' property's, is F's from then on.
+The hook keeps it: the heading is found there, and moved back is
+unarchived."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((org-global-properties '(("ARCHIVE" . "else.org::"))))
+      (techo-sync-test-org-archive "Milk"))
+    (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "else.org")))
+    (techo-sync-test-life-reply 'archive "archived" 2)
+    (techo-sync-test-move-text "else.org" "t.org" techo-sync-test-task-a)
+    (dolist (file '("else.org" "t.org")) (techo-sync-saved file))
+    (techo-sync-test-life-reply 'unarchive "active" 3)))
+
+(ert-deftest techo-sync-test-an-archive-over-another-wish ()
+  "A trash not sent is replaced by a later archive, and the person told.
+A purge is not: its node is trashed, and the archive asks for nothing."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (setq techo-sync--key nil)
+    (techo-sync-test-on-milk (lambda () (techo-trash "t.org" (point))))
+    (should (eq (plist-get (techo-sync-test-milk) :life) 'trash))
+    (techo-sync-test-org-archive "Milk")
+    (should (eq (plist-get (techo-sync-test-milk) :life) 'archive))
+    (techo-sync-test-told-once "its trash, not sent yet, is dropped"))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-on-milk (lambda () (techo-trash "t.org" (point))))
+    (techo-sync-test-life-reply 'trash "trashed" 2)
+    (setq techo-sync--key nil)
+    (techo-sync-test-answering t
+      (techo-sync-test-on-milk (lambda () (techo-purge "t.org" (point)))))
+    (let ((record (techo-sync-test-milk)))
+      (should (eq (plist-get record :life) 'purge))
+      (techo-sync-test-org-archive "Milk")
+      (should (equal (list (plist-get (techo-sync-test-milk) :life)
+                           (plist-get (techo-sync-test-milk) :life-seen))
+                     (list 'purge (plist-get record :life-seen))))
+      ;; Asked for by name, it is refused too.
+      (techo-sync--event (lambda () (techo-sync--life-wished techo-sync-test-task-a 'archive)))
+      (should (eq (plist-get (techo-sync-test-milk) :life) 'purge)))))
+
+(ert-deftest techo-sync-test-an-untrash-in-an-archive-file-sends-nothing-more ()
+  "An archived heading trashed, then untrashed, is active where it sits (A6).
+No `archive' follows by itself; the words say where the heading is, and
+`techo-archive' there archives it."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (let ((at (lambda (command)
+                (techo-sync-test-in-file "t.org_archive"
+                  (goto-char (point-min))
+                  (search-forward "Milk")
+                  (funcall command "t.org_archive" (point))))))
+      (funcall at #'techo-trash)
+      (techo-sync-test-life-reply 'trash "trashed" 3)
+      (funcall at #'techo-untrash)
+      (techo-sync-test-life-reply 'untrash "active" 4)
+      (techo-sync-saved "t.org_archive")
+      (should-not (techo-sync-test-urls))
+      (techo-sync-test-told-once "its heading stays in t.org_archive")
+      (funcall at #'techo-archive)
+      (techo-sync-test-life-reply 'archive "archived" 5)
+      (should-error (funcall at #'techo-unarchive) :type 'user-error)
+      (should-not (techo-sync-test-urls)))))
+
+(ert-deftest techo-sync-test-a-heading-in-both-files-is-said-only-when-it-stays ()
+  "The archive file saved first holds the heading, silently: F is saved next.
+Still in both at F's save, or at a poll, the person is told, once."
+  (dolist (way '(save poll))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-store-set-field techo-sync--store :archive-files (list (file-truename "t.org_archive")))
+      (techo-sync-test-task-file "t.org_archive")
+      (let ((text (techo-sync-test-text-of "t.org")))
+        (techo-sync-test-move-text "t.org" "t.org_archive" techo-sync-test-task-a)
+        (write-region text nil "t.org" nil 'silent))
+      (techo-sync-saved "t.org_archive")
+      (should (plist-get (techo-sync-test-milk) :conflict))
+      (should (= 0 (techo-sync-test-told "Milk")))
+      (dotimes (_ 2)
+        (if (eq way 'save) (techo-sync-saved "t.org") (techo-sync--archives-polled)))
+      (techo-sync-test-told-once "in t.org, in t.org_archive")
+      (should-not (techo-sync-test-urls))
+      ;; Cut from F by another program: the next poll archives it.
+      (techo-sync-test-save (techo-sync-test-task techo-sync-test-task-b "Bread") "u.org")
+      (rename-file "u.org" "t.org" t)
+      (techo-sync-test-polled-nothing)
+      (techo-sync-test-life-reply 'archive "archived" 2))))
+
+(ert-deftest techo-sync-test-an-archive-put-back-before-the-save-is-no-archive ()
+  "Archived, then put back before F is saved: the mark goes, and nothing is asked."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((text (techo-sync-test-text-of "t.org")))
+      (techo-sync-test-org-archive "Milk" (lambda ()
+                                            (delete-file "t.org_archive")
+                                            (erase-buffer)
+                                            (insert text))))
+    (should-not (plist-get (techo-sync-test-milk) :archiving))
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    (should-not (techo-sync-test-urls))))
+
+(ert-deftest techo-sync-test-an-error-marking-an-archive-leaves-org-s-archive ()
+  "A mark that fails is logged; Org's archive goes on, and F's save still finds it."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (cl-letf (((symbol-function 'techo-sync--archived-ids) (lambda () (error "Stand-in"))))
+      (techo-sync-test-org-archive "Milk"))
+    (techo-sync-test-life-reply 'archive "archived" 2)))
+
+(ert-deftest techo-sync-test-every-answer-to-an-archive-leaves-the-node-movable ()
+  "409, 412 and 404 to `archive' and `unarchive': none leaves the node held out.
+A step refused is retried or cancelled; one the server's newer state
+settles goes away; a node gone is listed."
+  (dolist (op '(archive unarchive))
+    (dolist (answer '((409 . "wrong_state") (412 . "precondition_failed") (404 . "not_found")))
+      (ert-info ((format "%s %s" op answer))
+        (techo-sync-test-session
+          (if (eq op 'archive)
+              (progn (techo-sync-test-tasks-created) (techo-sync-test-org-archive "Milk"))
+            (techo-sync-test-milk-archived)
+            (techo-sync-test-move-text "t.org_archive" "t.org" techo-sync-test-task-a)
+            (dolist (file '("t.org_archive" "t.org")) (techo-sync-saved file)))
+          (should (equal (techo-sync-test-urls)
+                         (list (techo-sync-test-life-url op techo-sync-test-task-a))))
+          (techo-sync-test-reply (techo-sync-test-echoed (car answer) `((code . ,(cdr answer)))))
+          ;; A read asked, or the step again: the node is as it was wished.
+          (let ((state (if (eq op 'archive) "archived" "active")) (n 0))
+            (while (and (techo-sync-test-urls) (< (cl-incf n) 6))
+              (techo-sync-test-reply
+               (if (= (car answer) 404)
+                   (techo-sync-test-echoed 404 '((code . "not_found")))
+                 (techo-sync-test-echoed
+                  200 (techo-sync-test-node techo-sync-test-task-a 7
+                                            `((kind . "task") (title . "Milk") (state . ,state)
+                                              (body . "Two litres.\n")
+                                              (props . ((status . "TODO")))))))))
+            (should (< n 6)))
+          (when (= (car answer) 404)
+            ;; Purged elsewhere, which the feed shows.
+            (techo-sync-test-polled
+             (techo-sync-test-item 1 techo-sync-test-task-a 9 "purge" :null)))
+          (let* ((record (techo-sync-test-milk)) (move (plist-get record :move)))
+            (should-not (memq (plist-get move :state) '(out stalled)))
+            (should-not (plist-get record :in-flight))
+            (should (cond ((= (car answer) 404)
+                           (assoc techo-sync-test-task-a (techo-sync--missing-now)))
+                          ((plist-get record :life) (techo-sync--life-cancellable-p record))
+                          (t (null move))))
+            (when (techo-sync--life-cancellable-p record)
+              (techo-sync-test-in-file (plist-get record :file)
+                (goto-char (point-min))
+                (search-forward "Milk")
+                (techo-sync-cancel (plist-get record :file) (point)))
+              (should-not (plist-get (techo-sync-test-milk) :life))
+              (should-not (techo-sync-test-urls)))))))))
+
+(ert-deftest techo-sync-test-techo-archive-archives-a-note-where-it-is ()
+  "`techo-archive' and `techo-unarchive' send a Note's step; its file stays put.
+A heading in its own file is archived by Org: the command says so."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-archive "n.org")
+      (should (equal (techo-sync-test-life-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-life-url 'archive) "\"1\"" techo-sync-test-m0
+                           nil)))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer 2 "archived")))
+      (techo-sync-saved "n.org")
+      (should-not (techo-sync-test-urls))
+      (techo-unarchive "n.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-life-answer 3 "active")))
+      (should (equal (techo-sync-test-bytes "n.org") bytes))
+      (should-not (techo-sync-test-urls))))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (should-error (techo-sync-test-on-milk (lambda () (techo-archive "t.org" (point))))
+                  :type 'user-error)
+    (should-not (plist-get (techo-sync-test-milk) :life))))
+
+(ert-deftest techo-sync-test-a-task-marked-done-by-its-archive-is-done-first ()
+  "With `org-archive-mark-done', the Task's `complete' goes, then its `archive'."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((org-archive-mark-done t)) (techo-sync-test-org-archive "Milk"))
+    (let ((first (car (techo-sync-test-urls))))
+      (should (= 1 (length (techo-sync-test-urls))))
+      (should-not (equal first (techo-sync-test-life-url 'archive techo-sync-test-task-a)))
+      (should (string-search techo-sync-test-task-a first))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed
+        200 (techo-sync-test-task-node techo-sync-test-task-a 2 "Milk"
+                                       '((status . "DONE") (closed . 1766685600000))
+                                       "Two litres.\n"))))
+    (techo-sync-test-life-reply 'archive "archived" 3 nil "DONE")
+    (should-not (techo-sync-test-urls))))
+
+(ert-deftest techo-sync-test-an-archived-heading-refiled-elsewhere-stays-archived ()
+  "Moved from the archive file to a third Task file, its record follows.
+Nothing is sent.  It is that file's from then on, read by its keywords."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (write-region "#+title: Other\n" nil "o.org" nil 'silent)
+    (techo-sync-test-task-file "o.org")
+    (techo-sync-test-move-text "t.org_archive" "o.org" techo-sync-test-task-a)
+    (dolist (file '("t.org_archive" "o.org")) (techo-sync-saved file))
+    (should-not (techo-sync-test-urls))
+    (should (equal (list (plist-get (techo-sync-test-milk) :file)
+                         (plist-get (techo-sync-test-milk) :source)
+                         (plist-get (techo-sync-test-milk) :missing))
+                   (list (file-truename "o.org") nil nil)))
+    (techo-sync-test-told-once "it stays archived on the server")))
+
+(ert-deftest techo-sync-test-nothing-new-goes-into-an-archive-file ()
+  "An archive file takes no promoted TODO, nor a Task made on another device."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (let ((techo-capture-file (expand-file-name "t.org_archive")))
+      (should (plist-get (techo-sync--arrival-capture) :none))
+      (should (string-search "archive file"
+                             (techo-sync--arrivals-none-words (file-truename "t.org_archive"))))
+      (should (string-search "archive file"
+                             (techo-sync--promote-problem "n.org" (file-truename "t.org_archive")
+                                                          nil '(:text "") '(:text "")))))))
+
+(ert-deftest techo-sync-test-a-file-renamed-keeps-its-archived-headings ()
+  "F renamed, another heading of it seen in the new file: archived ones follow.
+Moved back into the new file, one is unarchived."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (rename-file "t.org" "new.org")
+    (techo-sync-test-task-file "new.org")
+    (techo-sync-saved "new.org")
+    (should (equal (plist-get (techo-sync-test-milk) :source) (file-truename "new.org")))
+    (techo-sync-test-move-text "t.org_archive" "new.org" techo-sync-test-task-a)
+    (dolist (file '("t.org_archive" "new.org")) (techo-sync-saved file))
+    (techo-sync-test-life-reply 'unarchive "active" 3)))
+
+(ert-deftest techo-sync-test-an-archive-file-forgotten-is-one-no-more ()
+  "Its heading forgotten, then the file: it leaves the archive files too."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (should (techo-sync--archive-only-p (file-truename "t.org_archive")))
+    (techo-sync-test-in-file "t.org_archive"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (techo-sync-forget "t.org_archive" nil (point))
+      (save-buffer)
+      (goto-char (point-min))
+      (techo-sync-forget "t.org_archive" nil (point)))
+    (should-not (techo-sync-test-milk))
+    (should-not (techo-sync-field :archive-files))
+    (should-not (techo-sync--enrolled-p (file-truename "t.org_archive")))))
+
+;; The first review's cases (fix round 1).
+
+(defun techo-sync-test-enrolled-also (file)
+  "Make FILE, with no heading, a Task file of the person's beside t.org."
+  (write-region "#+title: Other\n" nil file nil 'silent)
+  (techo-sync-test-task-file file))
+
+(defun techo-sync-test-edit (file from to)
+  "Put TO for FROM in FILE's text, and save it."
+  (techo-sync-test-save (string-replace from to (techo-sync-test-text-of file)) file))
+
+(defun techo-sync-test-sent ()
+  "Return the bodies out as alists, each with its request's method first."
+  (mapcar (lambda (entry)
+            (cons (plist-get (car entry) :method)
+                  (ignore-errors (json-parse-string (plist-get (car entry) :body)
+                                                    :object-type 'alist))))
+          techo-sync-test-wire))
+
+(ert-deftest techo-sync-test-a-re-key-in-an-archive-file-is-made-by-its-file-s-keywords ()
+  "An archived `CANCELLED' heading purged elsewhere, then re-keyed where it sits.
+Its new node's title and status are those F's #+TODO: line gives, never
+the keyword as title text; created, it is archived, once."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (techo-sync-test-save
+     (concat "#+TODO: TODO | DONE CANCELLED\n"
+             (string-replace "* TODO" "* CANCELLED"
+                             (techo-sync-test-task techo-sync-test-task-a "Milk" :body "One.\n"))
+             "* Notes\n")
+     "t.org")
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk"
+                                                            '((status . "WONTDO")) "One.\n")))
+    (techo-sync-test-org-archive "Milk")
+    (techo-sync-test-life-reply 'archive "archived" 2 nil "WONTDO")
+    (techo-sync-test-edit "t.org_archive" "One." "Two.")
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-task-a 3 "purge" :null))
+    (techo-sync-test-in-file "t.org_archive"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (techo-rekey "t.org_archive" (point)))
+    (let* ((new (plist-get (techo-sync-test-milk) :rekeyed))
+           (body (cdar (techo-sync-test-sent)))
+           (record (techo-sync-record new)))
+      (should (= 1 (length techo-sync-test-wire)))
+      (should (equal (list (alist-get 'title body) (alist-get 'body body)
+                           (alist-get 'status (alist-get 'props body)))
+                     '("Milk" "Two.\n" "WONTDO")))
+      (should (equal (list (plist-get record :file) (plist-get record :source))
+                     (list (file-truename "t.org_archive") (file-truename "t.org"))))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 201 (techo-sync-test-task-node new 1 "Milk"
+                                                              '((status . "WONTDO")) "Two.\n")))
+      (techo-sync-test-life-reply 'archive "archived" 2 new "WONTDO")
+      (should-not (techo-sync-test-urls))
+      (should-not (plist-get (techo-sync-record new) :life)))))
+
+(ert-deftest techo-sync-test-an-edit-made-while-in-both-files-goes-once-one-is-left ()
+  "A heading in F and its archive file, edited where its record is: held.
+The other copy removed, the next poll sends that edit.  Once with the
+archive undone after it was sent, edited in the archive file; once
+killed between the archive file's save and the cut, edited in F."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((whole (techo-sync-test-text-of "t.org")))
+      (techo-sync-test-org-archive "Milk")
+      (techo-sync-test-life-reply 'archive "archived" 2)
+      (let ((cut (techo-sync-test-text-of "t.org")))
+        (techo-sync-test-save whole "t.org")
+        (techo-sync-test-edit "t.org_archive" "Two litres." "Six.")
+        (should-not (techo-sync-test-urls))
+        (techo-sync-test-save cut "t.org")
+        (techo-sync-test-polled-nothing)
+        (should (equal (mapcar (lambda (sent) (alist-get 'body (cdr sent))) (techo-sync-test-sent))
+                       '("Six.\n"))))))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    ;; The archive file is one already.
+    (techo-sync-test-org-archive "Bread")
+    (techo-sync-test-life-reply 'archive "archived" 2 techo-sync-test-task-b)
+    (techo-sync-test-in-file "t.org"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (org-archive-subtree))
+    (techo-sync-test-edit "t.org" "Two litres." "Three.")
+    (should-not (techo-sync-test-urls))
+    (techo-sync-test-move-text "t.org_archive" "x.org" techo-sync-test-task-a)
+    (techo-sync-saved "t.org_archive")
+    (techo-sync-test-polled-nothing)
+    (should (equal (mapcar (lambda (sent) (alist-get 'body (cdr sent))) (techo-sync-test-sent))
+                   '("Three.\n")))
+    (should-not (plist-get (techo-sync-test-milk) :life))))
+
+(ert-deftest techo-sync-test-a-refile-to-a-file-once-archived-into-is-no-archive ()
+  "A Task file one heading was archived to takes others refiled there by hand.
+No `archive' goes for one: once the archive was completed, once undone
+in both files."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled-also "o.org")
+    (let ((org-archive-location "o.org::")) (techo-sync-test-org-archive "Bread"))
+    (techo-sync-test-life-reply 'archive "archived" 2 techo-sync-test-task-b)
+    (techo-sync-test-move-text "t.org" "o.org" techo-sync-test-task-a)
+    (dolist (file '("o.org" "t.org")) (techo-sync-saved file))
+    (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "o.org")))
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    (should-not (techo-sync-test-urls))
+    ;; The one archived there is still F's: moved back, it is unarchived.
+    (techo-sync-test-move-text "o.org" "t.org" techo-sync-test-task-b)
+    (dolist (file '("o.org" "t.org")) (techo-sync-saved file))
+    (techo-sync-test-life-reply 'unarchive "active" 3 techo-sync-test-task-b))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled-also "o.org")
+    (let ((text (techo-sync-test-text-of "t.org")) (org-archive-location "o.org::"))
+      (techo-sync-test-org-archive "Milk" (lambda () (erase-buffer) (insert text))))
+    (techo-sync-test-save "#+title: Other\n" "o.org")
+    (techo-sync-saved "t.org")
+    (should-not (plist-get (techo-sync-test-milk) :archiving))
+    (techo-sync-test-move-text "t.org" "o.org" techo-sync-test-task-a)
+    (dolist (file '("o.org" "t.org")) (techo-sync-saved file))
+    (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "o.org")))
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    (should-not (techo-sync-test-urls))))
+
+(ert-deftest techo-sync-test-an-unreadable-archive-file-does-not-block-a-refile ()
+  "F's archive file cannot be read; a heading refiled to another Task file.
+That file, saved first, is known to hold it: the record follows."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled-also "o.org")
+    (let ((coding-system-for-write 'no-conversion))
+      (write-region "\377\376\n" nil "t.org_archive" nil 'silent))
+    (let ((whole (techo-sync-test-text-of "t.org")))
+      (techo-sync-test-move-text "t.org" "o.org" techo-sync-test-task-a)
+      (let ((cut (techo-sync-test-text-of "t.org")))
+        (write-region whole nil "t.org" nil 'silent)
+        (techo-sync-saved "o.org")
+        (should (equal (plist-get (techo-sync-test-milk) :conflict) (file-truename "o.org")))
+        (techo-sync-test-save cut "t.org")))
+    (should (equal (list (plist-get (techo-sync-test-milk) :file)
+                         (plist-get (techo-sync-test-milk) :missing)
+                         (plist-get (techo-sync-test-milk) :conflict))
+                   (list (file-truename "o.org") nil nil)))
+    (should-not (techo-sync-test-urls))))
+
+(ert-deftest techo-sync-test-a-heading-archived-into-a-note-offers-no-trash ()
+  "Org archived it into a Note's file, where Techo takes no heading.
+Missing, its row says which file has it, and it is not offered to trash."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-tasks-created)
+    (let ((org-archive-location "n.org::")) (techo-sync-test-org-archive "Milk"))
+    (should (plist-get (techo-sync-test-milk) :missing))
+    (let ((row (assoc techo-sync-test-task-a (techo-sync--missing-now))))
+      (should (eq (nth 3 row) 'archive))
+      (should (string-search "n.org" (nth 4 row))))
+    (should-error (techo-sync--missing-choice "Trash") :type 'user-error)))
+
+(ert-deftest techo-sync-test-a-file-only-named-as-an-archive-is-not-one-yet ()
+  "A heading deleted from F, whose #+ARCHIVE: names a file of the person's.
+That file holds none of F's: it is not enrolled, and the person may
+enrol it.  One that is an archive file is refused, the way out named."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (concat "#+ARCHIVE: big.org::\n" (techo-sync-test-text-of "t.org"))
+                          "t.org")
+    (write-region "* TODO Tea\n" nil "big.org" nil 'silent)
+    (techo-sync-test-move-text "t.org" "gone.org" techo-sync-test-task-a)
+    (techo-sync-saved "t.org")
+    (should (plist-get (techo-sync-test-milk) :missing))
+    (should-not (techo-sync-field :archive-files))
+    (should-not (techo-sync--enrolled-p (file-truename "big.org")))
+    ;; Bread archived there: now it is one.
+    (techo-sync-test-org-archive "Bread")
+    (should (techo-sync--archive-only-p (file-truename "big.org")))
+    (techo-sync-test-in-file "big.org"
+      (goto-char (point-min))
+      (search-forward "Tea")
+      (should (string-search "M-x techo-sync-forget"
+                             (cadr (should-error (techo-sync-enrol nil (point))
+                                                 :type 'user-error)))))))
+
+(ert-deftest techo-sync-test-an-archived-heading-with-a-used-id-is-told-a-true-way-out ()
+  "Its create's ID is another node's, and it sits in an archive file by then.
+A new ID there makes no node of it: the words send it to a Task file."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (techo-sync-test-task-file)
+    (techo-sync-test-save (concat (techo-sync-test-task techo-sync-test-task-a "Milk") "* Notes\n")
+                          "t.org")
+    (techo-sync-test-org-archive "Milk")
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-milk)) :kind) 'identity))
+    (should (string-search "to a Task file" (techo-sync--identity-words (techo-sync-test-milk))))
+    (techo-sync-test-in-file "t.org_archive"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (techo-sync-forget "t.org_archive" nil (point))
+      (save-buffer))
+    (should-not (techo-sync-test-milk))
+    (should-not (techo-sync-test-urls))
+    (techo-sync-test-told-once "has a new ID.*to a Task file")))
+
+(ert-deftest techo-sync-test-an-archive-not-sent-is-dropped-by-a-refile ()
+  "Archived offline, then moved from the archive file to a third Task file.
+Signed in again, no `archive' goes: the heading is in no archive file."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled-also "o.org")
+    (setq techo-sync--key nil)
+    (techo-sync-test-org-archive "Milk")
+    (should (eq (plist-get (techo-sync-test-milk) :life) 'archive))
+    (techo-sync-test-move-text "t.org_archive" "o.org" techo-sync-test-task-a)
+    (dolist (file '("t.org_archive" "o.org")) (techo-sync-saved file))
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    (techo-sync-test-told-once "its archive, not sent yet, is dropped")
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (should (= 0 (cl-count-if (lambda (url) (string-search "/archive" url))
+                              (techo-sync-test-urls))))))
+
+(ert-deftest techo-sync-test-a-copy-archived-from-another-file-marks-nothing ()
+  "A copy of Milk in another Task file, archived there: Milk is not marked.
+Its record is of t.org, which it has not left."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (copy-file "t.org" "u.org")
+    (techo-sync-test-task-file "u.org")
+    (techo-sync-test-in-file "u.org"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (org-archive-subtree)
+      (should-not (plist-get (techo-sync-test-milk) :archiving))
+      (should-not (techo-sync-field :archived-to))
+      (save-buffer))
+    (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "t.org")))
+    (should-not (plist-get (techo-sync-test-milk) :life))
+    (should-not (techo-sync-test-urls))))
+
+(ert-deftest techo-sync-test-org-s-blank-line-after-a-block-is-no-refusal ()
+  "A body that is not Org is one source block; Org's blank line may follow it.
+In an archive file it reads as the block, as with none.  In a Task file
+it is refused, as before."
+  (let* ((task (string-replace "text/org" "text/plain"
+                               (techo-sync-test-task techo-sync-test-task-a "Milk" :body
+                                                     "#+begin_src text\nx\n#+end_src\n")))
+         (read (lambda (text &rest record)
+                 (techo-sync--heading-read
+                  (append (list :id techo-sync-test-task-a :shape 'heading) record) text
+                  (car (techo-note-file-nodes text)) (techo-note-file-context text))))
+         (plain (funcall read task)))
+    (should (plist-get plain :value))
+    (should (equal (plist-get (funcall read (concat task "\n") :source "t.org") :value)
+                   (plist-get plain :value)))
+    (should (eq (plist-get (funcall read (concat task "\n")) :refused) 'foreign-body-malformed))))
+
+(ert-deftest techo-sync-test-f-saved-before-the-cut-keeps-where-it-was-archived ()
+  "A hook of the person's saves F after Techo's, before Org cuts the heading.
+Known from the hook alone, a Task file or one not enrolled, the
+destination holds the heading: once F is saved again `archive' goes,
+once, and no trash is ever offered.  So it is with that hook first."
+  (dolist (case '((t t) (t nil) (nil t) (nil nil)))
+    (ert-info ((format "enrolled %s, after Techo's hook %s" (car case) (cadr case)))
+      (techo-sync-test-session
+        (techo-sync-test-tasks-created)
+        (when (car case) (techo-sync-test-enrolled-also "o.org"))
+        (techo-sync-test-in-file "t.org"
+          (let ((org-archive-hook (if (cadr case) (append org-archive-hook (list #'save-buffer))
+                                    (cons #'save-buffer org-archive-hook))))
+            (goto-char (point-max))
+            (insert "* Another\n")
+            (goto-char (point-min))
+            (search-forward "Milk")
+            (let ((org-archive-location "o.org::")) (org-archive-subtree)))
+          (should-not (techo-sync-test-urls))
+          (save-buffer))
+        ;; An ordinary archive: nothing is told of the two copies.
+        (should (= 0 (techo-sync-test-told "same ID\\|only one is left")))
+        (should-not (eq (nth 3 (assoc techo-sync-test-task-a (techo-sync--missing-now))) 'deleted))
+        (should (equal (list (plist-get (techo-sync-test-milk) :file)
+                             (plist-get (techo-sync-test-milk) :source))
+                       (list (file-truename "o.org") (file-truename "t.org"))))
+        (techo-sync-test-life-reply 'archive "archived" 2)
+        (should-not (techo-sync-test-urls))))))
+
+(ert-deftest techo-sync-test-an-archive-finished-by-hand-later-is-one ()
+  "Archived, F saved with the heading in both, then cut from F by hand.
+The destination, a Task file known from the hook alone, has held it all
+along: `archive' goes."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled-also "o.org")
+    ;; F's buffer is lost before its save.
+    (techo-sync-test-in-file "t.org"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (let ((org-archive-location "o.org::")) (org-archive-subtree)))
+    (techo-sync-saved "t.org")
+    (should-not (techo-sync-test-urls))
+    (techo-sync-test-move-text "t.org" "gone.org" techo-sync-test-task-a)
+    (techo-sync-saved "t.org")
+    (techo-sync-test-life-reply 'archive "archived" 2)))
+
+(ert-deftest techo-sync-test-a-hold-ended-by-a-resume-or-the-feed-sends-the-edit ()
+  "In both files, edited in the archive file, F's copy cut: whoever ends the hold.
+A resume before any poll, or an item of the feed: the edit is taken
+then, as a poll takes it."
+  (dolist (way '(resume feed))
+    (ert-info ((format "%s" way))
+      (techo-sync-test-session
+        (techo-sync-test-tasks-created)
+        (let ((whole (techo-sync-test-text-of "t.org")))
+          (techo-sync-test-org-archive "Milk")
+          (techo-sync-test-life-reply 'archive "archived" 2)
+          (let ((cut (techo-sync-test-text-of "t.org")))
+            (techo-sync-test-save whole "t.org")
+            (techo-sync-test-edit "t.org_archive" "Two litres." "Six.")
+            (should (plist-get (techo-sync-test-milk) :conflict))
+            (when (eq way 'feed) (techo-sync-poll))
+            (techo-sync-test-save cut "t.org")
+            (if (eq way 'resume)
+                (techo-sync-test-in-file "t.org_archive"
+                  (goto-char (point-min))
+                  (search-forward "Milk")
+                  (techo-sync-resume "t.org_archive" (point)))
+              (techo-sync-test-reply
+               (techo-sync-test-items
+                (techo-sync-test-item 1 techo-sync-test-task-a 2 "archive"
+                                      '((kind . "task") (title . "Milk")
+                                        (state . "archived"))))))))
+        (should-not (plist-get (techo-sync-test-milk) :conflict))
+        (should-not (plist-get (techo-sync-test-milk) :stopped))
+        (should (equal (mapcar (lambda (sent) (alist-get 'body (cdr sent))) (techo-sync-test-sent))
+                       '("Six.\n")))))))
+
+(ert-deftest techo-sync-test-a-missing-list-s-old-row-trashes-nothing ()
+  "The list was opened between the cut and the paste: its row says deleted.
+The heading is in the archive file by now: t sends nothing, the person
+is told, and the list is as it is now."
+  (dolist (polled '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-move-text "t.org" "held.org" techo-sync-test-task-a)
+      (techo-sync-saved "t.org")
+      (techo-missing)
+      (rename-file "held.org" "t.org_archive")
+      (when polled
+        (techo-sync-test-polled-nothing)
+        (techo-sync-test-life-reply 'archive "archived" 2))
+      (with-current-buffer techo-missing-buffer
+        (goto-char (point-min))
+        (should (eq (nth 3 (tabulated-list-get-id)) 'deleted))
+        (techo-missing-trash)
+        (should-not (eq (nth 3 (tabulated-list-get-id)) 'deleted)))
+      (should-not (plist-get (techo-sync-test-milk) :life))
+      (should-not (seq-some (lambda (url) (string-search "/trash" url)) (techo-sync-test-urls)))
+      (techo-sync-test-told-once "nothing was asked for it"))))
+
+(ert-deftest techo-sync-test-an-undone-archive-s-copy-holds-the-heading ()
+  "An archive undone, the heading edited in F and saved: Org's copy is left.
+The archive file is new to Techo, a default one or known from the hook
+alone.  Nothing goes while both are there, the person told once how to
+end it.  The copy removed, F's newer text goes, once, and no `archive'.
+The heading removed from F instead, the copy is taken as archived: no
+request ever carries its older text over a newer one."
+  (dolist (location '("%s_archive::" "o.org::"))
+    (dolist (removed '(copy original))
+      (ert-info ((format "%s, the %s removed" location removed))
+        (techo-sync-test-session
+          (techo-sync-test-tasks-created)
+          (let* ((copy (if (equal location "o.org::") "o.org" "t.org_archive"))
+                 (text (techo-sync-test-text-of "t.org")) (bodies nil) (left 9))
+            (cl-flet ((take ()
+                        ;; Answer what is out, each body kept in order.  An
+                        ;; `archive' nobody asked for would go again for ever.
+                        (while (techo-sync-test-sent)
+                          (should (< 0 (cl-decf left)))
+                          (let ((body (alist-get 'body (cdar (techo-sync-test-sent)))))
+                            (when body (push body bodies))
+                            (techo-sync-test-reply
+                             (techo-sync-test-echoed
+                              200 (techo-sync-test-node
+                                   techo-sync-test-task-a (+ 2 (length bodies))
+                                   `((kind . "task") (title . "Milk") (state . "active")
+                                     (body . ,(or body "Two litres.\n"))
+                                     (props . ((status . "TODO")))))))))))
+              (let ((org-archive-location location))
+                (techo-sync-test-org-archive
+                 "Milk" (lambda ()
+                          (erase-buffer)
+                          (insert (string-replace "Two litres." "Newer." text)))))
+              (take)
+              (techo-sync-test-edit "t.org" "Newer." "Newest.")
+              (take)
+              (should-not bodies)
+              (techo-sync-test-told-once (concat "in t.org, in " (regexp-quote copy)))
+              (techo-sync-test-told-once (concat "undid its archive, remove it from "
+                                                 (regexp-quote copy)))
+              (techo-sync-test-move-text (if (eq removed 'copy) copy "t.org") "gone.org"
+                                         techo-sync-test-task-a)
+              (techo-sync-saved (if (eq removed 'copy) copy "t.org"))
+              (if (eq removed 'original)
+                  (progn (should (equal (techo-sync-test-urls)
+                                        (list (techo-sync-test-life-url 'archive
+                                                                        techo-sync-test-task-a))))
+                         (should-not bodies))
+                (techo-sync-test-polled-nothing)
+                (take)
+                (should (equal bodies '("Newest.\n")))
+                (should-not (plist-get (techo-sync-test-milk) :archiving))
+                (should-not (plist-get (techo-sync-test-milk) :life))))))))))
+
+(ert-deftest techo-sync-test-an-archive-killed-before-the-cut-holds-the-heading ()
+  "Emacs killed between the archive file's save and the cut: both hold it.
+Opened again, F edited and saved: held and told; the copy removed, the
+edit goes, and no `archive'."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (setq techo-sync-test-wire nil)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-in-file "t.org"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (org-archive-subtree))
+    (should (string-search "Milk" (techo-sync-test-text-of "t.org")))
+    (techo-sync-test-reopened)
+    (techo-sync-test-key-again)
+    (techo-sync-test-edit "t.org" "Two litres." "Newer.")
+    (should-not (seq-some (lambda (sent) (equal (car sent) "PUT")) (techo-sync-test-sent)))
+    (techo-sync-test-told-once "undid its archive, remove it from t.org_archive")
+    (techo-sync-test-move-text "t.org_archive" "gone.org" techo-sync-test-task-a)
+    (techo-sync-saved "t.org_archive")
+    (techo-sync--archives-polled)
+    (techo-sync-push)
+    (should (equal (delq nil (mapcar (lambda (sent) (and (equal (car sent) "PUT")
+                                                         (alist-get 'body (cdr sent))))
+                                     (techo-sync-test-sent)))
+                   '("Newer.\n")))
+    (should-not (plist-get (techo-sync-test-milk) :life))))
+
+(ert-deftest techo-sync-test-a-catch-up-that-ends-a-hold-takes-the-edit ()
+  "The person's newer text is taken where a Task behind is judged again too."
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (let ((cut (techo-sync-test-text-of "t.org")))
+      (techo-sync-test-save (concat cut (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                              :body "Two litres.\n"))
+                            "t.org")
+      (techo-sync-test-edit "t.org_archive" "Two litres." "Six.")
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 3 "Milk"))
+      (should (plist-get (techo-sync-test-milk) :behind))
+      (techo-sync-test-save cut "t.org")
+      (should-not (equal (plist-get (plist-get (techo-sync-test-milk) :save) :body) "Six.\n"))
+      (techo-sync--judge-behind)
+      (should (equal (plist-get (plist-get (techo-sync-test-milk) :save) :body) "Six.\n")))))
+
+(defun techo-sync-test-archived-undone (&optional then)
+  "Archive Milk with Org, then undo it in t.org, which stays unmodified.
+Then call THEN there.  Org's copy is left in t.org_archive."
+  (techo-sync-test-in-file "t.org"
+    (buffer-enable-undo)
+    (setq buffer-undo-list nil)
+    (goto-char (point-min))
+    (search-forward "Milk")
+    (undo-boundary)
+    (org-archive-subtree)
+    (undo-boundary)
+    (primitive-undo (length buffer-undo-list) buffer-undo-list)
+    (should (string-search "Milk" (buffer-string)))
+    (should-not (buffer-modified-p))
+    (when then (funcall then))))
+
+(defun techo-sync-test-replaced ()
+  "Return the bodies of the PUTs out now, in order."
+  (cl-loop for (method . body) in (techo-sync-test-sent)
+           when (equal method "PUT") collect (alist-get 'body body)))
+
+(defun techo-sync-test-milk-answered (revision body &optional state)
+  "Answer the request out with Milk at REVISION, its text BODY, in STATE."
+  (techo-sync-test-reply
+   (techo-sync-test-echoed
+    200 (techo-sync-test-node techo-sync-test-task-a revision
+                              `((kind . "task") (title . "Milk") (state . ,(or state "active"))
+                                (body . ,body) (props . ((status . "TODO"))))))))
+
+(defun techo-sync-test-milk-cut ()
+  "Take Milk's heading out of t.org, and save that."
+  (techo-sync-test-move-text "t.org" "gone.org" techo-sync-test-task-a)
+  (techo-sync-saved "t.org"))
+
+(defun techo-sync-test-old-copy-reviewed (newer &optional keep)
+  "Check Milk is in review, its older copy archived, and resolve it.
+NEWER is the server's text, at revision 2.  Nothing goes before.  By
+default the server's version is taken: written into the copy, then one
+`archive' goes.  KEEP non-nil keeps the copy: its text goes on revision
+2, then `archive'."
+  (should-not (techo-sync-test-replaced))
+  (should-not (techo-sync-test-urls))
+  (should (equal (plist-get (techo-sync-test-milk) :file) (file-truename "t.org_archive")))
+  (should (eq (plist-get (techo-sync-test-milk) :life) 'archive))
+  (should (techo-sync-review-of (techo-sync-test-milk)))
+  (techo-sync-test-told-once "an older copy")
+  ;; A save of the archive file sends nothing either.
+  (techo-sync-saved "t.org_archive")
+  (should-not (techo-sync-test-urls))
+  (techo-sync-test-in-file "t.org_archive"
+    (goto-char (point-min))
+    (search-forward "Milk")
+    (techo-sync-resolve "t.org_archive" (not keep) (point)))
+  (if keep
+      (progn (should (equal (techo-sync-test-replaced) '("Two litres.\n")))
+             (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match") "\"2\""))
+             (techo-sync-test-milk-answered 3 "Two litres.\n"))
+    (should-not (techo-sync-test-replaced))
+    (should (string-search newer (techo-sync-test-text-of "t.org_archive")))
+    (should-not (string-search "Two litres." (techo-sync-test-text-of "t.org_archive"))))
+  (techo-sync-test-life-reply 'archive "archived" (if keep 4 3))
+  (should-not (techo-sync-test-urls))
+  (techo-sync-saved "t.org_archive")
+  (should-not (techo-sync-test-urls)))
+
+(ert-deftest techo-sync-test-an-old-copy-is-never-sent-over-the-server-s-newer-text ()
+  "Archived, undone in F with no save, F takes a newer version from the server.
+The heading then leaves F: Org's copy, older, is what is left.  It is
+not sent: the person chooses."
+  (dolist (keep '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-archived-undone)
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 "Milk"))
+      (techo-sync-test-milk-answered 2 "Server newer.\n")
+      (should (string-search "Server newer." (techo-sync-test-text-of "t.org")))
+      (techo-sync-test-milk-cut)
+      (techo-sync-test-old-copy-reviewed "Server newer." keep))))
+
+(ert-deftest techo-sync-test-an-old-copy-is-never-sent-over-the-person-s-newer-edit ()
+  "Undone while the archive file is not saved yet, then F's edit is synced.
+The heading leaves F, and the archive file is saved with the older
+copy.  So it is with the edit's answer still awaited then: nothing is
+sent after it."
+  (dolist (awaited '(nil t))
+    (ert-info ((format "awaited %s" awaited))
+      (techo-sync-test-session
+        (techo-sync-test-tasks-created)
+        (let ((copy nil))
+          (let ((org-archive-subtree-save-file-p nil))
+            (techo-sync-test-archived-undone
+             (lambda ()
+               (setq copy (with-current-buffer (get-file-buffer "t.org_archive") (buffer-string)))
+               (goto-char (point-min))
+               (search-forward "Two litres.")
+               (replace-match "Newer.")
+               (save-buffer))))
+          (should (equal (techo-sync-test-replaced) '("Newer.\n")))
+          (unless awaited (techo-sync-test-milk-answered 2 "Newer.\n"))
+          (techo-sync-test-milk-cut)
+          (techo-sync-test-save copy "t.org_archive")
+          (techo-sync-test-polled-nothing)
+          (when awaited
+            (should (equal (techo-sync-test-replaced) '("Newer.\n")))
+            (techo-sync-test-milk-answered 2 "Newer.\n"))
+          (when (string-search "/v1/changes" (or (car (techo-sync-test-urls)) ""))
+            (techo-sync-test-reply (techo-sync-test-feed-page)))
+          (techo-sync-test-old-copy-reviewed "Newer."))))))
+
+(ert-deftest techo-sync-test-an-old-copy-in-a-file-mended-later-is-not-sent ()
+  "The archive file cannot be read while F's edit is synced and its heading leaves.
+Mended, a poll finds the older copy there: not sent."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-archived-undone)
+    (let ((copy (techo-sync-test-text-of "t.org_archive")))
+      (let ((coding-system-for-write 'no-conversion))
+        (write-region (concat (encode-coding-string copy 'utf-8) "\377\n") nil "t.org_archive"
+                      nil 'silent))
+      (techo-sync-test-edit "t.org" "Two litres." "Newer.")
+      (should (equal (techo-sync-test-replaced) '("Newer.\n")))
+      (techo-sync-test-milk-answered 2 "Newer.\n")
+      (techo-sync-test-milk-cut)
+      (should-not (techo-sync-test-urls))
+      (write-region copy nil "t.org_archive" nil 'silent)
+      (techo-sync-test-polled-nothing)
+      (techo-sync-test-old-copy-reviewed "Newer."))))
+
+(ert-deftest techo-sync-test-an-old-copy-is-not-merged-as-an-edit ()
+  "F took revision 2, and its own edit is out when its heading leaves.
+The edit is refused, the server at revision 3, its text as it was, or
+with more, or changed where the copy differs: the older copy undoes
+revision 2, which nobody asked for, so it is not merged and sent.  The
+person is asked once."
+  ;; No `ert-info': the mutation runner takes a kill under one for an error.
+  (dolist (third '("Server newer.\n\nTwo litres.\n" "Server newer.\n\nTwo litres.\n\nThird.\n"
+                   "Third.\n\nTwo litres.\n"))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-archived-undone)
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 "Milk"))
+      (techo-sync-test-milk-answered 2 "Server newer.\n\nTwo litres.\n")
+      ;; F's own edit, sent before a look at the archive file.
+      (cl-letf (((symbol-function 'techo-sync--archive-copy-seen) #'identity))
+        (techo-sync-test-edit "t.org" "Server newer." "Server newer, mine."))
+      (should (= 1 (length (techo-sync-test-replaced))))
+      (techo-sync-test-milk-cut)
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-milk-answered 3 third)
+      (should-not (techo-sync-test-replaced))
+      (should (techo-sync-review-of (techo-sync-test-milk)))
+      (techo-sync-test-told-once "an older copy")
+      (techo-sync-test-in-file "t.org_archive"
+        (goto-char (point-min))
+        (search-forward "Milk")
+        (techo-sync-resolve "t.org_archive" nil (point)))
+      (should-not (techo-sync-review-of (techo-sync-test-milk)))
+      (should (equal (techo-sync-test-replaced) '("Two litres.\n")))
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match") "\"3\"")))))
+
+(defun techo-sync-test-archived-again (location)
+  "Archive Milk from t.org to LOCATION with Org, and save t.org."
+  (techo-sync-test-in-file "t.org"
+    (goto-char (point-min))
+    (search-forward "Milk")
+    (let ((org-archive-location location)) (org-archive-subtree))
+    (save-buffer)))
+
+(defun techo-sync-test-milk-dropped (file)
+  "Remove the last Milk of FILE, an archive file, and take that save.
+Org archives to the end, so it is the newer one."
+  (let ((text (techo-sync-test-text-of file)))
+    (string-match "\\(?:.\\|\n\\)*\\(^\\* [A-Z]+ Milk\\)" text)
+    (techo-sync-test-save (substring text 0 (match-beginning 1)) file)))
+
+(ert-deftest techo-sync-test-a-second-archive-keeps-the-older-copy-s-mark ()
+  "Archived, undone, F at revision 2, then archived again.
+The person removes the newer copy: the older one is not sent.  In one
+file, revision 2 the server's or F's own edit, or in two files."
+  (pcase-dolist (`(,newer ,again) '((server "%s_archive::") (edit "%s_archive::")
+                                    (server "o.org::")))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (if (eq newer 'edit)
+          (let ((copy nil))
+            (let ((org-archive-subtree-save-file-p nil))
+              (techo-sync-test-archived-undone
+               (lambda ()
+                 (setq copy (with-current-buffer (get-file-buffer "t.org_archive")
+                              (buffer-string)))
+                 (goto-char (point-min))
+                 (search-forward "Two litres.")
+                 (replace-match "Newer.")
+                 (save-buffer))))
+            (techo-sync-test-milk-answered 2 "Newer.\n")
+            (techo-sync-test-save copy "t.org_archive"))
+        (techo-sync-test-archived-undone)
+        (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 "Milk"))
+        (techo-sync-test-milk-answered 2 "Newer.\n"))
+      (techo-sync-test-archived-again again)
+      (techo-sync-test-milk-dropped (if (equal again "o.org::") "o.org" "t.org_archive"))
+      (techo-sync-test-polled-nothing)
+      (when (string-search "/v1/changes" (or (car (techo-sync-test-urls)) ""))
+        (techo-sync-test-reply (techo-sync-test-feed-page)))
+      (techo-sync-test-old-copy-reviewed "Newer."))))
+
+(ert-deftest techo-sync-test-an-old-copy-s-mark-ends-with-it ()
+  "The mark of an older copy judges no later edit.
+F's own heading moved to the archive file by hand after an undo; or the
+server's version taken in the review a refused edit opened, the node
+archived already.  An edit then goes as any does."
+  (dolist (way '(moved taken))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-archived-undone)
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 "Milk"))
+      (techo-sync-test-milk-answered 2 "Server newer.\n\nTwo litres.\n")
+      (if (eq way 'moved)
+          (progn
+            (techo-sync-test-save "" "t.org_archive")
+            (techo-sync-test-move-text "t.org" "t.org_archive" techo-sync-test-task-a)
+            (techo-sync-saved "t.org_archive")
+            (techo-sync-saved "t.org")
+            (techo-sync-test-milk-answered 3 "Server newer.\n\nTwo litres.\n" "archived"))
+        (cl-letf (((symbol-function 'techo-sync--archive-copy-seen) #'identity))
+          (techo-sync-test-edit "t.org" "Server newer." "Mine."))
+        (techo-sync-test-milk-cut)
+        (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+        (techo-sync-test-milk-answered 3 "Server newer.\n\nThird.\n" "archived")
+        (techo-sync-test-in-file "t.org_archive"
+          (goto-char (point-min))
+          (search-forward "Milk")
+          (techo-sync-resolve "t.org_archive" t (point))))
+      (should-not (techo-sync-test-urls))
+      (techo-sync-test-edit "t.org_archive" "Server newer." "Later edit.")
+      (should-not (techo-sync-review-of (techo-sync-test-milk)))
+      (should (= 1 (length (techo-sync-test-replaced))))
+      (should (string-search "Later edit." (car (techo-sync-test-replaced)))))))
+
+(ert-deftest techo-sync-test-an-old-copy-s-links-take-nothing-back ()
+  "A link made in F after the undo is not in the older copy: it stays made.
+A link the person then adds to the copy goes, once."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((copy nil))
+      (let ((org-archive-subtree-save-file-p nil))
+        (techo-sync-test-archived-undone
+         (lambda ()
+           (setq copy (with-current-buffer (get-file-buffer "t.org_archive") (buffer-string)))
+           (goto-char (point-min))
+           (search-forward ":TECHO_KIND: task\n")
+           (insert (format ":TECHO_RELATED: [\"%s\"]\n" techo-sync-test-task-b))
+           (save-buffer))))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (techo-sync-test-milk-cut)
+      (techo-sync-test-save copy "t.org_archive")
+      (techo-sync-test-life-reply 'archive "archived" 2)
+      (should-not (techo-sync-test-urls))
+      (techo-sync-test-edit "t.org_archive" ":TECHO_KIND: task\n"
+                            (format ":TECHO_KIND: task\n:TECHO_BLOCKS: [\"%s\"]\n"
+                                    techo-sync-test-task-b))
+      (should (equal (mapcar #'car (techo-sync-test-sent)) '("PUT")))
+      (should (string-search "/links/blocks/" (car (techo-sync-test-urls)))))))
+
+(ert-deftest techo-sync-test-an-old-copy-the-base-says-asks-for-no-review ()
+  "F has a link more after an undo, and the server's revision 2 the same text.
+F's bytes and the revision both changed, and the copy is what the base
+says: there is nothing to choose."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((copy nil))
+      (let ((org-archive-subtree-save-file-p nil))
+        (techo-sync-test-archived-undone
+         (lambda ()
+           (setq copy (with-current-buffer (get-file-buffer "t.org_archive") (buffer-string)))
+           (goto-char (point-min))
+           (search-forward ":TECHO_KIND: task\n")
+           (insert (format ":TECHO_RELATED: [\"%s\"]\n" techo-sync-test-task-b))
+           (save-buffer))))
+      (techo-sync-test-reply (techo-sync-test-link-answer 201))
+      (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 2 "Milk"))
+      (techo-sync-test-milk-answered 2 "Two litres.\n")
+      (should (= 2 (plist-get (plist-get (techo-sync-test-milk) :base) :revision)))
+      (techo-sync-test-milk-cut)
+      (techo-sync-test-save copy "t.org_archive"))
+    (should-not (techo-sync-review-of (techo-sync-test-milk)))
+    (techo-sync-test-life-reply 'archive "archived" 3)
+    (should-not (techo-sync-test-urls))))
+
+(ert-deftest techo-sync-test-a-directory-in-the-other-file-s-place-stops-no-save ()
+  "Held as in two files, then the archive file is a directory.
+The hold stays, and another heading's edit in F is sent."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-archived-undone)
+    (techo-sync-test-edit "t.org" "Two litres." "Newer.")
+    (should (plist-get (techo-sync-test-milk) :conflict))
+    (delete-file "t.org_archive")
+    (make-directory "t.org_archive")
+    (techo-sync-test-edit "t.org" "TODO Bread" "TODO Rye bread")
+    (should (plist-get (techo-sync-test-milk) :conflict))
+    (should (equal (mapcar (lambda (sent) (alist-get 'title (cdr sent))) (techo-sync-test-sent))
+                   '("Rye bread")))))
+
+(ert-deftest techo-sync-test-an-ordinary-archive-asks-for-no-review ()
+  "An edit, or a Task marked done, just before the archive, F saved after both.
+Not saved between: the edit, or `done', goes once, then `archive'.  Nor
+one whose earlier edit was answered between Org's hook and F's save."
+  (dolist (way '(edit done answered))
+    (ert-info ((format "%s" way))
+      (techo-sync-test-session
+        (techo-sync-test-tasks-created)
+        (when (eq way 'answered) (techo-sync-test-edit "t.org" "Two litres." "Three."))
+        (techo-sync-test-in-file "t.org"
+          (goto-char (point-min))
+          (search-forward (if (eq way 'answered) "Three." "Two litres."))
+          (pcase way
+            ((or 'edit 'answered) (replace-match "Four."))
+            ('done (search-backward "* TODO Milk") (replace-match "* DONE Milk")))
+          (goto-char (point-min))
+          (search-forward "Milk")
+          (org-archive-subtree)
+          (when (eq way 'answered) (techo-sync-test-milk-answered 2 "Three.\n"))
+          (save-buffer))
+        (should-not (techo-sync-review-of (techo-sync-test-milk)))
+        (if (eq way 'done)
+            (progn
+              (should (equal (techo-sync-test-urls)
+                             (list (techo-sync-test-life-url 'done techo-sync-test-task-a))))
+              (techo-sync-test-reply
+               (techo-sync-test-echoed
+                200 (techo-sync-test-task-node techo-sync-test-task-a 2 "Milk"
+                                               '((status . "DONE") (closed . 1766685600000))
+                                               "Two litres.\n"))))
+          (should (equal (techo-sync-test-replaced) '("Four.\n")))
+          (techo-sync-test-milk-answered 3 "Four.\n"))
+        (techo-sync-test-life-reply 'archive "archived" 4 nil (and (eq way 'done) "DONE"))
+        (should-not (techo-sync-test-urls))
+        (should-not (techo-sync-review-of (techo-sync-test-milk)))))))
+
+(ert-deftest techo-sync-test-a-hold-stays-while-the-other-file-cannot-be-read ()
+  "In both files, then the archive file no text any more: still held.
+A poll and a save of F send nothing, and no word says its copy is gone."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-archived-undone)
+    (techo-sync-test-edit "t.org" "Two litres." "Newer.")
+    (should (plist-get (techo-sync-test-milk) :conflict))
+    (let ((copy (techo-sync-test-text-of "t.org_archive")))
+      (let ((coding-system-for-write 'no-conversion))
+        (write-region (concat (encode-coding-string copy 'utf-8) "\377\n") nil "t.org_archive"
+                      nil 'silent))
+      (techo-sync-test-polled-nothing)
+      (techo-sync-test-edit "t.org" "Newer." "Newest.")
+      (should (plist-get (techo-sync-test-milk) :conflict))
+      (should-not (techo-sync-test-replaced))
+      (should (= 0 (techo-sync-test-told "no longer holds its ID")))
+      ;; Mended, the copy out: the hold ends.
+      (write-region "" nil "t.org_archive" nil 'silent)
+      (techo-sync-test-polled-nothing)
+      (should (equal (techo-sync-test-replaced) '("Newest.\n"))))))
+
+(ert-deftest techo-sync-test-the-archive-hook-goes-with-the-session ()
+  "Org's archive is watched while a session is open, and not after."
+  (techo-sync-test-session
+    (should (memq #'techo-sync--archived (default-value 'org-archive-hook)))
+    (should (advice-member-p #'techo-sync--org-archive 'org-archive-subtree))
+    (techo-sync-reset)
+    (should-not (advice-member-p #'techo-sync--org-archive 'org-archive-subtree))
+    (should-not (memq #'techo-sync--archived (default-value 'org-archive-hook)))))
 
 (provide 'techo-sync-test)
 

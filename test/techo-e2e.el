@@ -5925,6 +5925,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-rekey)
     ;; Slice M3e4: trash, untrash and purge from here.
     (techo-e2e-put-away-here)
+    ;; Slice M3e7: archive, by Org and by hand.
+    (techo-e2e-archive-here)
     ;; Slice M3e5: a folder's purge.
     (techo-e2e-folder-purge)
     (techo-e2e-trash-held)
@@ -6023,7 +6025,8 @@ M3c6) the server applied (200 or 201), arrived and not yet taken:
 none of it is committed, and the write landed.  A link's `PUT' is a
 PUT; a link's `DELETE' answered 204 is one too (slice M3d4); so are a
 trash's and an untrash's `POST', and a node's `DELETE' answered 204
-\(slice M3e4); and a folder's move-children call answered 200 (slice
+\(slice M3e4); an archive's and an unarchive's `POST' (slice M3e7);
+and a folder's move-children call answered 200 (slice
 M3e5)."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
@@ -6053,6 +6056,11 @@ M3e5)."
                                                  ;; A trash or an untrash (slice M3e4).
                                                  (string-suffix-p "/trash" (plist-get request :url))
                                                  (string-suffix-p "/untrash"
+                                                                  (plist-get request :url))
+                                                 ;; An archive or its undoing (slice M3e7).
+                                                 (string-suffix-p "/archive"
+                                                                  (plist-get request :url))
+                                                 (string-suffix-p "/unarchive"
                                                                   (plist-get request :url))
                                                  ;; A folder's move-children call (slice
                                                  ;; M3e5).
@@ -6220,7 +6228,9 @@ then a Task the other device makes, appended to karrive.org (slice
 M3c8c, `techo-e2e-kills-arrival'), and a Contact, appended to
 kcarrive.org (slice M3d8b, `techo-e2e-kills-contact-arrival'); the
 other device then links its Task to kill.org (slice M3d5,
-`techo-e2e-kills-their-link').  The replay after the
+`techo-e2e-kills-their-link').  A Task in kshelf.org is archived with
+Org, edited in the archive file and moved back (slice M3e7,
+`techo-e2e-kills-archive').  The replay after the
 start again reads four items a page, so a kill lands between its
 pages (slice M3d5)."
   (setq techo-sync-replay-limit 4)
@@ -6258,6 +6268,8 @@ pages (slice M3d5)."
     (techo-e2e-kills-arrival)
     ;; Slice M3d8b: a Contact made on the other device, appended to kcarrive.org.
     (techo-e2e-kills-contact-arrival)
+    ;; Slice M3e7: a Task archived with Org, edited there, and moved back.
+    (techo-e2e-kills-archive)
     ;; Slice M3d5: the other device links its Task to kill.org, once: a link
     ;; the feed brings, then the replay after the start again.
     (techo-e2e-kills-their-link)
@@ -6335,6 +6347,84 @@ line is added under it and saved, which replaces it."
                                (insert "Another line.\n")))
                            file)
     (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-shelf-file ()
+  "Return the path of the 0k trip's Task file whose Task is archived (M3e7)."
+  (techo-e2e-file "kshelf.org"))
+
+(defun techo-e2e-kills-archive ()
+  "The 0k trip's archive (slice M3e7), each step done again unless it is done.
+kshelf.org, a Task file with one Task, Shelve: made; archived with Org
+and the file saved, which archives it; a line added in the archive file,
+which replaces it; its heading moved back by hand, which unarchives it.
+A kill between the two saves of a move leaves the heading in both files:
+then the person takes it out of the one it leaves, as here.  Each file
+is saved again in each run, so a save a kill cut is taken."
+  (let* ((file (techo-e2e-kills-shelf-file)) (archive (concat file "_archive"))
+         (ids (lambda (file) (and (file-exists-p file) (techo-e2e-task-ids file))))
+         (revision (lambda (id) (alist-get 'revision (techo-e2e-node id))))
+         (id nil))
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region "#+title: Kill shelf\n* TODO Shelve\nA line.\n* Notes\n" nil file nil
+                      'silent)))
+    (unless (techo-sync--task-file-p file)
+      (techo-e2e-kills-visit
+       (lambda ()
+         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "tasks"))
+                   ((symbol-function 'y-or-n-p) (lambda (_) nil)))
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'techo-sync-enrol))))
+       file)
+      (techo-e2e-kills-wait))
+    (techo-e2e-kills-visit
+     (lambda ()
+       (unless (or (funcall ids file) (funcall ids archive))
+         (goto-char (point-min))
+         (search-forward "Shelve")
+         (techo-sync-enrol nil (point))))
+     file)
+    (techo-e2e-kills-wait)
+    (setq id (car (or (funcall ids file) (funcall ids archive))))
+    ;; Archived once: at revision 1 it never was.
+    (when (and (funcall ids file) (eql (funcall revision id) 1))
+      (if (funcall ids archive) (techo-e2e-cut-to id file archive)
+        (techo-e2e-org-archive file "* TODO Shelve")))
+    (techo-e2e-kills-wait)
+    (when (and (funcall ids archive) (null (funcall ids file)))
+      (techo-e2e-kills-visit (lambda ()
+                               (goto-char (point-max))
+                               (unless (search-backward "A shelved line.\n" nil t)
+                                 (insert "A shelved line.\n")))
+                             archive)
+      (techo-e2e-kills-wait))
+    (when (and (funcall ids archive) (eql (funcall revision id) 3))
+      (techo-e2e-cut-to id archive file))
+    (dolist (file (list archive file)) (techo-e2e-kills-visit #'ignore file))
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-archive-end (items)
+  "Check the end of the 0k trip's archive (slice M3e7), ITEMS the feed's.
+Return its Task's ID.  Made, archived, replaced and unarchived, once
+each and in that order; active, its heading in its own file alone."
+  (let* ((file (techo-e2e-kills-shelf-file)) (id (car (techo-e2e-task-ids file)))
+         (record (techo-sync-record id))
+         (own (seq-filter (lambda (item) (equal (alist-get 'id item) id)) items)))
+    (techo-e2e-check "kills: the Task archived and moved back took each step once"
+      (and (equal (mapcar (lambda (item) (alist-get 'op item)) own)
+                  '("create" "archive" "update" "unarchive"))
+           (equal (techo-e2e-state id) "active")
+           (equal (alist-get 'body (techo-e2e-node id)) "A line.\nA shelved line.\n"))
+      own)
+    (techo-e2e-check "kills: its heading is in its own file alone, its record at rest there"
+      (and (null (techo-e2e-task-ids (concat file "_archive")))
+           (equal (plist-get record :file) (file-truename file))
+           (eq (plist-get record :state) 'idle)
+           (cl-every (lambda (key) (null (plist-get record key)))
+                     '(:source :archiving :life :move :missing :conflict :in-flight :stopped))
+           (techo-e2e-task-agreed-p file id))
+      record)
+    id))
 
 (defun techo-e2e-kills-links ()
   "The 0k trip's link (slice M3d4), each step done again unless it is done.
@@ -6744,12 +6834,15 @@ the feed's end; and no write of this session met a 412."
          ;; Slice M3d8: the Contact.
          (contact (techo-e2e-kills-contact-end))
          ;; Slice M3d8b: the Contact the other device made.
-         (contact-arrived (techo-e2e-kills-contact-arrival-end)))
+         (contact-arrived (techo-e2e-kills-contact-arrival-end))
+         ;; Slice M3e7: the Task archived and moved back.
+         (shelved (techo-e2e-kills-archive-end items)))
     ;; Slice M3d4: kill.org's link to its Task.
     (techo-e2e-kills-links-end id task-id items)
     (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"
       (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
-                  (sort (append (list id task-id arrived contact contact-arrived) promoted)
+                  (sort (append (list id task-id arrived contact contact-arrived shelved)
+                                promoted)
                         #'string<))
            (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
                                             (equal (alist-get 'id i) id)))
@@ -7176,6 +7269,132 @@ A purge is answered yes."
         (if (eq op 'purge)
             (ignore (techo-e2e-answering-yes (techo-purge file)))
           (funcall (if (eq op 'trash) #'techo-trash #'techo-untrash) file))))))
+
+(defun techo-e2e-cut-to (id from to)
+  "Move the subtree of the node ID from the file FROM to the end of TO, by hand.
+Cut in FROM's buffer and pasted in TO's; TO is saved, then FROM."
+  (let ((text nil))
+    (with-current-buffer (find-file-noselect from)
+      (let ((node (seq-find (lambda (node) (equal (plist-get node :id) id))
+                            (techo-note-file-nodes (buffer-string)))))
+        (when node
+          (setq text (substring (buffer-string) (plist-get node :start) (plist-get node :end)))
+          (delete-region (1+ (plist-get node :start)) (1+ (plist-get node :end)))))
+      (when (and text (not (member id (techo-e2e-task-ids to))))
+        (with-current-buffer (find-file-noselect to)
+          (goto-char (point-max))
+          (insert text)
+          (save-buffer)
+          (kill-buffer)))
+      (set-buffer-modified-p t)
+      (save-buffer)
+      (kill-buffer))))
+
+(defun techo-e2e-org-archive (file title)
+  "Archive the heading TITLE names in FILE with Org, then save FILE."
+  (with-current-buffer (find-file-noselect file)
+    (goto-char (point-min))
+    (search-forward title)
+    (org-archive-subtree)
+    (save-buffer)
+    (kill-buffer))
+  (let ((archive (find-buffer-visiting (concat file "_archive"))))
+    (when archive (kill-buffer archive))))
+
+(defun techo-e2e-archive-here ()
+  "Archive from here (slice M3e7): two Tasks by Org, then a Note by command.
+Wax and Dust in ar.org.  `org-archive-subtree' on Wax, ar.org saved: one
+`POST .../archive', the server holds it archived.  Then on Dust: one
+more, and nothing for Wax, whose subtree Org made a blank line longer.
+Wax edited in the archive file: one `PUT', and it stays archived; a
+title from the other device lands in its line there.  Its heading moved
+back: one `POST .../unarchive', active.  A Note, an.org: `techo-archive'
+and `techo-unarchive' send one `POST' each, the file where it was."
+  (let* ((file (techo-e2e-write "away/ar.org"
+                                (concat "#+title: Shelf\n#+TODO: TODO | DONE CANCELLED\n\
+* TODO Wax " techo-e2e-scripts "\nThe car.\n* TODO Dust\n* Notes\nplain text\n")))
+         (archive (concat file "_archive")) (wax nil) (dust nil) (mark nil) (before nil))
+    (techo-e2e-enrol-tasks file)
+    (techo-e2e-in-tasks file (lambda ()
+                               (techo-e2e-enrol-heading "* TODO Wax")
+                               (techo-e2e-enrol-heading "* TODO Dust")))
+    (setq wax (car (techo-e2e-task-ids file)) dust (cadr (techo-e2e-task-ids file)))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-org-archive file "* TODO Wax")
+    (techo-e2e-wait)
+    (techo-e2e-check "archive: org-archive-subtree is one POST, the Task archived on the server"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/archive" 200)))
+           (equal (techo-e2e-state wax) "archived")
+           (equal (list (techo-e2e-task-ids file) (techo-e2e-task-ids archive))
+                  (list (list dust) (list wax))))
+      (techo-e2e-since mark) techo-sync-log)
+    (setq mark (techo-e2e-mark) before (techo-e2e-bytes archive))
+    (techo-e2e-org-archive file "* TODO Dust")
+    (techo-e2e-wait)
+    (techo-e2e-check "archive: a second Task archived sends its own POST, nothing for the first"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/archive" 200)))
+           (equal (techo-e2e-state dust) "archived")
+           ;; Org did change the first one's subtree.
+           (string-prefix-p (concat before "\n") (techo-e2e-bytes archive)))
+      (techo-e2e-since mark))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks archive (lambda ()
+                                  (search-forward "The car.")
+                                  (replace-match "The van." t t)))
+    (techo-e2e-check "archive: an edit in the archive file lands, and the Task stays archived"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+           (string-prefix-p "The van." (alist-get 'body (techo-e2e-node wax)))
+           (equal (techo-e2e-state wax) "archived"))
+      (techo-e2e-since mark) (techo-e2e-node wax))
+    (setq mark (techo-e2e-mark) before (techo-e2e-bytes archive))
+    (let ((node (techo-e2e-node wax)))
+      (techo-e2e-edit-task wax "Polish" (alist-get 'body node) (alist-get 'props node)))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "archive: a title from elsewhere lands in the archived heading alone"
+      (and (equal (techo-e2e-bytes archive)
+                  (string-replace (concat "* TODO Wax " techo-e2e-scripts) "* TODO Polish" before))
+           (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark)))
+      (techo-e2e-since mark) (techo-e2e-bytes archive))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-cut-to wax archive file)
+    (techo-e2e-wait)
+    (techo-e2e-check "archive: the heading moved back is one unarchive, the Task active"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/unarchive" 200)))
+           (equal (techo-e2e-state wax) "active")
+           (equal (list (techo-e2e-task-ids file) (techo-e2e-task-ids archive))
+                  (list (list wax) (list dust))))
+      (techo-e2e-since mark) techo-sync-log)
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "archive: the feed's items for these steps send nothing"
+      (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+      (techo-e2e-since mark))
+    ;; Forgotten, each heading and then its file: the phases after count reads.
+    (pcase-dolist (`(,file . ,title) (list (cons file "* TODO Polish") (cons archive "* TODO Dust")))
+      (techo-e2e-in-tasks file (lambda ()
+                                 (search-forward title)
+                                 (techo-sync-forget file nil (point))))
+      (techo-e2e-in-tasks file (lambda () (techo-sync-forget file nil (point)))))
+    (techo-e2e-check "archive: forgotten, neither file is enrolled, the archive file no more one"
+      (and (null (techo-sync-record wax)) (null (techo-sync-record dust))
+           (null (techo-sync-field :archive-files))
+           (not (member (file-truename archive) (techo-sync-field :enrolled))))
+      (techo-sync-field :enrolled)))
+  (let* ((id (techo-e2e-new-note "away/an.org" (techo-e2e-plain-text "Shelved")))
+         (file (techo-e2e-file "away/an.org")) (text (techo-e2e-bytes file)) (mark nil))
+    (dolist (step '((techo-archive "archive" "archived") (techo-unarchive "unarchive" "active")))
+      (setq mark (techo-e2e-mark))
+      (funcall (car step) file)
+      (techo-e2e-wait)
+      (techo-e2e-check (format "archive: a Note's %s is one POST, its file where it was"
+                               (cadr step))
+        (and (equal (techo-e2e-since mark)
+                    (list (list "POST" (concat "/v1/nodes/ID/" (cadr step)) 200)))
+             (equal (techo-e2e-state id) (nth 2 step)) (equal (techo-e2e-bytes file) text))
+        (techo-e2e-since mark)))
+    (techo-sync-forget file)))
 
 (defun techo-e2e-kills-away-trip ()
   "Take kh.org through a trash, an untrash, a trash and a purge from here, once.

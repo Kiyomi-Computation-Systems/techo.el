@@ -625,9 +625,14 @@ Decision 2, closing D3; the Org half of D4.
   but nothing in the prototype reads it under `NAME.org`'s context,
   and an ID in both files is the prototype's identity conflict. The
   rules above are built pure in `techo-note.el` and `techo-sync.el`
-  ([one-note.md](one-note.md#archive-pure-m3e6)). The production scan
-  stays M5a's; the shell is M3e7's
-  ([milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
+  ([one-note.md](one-note.md#archive-pure-m3e6)), and
+  [wired to Org's hook and to saves](one-note.md#archive-in-the-shell-m3e7)
+  (M3e7). The production scan stays M5a's.
+- **Org's own changes in an archive file** (M3e7) are no edit: blank
+  lines at a body's end, and the spaces before a sub-heading's tags. In
+  F every byte of a body counts, as before.
+- **A keyword only the archive file knows** (M3e7) is never sent as
+  title text: the node is held till the heading reads alike under both.
 - **A trashed folder above a node (D4).** The node keeps its file or
   heading and stays writable: it is active ("Trashing a folder does not
   trash what is in it"). The buffer says "in the trash with Winter

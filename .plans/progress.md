@@ -151,8 +151,9 @@ close-out under **Close-outs**, newest first.
   shell. A server address with a path (2026-12-24), a small
   slice the owner asked for. M3e5 (2026-12-25): a folder's
   purge in the shell. The server pin is `913a884` since
-  2026-12-25. M3e6 (2026-12-25): archive, pure. **Next:** M3e7,
-  archive in the shell.
+  2026-12-25. M3e6 (2026-12-25): archive, pure. M3e7 (2026-12-26): archive
+  in the shell. **Next:** the server pin to `99c8f03`, a small
+  slice, then M3e8, the small rules.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -284,6 +285,50 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e7: archive in the shell (2026-12-26)
+
+- **`org-archive-subtree` archives the Task on the server** once
+  the file it left is saved. An edit in the archive file syncs
+  and the node stays archived; the heading moved back
+  unarchives it. `techo-archive` and `techo-unarchive` do the
+  same for a Note, whose file stays where it is.
+- **An archive file is read under its source file's context**,
+  a re-key in it included: a `CANCELLED` Task re-keyed there is
+  created closed, under its own title, and then archived.
+- **Org's own whitespace is no edit.** A person's change of
+  only trailing blank lines or tag spacing in an archive file
+  is not sent either; it travels with the next real edit.
+- **Four reviews and five fix rounds, nearly all on one thing:
+  an archive undone, which leaves Org's copy in the archive
+  file.** The rules that came of it: the mark `:archiving` ends
+  only when the destination no longer holds the heading; F
+  saved with the heading in both files holds the node and says
+  what to do; a copy made at one revision is not sent over a
+  newer one but goes to a review (`:archiving-from`,
+  `:old-copy`); a second archive keeps the older copy's mark;
+  an old copy's link lines ask for nothing.
+- **Known limits of an undone archive**, in
+  [one-note.md](one-note.md): a copy with no mark (pasted by
+  hand into a file not enrolled, or a kill before Org's hook);
+  an edit in F never sent when the heading is cut; a link made
+  after the undo missing from the older copy's lines; one
+  needless review.
+- **A fix broke something twice** (round 1's `:archived-to`
+  rule lost real archives; round 3's check ran only at a save
+  an undo never makes). Each was caught by the next review on
+  the fix alone: a fix that changes what is sent is reviewed
+  again, narrowly.
+- **For M3e8:** a lifecycle step answered `200` with the node
+  left in its old state is asked again at once, with no limit
+  (a server breaking the contract; M3e4's path).
+- **Two traps** in [traps.md](traps.md): the mutation runner
+  took a kill under `ert-info` for an error (fixed, with its
+  own test); a test helper that answers until nothing is out
+  ran for 14 hours under one mutant (it now stops after a
+  fixed number of answers).
+- 63 new ERT tests (1,967); 29 mutants, all killed. The 0k
+  kill trip has 137 points.
 
 ### M3 slice M3e6: archive, pure (2026-12-25)
 

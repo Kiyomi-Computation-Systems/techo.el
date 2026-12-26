@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1678 mutants: 1674 killed, 4 survived.
+1707 mutants: 1703 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1670 met only the tests the previous record names for them, and one of
+1699 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1624 tests.
+Baseline: `shell-ert` 1687 tests.
 
 ## Survivors
 
@@ -327,7 +327,7 @@ Baseline: `shell-ert` 1624 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 75 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 76 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -1535,7 +1535,7 @@ Baseline: `shell-ert` 1624 tests.
 | `link-held-back-sent-before-its-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again` (its recorded tests, run alone) |
 | `restored-file-asks-every-link-to-go` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-file-asks-to-unlink-nothing` (its recorded tests, run alone) |
 | `link-only-save-holds-the-next-feed-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
-| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` and 51 more |
+| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` and 53 more |
 | `forget-leaves-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-forgotten-node-sends-no-link` (its recorded tests, run alone) |
 | `hand-off-drops-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it`, `sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go` (its recorded tests, run alone) |
 | `hand-off-drops-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create` (its recorded tests, run alone) |
@@ -1716,3 +1716,32 @@ Baseline: `shell-ert` 1624 tests.
 | `archive-context-given-not-used` | `techo-note.el` | killed | shell-ert: `note-test-an-archived-task-reads-as-in-its-own-file`, `note-test-keywords-map-to-status`, `note-test-org-s-own-archive-keeps-the-value` (its recorded tests, run alone) |
 | `archive-property-sent` | `techo-note.el` | killed | shell-ert: `note-test-an-archived-task-reads-as-in-its-own-file`, `note-test-archive-properties-are-local-text`, `note-test-org-s-own-archive-keeps-the-value` (its recorded tests, run alone) |
 | `archive-file-in-the-same-file` | `techo-note.el` | killed | shell-ert: `note-test-a-file-s-archive-files` (its recorded tests, run alone) |
+| `archive-asked-before-f-is-saved` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-perhaps-archived-out-of-sight-offers-no-trash`, `sync-test-an-archive-put-back-before-the-save-is-no-archive`, `sync-test-an-archived-heading-archives-its-node-once-its-file-is-saved` (its recorded tests, run alone) |
+| `archive-followed-with-two-copies` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-in-two-archive-files-is-held` (its recorded tests, run alone) |
+| `archive-file-edit-unarchives` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-renamed-keeps-its-archived-headings`, `sync-test-a-file-s-keywords-changed-judge-its-archived-headings`, `sync-test-a-heading-archived-elsewhere-first-moves-its-record` (its recorded tests, run alone) |
+| `archived-elsewhere-record-left-behind` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-archived-elsewhere-first-moves-its-record` (its recorded tests, run alone) |
+| `archive-s-blank-line-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-org-s-own-archive-edits-send-nothing` (its recorded tests, run alone) |
+| `archive-s-blank-line-written-over` | `techo-sync.el` | killed | shell-ert: `sync-test-org-s-own-archive-edits-send-nothing` (its recorded tests, run alone) |
+| `archive-person-s-line-taken-as-org-s` | `techo-note.el` | killed | shell-ert: `note-test-a-person-s-edit-is-no-edit-of-org-s` (its recorded tests, run alone) |
+| `archive-lost-across-the-create` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-made-before-its-create-goes-after-it` (its recorded tests, run alone) |
+| `archive-source-lost-across-the-create` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-made-before-its-create-goes-after-it` (its recorded tests, run alone) |
+| `archive-file-keyword-sent-as-title` | `techo-sync.el` | killed | shell-ert: `sync-test-a-keyword-only-the-archive-file-knows-is-held` (its recorded tests, run alone) |
+| `archive-over-a-purge-wish` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-over-another-wish` (its recorded tests, run alone) |
+| `archive-move-back-leaves-its-wish` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-made-before-its-create-goes-after-it`, `sync-test-an-archive-not-sent-is-taken-back-by-the-move-back` (its recorded tests, run alone) |
+| `archive-file-unreadable-taken-as-empty` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-file-that-cannot-be-read-holds-its-headings` (its recorded tests, run alone) |
+| `archive-perhaps-elsewhere-offers-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-perhaps-archived-out-of-sight-offers-no-trash`, `sync-test-an-archive-file-that-cannot-be-read-holds-its-headings` (its recorded tests, run alone) |
+| `archive-written-by-its-own-keywords` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archived-heading-reads-by-its-file-s-keywords` (its recorded tests, run alone) |
+| `archive-rekey-keyword-sent-as-title` | `techo-sync.el` | killed | shell-ert: `sync-test-a-re-key-in-an-archive-file-is-made-by-its-file-s-keywords` (its recorded tests, run alone) |
+| `archive-hold-ended-edit-unsent` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-made-while-in-both-files-goes-once-one-is-left` (its recorded tests, run alone) |
+| `archive-once-there-archives-a-refile` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refile-to-a-file-once-archived-into-is-no-archive` (its recorded tests, run alone) |
+| `archive-not-sent-kept-by-a-refile` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-not-sent-is-dropped-by-a-refile` (its recorded tests, run alone) |
+| `archive-copy-left-not-looked-for` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-killed-before-the-cut-holds-the-heading`, `sync-test-an-undone-archive-s-copy-holds-the-heading` (its recorded tests, run alone) |
+| `archive-mark-cleared-while-it-is-there` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archive-finished-by-hand-later-is-one`, `sync-test-f-saved-before-the-cut-keeps-where-it-was-archived` (its recorded tests, run alone) |
+| `missing-list-s-old-row-acted-on` | `techo-sync.el` | killed | shell-ert: `sync-test-a-missing-list-s-old-row-trashes-nothing` (its recorded tests, run alone) |
+| `archive-old-copy-sent-over-newer` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-in-a-file-mended-later-is-not-sent`, `sync-test-an-old-copy-is-never-sent-over-the-person-s-newer-edit`, `sync-test-an-old-copy-is-never-sent-over-the-server-s-newer-text` (its recorded tests, run alone) |
+| `archive-old-copy-merged-as-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-is-not-merged-as-an-edit` (its recorded tests, run alone) |
+| `hold-ended-by-an-unreadable-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-hold-stays-while-the-other-file-cannot-be-read` (its recorded tests, run alone) |
+| `archive-older-mark-overwritten` | `techo-sync.el` | killed | shell-ert: `sync-test-a-second-archive-keeps-the-older-copy-s-mark` (its recorded tests, run alone) |
+| `archive-old-mark-kept-on-the-same-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-s-mark-ends-with-it` (its recorded tests, run alone) |
+| `archive-old-mark-kept-past-its-review` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-s-mark-ends-with-it` (its recorded tests, run alone) |
+| `archive-old-copy-s-links-taken-as-a-wish` | `techo-sync.el` | killed | shell-ert: `sync-test-an-old-copy-s-links-take-nothing-back`, `sync-test-an-old-copy-the-base-says-asks-for-no-review` (its recorded tests, run alone) |

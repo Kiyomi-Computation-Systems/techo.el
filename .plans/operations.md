@@ -198,6 +198,12 @@ Handoff for state and parent.
   read and a feed write alike
   ([one-note.md](one-note.md#trash-untrash-and-purge-in-the-shell-m3e4)).
   The model and the core are unchanged.
+- **Where the shell differs (M3e7):** an archive wished on a node whose
+  create is not answered waits on the create's record (`:life`), not as
+  a step behind the create in the queue. It is handed over with the
+  answer and goes then, after any `PUT` and Task command. A wish not sent
+  that the heading's move back undoes is cleared, not run as a pair of
+  steps ([one-note.md](one-note.md#archive-in-the-shell-m3e7)).
 
 The base
 then

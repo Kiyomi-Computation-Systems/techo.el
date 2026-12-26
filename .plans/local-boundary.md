@@ -358,8 +358,10 @@ case or twin cell is blank, when a case is not an ERT spec under
   A3): it is listed and read as one more Org file, and an ID in it and in
   `NAME.org` is an identity conflict like any other.
   `techo-lb-archive-source` names its source; nothing here reads the
-  file under its source's context, which the production core does
-  ([M3e6](one-note.md#archive-pure-m3e6)). The archive file of a file
+  file under its source's context, which the production client does
+  ([M3e7](one-note.md#archive-in-the-shell-m3e7)): there a heading in both
+  files is held, silently till F is saved, for Org saves the archive file
+  first. The archive file of a file
   that is not Org is skipped.
 - **A named conflict copy is shown, not indexed.** The scan returns the
   copies it skipped (`:conflict-copies`) for the shell to show the
@@ -573,7 +575,7 @@ names, B14 to B16 in the [incoming-write record](incoming-write-mutations.md).
 Each item now has a slice in [milestones.md](milestones.md).
 
 - **body-contract.md's other items for 0i**: what a heading in an archive
-  file means, and `org-archive-hook`'s mark (M3e6, M3e7; the prototype
+  file means, and `org-archive-hook`'s mark (built, M3e6 and M3e7; the prototype
   scan reads `NAME.org_archive` since M3e0, the production scan is
   M5a's), `org-id`
   registration and the `TECHO_ID` lookup hook (M4b), the guarded write
