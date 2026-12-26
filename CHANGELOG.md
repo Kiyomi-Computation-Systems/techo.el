@@ -31,14 +31,15 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note moved to another
   parent on the server meanwhile stops, saying so.
-- An edit to a Note that another device archived is merged and
-  sent into the archived Note, which stays archived; you are told
-  once. The feed and `techo-restore-local-copy` take archived
-  Notes too.
+- An edit to an archived Note, or to a Task archived on another
+  device, brings it out: the edit goes, then its unarchive. An edit in
+  an archive file does not. If another device archived the Note while
+  you were editing, the edit is merged into it and it stays archived;
+  you are told once. The feed and `techo-restore-local-copy` take
+  archived Notes too.
 - An edit to a Note in the server's trash is kept in its file and
-  not sent. When the Note is on the server again you are told, and
-  the edit goes at your next save of it or `M-x techo-sync-resume`.
-  If it is still in the trash then, it is held again, saying so.
+  not sent. When the Note is out of the trash you are told, and the
+  edit goes by itself.
 - `M-x techo-trash`, `techo-untrash` and `techo-purge` put a Note,
   a folder, a Task or a Contact away from here, offline too. A
   trashed Note's file moves to `NAME_trash` and back; a heading

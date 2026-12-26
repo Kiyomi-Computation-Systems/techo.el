@@ -152,8 +152,9 @@ close-out under **Close-outs**, newest first.
   slice the owner asked for. M3e5 (2026-12-25): a folder's
   purge in the shell. The server pin was `913a884` from
   2026-12-25. M3e6 (2026-12-25): archive, pure. M3e7 (2026-12-26): archive
-  in the shell. The server pin is `99c8f03` since 2026-12-26. **Next:** M3e8,
-  the small rules.
+  in the shell. The server pin is `99c8f03` since 2026-12-26. M3e8a
+  (2026-12-26): the small lifecycle rules. **Next:** M3e8b, the
+  keys phase in the round trip.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -285,6 +286,46 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e8a: the small lifecycle rules (2026-12-26)
+
+- **M3e8 is cut in two:** the lifecycle rules here; the keys
+  phase (D14) is M3e8b's; the coverage table stays the
+  exit's.
+- **D8: an edit brings an archived node out.** Any save that
+  sends the replace on a node archived on the server, outside
+  an archive file, sends the replace and then one `unarchive`.
+  The person's own later `techo-archive` wins. An edit in an
+  archive file stays archived, as in M3e7.
+- **D9: a held edit goes by itself.** An edit held because the
+  node is trashed is sent, on its old base, when the feed shows
+  the node out of the trash. The stored base does not move
+  until an answer or a read moves it.
+- **One rule for when a wish ends,** in one place
+  (`techo-sync--life-judged`, from `techo-sync--put-settled`):
+  a wish is judged only at rest (nothing out, no head read
+  under way, no read owed after a restore) and ends when the
+  base shows what it asks; `untrash` ends in any state but
+  trashed. It came from the reviews: three older cases where a
+  step asked for was dropped at another's `412`, or kept and
+  sent later.
+- **Answers that are not Techo's rest, never loop:** a step or
+  a move answered `200` and not made rests refused after one
+  request; a `200` with no revision is not taken; a `DELETE`
+  answered `200` is a timeout. A coded `400` rests refused,
+  with cancel. A save behind a refused step is held, told and
+  listed.
+- **Three reviews.** The first: four mediums and no lost text.
+  The second found nothing broken and the three older cases.
+  The third found the rule's own regression (a restore learnt
+  while a step is out), fixed and tested.
+- **For M3e8b:** a Task command answered `200` with the old
+  status repeats without limit. **Known,** in
+  [one-note.md](one-note.md): a second wish cannot be taken
+  back while a step is out; a `409 request_id_reused` to a
+  step stops with no cancel.
+- 29 new ERT tests (1,996); the shell's mutants are 1,723,
+  1,719 killed. The round trip has 749 checks.
 
 ### The server pin moves to `99c8f03` (2026-12-26)
 

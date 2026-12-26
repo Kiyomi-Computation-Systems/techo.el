@@ -744,7 +744,11 @@ kind.
     or reviewed, never sent over newer text; its limits are in
     one-note.md. M3e8 takes a step answered `200` with the state
     unchanged.
-  - M3e8: the small rules, D8 and D9, and the keys phase.
+  - M3e8a, done 2026-12-26: the small rules. D8, an edit brings an
+    archived node out; D9, a held edit goes by itself at an untrash
+    elsewhere; one rule for when a lifecycle wish ends. M3e8b takes a
+    Task command answered `200` and not made.
+  - M3e8b: the keys phase in the round trip (D14).
   - M3e9: a Task fetched again (D13).
   - M3e10: the exit, M3's.
 
