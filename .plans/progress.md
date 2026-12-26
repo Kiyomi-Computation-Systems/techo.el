@@ -153,8 +153,9 @@ close-out under **Close-outs**, newest first.
   purge in the shell. The server pin was `913a884` from
   2026-12-25. M3e6 (2026-12-25): archive, pure. M3e7 (2026-12-26): archive
   in the shell. The server pin is `99c8f03` since 2026-12-26. M3e8a
-  (2026-12-26): the small lifecycle rules. **Next:** M3e8b, the
-  keys phase in the round trip.
+  (2026-12-26): the small lifecycle rules. M3e8b
+  (2026-12-26): the keys phase in the round trip. **Next:**
+  M3e9, a Task fetched again.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -286,6 +287,39 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e8b: the keys phase (2026-12-26)
+
+- **The key commands meet a real server** (D14), in a last
+  phase of the round trip, `techo-e2e-keys`: the listing shows
+  no secret and marks this client's key; a rotation leaves the
+  old secret refused and the new one used; a key revoked
+  elsewhere is dropped for good at its `401`, the edit kept,
+  and sent once after a login; logout revokes, and an edit
+  saved while logged out goes once after a login. 19 checks,
+  on both transports.
+- **The real server showed no bug** in a key command.
+- **In no kill trip.** A kill between the server's regenerate
+  and the store's record costs one password login and no text
+  (an ERT test, with the kill before and after the secret is
+  saved).
+- **A Task command answered `200` and not made rests refused
+  after one request,** as M3e8a's steps and moves do; so does
+  one answered with no status. A save behind it, a keyword
+  alone or a parent alone, is told and names the step that is
+  refused.
+- **After a rotation the person is told** which login line to
+  remove where the secret's store cannot delete it.
+- **The review:** nothing blocking; two mediums on words (a
+  parent saved behind a refused command was told its "move is
+  refused"; a keyword-only save there was silent), fixed.
+- **One guide gap, for the owner:** "Revoked keys stay in the
+  list, with `revoked` set." The client is right either way.
+- **Known,** in [one-note.md](one-note.md): a `200` at a
+  revision not above the one sent on is accepted; a coded
+  `400` to a Task command stops the Note.
+- 9 new ERT tests (2,005); the shell's mutants are 1,725,
+  1,721 killed. The round trip has 772 checks.
 
 ### M3 slice M3e8a: the small lifecycle rules (2026-12-26)
 

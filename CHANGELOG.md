@@ -37,6 +37,12 @@ Note round trip against a disposable server (`make check-e2e`).
   you were editing, the edit is merged into it and it stays archived;
   you are told once. The feed and `techo-restore-local-copy` take
   archived Notes too.
+- A Task's status change that the server answers but does not make is
+  sent once, not again and again. You are told, and `M-x
+  techo-sync-retry` or `M-x techo-sync-cancel` settles it. What you
+  save meanwhile waits, saying so.
+- `M-x techo-sync-rotate-key` says when the old key's line is still in
+  your `auth-source` file, so you can remove it.
 - An edit to a Note in the server's trash is kept in its file and
   not sent. When the Note is out of the trash you are told, and the
   edit goes by itself.

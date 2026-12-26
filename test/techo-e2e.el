@@ -142,6 +142,11 @@
 ;; written into her block; her email changed here goes whole; both sides'
 ;; changes are reviewed, kept and taken (`techo-e2e-contacts').
 ;;
+;; The key's life (slice M3e8b): the keys are listed, this client's
+;; marked; the key is rotated, the old secret refused; the other device
+;; revokes it, and the next save's 401 drops it; a logout revokes it; each
+;; edit kept meanwhile goes once after a login (`techo-e2e-keys').
+;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
 ;; with the timer on and no call to `techo-sync-poll': an edit of the
@@ -2481,10 +2486,20 @@ started again, and names A2, never held here; it agrees with the server"
     (techo-sync-forget file)))
 
 (defun techo-e2e-store-bytes ()
-  "Return the bytes of the store's files, its write-ahead log included."
-  (mapconcat (lambda (file) (if (file-exists-p file) (techo-e2e-raw file) ""))
-             (let ((file (techo-store-file techo-sync--store))) (list file (concat file "-wal")))
-             ""))
+  "Return the bytes of every file under the data directory, the store's among them.
+Read by a child process, the scope's lock.db among them: opened and
+closed in this Emacs, it would free the lock (`techo-store--guard')."
+  (let ((files (seq-filter #'file-regular-p
+                           (directory-files-recursively techo-data-directory ""))))
+    (unless (member (file-truename (techo-store-file techo-sync--store))
+                    (mapcar #'file-truename files))
+      (error "The store's file is not under the data directory"))
+    (with-temp-buffer
+      (set-buffer-multibyte nil)
+      (let* ((coding-system-for-read 'no-conversion)
+             (status (apply #'call-process "cat" nil '(t nil) nil files)))
+        (unless (eql status 0) (error "The data directory's files could not be read")))
+      (buffer-string))))
 
 (defun techo-e2e-raw (file)
   "Return FILE's bytes, raw."
@@ -5753,6 +5768,184 @@ kept\\'" (car told))
     (techo-e2e-wait)
     (techo-e2e-measure 'unattended-seconds (- (float-time) start))))
 
+;;;; The key's life (slice M3e8b)
+
+(defun techo-e2e-key-status (key)
+  "Return the status `GET /v1/account' gets under KEY, asked directly."
+  (let ((techo-e2e-other-key key))
+    (plist-get (techo-e2e-other "GET" "/v1/account") :status)))
+
+(defun techo-e2e-changes-since (mark)
+  "Return the shell's requests since MARK that are no read: (METHOD PATH STATUS)."
+  (seq-remove (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark)))
+
+(defun techo-e2e-in-store-p (secret)
+  "Return non-nil when SECRET is in a file under the data directory."
+  (string-search (encode-coding-string secret 'utf-8) (techo-e2e-store-bytes)))
+
+(defun techo-e2e-login-again ()
+  "Log in with the account's password, wait, and return the outcome."
+  (prog1 (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password))
+    (techo-e2e-wait)))
+
+(defun techo-e2e-keys-listed ()
+  "List the keys: this client's is marked, and no secret is shown."
+  (let* ((mark (techo-e2e-mark)) (keys (techo-sync-keys))
+         (own (techo-sync-field :key-id))
+         (lines (with-current-buffer "*Techo keys*"
+                  (split-string (buffer-string) "\n" t))))
+    (kill-buffer "*Techo keys*")
+    (techo-e2e-wait)
+    (techo-e2e-check "keys: one read lists them, this client's and the other device's working"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/keys" 200)))
+           (consp keys) (= (length lines) (length keys))
+           (cl-some (lambda (l) (string-match-p (concat "\\`" own "  Emacs on .* works") l)) lines)
+           (cl-some (lambda (l) (string-match-p "  other device .* works\\'" l)) lines))
+      (techo-e2e-since mark) lines)
+    (techo-e2e-check "keys: this client's key alone is marked as this Emacs's"
+      (equal (mapcar (lambda (l) (substring l 0 36))
+                     (seq-filter (lambda (l) (string-search "(this Emacs)" l)) lines))
+             (list own))
+      own lines)
+    (techo-e2e-check "keys: no secret in the listing, nor in what the server answered"
+      (not (or (string-search "techo_" (format "%S %S" keys lines))
+               (cl-some (lambda (key) (assq 'key key)) keys))))))
+
+(defun techo-e2e-keys-rotated (id)
+  "Rotate the key (I7): the new secret is stored and used, the old one dead.
+ID is keys.org's."
+  (let ((old techo-sync--key) (own (techo-sync-field :key-id))
+        (address (techo-sync--server-address)) (mark (techo-e2e-mark)) (start (float-time)))
+    (techo-e2e-check "keys: the key is rotated, with one request, the old line told"
+      (and (eq (techo-sync-rotate-key) 'rotated)
+           (= 1 (techo-e2e-told-since start "still in auth-source"))
+           (equal (techo-e2e-since mark) '(("POST" "/v1/keys/ID/regenerate" 200))))
+      (techo-e2e-since mark))
+    (techo-e2e-check "keys: the old secret is refused, the new one works"
+      (and (not (equal old techo-sync--key))
+           (eql (techo-e2e-key-status old) 401)
+           (eql (techo-e2e-key-status techo-sync--key) 200)))
+    (techo-e2e-check "keys: the store names the new secret, in auth-source; it holds neither"
+      (and (equal (techo-sync-field :key-id) own)
+           (equal (techo-sync--key-read (car address) (cdr address) (techo-sync-field :key-user))
+                  (cons (techo-sync-field :key-user) techo-sync--key))
+           (not (techo-e2e-in-store-p old)) (not (techo-e2e-in-store-p techo-sync--key)))
+      own (techo-sync-field :key-user))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-append "keys.org" "* after the rotation")
+    (techo-e2e-check "keys: an edit lands under the new secret"
+      (and (equal (techo-e2e-changes-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+           (string-suffix-p "* after the rotation\n" (alist-get 'body (techo-e2e-node id))))
+      (techo-e2e-since mark))
+    ;; Signed in from auth-source alone, as a later session is.
+    (setq techo-sync--key nil techo-sync--key-server nil mark (techo-e2e-mark))
+    (techo-e2e-check "keys: a later sign-in reads the new secret, and asks for no password"
+      (and (eq (techo-sync-login) 'signed-in)
+           (equal (car (techo-e2e-since mark)) '("GET" "/v1/account" 200))
+           (null (techo-e2e-changes-since mark))
+           (not (equal techo-sync--key old)))
+      (techo-e2e-since mark))
+    (techo-e2e-wait)))
+
+(defun techo-e2e-kept-edit-goes-once (id name line requests)
+  "Log in again; the edit kept in keys.org, LINE, lands once.
+ID is its node's, NAME what kept the edit.  REQUESTS are those that
+change something, the login's first: the dead key is not tried."
+  (let ((revision (alist-get 'revision (techo-e2e-node id))) (mark (techo-e2e-mark)))
+    (techo-e2e-check (concat "keys: a login after " name " signs in, its secret not in the store")
+      (and (eq (techo-e2e-login-again) 'signed-in)
+           (not (techo-e2e-in-store-p techo-sync--key))))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-sync-push)
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node id)))
+      (techo-e2e-check (concat "keys: the edit kept through " name " goes once")
+        (and (equal (car (techo-e2e-since mark)) '("POST" "/v1/login" 201))
+             (equal (techo-e2e-changes-since mark) requests)
+             (eql (alist-get 'revision node) (1+ revision))
+             (= 1 (techo-e2e-count line (alist-get 'body node)))
+             (not (techo-sync-pending-p (techo-sync-record id))))
+        (techo-e2e-since mark) node))))
+
+(defun techo-e2e-keys-revoked (id)
+  "The other device revokes this client's key (I12); ID is keys.org's.
+An edit meets the `401': the key is dropped for good, told once, the
+edit kept; a login for the same account sends it once."
+  (let ((old techo-sync--key) (own (techo-sync-field :key-id))
+        (revision (alist-get 'revision (techo-e2e-node id)))
+        (start (float-time)) (mark (techo-e2e-mark)) (wire nil))
+    (techo-e2e-check "keys: the other device revokes this client's key"
+      (eql (plist-get (techo-e2e-other "POST" (format "/v1/keys/%s/revoke" own)) :status) 200))
+    (techo-e2e-append "keys.org" "* while revoked")
+    (techo-e2e-check "keys: the next request's 401 drops the key for good"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 401)))
+           (null techo-sync--key) (null (techo-sync-field :key-user))
+           ;; After any a restore rolled back.
+           (equal (techo-sync--key-id-of (car (techo-sync-field :dead))) own)
+           (not (techo-e2e-in-store-p old)))
+      (techo-e2e-since mark) (techo-sync-field :dead))
+    (setq wire (techo-e2e-wire))
+    (techo-sync-poll)
+    (techo-sync-push)
+    (techo-e2e-wait)
+    ;; Once for the client, and once for the Note whose request it was.
+    (techo-e2e-check "keys: told once, the Note it stopped named, and nothing more is sent"
+      (and (= 1 (techo-e2e-told-since start "\\`The server refused the key"))
+           (= 1 (techo-e2e-told-since start "\\`keys\\.org: the server refused the key"))
+           (= 2 (techo-e2e-told-since start "refused the key"))
+           (null (techo-e2e-wire-since wire)))
+      (seq-take techo-sync-log 6) (techo-e2e-wire-since wire))
+    (techo-e2e-check "keys: the edit is kept, not on the server"
+      (and (techo-sync-pending-p (techo-sync-record id))
+           (string-suffix-p "* while revoked\n" (techo-e2e-bytes (techo-e2e-file "keys.org")))
+           (eql (alist-get 'revision (techo-e2e-node id)) revision))
+      (techo-sync-record id))
+    ;; The new key revokes the dead one again: the client cannot know it was.
+    (techo-e2e-kept-edit-goes-once id "a revoke elsewhere" "* while revoked\n"
+                                   '(("POST" "/v1/login" 201) ("POST" "/v1/keys/ID/revoke" 200)
+                                     ("PUT" "/v1/nodes/ID" 200)))))
+
+(defun techo-e2e-keys-logged-out (id)
+  "Log out (I4): the key is revoked and gone, and nothing is sent.
+ID is keys.org's: its edit saved meanwhile goes once after a login."
+  (let ((old techo-sync--key) (mark (techo-e2e-mark)) (wire nil))
+    (techo-e2e-check "keys: logged out, with one request"
+      (and (eq (techo-sync-logout) 'signed-out)
+           (equal (techo-e2e-since mark) '(("POST" "/v1/keys/ID/revoke" 200))))
+      (techo-e2e-since mark))
+    (techo-e2e-check "keys: the key is revoked on the server, and gone from the store"
+      (and (eql (techo-e2e-key-status old) 401)
+           (null techo-sync--key) (null (techo-sync-field :key-id))
+           (null (techo-sync-field :key-user)) (null (techo-sync-field :revoke))
+           (not (techo-e2e-in-store-p old)))
+      (techo-sync-field :key-id) (techo-sync-field :revoke))
+    (setq wire (techo-e2e-wire))
+    (techo-e2e-append "keys.org" "* while logged out")
+    (techo-sync-poll)
+    (techo-sync-push)
+    (techo-e2e-wait)
+    (techo-e2e-check "keys: logged out, an edit is kept and nothing is sent"
+      (and (null (techo-e2e-wire-since wire))
+           (techo-sync-pending-p (techo-sync-record id)))
+      (techo-e2e-wire-since wire) (techo-sync-record id))
+    (techo-e2e-kept-edit-goes-once id "a logout" "* while logged out\n"
+                                   '(("POST" "/v1/login" 201) ("PUT" "/v1/nodes/ID" 200)))))
+
+(defun techo-e2e-keys ()
+  "The key commands against the server (slice M3e8b; identity.md, I4, I7, I12).
+Last of the phases, on a Note of its own, keys.org: `techo-sync-keys',
+`techo-sync-rotate-key', this client's key revoked by the other device,
+`techo-sync-logout'.  In no kill trip: a kill between the server's
+regenerate and the store's record of it, no kill point of the sweep's,
+costs one login, which ERT holds (one-note.md)."
+  (let ((id (techo-e2e-new-note "keys.org" "#+title: Keys\n* one\n")))
+    (techo-e2e-keys-listed)
+    (techo-e2e-keys-rotated id)
+    (techo-e2e-keys-revoked id)
+    (techo-e2e-keys-logged-out id)
+    (techo-sync-forget (techo-e2e-file "keys.org"))))
+
 ;;;; Measurements
 
 (defun techo-e2e-time (function)
@@ -5957,6 +6150,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-restore-polled)
     (techo-e2e-unattended)
     (techo-e2e-measurements)
+    ;; Slice M3e8b: before the last check, which reads its logs too.
+    (techo-e2e-keys)
     (techo-e2e-no-secret-logged)))
 
 (defun techo-e2e-batch ()

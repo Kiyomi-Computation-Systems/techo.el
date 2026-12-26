@@ -748,7 +748,10 @@ kind.
     archived node out; D9, a held edit goes by itself at an untrash
     elsewhere; one rule for when a lifecycle wish ends. M3e8b takes a
     Task command answered `200` and not made.
-  - M3e8b: the keys phase in the round trip (D14).
+  - M3e8b, done 2026-12-26: the keys phase in the round trip (D14):
+    `techo-sync-keys`, a rotation, a key revoked elsewhere and logout
+    against a real server, on both transports; in no kill trip. A
+    Task command answered `200` and not made rests refused.
   - M3e9: a Task fetched again (D13).
   - M3e10: the exit, M3's.
 
