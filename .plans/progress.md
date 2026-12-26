@@ -150,10 +150,10 @@ close-out under **Close-outs**, newest first.
   pure. M3e4 (2026-12-24): trash, untrash and purge in the
   shell. A server address with a path (2026-12-24), a small
   slice the owner asked for. M3e5 (2026-12-25): a folder's
-  purge in the shell. The server pin is `913a884` since
+  purge in the shell. The server pin was `913a884` from
   2026-12-25. M3e6 (2026-12-25): archive, pure. M3e7 (2026-12-26): archive
-  in the shell. **Next:** the server pin to `99c8f03`, a small
-  slice, then M3e8, the small rules.
+  in the shell. The server pin is `99c8f03` since 2026-12-26. **Next:** M3e8,
+  the small rules.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -285,6 +285,37 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### The server pin moves to `99c8f03` (2026-12-26)
+
+- **One PR on the server's `main` (#63): the guide, and the
+  export's reference client.** It answers the three gaps sent
+  2026-12-25. The guide now says:
+  - a `409 wrong_state` on a node's own routes is final when
+    the `If-Match` was a revision the server gave. A link's is
+    not: an end can come back from the trash. That is narrower
+    than asked, and it is what the client does: a link refused
+    `wrong_state` is held, not dropped;
+  - a node deleted after the backup is a node again after a
+    restore, under the same id;
+  - every refusal of Techo's has a `code`, on `move-children`
+    and a tag's `rename` and `remove` too. A `4xx` without one
+    is not Techo's. A `code` alone does not prove the answer
+    is Techo's: one direction only.
+- **The client is unchanged.** What a node's final
+  `wrong_state` lets it drop is M3e8's to weigh.
+- **One trace file changed, the first since `6c2d7a1`.** The
+  reference client takes a node's `wrong_state` as final, so
+  `depth-trash-purge.json` differs in the end of five traces,
+  in that client's belief alone (`unknown` to `never`). It was
+  exported at the pin and is held; the other 25 held are the
+  same byte for byte. All 26 replay: every right trace agrees.
+  Run, not reasoned.
+- 10 citations renumbered, none by hand.
+- **Checked at the pin:** both server probes; the trace
+  replay; `make check-slice`, 1,123 s; the round trip, 162 s
+  (748 checks); the two shorter kill trips, 1,887 s (137 and
+  160 points). Not run: the merge kill trip and the breakages.
 
 ### M3 slice M3e7: archive in the shell (2026-12-26)
 
