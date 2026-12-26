@@ -2206,7 +2206,7 @@ the record's too (`:life-folder`).
 
 ## Archive, pure (M3e6)
 
-Pure code only: no command, hook or save asks for an archive till M3e7.
+Pure code only; the [shell](#archive-in-the-shell-m3e7) is M3e7's.
 The rules are [body-contract.md's](body-contract.md#delete-and-archive)
 (D7, A4).
 
@@ -2235,50 +2235,146 @@ The rules are [body-contract.md's](body-contract.md#delete-and-archive)
 - **What the core does not look at:** the disk. Names must be truenames
   before they are compared, F's own among them, and an archive file that
   cannot be read must hold its nodes, not count as holding none.
-- **Left for M3e7:**
-  - On `take-back`, clear `:life`. Commit `archive` and `unarchive`
-    through `techo-sync--life-wished`, never by setting `:life`: it
-    refuses a node kept here only, a folder's purge under way and a
-    refused trash.
-  - The record follows its heading to the new file even when the step
-    is nil (archived elsewhere first, then here), in the same commit.
-    Else two files that archive into each other can wish an
-    `unarchive` nobody made.
-  - A create's record cannot carry the wish:
-    `techo-sync--life-refusal` refuses it, and `:life` is not one of
-    `techo-sync--hand-off-keys`.
-  - The seam's other readers of a file's context take the file's own:
-    `techo-sync--heading-inject`, `techo-sync--context-moved-p`,
-    `techo-sync--context-changes` and `techo-sync--with-context`.
-  - An archive file two files share does not say which of them a
-    heading came from.
-  - Org puts a blank line before each subtree it adds to an archive
-    file, but in a datetree. It joins the body of the heading above, so
-    the next archive makes the last one's body differ by that line: a
-    `PUT` once the archive file is saved. Run with Org 9.7.11.
-  - More `PUT`s nobody made, from the same Org. Under a heading
-    location the next archive also takes trailing blank lines out of
-    the heading above, and an empty body becomes one blank line. A
-    level change realigns the tags of headings in the body
-    (`org-auto-align-tags`). `org-adapt-indentation` t indents the body
-    again. `org-archive-mark-done` t turns TODO into DONE, a real
-    status change that comes with the archive.
-  - Org gives the archive buffer its own keywords. One set there that F
-    does not have reads as title text under F's context; so does an
-    archived `* CANCELLED T` once F drops that keyword, a new title and
-    a reopen. Hold, with words, an archived heading whose first title
-    word is a keyword in the archive file's own context and not in F's,
-    and run the guard for a changed context
-    (`techo-sync--context-changed`) on archived nodes when F's keywords
-    change.
-  - Settings `techo-note-archive-files` does not see: `:ARCHIVE+:` with
-    no `:ARCHIVE:`, an `#+ARCHIVE:` in a `#+SETUPFILE:`, and
-    `org-global-properties`. Nothing is wished, and the heading shows
-    as missing, where the list offers to trash it. Read them, or offer
-    no trash for a heading not found while F uses one.
-  - Call `techo-note-archive-files` with the name the buffer visits,
-    then take the truenames of F and of what it gives.
-  - The words of an untrash in an archive file (A6). The step is nil.
+- **What M3e7 did with each item left for it** is the next section.
+
+## Archive in the shell (M3e7)
+
+The [pure parts](#archive-pure-m3e6) wired to Org's hook, to saves, to
+the poll and to two commands. F is the Task file, A one of its archive
+files.
+
+**The commits, in order**
+
+| The person | Each commit |
+|---|---|
+| `org-archive-subtree`, then saves F | 1. Org saves A. If A is enrolled: the heading is in both files, so it is held (`:conflict`), silently. 2. The hook: `:archiving` A on each node of the subtree, A kept in the field `:archived-to`. Nothing is asked. 3. F's save: the record's `:file` is A, its `:source` F, A is enrolled, and `archive` is wished; A's text is taken as its save. 4. Each request of its own: a `PUT`, a Task command, then `POST .../archive`; its `200` clears the wish |
+| Moves it to A by hand | The same with no hook. F saved first, before the paste: missing till a poll finds it in A. A saved first: held till F's save |
+| Moves it back to F | `:file` F, no `:source`, and `unarchive` wished; an `archive` not sent is taken back, and nothing goes |
+| `techo-archive`, `techo-unarchive` on a file node | The wish; the send; the answer. The file stays |
+| Nothing: another device archives it | The base says archived, the heading stays in F. Nothing is sent back |
+
+- **Enrolling A.** In `:enrolled`, `:task-files` and `:archive-files`,
+  once a managed heading of F is found in it or the hook named it. A
+  file only F's settings name is not: it may be any file of the
+  person's. In
+  a file that is only an archive file, a heading with no record is no
+  node: told once, never sent. No heading is enrolled there, and no
+  promotion or arrival goes into it; the refusal names
+  `techo-sync-forget`, the way out. A Task file the person enrolled
+  stays one, whatever is archived into it.
+- **Which files are F's:** `techo-note-archive-files` on F's text, the
+  location Org has set in F's buffer (a `#+SETUPFILE:`'s too), and
+  `:archived-to`, where Org archived F's headings. A file of
+  `:archived-to` counts for a node only while its `:archiving` names it,
+  while the node is in it, or when it is only an archive file: a later
+  refile to a Task file once archived into is no archive. `:archiving`
+  ends when the record moves, or, the archive undone, at a save of F that
+  has the heading while the destination has it no more, on disk or in an
+  unsaved buffer. F holding it says nothing: Org runs its hook before the
+  cut, and F may be saved between the two. By truename.
+  Org's `org-all-archive-files` gives no more than these.
+- **Org's copy left in A**, the archive undone or Emacs killed before the
+  cut: F saved with the heading in it while `:archiving`'s file has it
+  too holds the node as in two files, enrols A, and says once which copy
+  to remove. Without it, F's later edits would go, and A's older text
+  over them once the heading left F. An undo alone saves nothing (Org
+  leaves F unmodified), so this only warns early; the next rule is what
+  keeps the text. A save during `org-archive-subtree`
+  itself, a hook of the person's say, is held and not told
+  (`techo-sync--org-archiving`, set by advice around it).
+- **An older copy marked by Org's hook is not sent over a newer version
+  unasked.** With no mark there is no rule: see the limits. The hook keeps the
+  base's revision R, and the hash of F's text then (`:archiving-from`).
+  Archived again while an older copy is still archived, the older mark
+  stays (`:older`), and whichever copy is left counts as the older: one
+  review too many when it was the newer, holding an edit not sent.
+  When the heading is found in A, F's text changed since that hash marks
+  the copy `:old-copy`. Once A's text is taken and nothing is out, before
+  any of it goes: the base newer than R, and the copy not what the base
+  says, opens a review `undone` on the base. An edit of F refused (412)
+  just before opens it on the head instead (`old-copy`): no merge takes
+  the older copy for an edit. Nothing goes, the `archive`
+  neither. Keeping the file sends the copy on the base's revision; taking
+  the server's version writes it into A. Then `archive` goes, after the
+  next poll when a newer revision waits. The rule asks for no save of F
+  between the undo and the cut. The mark ends with the review, or when the
+  bytes found are F's own, moved by hand. The copy's link lines are the
+  baseline and ask for nothing: a link made in F since stays made. An edit of F answered between the hook and F's
+  save is no newer text: the copy holds it.
+- **F's context, always:** the seam's `techo-sync--context-of` gives it to
+  every function there that reads, writes or compares one. A re-key in A
+  reads and makes its new node by it too; that node keeps `:source`, and
+  is created, then archived. F saved with
+  other keywords judges its archived nodes as its own
+  (`techo-sync--source-saved`).
+- **Org's own edits** (`techo-note-archive-same-body-p`): blank lines at a
+  body's end and the spaces before a sub-heading's tags are no edit, in
+  an archive file only. A write from the server leaves them as Org made
+  them. The cost: a person's own edit of just those is not sent. They
+  travel with the next real edit of that node; an edit of the same lines
+  from another device then opens a review where it would have merged.
+  Nothing is lost.
+  `org-adapt-indentation`'s indenting is an edit, and is sent.
+- **Mark-done** is a Task command: `done` goes first, then `archive`.
+- **A new Task archived before its create is answered:** the wish waits on
+  the create's record and is handed over (`techo-sync--hand-off-keys`).
+- **A keyword only A knows** holds the node (`:held-context`) till it has
+  one of F's, or F gains it.
+- **Held, never guessed:** in two files, twice in one, or an archive file
+  that cannot be read. The words come at F's save or a poll, not at A's
+  save. The poll looks again for each heading held or missing, and when
+  one copy is left it takes that one, an edit made meanwhile too, as do a
+  resume and the feed when they end the hold. The other file turned
+  unreadable, or a directory, ends no hold: it may have the heading still.
+  Mended or deleted, it does; the rest of F's save goes meanwhile. A
+  refile to another Task file, known to hold the heading, is followed
+  whatever cannot be read.
+- **The missing list** has a row `archive`: Org archived it to a file not
+  saved or to a Note's, an archive file cannot be read, or F has a setting Techo does not
+  follow (`#+SETUPFILE:`, `:ARCHIVE+:`, `org-global-properties`). No trash
+  is offered there. `t` and `u` work the row out again first: one no
+  longer as shown is refused, and nothing is asked.
+- **Another wish:** a trash not sent is replaced, and said. A purge wish is
+  never replaced: its node is trashed.
+- **An untrash in A** (A6) leaves the node active; the words say where the
+  heading is, and that `techo-archive` there archives it.
+- **Commands on a heading:** only where its place agrees, `techo-archive`
+  in A and `techo-unarchive` in F. Else they say to move it.
+
+**Known limits**
+
+- F renamed with no heading left in it: its archived nodes keep the old
+  name as `:source`, and are read under the context they keep.
+- A heading moved from A to a third Task file stays archived on the
+  server; the words name `techo-unarchive`.
+- A is a Note's file: nothing is taken from it, and the heading is
+  missing. Its row names that file and offers no trash; moved back to F,
+  it syncs again.
+- An archive undone in F's buffer, and the heading then refiled by hand,
+  F saved first: Org's copy is the one found, so `archive` is asked for,
+  and told, wherever the heading was refiled. Nothing is lost.
+  Not sent yet, it can be cancelled; moved back to F, it is unarchived.
+- Both copies edited, each differently, while the heading is in two files:
+  the copy left is taken, as the hold's words say, and nothing says they
+  differed.
+- A copy of a synced heading put by hand (no hook, no mark) into an
+  archive file not enrolled is not seen while F has the heading. If the
+  heading later leaves F, that copy is taken as the heading moved, with
+  whatever text it has, older than what F sent perhaps: with no mark, no
+  rule above judges it. So it is with
+  Emacs killed after A's save and before Org's hook. With A enrolled,
+  both are held.
+- An edit made in F after an undo and not sent yet, waiting behind a
+  request out perhaps, goes with the heading the person cuts from F. The
+  copy left does not have it, and nothing says so.
+- A link made in F after an undo is on the server and not in the older
+  copy's lines, whichever way its review is resolved: a version from the
+  server writes no link line. Taking it off means listing it there, saving,
+  and removing it. A link the person put in the older copy before its text
+  was first taken asks for nothing either; taken out, saved and put back,
+  it goes.
+- A folder's children, `org-archive-to-archive-sibling` and the `ARCHIVE`
+  tag archive nothing.
 
 ## Pre-checks
 
@@ -2531,7 +2627,7 @@ the slice named ([milestones.md](milestones.md)).
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
 | An edit brings a Note out of the archive (the owner, 2026-12-18) | The edit goes into the archived Note, which stays archived; the words promise no un-archive | M3e8 (D8) |
 | A held edit goes by itself at the untrash | Told at the untrash; sent at the next save or resume, on its old base, through a `412` | M3e8 (D9) |
-| A lifecycle wish on the record, run on its move's record (A1) | Done (M3e4): `techo-trash`, `techo-untrash`, `techo-purge`; archive and unarchive are worked out, pure (M3e6), and make no wish yet | M3e7 for archive |
+| A lifecycle wish on the record, run on its move's record (A1) | Done (M3e4): `techo-trash`, `techo-untrash`, `techo-purge`; Org's archive, `techo-archive` and `techo-unarchive` (M3e7) | |
 | A purge after a `412` goes again whenever the head is still trashed (the queue core's rebase) | The shell drops the wish wherever the base leaves the trash or holds other content than the person was asked of (M3e4); the core is unchanged | |
 | Decide asks the queue's rebase (M3a's plan) | A Note's only step sets no field, so the rebase always keeps it: Decide does not ask. The seam gates dispatch only | M3b, with the move |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |

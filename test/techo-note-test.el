@@ -6067,6 +6067,112 @@ location in the file itself, by no name or its own, is none (decision
 :ARCHIVE: two.org::\n")
                    '("/d/t.org_archive")))))
 
+;;;; What Org's archive changes by itself (slice M3e7)
+
+(defconst techo-note-test-archived-ids
+  (mapcar (lambda (n) (format "019ae000-0000-7000-8000-0000000000e%d" n)) '(1 2 3 4))
+  "The IDs of the Tasks `techo-note-test-archived-bodies' archives.")
+
+(defconst techo-note-test-archived-text-bodies
+  '("alpha\n\n* Sub                    :aa:bb:\ntext\n" "" "one\n* Two :a:\n" "last\n\n\n")
+  "The bodies of those Tasks, as F holds them.")
+
+(defun techo-note-test-archived-bodies (location)
+  "Archive four Tasks of level 2 with Org to LOCATION; return their bodies there.
+One after another, so each but the last is a heading Org added one
+after.  `techo-note-test-archived-text-bodies' are theirs in F."
+  (let* ((dir (file-name-as-directory (make-temp-file "techo-archive" t)))
+         (file (concat dir "t.org")) (context '(:todo ("TODO") :done ("DONE")))
+         (org-archive-location location) (org-archive-hook nil) (inhibit-message t))
+    (unwind-protect
+        (progn
+          (write-region
+           (concat "* Errands\n"
+                   (cl-loop for id in techo-note-test-archived-ids
+                            for body in techo-note-test-archived-text-bodies
+                            concat (concat "** TODO T\n:PROPERTIES:\n:ID: " id
+                                           "\n:TECHO_KIND: task\n:END:\n"
+                                           (replace-regexp-in-string "^\\*" "***" body))))
+           nil file nil 'silent)
+          (with-current-buffer (find-file-noselect file)
+            (dolist (id techo-note-test-archived-ids)
+              (goto-char (point-min))
+              (search-forward id)
+              (org-back-to-heading t)
+              (org-archive-subtree))
+            (set-buffer-modified-p nil))
+          (let ((text (with-temp-buffer
+                        (insert-file-contents (car (techo-note-archive-files "" file location)))
+                        (buffer-string))))
+            (mapcar (lambda (node)
+                      (plist-get (plist-get (techo-note-heading-project
+                                             text (plist-get node :start) (plist-get node :end)
+                                             context)
+                                            :value)
+                                 :body))
+                    (techo-note-file-nodes text))))
+      (dolist (buffer (buffer-list))
+        (when (string-prefix-p dir (or (buffer-file-name buffer) ""))
+          (with-current-buffer buffer (set-buffer-modified-p nil))
+          (kill-buffer buffer)))
+      (delete-directory dir t))))
+
+(ert-deftest techo-note-test-org-s-archive-edits-are-no-change ()
+  "Bodies as `org-archive-subtree' leaves them are the bodies they were.
+At the top level, under a heading, and in a datetree, each heading but
+the last one that Org put another after.  Org did change some of them:
+else this shows nothing."
+  (let ((changed 0))
+    (dolist (location '("%s_archive::" "%s_archive::* Old" "%s_archive::datetree/"))
+      (let ((bodies (techo-note-test-archived-bodies location)))
+        (should (= (length bodies) 4))
+        (cl-loop for was in techo-note-test-archived-text-bodies
+                 for now in bodies
+                 unless (equal was now) do (cl-incf changed)
+                 do (should (equal (list location now (techo-note-archive-same-body-p was now))
+                                   (list location now t))))))
+    (should (< 4 changed))))
+
+(ert-deftest techo-note-test-a-person-s-edit-is-no-edit-of-org-s ()
+  "Any other difference is the person's: a line, a space in it, a tag, a level.
+A blank line inside the body too, and spaces in a line that is no
+heading, or before a word that is no tag."
+  (dolist (pair '(("a\n" "b\n") ("a\n" "a \n") ("a\n" "") ("a\nb\n" "a\n\nb\n")
+                  ("* S  :a:\n" "* S  :b:\n") ("* S  :a:\n" "** S  :a:\n") ("* S :a:\n" "* S\n")
+                  ("* S  T\n" "* S T\n") ("x  :a:\n" "x :a:\n") ("\na\n" "a\n")
+                  ("* S :a:\n" "* S :a: \nx\n")))
+    (should-not (techo-note-archive-same-body-p (car pair) (cadr pair)))
+    (should-not (techo-note-archive-same-body-p (cadr pair) (car pair))))
+  (dolist (pair '(("a" "a\n") ("" "\n") ("a\n" "a\n\n \n") ("* S :a:\n" "* S \t :a:\n\n")))
+    (should (techo-note-archive-same-body-p (car pair) (cadr pair)))))
+
+(ert-deftest techo-note-test-an-archive-setting-not-seen-is-named ()
+  "What may name an archive file `techo-note-archive-files' does not read.
+A setup file, an `:ARCHIVE+:' property, or `org-global-properties'."
+  (should (equal (techo-note-archive-unseen "#+setupfile: s.org\n* a\n" nil) "#+SETUPFILE"))
+  (should (equal (techo-note-archive-unseen "* a\n:PROPERTIES:\n:ARCHIVE+: b.org::\n:END:\n" nil)
+                 ":ARCHIVE+:"))
+  (should (equal (techo-note-archive-unseen "* a\n" '(("archive" . "b.org::")))
+                 "org-global-properties"))
+  (should-not (techo-note-archive-unseen "#+ARCHIVE: b.org::\n* SETUPFILE\n" '(("X" . "y")))))
+
+(ert-deftest techo-note-test-a-keyword-of-the-archive-file-s-own-is-named ()
+  "A keyword the archive file has and its source does not, read as title.
+Named only while the heading reads otherwise under the two."
+  (let ((source '(:todo ("TODO") :done ("DONE")))
+        (own '(:todo ("TODO" "LATER") :done ("DONE"))))
+    (cl-flet ((named (heading)
+                (let* ((text (techo-note-test-archived-text heading))
+                       (node (techo-note-test-node text)))
+                  (techo-note-archive-keyword text (plist-get node :start) (plist-get node :end)
+                                              source own))))
+      (should (equal (named "LATER Task") "LATER"))
+      (dolist (heading '("TODO Task" "TODO LATER Task" "NEXT Task" "Task LATER"))
+        (should-not (named heading)))
+      ;; A word both know is the title's own, whatever stands before it.
+      (setq own '(:todo ("LATER") :done ("DONE")))
+      (should-not (named "TODO DONE Task")))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

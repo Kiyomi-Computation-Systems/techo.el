@@ -363,7 +363,12 @@ MUTANTS = (
      '     (nil'),
     # M3c6's review: re-pointed; the acknowledgement names the projection VALUE.
     (SYNC, 'sync-agreed-is-the-server-value',
-     "  (let* ((value (plist-get (techo-sync--node-project record text) :value))\n         (node (plist-get intent :node))\n",
+     # M3e7: re-pointed; an archived body reads as the version just written.
+     "  (let* ((value (plist-get (techo-sync--node-project\n"
+     "                            ;; With its intent: an archived body reads as the\n"
+     "                            ;; version just written (slice M3e7).\n"
+     "                            (plist-put (copy-sequence record) :intent intent) text)\n"
+     "                           :value))\n         (node (plist-get intent :node))\n",
      '  (let* ((value (techo-sync--node-value (plist-get intent :node)))\n         (node (plist-get intent :node))\n'),
     # M2b1: re-pointed from any open buffer to the check that one can take the server's version.
     (SYNC, 'sync-open-buffer-unchecked', '          ((techo-sync--open-buffer-problem file))\n',
@@ -1413,11 +1418,12 @@ MUTANTS = (
     (SYNC, 'read-pause-commits-the-cursor',
      '    (techo-sync--feed-paused\n     (format "the read of %s got no answer',
      '    (techo-sync--feed-go-on)\n    (techo-sync--log \'user "%s"\n     (format "the read of %s got no answer'),
+    # M3e7: these two and `judge-keeps-a-settled-conflict' re-pointed; the settle takes an archived heading's text.
     (SYNC, 'late-hold-unchecked-before-the-read',
-     '          (let ((hold (techo-sync--read-hold (techo-sync--conflict-settled record))))',
+     '          (let ((hold (techo-sync--read-hold (techo-sync--archive-hold-ended record))))',
      '          (let ((hold nil))'),
     (SYNC, 'late-hold-keeps-a-settled-conflict',
-     '          (let ((hold (techo-sync--read-hold (techo-sync--conflict-settled record))))',
+     '          (let ((hold (techo-sync--read-hold (techo-sync--archive-hold-ended record))))',
      '          (let ((hold (techo-sync--read-hold record)))'),
     # M3b3b round 2: re-pointed; the Note behind keeps the parent the node is under.
     (SYNC, 'late-hold-unchecked-at-the-write',
@@ -1428,7 +1434,7 @@ MUTANTS = (
     # M2d1: re-pointed past the trashed hold the judge asks first.
     (SYNC, 'judge-ignores-the-notes-hold', '                                  (techo-sync-note-hold record)\n',
      '                                  nil\n'),
-    (SYNC, 'judge-keeps-a-settled-conflict', '                (let* ((record (techo-sync--conflict-settled record))\n',
+    (SYNC, 'judge-keeps-a-settled-conflict', '                (let* ((record (techo-sync--archive-hold-ended record))\n',
      '                (let* ((record record)\n'),
     # M2d1: re-pointed to the state test the write now asks (`techo-sync-state-takeable-p').
     # M3b3b round 2: re-pointed; the Note behind keeps the parent the node is under.
@@ -1782,7 +1788,8 @@ MUTANTS = (
     # M3b4b: re-pointed; a review `parent' is resolved on its own path first.
     (SYNC, 'take-sends', '             (theirs (techo-sync--take-theirs file))\n', ''),
     (SYNC, 'take-keeps-the-review',
-     '                                   (review (techo-sync--review-ended taken))\n', ''),
+     '                                    (review (techo-sync--without-key\n'
+     '                                             (techo-sync--review-ended taken) :old-copy))\n', ''),
     (SYNC, 'take-busy-by-its-own-command', '(techo-sync--busy-p own)', '(techo-sync--busy-p)'),
     (SYNC, 'take-intent-marked-synced', ':mark (or took (plist-get (techo-store-sync techo-sync--store)',
      ':mark (or nil (plist-get (techo-store-sync techo-sync--store)'),
@@ -3436,8 +3443,11 @@ MUTANTS = (
      '                         (append node (list :hash (techo-note-node-hash\n                                                   text (plist-get node :start)\n                                                   (plist-get node :end)))))',
      '                         (append node (list :hash (techo-sync--text-hash text))))'),
     (SYNC, 'task-projects-another-heading',
-     "            (found (techo-sync--heading-of record (plist-get facts :nodes))))",
-     "            (found (list :node (car (plist-get facts :nodes)))))"),
+     # M3e7: re-pointed; facts may be refused, an archive file's source gone.
+     "                            (techo-sync--heading-of record (plist-get facts :nodes)))))\n"
+     "              (if (plist-get found :refused) found\n",
+     "                            (list :node (car (plist-get facts :nodes))))))\n"
+     "              (if (plist-get found :refused) found\n"),
     (SYNC, 'task-replace-sends-status-and-closed', "(memq (car member) '(status closed deadline scheduled)))",
      "(memq (car member) '(deadline scheduled)))"),
     (SYNC, 'task-props-rebuilt-from-known-members',
@@ -3930,8 +3940,8 @@ MUTANTS = (
     # A type line taken out of a body that is not Org reads under the agreed type: never Org.
     # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'type-line-taken-out-sends-the-block',
-     '                      (techo-note-typed (plist-get projected :value)\n                                        (plist-get (plist-get record :agreed) :content-type))',
-     '                      (plist-get projected :value)'),
+     '                       (techo-note-typed (plist-get projected :value)\n                                         (plist-get (plist-get record :agreed) :content-type))',
+     '                       (plist-get projected :value)'),
     # M3d2's review: a replace answered by a replay rests on the body and type it put on the
     # wire, never its value's block read back; a keep never writes the server's block over a
     # block the person edited; the base's type string goes exactly as the server gave it.
@@ -4049,8 +4059,8 @@ MUTANTS = (
      ':promotion :dependency :edges :links :props-ack)',
      ':promotion :dependency :edges :props-ack)'),
     (SYNC, 'held-save-moves-the-baseline',
-     '    (if (or (techo-sync-precheck-hold record) (equal before after))',
-     '    (if (equal before after)'),
+     '     ((techo-sync-precheck-hold record) record)\n     ;; An older copy lists',
+     '     ;; An older copy lists'),
     (SYNC, 'link-intents-lost-at-enrolment',
      '             (techo-sync--step id \'capture (list :value value))\n             ;; Every member of its link sets is new (slice M3d4, A5).\n             (techo-sync--links-saved id value)',
      '             (techo-sync--step id \'capture (list :value value))'),
@@ -4303,7 +4313,7 @@ MUTANTS = (
     (SYNC, 'contact-file-takes-a-task-made-elsewhere',
      '(not (techo-sync--contact-file-p name))', 't'),
     (SYNC, 'contact-in-a-task-file-made',
-     '     ((techo-sync--misplaced-words truename (plist-get node :kind))\n',
+     '     ((and (not (techo-sync--archive-only-p truename))\n           (techo-sync--misplaced-words truename (plist-get node :kind)))\n',
      '     ((ignore truename node)\n'),
     # M3d8b: Contacts made elsewhere arrive in the contacts file.  Shared with a Task's arrival, so
     # held by M3c8c's mutants: never appended though its ID stands here
@@ -4767,6 +4777,96 @@ MUTANTS = (
      "                                 (list (cons 'archive_time (funcall get \"ARCHIVE_TIME\"))))\n"
      "                            (and deadline (list (cons 'deadline deadline)))\n"),
     (NOTE, 'archive-file-in-the-same-file', "      (and full (not (equal full file)) full))))", "      full)))"),
+    # M3e7: archive in the shell.  Nothing is asked before F's save, nor with the heading in more than one
+    # place, nor for an edit in the archive file; the record follows when nothing is asked too; Org's own
+    # edits are no edit; an archive outlives its node's create; the archive file's own keyword is no title.
+    (SYNC, 'archive-asked-before-f-is-saved',
+     "                                               :hash (plist-get record :hash))))))))))))))\n",
+     "                                               :hash (plist-get record :hash))))))\n"
+     "                         (techo-sync--life-wished id 'archive)))))))))\n"),
+    (SYNC, 'archive-followed-with-two-copies',
+     "       ((not (equal places (list (cons truename 1))))\n", "       (nil\n"),
+    (SYNC, 'archive-file-edit-unarchives',
+     "        (setq read (techo-sync--archive-read record read) facts (plist-get read :facts)))\n",
+     "        (setq read (techo-sync--archive-read record read) facts (plist-get read :facts))\n"
+     "        (when (and (plist-get record :source) (not (equal (plist-get record :hash) (plist-get node :hash))))\n"
+     "          (techo-sync--life-wished id 'unarchive) (setq record (techo-sync-record id))))\n"),
+    (SYNC, 'archived-elsewhere-record-left-behind',
+     "                                   (plist-put :file truename)\n"
+     "                                   (plist-put :source (and (not (equal truename home)) home))\n",
+     "                                   (plist-put :file (if step truename (plist-get record :file)))\n"
+     "                                   (plist-put :source (and (not (equal truename home)) home))\n"),
+    (SYNC, 'archive-s-blank-line-sent',
+     "  (if (not (and (plist-get record :source) (stringp (plist-get value :body))\n",
+     "  (if (not (and nil (plist-get record :source) (stringp (plist-get value :body))\n"),
+    (SYNC, 'archive-s-blank-line-written-over',
+     "  (let ((there (and (plist-get record :source) (stringp (plist-get value :body))\n",
+     "  (let ((there (and nil (plist-get record :source) (stringp (plist-get value :body))\n"),
+    (NOTE, 'archive-person-s-line-taken-as-org-s',
+     "    (while (and lines (string-match-p \"\\\\`[ \\t]*\\n?\\\\'\" (car lines))) (pop lines))\n",
+     "    (setq lines (seq-remove (lambda (l) (string-match-p \"\\\\`[ \\t]*\\n?\\\\'\" l)) lines))\n"),
+    (SYNC, 'archive-lost-across-the-create', "    :source :archiving :archiving-from :old-copy :life\n",
+     "    :source :archiving :archiving-from :old-copy\n"),
+    (SYNC, 'archive-source-lost-across-the-create', "    :source :archiving :archiving-from :old-copy :life\n",
+     "    :archiving :archiving-from :old-copy :life\n"),
+    (SYNC, 'archive-file-keyword-sent-as-title',
+     "    (when word\n      (unless (plist-get record :held-context)\n",
+     "    (when (setq word nil)\n      (unless (plist-get record :held-context)\n"),
+    (SYNC, 'archive-over-a-purge-wish',
+     "     (refusal (techo-sync--log 'user \"%s\" refusal) nil)\n     ;; The base moved",
+     "     ((and refusal (not (eq op 'archive))) (techo-sync--log 'user \"%s\" refusal) nil)\n     ;; The base moved"),
+    (SYNC, 'archive-move-back-leaves-its-wish',
+     "          (when (eq step 'take-back)\n", "          (when nil\n"),
+    (SYNC, 'archive-file-unreadable-taken-as-empty',
+     "              ((null unreadable)\n               (setq unreadable (cons file (or (plist-get read :detail)\n",
+     "              ((and nil (null unreadable))\n               (setq unreadable (cons file (or (plist-get read :detail)\n"),
+    (SYNC, 'archive-perhaps-elsewhere-offers-trash',
+     "          ((and (not there) (plist-get facts :archive))\n", "          ((and nil (not there) (plist-get facts :archive))\n"),
+    (SYNC, 'archive-written-by-its-own-keywords',
+     "                                          parent-title nil (techo-sync--context-of record text)\n",
+     "                                          parent-title nil nil\n"),
+    # Its review: a re-keyed node reads as the old one did; an edit made while held goes; a file one other
+    # heading was archived to archives no refile; an archive not sent does not outlive a refile.
+    (SYNC, 'archive-rekey-keyword-sent-as-title',
+     "          :source (plist-get record :source) :context (plist-get record :context))))\n",
+     "          )))\n"),
+    (SYNC, 'archive-hold-ended-edit-unsent',
+     "           (unless (plist-get settled :conflict)\n", "           (unless t\n"),
+    (SYNC, 'archive-once-there-archives-a-refile',
+     "                                        (techo-sync--archive-only-p to)))\n",
+     "                                        t))\n"),
+    (SYNC, 'archive-not-sent-kept-by-a-refile',
+     "    (when drop (setq moved", "    (when nil (setq moved"),
+    # An undone archive's copy, in a file not enrolled, would later be sent over newer text.
+    (SYNC, 'archive-copy-left-not-looked-for',
+     "      (when record (setq record (techo-sync--archive-copy-seen record)))\n", ""),
+    # Its second review: F saved between Org's hook and its cut loses no archive; an old row trashes nothing.
+    (SYNC, 'archive-mark-cleared-while-it-is-there',
+     "(and record (techo-sync--archive-undone-p record))", "(and record (plist-get record :archiving))"),
+    (SYNC, 'missing-list-s-old-row-acted-on',
+     "     ((not (eq (nth 3 now) (nth 3 entry)))\n", "     (nil\n"),
+    # Its third review: whenever Org's copy is found, it is not sent over a base newer than it was made on; a
+    # file no text now may hold the ID still.
+    (SYNC, 'archive-old-copy-sent-over-newer',
+     "             (older (techo-sync--old-copy-p record))\n", "             (older nil)\n"),
+    (SYNC, 'archive-old-copy-merged-as-an-edit',
+     "           (not (plist-get decision :restored)) (techo-sync--old-copy-p record))\n",
+     "           nil)\n"),
+    (SYNC, 'hold-ended-by-an-unreadable-file',
+     "             (not (plist-get (techo-sync--archive-texts (list other)) :unreadable))\n", ""),
+    # Its fourth review: an older copy still there keeps its mark at a second archive; the mark ends with the
+    # copy; and the copy's links take back none made since.
+    (SYNC, 'archive-older-mark-overwritten',
+     "                                       (if (techo-sync--older-copy-there-p record to)\n",
+     "                                       (if nil\n"),
+    (SYNC, 'archive-old-mark-kept-on-the-same-bytes',
+     "        (techo-sync--old-copy-same id (plist-get node :hash))\n", ""),
+    (SYNC, 'archive-old-mark-kept-past-its-review',
+     "                                             (techo-sync--review-ended taken) :old-copy))\n",
+     "                                             (techo-sync--review-ended taken) :no-key))\n"),
+    (SYNC, 'archive-old-copy-s-links-taken-as-a-wish',
+     "     ((and (plist-get record :old-copy) (not (plist-get (plist-get record :old-copy) :linked)))\n",
+     "     (nil\n"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

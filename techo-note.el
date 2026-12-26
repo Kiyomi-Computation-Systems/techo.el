@@ -2997,6 +2997,65 @@ is: Org's parser looks only at a line that may set a location."
                                   (append (list (or own location)) (nreverse places)
                                           (and property (list property)))))))))
 
+(defconst techo-note--archive-unseen-re
+  "^[ \t]*\\(?:#\\+\\(SETUPFILE\\):\\|:\\(ARCHIVE\\+\\):\\)"
+  "A line that may set an archive location `techo-note-archive-files' misses.")
+
+(defun techo-note-archive-unseen (text global)
+  "Return the setting of TEXT that may name an archive file not seen, or nil.
+`techo-note-archive-files' reads TEXT alone: not the file a
+`#+SETUPFILE:' line names, nor an `:ARCHIVE+:' property, nor the
+ARCHIVE of GLOBAL, the value of `org-global-properties'.  As the person
+writes it: \"#+SETUPFILE\", \":ARCHIVE+:\" or \"org-global-properties\",
+the first of them there.  A heading not found while there is one may be
+in a file nobody looked in (slice M3e7).  Pure."
+  (let ((case-fold-search t))
+    (cond ((string-match techo-note--archive-unseen-re text)
+           (if (match-beginning 1) "#+SETUPFILE" ":ARCHIVE+:"))
+          ((assoc-string "ARCHIVE" global t) "org-global-properties"))))
+
+(defun techo-note--archive-plain (body)
+  "Return BODY without what Org's archive may change in it by itself.
+The blank lines at its end are gone, with its last newline, and the run
+of spaces and tabs before a heading's tags is one space.  Pure."
+  (let ((lines (nreverse (techo-note--lines body))))
+    (while (and lines (string-match-p "\\`[ \t]*\n?\\'" (car lines))) (pop lines))
+    (string-remove-suffix
+     "\n"
+     (mapconcat (lambda (line)
+                  (if (string-match "\\`\\*+ .*?[^ \t\n]\\([ \t]+\\):[[:alnum:]_@#%:]+:[ \t]*\n?\\'" line)
+                      (replace-match " " t t line 1)
+                    line))
+                (nreverse lines) ""))))
+
+(defun techo-note-archive-same-body-p (a b)
+  "Return non-nil when only Org's archive would make the bodies A and B differ.
+By `org-archive-subtree', headings the person did not touch gain or
+lose blank lines at their end, an empty body becoming one blank line, and a
+new level realigns the tags of the headings in a body.  So A and B are
+one but for the blank lines at
+their ends and the run of spaces and tabs before a heading's tags.
+For a node in an archive file alone (slice M3e7).  Pure."
+  (or (equal a b)
+      (equal (techo-note--archive-plain a) (techo-note--archive-plain b))))
+
+(defun techo-note-archive-keyword (text start end context own)
+  "Return the keyword from START to END of TEXT that its source does not know.
+TEXT is an archive file's, START and END a managed heading's subtree
+there; CONTEXT is the source's, which it is read by, OWN TEXT's own.
+Org gives the archive buffer OWN's keywords: one of them that CONTEXT
+does not have, set there, reads as the title's first word.  Return
+that word; nil when the heading reads alike under both.  Pure; slice
+M3e7."
+  (let* ((title (lambda (context)
+                  (plist-get (plist-get (techo-note-heading-project text start end context) :value)
+                             :title)))
+         (here (funcall title context))
+         (there (and here (funcall title own)))
+         (word (and there (not (equal here there)) (car (split-string here "[ \t]+" t))))
+         (known (lambda (context) (append (plist-get context :todo) (plist-get context :done)))))
+    (and word (member word (funcall known own)) (not (member word (funcall known context))) word)))
+
 ;;;; Re-key: a node purged elsewhere published as a new one (slice M3e1)
 
 (defun techo-note--node-drawer (text heading)

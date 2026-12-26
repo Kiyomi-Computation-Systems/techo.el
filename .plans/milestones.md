@@ -737,7 +737,13 @@ kind.
     clears the wish on `take-back`, commits only through
     `techo-sync--life-wished`, and takes the list "Left for M3e7" in
     one-note.md.
-  - M3e7: archive in the shell.
+  - M3e7, done 2026-12-26: archive in the shell. Org's archive of a
+    Task archives it on the server, an edit in the archive file
+    syncs, the heading moved back unarchives it
+    (`techo-e2e-archive-here`). An undone archive's copy is held,
+    or reviewed, never sent over newer text; its limits are in
+    one-note.md. M3e8 takes a step answered `200` with the state
+    unchanged.
   - M3e8: the small rules, D8 and D9, and the keys phase.
   - M3e9: a Task fetched again (D13).
   - M3e10: the exit, M3's.

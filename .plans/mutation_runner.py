@@ -132,7 +132,7 @@ def read_output(kind, prefix, returncode, output):
     if kind == 'ert':
         # A progress line reads `FAILED  2/3  name`; the summary, `FAILED  name`.
         names = list(dict.fromkeys(re.findall(r'^\s+FAILED\s+(?:\d+/\d+\s+)?(\S+)', output, re.M)))
-        conditions = dict(re.findall(r'^Test (\S+) condition:\n\s+\((\S+)', output, re.M))
+        conditions = dict(re.findall(r'^Test (\S+) condition:\n(?:\s+Info: .*\n(?:(?!\s+\()\s+.*\n)*)*\s+\((\S+)', output, re.M))
         asserted = any(conditions.get(name) == 'ert-test-failed' for name in names)
         passed = re.findall(r'^\s+passed\s+\d+/\d+\s+(\S+)', output, re.M)
     else:

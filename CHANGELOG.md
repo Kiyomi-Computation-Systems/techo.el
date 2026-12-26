@@ -47,6 +47,14 @@ Note round trip against a disposable server (`make check-e2e`).
   you are asked, even while you are asked; you are told. In
   `M-x techo-missing`, `t` trashes a node deleted here and `u`
   untrashes one.
+- Archive a Task with `org-archive-subtree`, or by moving its heading
+  to the archive file, and save: it is archived on the server too,
+  offline included. It still syncs from the archive file. Move it back
+  and save, and it is unarchived. Undo an archive, and Org's copy stays
+  in the archive file: once you save the Task file, that heading stops
+  syncing until you remove one copy, and Techo tells you. `M-x techo-archive` and
+  `techo-unarchive` do the same for a Note or a folder, whose file stays
+  where it is.
 - `M-x techo-purge` on a Project or Journal first moves what it holds
   into its own parent, then trashes and deletes it. It asks once,
   saying where things go. A folder in the server's trash comes out of

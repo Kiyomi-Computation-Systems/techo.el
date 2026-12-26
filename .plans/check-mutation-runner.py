@@ -99,6 +99,15 @@ class OutputTests(unittest.TestCase):
         only_error = ERT_OUTPUT.replace('(ert-test-failed\n', '(wrong-type-argument\n')
         self.assertEqual(read_output('ert', 'techo-x-', 1, only_error).how, 'error')
 
+    def test_ert_info_lines_hide_no_condition(self):
+        # `ert-info` prints its text before the condition, over as many lines as it has.
+        for info in ('    Info: one\n', '    Info: two\n          lines\n', '    Info: one\n    Info: more\n',
+                     '    Info: a\n          \n          b\n'):
+            told = ERT_OUTPUT.replace('condition:\n', 'condition:\n' + info)
+            self.assertEqual(read_output('ert', 'techo-x-', 1, told).how, 'assertion')
+            told = told.replace('(ert-test-failed\n', '(wrong-type-argument\n')
+            self.assertEqual(read_output('ert', 'techo-x-', 1, told).how, 'error')
+
 
 class RunnerTests(unittest.TestCase):
     def run_suite(self, mutants, expected=None, checks=None, argv=(), model=MODEL, error_kills=(), tree=None,
