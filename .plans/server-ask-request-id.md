@@ -4,13 +4,13 @@ Status: **proposed**. Written 2026-11-30 during [M0](m0.md) slice 0c, for
 the Techo server's planning session. The ask at the top is as first
 written. The later sections record, in order, the server's plan, the
 client's reviews and the owner's rulings. Techo built it as its slice 10,
-merged on 2026-12-01; it is at the pin, `99c8f03`, and its guide, "Request
+merged on 2026-12-01; it is at the pin, `4e3b902`, and its guide, "Request
 IDs", is the contract.
 
 Server facts were cited at Techo `main` `eec26de`, before slice 10; slice
 0g re-checked each at `453cf48`, M1r1 at `6c2d7a1`, the move of
 2026-12-06 at `748a236`, the move of 2026-12-13 at `4b829a3`, and the move of 2026-12-14 at
-the pin, `99c8f03`, and gives its lines there. Paths
+the pin, `4e3b902`, and gives its lines there. Paths
 are in the Techo repository.
 
 ## The problem
@@ -26,7 +26,7 @@ data-losing ways the guess goes wrong:
 
 - **A peer writes the same content.** Its revision looks like ours.
 - **Some revisions keep no copy:** a state change, a move, a tag rename or
-  removal (`docs/api.md:278-281`). There is nothing to compare.
+  removal (`docs/api.md:279-282`). There is nothing to compare.
 - **One 404 means two things** on `GET /revisions/{n}`: no copy was kept, or
   the node was purged (`src/techo/node-routes.sls:1087-1092`).
 - **A create's ID is the client's own,** so "is this node mine?" is the same
@@ -110,7 +110,7 @@ names if the write landed, else the revision the request expected.
   (`src/techo/app.sls:78-81`). Does replay hold after them, that is, is the
   ID committed in the same transaction as the write?
 - **Links.** `PUT` and `DELETE` of a link are already safe to repeat
-  (`docs/api.md:506-520`). Do they need the ID at all?
+  (`docs/api.md:507-521`). Do they need the ID at all?
 - **Bulk tag rename and removal.** One request changes many nodes. One ID
   for the whole command?
 - **Which machines and models** on the server does this touch, and is it a
@@ -251,4 +251,4 @@ Slice M1r1 exported them again at `6c2d7a1`, from a `git archive`
 of it: the 21 files are byte for byte the same, and six new ones (slice
 11's restore runs) show the mark. At `913a884`, as at `4891289`, `99b1b40`, `d05caf1`, `3a37dba`, `da5e736`, `c2e63f0`, `aab486a`, `fc17c17`, `4b829a3` and `748a236` before it, the export's
 script and every library it loads are those of `6c2d7a1` (`git diff`), so
-the 27 files stand. At the pin, `99c8f03`, the export's reference client takes a node's `409 wrong_state` as final, as the guide now says: `depth-trash-purge.json` differs in the end of five traces, in that client's belief alone (`unknown` to `never`), and is held as exported at the pin; the others are the same byte for byte (exported and compared, 2026-12-26).
+the 27 files stand. At the pin, `4e3b902`, the export's script and every library it loads are those of `99c8f03` (`git diff`). At `99c8f03`, the export's reference client takes a node's `409 wrong_state` as final, as the guide now says: `depth-trash-purge.json` differs in the end of five traces, in that client's belief alone (`unknown` to `never`), and is held as exported at the pin; the others are the same byte for byte (exported and compared, 2026-12-26).

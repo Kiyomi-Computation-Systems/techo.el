@@ -2,7 +2,7 @@
 
 Status: **proposed**. Slice 0k of [M0](m0.md): the thin slice. An
 imperative shell around slice 0j's tables ([machines.md](machines.md)),
-run against a real Techo server at the pin (`99c8f03` since 2026-12-26, `913a884` from 2026-12-25, `4891289` from 2026-12-23, `99b1b40` from 2026-12-22, `d05caf1` from 2026-12-19, `3a37dba` from 2026-12-18, `da5e736` from 2026-12-17, `c2e63f0` from 2026-12-16, `aab486a` from 2026-12-15, `fc17c17` from 2026-12-14, `4b829a3` from 2026-12-13, `748a236` from 2026-12-06,
+run against a real Techo server at the pin (`4e3b902` since 2026-12-27, `99c8f03` from 2026-12-26, `913a884` from 2026-12-25, `4891289` from 2026-12-23, `99b1b40` from 2026-12-22, `d05caf1` from 2026-12-19, `3a37dba` from 2026-12-18, `da5e736` from 2026-12-17, `c2e63f0` from 2026-12-16, `aab486a` from 2026-12-15, `fc17c17` from 2026-12-14, `4b829a3` from 2026-12-13, `748a236` from 2026-12-06,
 `6c2d7a1` from slice M1r1; built at `453cf48`; [server_pin.py](server_pin.py)). Since slice M1r3 it
 reads and sends the restore mark and runs the shared sync table
 ([below](#the-restore-mark), [restore-mark.md](restore-mark.md)). Since slice
@@ -2464,7 +2464,7 @@ refused, a newer version on the server is not said to send the command.
   would, and a cancel, are refused till the first is answered.
 
 **A node's own `409 wrong_state`** rests refused, with retry and cancel, as
-before. The guide at the pin (`99c8f03`, "What you may rely on", 3) calls it
+before. The guide at the pin (`4e3b902`, "What you may rely on", 3) calls it
 final: "a `409` `wrong_state` on a node's own routes, when your `If-Match` was
 a revision the server gave you. The node was at that revision in a state that
 refuses the request, and a state changes only with the revision. A link's
@@ -3003,7 +3003,7 @@ they come from the live checkout.
    table does not repeat it. So this is contract, not only what this
    build does; the question was a miss in reading the guide.
 
-   **And of a login's 401 at the pin, `99c8f03`** (since `76314ad`), in
+   **And of a login's 401 at the pin, `4e3b902`** (since `76314ad`), in
    "Authenticate": "Every `401` has `WWW-Authenticate: Bearer`, a login's
    too." So [what this build does](#what-this-build-does) no longer lists
    it; this build does it at `src/techo/errors.sls:170-171`.
@@ -3143,7 +3143,7 @@ decide each Note's step; around them:
   prove them: ASCII, or a tag of the node's base. Any other raw tag the
   server folds to one it holds costs one needless replace before its
   acknowledgment. The guide at the
-  pin, `99c8f03`, has the server's own fold ("Ask what a tag would be
+  pin, `4e3b902`, has the server's own fold ("Ask what a tag would be
   stored as", `POST /v1/tags/normalise`); M4a4 asks it after a `412`, not before a write.
 - **The sync's own read is `GET /v1/changes/latest`**, a changes answer
   with the mark. One request is on the wire at a time, so a read goes
