@@ -540,6 +540,7 @@ From its heading to the next section's, as the file holds them now."
     techo-note-heading-local-text-p techo-note-promote-cut techo-note-promote-intent
     techo-note-promote-recover techo-note-promote-found techo-note-heading-new
     techo-note-arrival-target techo-note-arrival-recover
+    techo-note-held-lines techo-note-with-lines
     techo-sync--text-hash secure-hash)
   "What reads, hashes or writes a node's text: only the node seam may name them.
 `secure-hash' too, so no agreement is a hash made by hand; the local

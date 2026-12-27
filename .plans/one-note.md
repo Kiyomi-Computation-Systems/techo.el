@@ -2605,13 +2605,13 @@ A word over 256 characters never goes: the pre-check holds its save (M3a1).
 
 **No edit.** `Errands` typed over the stored `errands` sends nothing by itself
 (`techo-sync--same-tags-p`, in `techo-sync-pending-p`). A tags line taken out
-or put in is still an edit, as before. So is `É` over `é`: a word not proven is
-never folded.
+is no edit either, and is put back (M4a2). `É` over `é` is one: a word not
+proven is never folded.
 
 **A respelling is the agreed copy.** A save that only types the tags another
-way, over the agreed bytes and at rest, is taken as agreed, value and hash
-(`techo-sync--respelled`, at the end of `techo-sync--save-events`). Nothing is
-sent and the base keeps its revision. So the server's next version, a Task's
+way is taken as agreed, value and hash, once the node is at rest
+(`techo-sync--respelling-agreed`, in `techo-sync--put-settled` since M4a2).
+Nothing is sent and the base keeps its revision. So the server's next version, a Task's
 `done` and a trash go on as at any node at rest; that version writes the
 server's spelling. With a Task's keyword changed too, the bytes are not agreed
 yet: `techo-sync--sent-fields-equal-p` compares tags the same way, so a waiting
@@ -2643,7 +2643,7 @@ any review.
   another way, and the whole line is written as stored and sorted, though only
   prose changed there: `["Zed","fruit","Alpha"]` becomes
   `["alpha","fruit","zed"]`, as in the model. Kept as typed, it would go with
-  the merge's `PUT` and leave an acknowledgment (see the known gaps).
+  the merge's `PUT` and leave an acknowledgment.
 - The review carries its reason: `(unproven WORD...)` or `(too-many COUNT)`,
   where the model says `normalization` or `tag-cap`.
 - The stored tags known are the base's and the head's. tags.md also allows any
@@ -2654,18 +2654,9 @@ any review.
   that, the shell merges tags as the model does on every step: the excusals
   `tags-merged` and `tags-raw` are gone.
 
-**Known gaps.** No text is lost in any; each ends when the next edit is sent.
-
-- `Errands` saved over `errands` while the node is not at rest: a write of
-  it is out (the answer agrees the bytes sent, not these:
-  `techo-sync--agreed-bytes`), or it waits to settle. Nothing agrees the
-  respelling when it comes to rest. A newer version of a Note is then held,
-  "changed on disk". A Task's is written. M4a2.
-- Of the rule's "at rest", only "nothing pending" is held by a mutant. A
-  request out, a move owed, a review and a settle were driven by hand at
-  the review (2026-12-27), and have no test each.
-- Tags sent as typed (`Errands` with an edit) leave an acknowledgment, which
-  holds a newer version. M4a2.
+**Known gaps.** Both of M4a1's are closed by [the metadata
+write](#the-metadata-write-m4a2): a respelling saved while the node was not at
+rest is agreed when it rests, and an acknowledgment holds nothing back.
 
 **Limits**
 
@@ -2674,6 +2665,112 @@ any review.
   open a needless `tags` review, till M4a4 asks the server.
 - `É` here and `é` there merge to both words. The server stores one tag (rule
   4), but they count as two toward 50 here.
+
+## The metadata write (M4a2)
+
+One owed write, for a node at rest, of named lines and never the body. It sends
+nothing.
+
+**What is owed** (`techo-sync--lines-owed`):
+
+| Line | When | What is written |
+|---|---|---|
+| `TECHO_TAGS` | its tags are the server's, as proven or acknowledged, spelled otherwise | the stored list |
+| `TECHO_TAGS` | the person took it out, and the server's list is not empty | the stored list |
+| `TECHO_CONTENT_TYPE` | the person took it out | the server's type |
+| a Contact's `TECHO_CONTACT` block | the person took it out | the server's props |
+
+A line is put back only on proof that it was there. `:lines-held` lists the
+lines the latest save's text holds, and is the one proof: a save's value fills
+in the props of a missing block, and the type of a body that is not Org.
+`:lines-out` lists the lines taken out: each was in `:lines-held` at the save
+before. A record without that key, an earlier build's, proves none and is owed
+none.
+
+**An acknowledgment is not an edit.** `:tag-ack` alone no longer makes
+`techo-sync-local-edit-p` true, so the server's next version is written. A real
+edit behind one is still pending (`techo-sync-pending-p`).
+
+**One rule.** A node that comes to rest with bytes that differ from the agreed
+copy only by tag spellings, or by a tags line taken out, has them agreed; and
+any line owed is written soon after. Both are judged in
+`techo-sync--put-settled`, whenever the save was made, and again for every node
+at each poll (`techo-sync--lines-due`), by the same two functions
+(`techo-sync--respelling-agreed`, `techo-sync--lines-owed`).
+
+**How it is made** (`techo-sync--lines-write`), as a feed write is:
+
+1. The file is read once. Its node's bytes must be those of the latest save.
+2. An unsaved buffer, a command under way, or anything that blocks a write makes
+   it wait. The next poll or save tries again; only the log says so.
+3. The intent commits: `(:lines OWED :before HASH :after HASH :generation N)`.
+4. The write, through an open unmodified buffer or the closed file. The new text
+   is projected first and refused unless only the owed lines differ
+   (`techo-note-with-lines`).
+5. The commit that acknowledges it: the new bytes are the save and the agreed
+   copy, the table's `canonical-write` clears the acknowledgment, and the person
+   is told each line once.
+
+At start the intent is decided by the bytes: those before, nothing happened and
+the write is owed again; those after, step 5; others, the intent goes. While it
+is undecided the node sends nothing (`techo-sync--may-step-p`), so a save of the
+bytes Techo wrote is never taken for the person's edit.
+
+A node with a pending edit, a request out, a review, a hold, a Task command
+asked for or a lifecycle wish is not written. Its line comes back once it rests.
+
+**What differs from the design notes**
+
+- [tags.md](tags.md#normalization-compatibility) wants a write whenever
+  normalization changes the spelling. The server also sorts.
+  [body-contract.md](body-contract.md#tags) forbids rewriting an unchanged line.
+  The code follows both: another spelling is written, whole and in the server's
+  order; another order alone, or a tag typed twice, is left as typed.
+- body-contract.md puts a line back at the next incoming write or the metadata
+  write. The metadata write goes first, at rest. An empty server list is no line
+  to put back.
+- A restored line goes last in the drawer, not to its old place.
+- A tags line taken out was a pending edit and sent a `PUT` with no tags. It is
+  no edit now.
+
+**Limits**
+
+- `É` retyped by hand as `é` over a file that holds neither proof is an edit: one
+  needless `PUT`.
+- Props a block cannot hold exactly are never put back.
+- An edit saved while a metadata write is not synced waits for the next poll.
+- `:lines-held` follows the latest save, not the agreed one. A Contact's block or
+  a content-type line that was typed, saved but not sent, and then taken out is
+  put back, the block empty, though no agreed bytes ever held it.
+- After a server restore, a title or tags edit saved before the Note's read
+  settles stops the Note (`base-mark-stale`). `M-x techo-sync-resume` goes on,
+  but the stopped save is not in the record, so its edit is not sent until the
+  person saves again: resume, then save again. The file keeps the edit. That was
+  so before this slice; since the write clears the acknowledgment, tags typed in
+  another order in that window meet it too.
+- **An edit the server refused, then taken out again, holds the node.** Its
+  request ID stays given up, and nothing is pending to send that would settle
+  it. The server's next version waits, and a line owed is not put back, until
+  the person saves another edit and its write is answered `200`, or, after a
+  `412`, the give-up rule has looked the ID up. Another refusal settles nothing,
+  and a tag typed another way is no edit.
+  - *The rule for a tags line:* while an ID is given up, a `TECHO_TAGS` line
+    taken out is a pending edit, as before this slice
+    (`techo-sync-pending-p`). Its `PUT` names no tags; answered `200`, it clears
+    the ID, and then the line is put back. Not so when the agreed copy held no
+    tags line either: nothing was taken out.
+  - *Still held,* as before this slice, till the designed fix below: the old tags
+    typed back, a tag typed another way, an Org `TECHO_CONTENT_TYPE` line taken
+    out.
+  - *Not the fix:* "a node with nothing pending holds no given-up ID". A copy of
+    the refused request can still land (the guide, "Giving a request up";
+    [note-upload.md](note-upload.md#given-up-ids), D1, D2 and D6). Probed: a line
+    typed, refused `413`, taken out; the copy lands; another line is edited. With
+    the ID kept, its lookup finds the write is ours and the line stays out. With
+    it dropped, the line is merged back into the file as another device's.
+  - *The designed fix*, not built: the give-up rule run at the head the feed
+    shows ([incoming.md](incoming.md), the row "Unsettled"). The node is past the
+    ID's `If-Match`, so the lookup's answer is final.
 
 ## Pre-checks
 
@@ -3005,8 +3102,7 @@ decide each Note's step; around them:
   step (M3b4).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
-  Org, props in an upload (M3a to M3d, M4b), the tag editor and the
-  metadata write (M4a).
+  Org, props in an upload (M3a to M3d, M4b), the tag editor (M4a).
 - **Live buffers** (0i): built. An open, unmodified buffer takes the
   server's version (M2b1), and recovery reads the buffers (M2c1); each
   0i case's production twin is listed in

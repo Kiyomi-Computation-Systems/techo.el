@@ -3191,6 +3191,86 @@ twice.  Pure."
       (list :start (apply #'+ (mapcar #'length (seq-take lines skip)))
             :drawer (techo-note--drawer-parse (seq-take rest (1+ end)))))))
 
+(defun techo-note-held-lines (text shape &optional context)
+  "Return which of the metadata write's lines TEXT's node has, as value keys.
+A list of `:tags', its TECHO_TAGS line, `:content-type', its
+TECHO_CONTENT_TYPE line, and `:props', a Contact's block, each when it
+is there, whatever it holds.  SHAPE says what TEXT is, `file' or
+`heading', and CONTEXT is its file's, as `techo-note-rekey-text' takes
+them.  Nil for a text with no drawer the contract reads.  Pure; slice
+M4a2."
+  (let ((held nil))
+    (catch 'techo-note-refused
+      (let ((drawer (plist-get (techo-note--node-drawer text (eq shape 'heading)) :drawer)))
+        (when (techo-note--drawer-get drawer "TECHO_TAGS") (push :tags held))
+        (when (techo-note--drawer-get drawer "TECHO_CONTENT_TYPE") (push :content-type held))
+        (when (and (eq shape 'heading) (equal (techo-note--drawer-get drawer "TECHO_KIND") "contact")
+                   (techo-note--contact-lines
+                    (plist-get (techo-note--parse-heading
+                                text (or context (techo-note-file-context text)))
+                               :elements)))
+          (push :props held))))
+    (nreverse held)))
+
+(defun techo-note--with-block (text props context)
+  "Return TEXT, a Contact's subtree with no block, with one holding PROPS.
+Where enrolment puts it (`techo-note--contact-apply'), every byte of
+TEXT kept; a line it must follow with no newline gets one.  CONTEXT is
+its file's.  Refuse a text that has a block, `contact-invalid'."
+  (let* ((doc (techo-note--parse-heading text context))
+         (elements (plist-get doc :elements)))
+    (when (techo-note--contact-lines elements) (techo-note--refuse 'contact-invalid))
+    (let* ((skip (plist-get (techo-note--heading-parts text context) :skip))
+           (at (+ (apply #'+ (mapcar #'length (seq-take (techo-note--lines text) skip)))
+                  (cl-loop for (kind . line) in elements while (eq kind 'local) sum (length line))))
+           (above (substring text 0 at)))
+      (concat above (if (string-suffix-p "\n" above) "" "\n")
+              (mapconcat #'cdr (techo-note--contact-block props) "") (substring text at)))))
+
+(defun techo-note-with-lines (text shape lines value &optional context config)
+  "Return TEXT with LINES of its node made VALUE's, nothing else: (:text NEW).
+LINES are keys of `techo-note-held-lines': `:tags' and `:content-type'
+put VALUE's in the drawer, a line there replaced in its place, a new
+one last; `:props' puts a Contact's block back.  SHAPE, `file' or
+`heading', and CONTEXT say what TEXT is, as `techo-note-rekey-text'
+takes them; CONFIG is its projection's.  Every other byte of TEXT
+stays.  Else nothing is given, and (:refused RULE :detail DETAIL) says
+why: a text that does not read as a node, or NEW reading otherwise
+than TEXT in anything but LINES, or in them than VALUE,
+`unrepresentable' (`:changed').  Pure; slice M4a2."
+  (catch 'techo-note-refused
+    (let* ((heading (eq shape 'heading))
+           (context (and heading (or context (techo-note-file-context text))))
+           (found (techo-note--node-drawer text heading))
+           (start (plist-get found :start)) (old (plist-get found :drawer)) (drawer old)
+           (type (plist-get value :content-type))
+           (project (lambda (text)
+                      (let ((read (if heading
+                                      (techo-note-heading-project text 0 (length text) context config)
+                                    (techo-note-project text config))))
+                        (when (plist-get read :refused) (throw 'techo-note-refused read))
+                        (plist-get read :value)))))
+      (when (memq :tags lines)
+        (setq drawer (techo-note--drawer-set
+                      drawer "TECHO_TAGS"
+                      (decode-coding-string (json-serialize (plist-get value :tags)) 'utf-8))))
+      (when (memq :content-type lines)
+        (setq drawer (techo-note--drawer-set drawer "TECHO_CONTENT_TYPE" type)))
+      (let* ((new (concat (substring text 0 start) (techo-note--drawer-render drawer)
+                          (substring text (+ start (length (techo-note--drawer-render old))))))
+             (new (if (memq :props lines)
+                      (techo-note--with-block new (plist-get value :props) context)
+                    new))
+             (want (copy-sequence (funcall project text)))
+             (now (funcall project new)))
+        ;; A block whose type line went reads as Org till it is back.
+        (when (memq :content-type lines) (setq want (techo-note-typed want type)))
+        (dolist (key lines) (setq want (plist-put want key (plist-get value key))))
+        (if (and (techo-note--json-equal (plist-get want :props) (plist-get now :props))
+                 (equal (plist-put want :props nil) (plist-put (copy-sequence now) :props nil)))
+            (list :text new)
+          (techo-note--refuse 'unrepresentable :changed))))))
+
 (defun techo-note--names-id-p (subtree id)
   "Return non-nil when the drawer of SUBTREE, a heading's, has an `ID' line of ID.
 Its lines read one by one, as `techo-note--managed' reads them, not

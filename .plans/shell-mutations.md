@@ -19,18 +19,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1770 mutants: 1766 killed, 4 survived.
+1792 mutants: 1788 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1763 met only the tests the previous record names for them, and one of
+1784 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 7 met the whole suite and stopped
+only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1792 tests.
+Baseline: `shell-ert` 1820 tests.
 
 ## Survivors
 
@@ -144,7 +144,7 @@ Baseline: `shell-ert` 1792 tests.
 | `sync-attempt-without-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-gone-note-is-not-undone-nor-taken`, `sync-test-a-note-the-restore-changed-with-no-edit-is-taken`, `sync-test-a-note-to-take-whose-write-is-held-is-read-again` (its recorded tests, run alone) |
 | `sync-base-from-any-answer` | `techo-sync.el` | killed | shell-ert: `sync-test-values-only-for-our-own-or-given-up-answers` (its recorded tests, run alone) |
 | `holds-ignores-title` | `techo-sync.el` | killed | shell-ert: `create-trace-test-other-facts`, `create-trace-test-states`, `sync-test-a-refusal-waits-for-a-save-that-differs` (its recorded tests, run alone) |
-| `sync-pending-against-the-base` | `techo-sync.el` | killed | shell-ert: `feed-trace-test-actions`, `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-410-showing-a-new-mark-starts-again-once` (its recorded tests, run alone) |
+| `sync-pending-against-the-base` | `techo-sync.el` | killed | shell-ert: `feed-trace-test-actions` (its recorded tests, run alone) |
 | `sync-v7-says-4` | `techo-sync.el` | killed | shell-ert: `sync-test-an-enrolment-whose-lock-is-lost-leaves-the-buffer`, `sync-test-enrol-refuses-a-local-trash-file`, `sync-test-enrolling-a-read-only-buffer-changes-nothing` (its recorded tests, run alone) |
 | `sync-cursor-bound-off-by-one` | `techo-sync.el` | killed | shell-ert: `feed-trace-test-refusals`, `sync-test-checks-a-page` (its recorded tests, run alone) |
 | `sync-held-strictly` | `techo-sync.el` | killed | shell-ert: `feed-trace-test-actions`, `sync-test-what-the-feed-does-with-an-item` (its recorded tests, run alone) |
@@ -330,7 +330,7 @@ Baseline: `shell-ert` 1792 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 77 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 78 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -748,8 +748,30 @@ Baseline: `shell-ert` 1792 tests.
 | `decide-tags-edit-taken-for-a-spelling` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-block-edit-meeting-a-412-is-said-as-it-is`, `sync-test-a-replace-sends-the-base-s-type-string-exactly`, `sync-test-a-replayed-replace-rests-on-the-body-it-sent` (its recorded tests, run alone) |
 | `tags-unproven-word-folded-as-no-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-spelling-of-the-stored-tags-is-no-edit` (its recorded tests, run alone) |
 | `tag-edit-taken-as-agreed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-block-edit-meeting-a-412-is-said-as-it-is`, `sync-test-a-refused-save-then-a-techo-at-change-is-sent`, `sync-test-a-reorder-keeps-a-puts-acknowledgment` (its recorded tests, run alone) |
-| `respelling-agreed-over-unagreed-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-local-save-moves-no-agreement-unless-at-rest`, `sync-test-a-spelling-saved-agrees-no-unsent-done` (its recorded tests, run alone) |
-| `respelling-agreed-with-another-change` | `techo-sync.el` | killed | shell-ert: `sync-test-a-local-save-moves-no-agreement-unless-at-rest`, `sync-test-a-spelling-saved-agrees-no-unsent-done`, `sync-test-the-words-of-the-kind-asked-and-of-a-kind-edited` (its recorded tests, run alone) |
+| `respelling-agreed-with-another-change` | `techo-sync.el` | killed | shell-ert: `sync-test-a-spelling-saved-agrees-no-unsent-done` (its recorded tests, run alone) |
+| `metadata-file-not-judged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-read-otherwise-by-its-file-takes-no-line` (its recorded tests, run alone) |
+| `metadata-over-a-newer-auto-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-waits-for-the-person` (its recorded tests, run alone) |
+| `metadata-buffers-not-judged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-waits-for-the-person`, `sync-test-an-acknowledgment-holds-no-newer-version-back` (its recorded tests, run alone) |
+| `metadata-inside-a-command` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-waits-for-the-person`, `sync-test-an-acknowledgment-holds-no-newer-version-back` (its recorded tests, run alone) |
+| `metadata-over-newer-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-waits-for-the-person` (its recorded tests, run alone) |
+| `metadata-changes-lines-not-owed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-never-there-is-not-added`, `sync-test-a-line-taken-out-comes-back-and-nothing-is-sent` (its recorded tests, run alone) |
+| `metadata-clears-the-acknowledgment-first` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-cut-short-is-decided-and-never-sent` (its recorded tests, run alone) |
+| `metadata-committed-before-the-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-taken-out-comes-back-and-nothing-is-sent`, `sync-test-a-metadata-write-cut-short-is-decided-and-never-sent`, `sync-test-a-metadata-write-not-synced-sends-nothing-meanwhile` (its recorded tests, run alone) |
+| `metadata-saved-in-doubt-is-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-not-synced-sends-nothing-meanwhile` (its recorded tests, run alone) |
+| `metadata-write-read-as-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-put-back-by-hand-is-no-edit`, `sync-test-a-line-taken-out-with-an-edit-comes-back-after-it`, `sync-test-a-metadata-write-cut-short-is-decided-and-never-sent` (its recorded tests, run alone) |
+| `metadata-rewrites-an-order` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tag-list-in-another-order-is-never-rewritten` (its recorded tests, run alone) |
+| `metadata-adds-a-line-never-there` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-kept-with-no-tags-line-takes-the-next-version`, `sync-test-a-line-never-there-is-not-added` (its recorded tests, run alone) |
+| `metadata-while-an-edit-is-pending` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-waits-for-the-person` (its recorded tests, run alone) |
+| `metadata-line-owed-without-proof` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-attached-with-no-block-gets-none`, `sync-test-a-line-never-there-is-not-added`, `sync-test-a-line-put-back-by-hand-is-no-edit` (its recorded tests, run alone) |
+| `metadata-write-recovered-as-the-feed-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-cut-short-is-decided-and-never-sent` (its recorded tests, run alone) |
+| `metadata-under-a-lifecycle-wish` | `techo-sync.el` | killed | shell-ert: `sync-test-a-metadata-write-waits-for-the-person` (its recorded tests, run alone) |
+| `metadata-under-a-command-unsent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-asking-for-its-command-is-not-written` (its recorded tests, run alone) |
+| `metadata-ends-a-merge-s-undo` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-undone-after-a-metadata-write` (its recorded tests, run alone) |
+| `line-taken-out-sent-as-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s`, `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-404-without-techo-s-not-found-is-no-node-gone` (its recorded tests, run alone) |
+| `line-taken-out-no-edit-while-given-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tags-line-taken-out-after-a-refusal-frees-the-note` |
+| `acknowledgment-holds-the-next-version` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-undone-after-a-metadata-write`, `sync-test-a-metadata-write-cut-short-is-decided-and-never-sent`, `sync-test-a-metadata-write-not-synced-sends-nothing-meanwhile` (its recorded tests, run alone) |
+| `metadata-write-not-judged` | `techo-note.el` | killed | shell-ert: `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |
+| `metadata-write-ends-the-text-at-the-drawer` | `techo-note.el` | killed | shell-ert: `note-test-a-contact-s-block-goes-back-where-enrolment-puts-it`, `note-test-a-metadata-write-changes-its-lines-alone`, `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |
 | `tags-removed-remotely-come-back` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-tags-changed-on-both-sides-merge-by-name`, `tags-test-merge-an-acknowledgment-proves-its-own-set-only`, `tags-test-merge-is-sound-and-precise-over-small-sets` (its recorded tests, run alone) |
 | `tags-local-addition-dropped` | `techo-tags.el` | killed | shell-ert: `create-trace-test-answer-facts`, `create-trace-test-states`, `sync-test-decide-says-why-tags-need-a-person` (its recorded tests, run alone) |
 | `tags-remote-addition-dropped` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-says-why-tags-need-a-person`, `sync-test-decide-separate-lines-merge`, `sync-test-decide-tags-changed-on-both-sides-merge-by-name` (its recorded tests, run alone) |
@@ -776,7 +798,7 @@ Baseline: `shell-ert` 1792 tests.
 | `kept-agrees-what-was-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-the-merge-keeps-goes-on-top-of-the-head` (its recorded tests, run alone) |
 | `apply-agrees-the-merge` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-looks-up-the-id-given-up-before-it-merges`, `sync-test-a-blocked-undo-changes-nothing`, `sync-test-a-command-under-way-holds-the-merge` (its recorded tests, run alone) |
 | `agreed-on-the-file-as-it-is` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-looks-up-the-id-given-up-before-it-merges`, `sync-test-a-blocked-undo-changes-nothing`, `sync-test-a-command-under-way-holds-the-merge` (its recorded tests, run alone) |
-| `agreed-at-the-head-injected` | `techo-sync.el` | killed | shell-ert: `sync-test-after-the-lookups-the-head-is-decided`, `sync-test-the-same-change-on-both-sides-sends-nothing` (its recorded tests, run alone) |
+| `agreed-at-the-head-injected` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-agrees-as-it-is-only-of-its-node-s-kind-and-parent` (its recorded tests, run alone) |
 | `apply-rests-on-the-old-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-looks-up-the-id-given-up-before-it-merges`, `sync-test-a-412-s-archived-head-is-taken-and-the-edit-sent`, `sync-test-a-file-that-cannot-take-the-merge-holds-it` (its recorded tests, run alone) |
 | `merge-sent-with-the-refused-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-looks-up-the-id-given-up-before-it-merges`, `sync-test-a-hold-not-as-it-was-goes-to-review`, `sync-test-a-later-save-replaces` (its recorded tests, run alone) |
 | `review-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-review-that-missed-a-restore-is-not-resolved`, `sync-test-a-deleted-file-of-a-note-in-review-says-what-holds-it`, `sync-test-a-hold-not-as-it-was-goes-to-review` (its recorded tests, run alone) |
@@ -1390,7 +1412,7 @@ Baseline: `shell-ert` 1792 tests.
 | `taken-parent-found-as-it-was` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-after-a-parent-review-s-resolve-says-nothing-false`, `sync-test-a-taken-parent-is-not-sent-as-a-move-after-a-restore-erased-it` (its recorded tests, run alone) |
 | `undo-opens-a-review-over-a-move-out` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-not-undone-while-its-move-is-out` (its recorded tests, run alone) |
 | `move-read-request-without-an-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-during-a-move-s-head-read-looks-up-a-true-id` (its recorded tests, run alone) |
-| `agreed-on-a-move-to-make-injected` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base`, `sync-test-a-merge-that-is-the-head-s-text-says-no-edit-goes`, `sync-test-a-move-s-412-is-read-at-once-and-goes-again` (its recorded tests, run alone) |
+| `agreed-on-a-move-to-make-injected` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-agrees-as-it-is-only-of-its-node-s-kind-and-parent` (its recorded tests, run alone) |
 | `trashed-above-judges-the-parent-only` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-folder-trashed`, `sync-test-the-walk-up-finds-the-nearest-folder-in-the-trash` (its recorded tests, run alone) |
 | `own-trashed-row-replaced-by-the-folder-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s`, `sync-test-missing-entries-folder-trashed` (its recorded tests, run alone) |
 | `trashed-itself-told-in-the-folder-s-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s` (its recorded tests, run alone) |

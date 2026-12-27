@@ -24,7 +24,7 @@ the round trip sees from outside the client what reached the server.
 
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
                                                     [--report PATH] [--script FILE] [--kills]
-                                                    [--trip 0k|trash|merge|both|all]
+                                                    [--trip 0k|trash|merge|tags|both|all]
                                                     [--sample N [--offset K] [--sampled all|merge]]
                                                     [--prefix /PATH]
 
@@ -57,7 +57,10 @@ after a request given up, a settle read after a 410 that writes the other
 device's edit, and a restore the next settle read takes; for it the proxy
 keeps a node log (`Proxy`) in the run's directory, which the Emacs that
 finishes the trip checks: the writes in order, each conditional on a revision
-the client had been shown, and each lost answer replayed. Every trip also has
+the client had been shown, and each lost answer replayed. A fourth (slice
+M4a2, TECHO_E2E_KILL_TRIP=tags) saves a Note with a tag the server folds, then
+takes its tags line out: the stored spelling, then the line, is written into the
+file, and nothing is sent for either. Every trip also has
 a kill point at each answer to a PUT the server applied, before the client
 takes it. Each trip runs for each transport, and its wall time is printed.
 --script also keeps the node log, so a script can run a kill trip whole.
@@ -699,10 +702,10 @@ def sweep(run_at, sample=1, offset=0, what='the sweep'):
 def kill_sweep(server_dir, transport, revision, trip=None, sample=1, offset=0):
     """For k = 1, 2, ...: the round trip killed right after its k-th kill point, then finished.
 
-    TRIP, when given, is the trip TECHO_E2E_KILL_TRIP names: `trash` (slice M2d1) or
-    `merge`, whose end checks each write's `If-Match` in the proxy's node log, kept in
-    the run's directory across the kill. One server; a new account and directory for
-    each k. SAMPLE and OFFSET run every SAMPLE-th k from OFFSET + 1 only (`sweep`,
+    TRIP, when given, is the trip TECHO_E2E_KILL_TRIP names: `trash` (slice M2d1),
+    `tags` (slice M4a2) or `merge`, whose end checks each write's `If-Match` in the
+    proxy's node log, kept in the run's directory across the kill. One server; a new
+    account and directory for each k. SAMPLE and OFFSET run every SAMPLE-th k from OFFSET + 1 only (`sweep`,
     slice M3c7). Return (kill points run, points)."""
     what = f'{transport}{" " + trip if trip else ""} ({sample_words(sample, offset)})'
     script = ROOT / 'test' / 'techo-e2e.el'
@@ -774,9 +777,9 @@ def main():
     parser.add_argument('--report', type=Path)
     parser.add_argument('--script', type=Path)
     parser.add_argument('--kills', action='store_true')
-    parser.add_argument('--trip', choices=('0k', 'trash', 'merge', 'both', 'all'), default='all',
+    parser.add_argument('--trip', choices=('0k', 'trash', 'merge', 'tags', 'both', 'all'), default='all',
                         help='with --kills: the kill trip to run, slice 0k\'s, the trash trip (M2d1), the merge '
-                             'trip, both of the first two, or all three')
+                             'trip, the tags trip (M4a2), both of the first two, or all four')
     parser.add_argument('--sample', type=int, default=1,
                         help='with --kills: run every SAMPLE-th kill point only (default 1, every one)')
     parser.add_argument('--offset', type=int,
@@ -813,8 +816,8 @@ def main():
             # merge trip alone, each trip its own offset unless one is given; the line
             # names the values that run it again.
             for trip, sample, offset in trip_samples(
-                    {'0k': (None,), 'trash': ('trash',), 'merge': ('merge',), 'both': (None, 'trash'),
-                     'all': (None, 'trash', 'merge')}[args.trip],
+                    {'0k': (None,), 'trash': ('trash',), 'merge': ('merge',), 'tags': ('tags',),
+                     'both': (None, 'trash'), 'all': (None, 'trash', 'merge', 'tags')}[args.trip],
                     args.sample, args.offset, args.sampled):
                 sampled = sampled or sample > 1
                 name = trip or '0k'
@@ -830,7 +833,8 @@ def main():
                 print(f'check-e2e: {transport}: kill sweep, {name} trip, {sample_words(sample, offset)}: '
                       f'{kind}; each run finished right ({time.monotonic() - start:.0f} s)', flush=True)
         trips = {'0k': "slice 0k's trip", 'trash': 'the trash trip', 'merge': 'the merge trip',
-                 'both': "slice 0k's trip and the trash trip", 'all': 'all three trips'}[args.trip]
+                 'tags': 'the tags trip', 'both': "slice 0k's trip and the trash trip",
+                 'all': 'all four trips'}[args.trip]
         print(f'check-e2e: {trips} survived a kill after '
               + ('each sampled' if sampled else 'every')
               + ' commit, file write and move, against Techo '

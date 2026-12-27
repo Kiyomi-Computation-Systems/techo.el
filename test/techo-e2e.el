@@ -109,7 +109,9 @@
 ;; a final 412, the second after a request given up, a settle read
 ;; after a 410 that writes the other device's edit, and a restore whose
 ;; settle read takes the server's version; killed after each commit and
-;; write, and with each applied write's answer lost.  The harness's
+;; write, and with each applied write's answer lost.  Its fourth trip
+;; (`techo-e2e-kills-tags-trip', slice M4a2) writes a tag's stored
+;; spelling back, then a line taken out.  The harness's
 ;; proxy logs the Note's node requests across the kill; the end checks
 ;; the order of the writes in it, and the bytes and the revision.
 ;;
@@ -1043,6 +1045,80 @@ tags and the line are on the server and in the file (slice M4a1, rule
         (and (string-search ":TECHO_TAGS: [\"fruit\",\"home\",\"日本\"]\n" (techo-e2e-bytes file))
              (string-suffix-p (concat head (funcall lines "TWO, theirs")) (techo-e2e-bytes file)))
         (techo-e2e-bytes file)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
+(defun techo-e2e-metadata ()
+  "Check the metadata write (slice M4a2): the file takes the server's form, unsent.
+A Note saved with the tag `Work' has `work' in its file once it rests,
+no second PUT; the other device's edit is then written.  Its tags line
+taken out comes back, nothing sent but the page.  A line of the body
+changed, then the tag typed `WORK' while that PUT is out: one PUT, the
+file ends `work' and agreed, and the other device's next edit is
+written.  The Note is then forgotten."
+  (let* ((lines (lambda (one) (concat "* " one " " techo-e2e-scripts "\n* two\n")))
+         (file (techo-e2e-file "spelled.org")) (mark (techo-e2e-mark)) (id nil)
+         (settle (lambda () (techo-e2e-wait) (techo-sync-poll) (techo-e2e-wait)))
+         (puts (lambda () (seq-remove (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))))
+         (holds (lambda (tags one)
+                  (let ((text (techo-e2e-bytes file)) (record (techo-sync-record id)))
+                    (and (string-search (concat ":TECHO_TAGS: " tags "\n") text)
+                         (string-suffix-p (concat "#+title: Spelled\n" (funcall lines one)) text)
+                         (equal (plist-get record :agreed-hash) (plist-get record :hash))
+                         (equal (plist-get record :hash)
+                                (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix)))
+                         (not (or (plist-get record :intent) (plist-get record :behind)
+                                  (techo-sync-local-edit-p record))))))))
+    (make-directory (file-name-directory file) t)
+    (let ((coding-system-for-write 'utf-8-unix))
+      (write-region (concat "#+title: Spelled\n" (funcall lines "one")) nil file nil 'silent))
+    (with-current-buffer (find-file-noselect file)
+      (techo-sync-enrol)
+      (techo-e2e-set-property "TECHO_TAGS" "[\"Work\"]")
+      (save-buffer)
+      (kill-buffer))
+    (funcall settle)
+    (setq id (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))
+    (techo-e2e-check "metadata: `Work' saved is `work' in the file and there, one PUT"
+      (and (funcall holds "[\"work\"]" "one")
+           (equal (funcall puts) '(("PUT" "/v1/nodes/ID" 201)))
+           (equal (alist-get 'tags (techo-e2e-node id)) ["work"]))
+      (techo-e2e-bytes file) (funcall puts) (techo-sync-record id))
+    (techo-e2e-edit id "Spelled" (funcall lines "one, theirs") nil ["work"])
+    (setq mark (techo-e2e-mark))
+    (funcall settle)
+    (techo-e2e-check "metadata: the other device's edit is written over it"
+      (funcall holds "[\"work\"]" "one, theirs")
+      (techo-e2e-bytes file) (techo-sync-record id))
+    (with-current-buffer (find-file-noselect file)
+      (techo-e2e-set-property "TECHO_TAGS" nil)
+      (save-buffer)
+      (kill-buffer))
+    (funcall settle)
+    (techo-e2e-check "metadata: its tags line taken out comes back, nothing sent"
+      (and (funcall holds "[\"work\"]" "one, theirs") (null (funcall puts))
+           (eql (alist-get 'revision (techo-e2e-node id)) 2))
+      (techo-e2e-bytes file) (funcall puts) (techo-sync-record id))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward "* one, theirs")
+      (replace-match "* one, mine" t t)
+      (save-buffer)
+      (techo-e2e-check "metadata: that edit's PUT is out" (techo-sync-busy-p))
+      (techo-e2e-set-property "TECHO_TAGS" "[\"WORK\"]")
+      (save-buffer)
+      (kill-buffer))
+    (funcall settle)
+    (techo-e2e-check "metadata: a spelling saved while a PUT was out ends agreed, one PUT"
+      (and (funcall holds "[\"work\"]" "one, mine")
+           (equal (funcall puts) '(("PUT" "/v1/nodes/ID" 200))))
+      (techo-e2e-bytes file) (funcall puts) (techo-sync-record id))
+    (techo-e2e-edit id "Spelled" (funcall lines "one, last") nil ["home" "work"])
+    (funcall settle)
+    (techo-e2e-check "metadata: the other device's next version is written"
+      (funcall holds "[\"home\",\"work\"]" "one, last")
+      (techo-e2e-bytes file) (techo-sync-record id))
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)))
@@ -6489,6 +6565,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-merge)
     ;; Slice M4a1: tags added on both sides.
     (techo-e2e-merge-tags)
+    ;; Slice M4a2: the metadata write.
+    (techo-e2e-metadata)
     (techo-e2e-given-up)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)
@@ -9051,11 +9129,97 @@ the server, edited elsewhere" (nth 2 l)))
                  techo-sync-log)
         (seq-take techo-sync-log 8)))))
 
+;;;; The tags trip (slice M4a2)
+
+(defconst techo-e2e-kills-tags-body (concat "#+title: Kill tags\n* one " techo-e2e-scripts "\n")
+  "What follows the drawer of ktags.org.")
+
+(defun techo-e2e-kills-tags-file ()
+  "Return the path of ktags.org, the tags trip's Note."
+  (techo-e2e-file "ktags.org"))
+
+(defun techo-e2e-kills-tags-id ()
+  "Return the ID in ktags.org's drawer, or nil."
+  (let ((file (techo-e2e-kills-tags-file)))
+    (and (file-exists-p file)
+         (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+
+(defun techo-e2e-kills-tags-settle ()
+  "Wait, poll and wait: the metadata write is made by its timer or that poll."
+  (techo-e2e-kills-wait)
+  (techo-sync-poll)
+  (techo-e2e-kills-wait))
+
+(defun techo-e2e-kills-tags-trip ()
+  "The tags trip (slice M4a2), each step done again unless it is done.
+Log in; ktags.org is enrolled and saved with the tag `Work', which
+creates it, and the stored spelling, `work', is written back; its
+TECHO_TAGS line is taken out, once, and put back."
+  (let ((file (techo-e2e-kills-tags-file))
+        (marker (expand-file-name "tags-out" (techo-e2e-getenv "DIR"))))
+    (techo-e2e-check "kills: signed in"
+      (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
+      techo-sync-log)
+    (techo-e2e-kills-wait)
+    (let ((answer (techo-e2e-other "POST" "/v1/login"
+                                   `((email . ,(techo-e2e-getenv "EMAIL"))
+                                     (password . ,(techo-e2e-password))
+                                     (name . "other device")))))
+      (setq techo-e2e-other-key (alist-get 'key (techo-http-json answer))))
+    (make-directory (file-name-directory file) t)
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region techo-e2e-kills-tags-body nil file nil 'silent)))
+    (unless (and (techo-e2e-kills-tags-id) (techo-sync-record (techo-e2e-kills-tags-id)))
+      (techo-e2e-kills-visit (lambda ()
+                               (techo-sync-enrol)
+                               (techo-e2e-set-property "TECHO_TAGS" "[\"Work\"]"))
+                             file))
+    (techo-e2e-kills-tags-settle)
+    (techo-e2e-check "kills: ktags.org holds its tags as stored, or its line taken out"
+      (or (file-exists-p marker) (string-search ":TECHO_TAGS: [\"work\"]\n" (techo-e2e-bytes file)))
+      (techo-e2e-bytes file))
+    (unless (file-exists-p marker)
+      (techo-e2e-kills-visit (lambda ()
+                               (techo-e2e-set-property "TECHO_TAGS" nil)
+                               (write-region "saved\n" nil marker nil 'silent))
+                             file))
+    (techo-e2e-kills-tags-settle)))
+
+(defun techo-e2e-kills-tags-end ()
+  "Check the tags trip's end: the file whole, the server unchanged, all at rest.
+ktags.org holds its drawer, its tags line last, and its text; the
+node is at revision 1, its create its one change, so no PUT followed
+either write; nothing of it is owed or undecided."
+  (let* ((file (techo-e2e-kills-tags-file)) (id (techo-e2e-kills-tags-id))
+         (record (techo-sync-record id)) (node (techo-e2e-node id))
+         (items (append (alist-get 'items (techo-http-json
+                                           (techo-e2e-other "GET" "/v1/changes?limit=100")))
+                        nil)))
+    (techo-e2e-check "kills: ktags.org is whole, its tags as stored"
+      (equal (techo-e2e-bytes file)
+             (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n"
+                     ":TECHO_TAGS: [\"work\"]\n:END:\n" techo-e2e-kills-tags-body))
+      (techo-e2e-bytes file))
+    (techo-e2e-check "kills: the server took its create and nothing more"
+      (and (eql (alist-get 'revision node) 1) (equal (alist-get 'tags node) ["work"])
+           (= 1 (length items)))
+      node items)
+    (techo-e2e-check "kills: ktags.org is at rest and agreed, nothing owed"
+      (and (eq (plist-get record :state) 'idle)
+           (equal (plist-get record :agreed-hash)
+                  (secure-hash 'sha256 (encode-coding-string (techo-e2e-bytes file) 'utf-8-unix)))
+           (not (techo-sync-local-edit-p record))
+           (not (seq-some (lambda (key) (plist-get record key))
+                          '(:intent :tag-ack :lines-out :behind :review :stopped :settle :owed))))
+      record)))
+
 (defun techo-e2e-kills-batch ()
   "Run the kill sweep's round trip in batch, to be killed at TECHO_E2E_KILL_AT.
 TECHO_E2E_KILL_TRIP \"trash\" runs the trash trip
-\(`techo-e2e-kills-trash-trip') instead of slice 0k's, and \"merge\"
-the merge trip (`techo-e2e-kills-merge-trip').  Print TECHO_E2E_KILLS
+\(`techo-e2e-kills-trash-trip') instead of slice 0k's, \"merge\" the
+merge trip (`techo-e2e-kills-merge-trip'), and \"tags\" the tags trip
+\(`techo-e2e-kills-tags-trip').  Print TECHO_E2E_KILLS
 with the kill points passed and exit 0, or the failure and exit 1."
   (condition-case problem
       (progn
@@ -9071,6 +9235,7 @@ with the kill points passed and exit 0, or the failure and exit 1."
            ;; Slice M3e5.
            (techo-e2e-kills-folder-end))
           ("merge" (techo-e2e-kills-merge-trip) (techo-e2e-kills-merge-end))
+          ("tags" (techo-e2e-kills-tags-trip) (techo-e2e-kills-tags-end))
           (_ (techo-e2e-kills-trip) (techo-e2e-kills-end)))
         ;; Slice M3d5: whatever the trip, the store's links are the server's.
         (techo-e2e-kills-edges-end)

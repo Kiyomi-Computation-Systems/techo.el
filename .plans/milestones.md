@@ -885,7 +885,14 @@ for tags, IDs, moves and reviews.
   - M4a1, done 2026-12-27: the tag core (`techo-tags.el`) and the
     merge by name; `日本` added offline beside a peer's tag merges
     with no review (`techo-e2e-merge-tags`).
-  - M4a2: the metadata write. M4a3: a refused word. M4a4: asking the
+  - M4a2, done 2026-12-27: the metadata write (T1, T2, T12) and the
+    fourth kill trip, `tags`: 21 points, about two minutes, part of
+    `KILL_TRIPS=all`. A tags line taken out while a request is given
+    up is still an edit (the owner, 2026-12-27).
+  - Next, a small slice (the owner, 2026-12-27): the give-up lookup
+    sent from rest, so a given-up ID with nothing pending no longer
+    holds a node.
+  - M4a3: a refused word. M4a4: asking the
     server. M4a5: the editor and `C-c C-q`. M4a6: the bulk command,
     pure. M4a7: the bulk command in the shell. M4a8: the rewrite, and
     the record's end. M4a9: the exit.
