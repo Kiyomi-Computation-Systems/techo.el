@@ -116,6 +116,11 @@ Note round trip against a disposable server (`make check-e2e`).
 - A Task made on another device is added at the end of your
   capture file. A Task you told this device to forget stays
   forgotten.
+- `M-x techo-sync-attach` at a heading you told this device to
+  forget syncs it again. If it differs from the server, it goes to
+  review: nothing is sent or written until `M-x techo-sync-resolve`.
+  With `C-u` it asks for an ID, and adds that Task to your capture
+  file.
 - `M-x techo-promote` moves a TODO out of a Note into your
   capture file (`techo-capture-file`) as a Task and leaves a link
   to it. A crash part way is finished at the next start. `M-x

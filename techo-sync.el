@@ -564,6 +564,16 @@ memory only: a restore not answered when the session ends, or at a
 logout, is said not done (`techo-sync--restores-dropped'), and the
 person asks again (slice M2d2).")
 
+(defvar techo-sync--attaching nil
+  "The attaches the person asked for: an alist of (ID . FILE), oldest first.
+FILE is the truename of the file that holds the heading, or nil for one
+missing here (`techo-sync-attach', slice M3e9).  In memory only, as
+`techo-sync--restoring' is: nothing is stored before the answer.")
+
+(defvar techo-sync--fetched-again nil
+  "Non-nil while the Task appended is one the person asked for by its ID.
+For its words alone (`techo-sync--arrived-words', slice M3e9).")
+
 (defun techo-sync--close ()
   "Close the session's store, then let go of its lock.
 The key, the request out, the feed and what its polls told, the poll
@@ -586,6 +596,7 @@ restores asked for go from memory; the save hook goes.  The logs stay."
     (advice-remove 'org-archive-subtree #'techo-sync--org-archive)
     ;; A restore asked and not done is said (slice M2d2).
     (techo-sync--restores-dropped "the session ended")
+    (techo-sync--attaches-dropped "the session ended")
     (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
           techo-sync--key nil techo-sync--key-server nil
           techo-sync--hold nil techo-sync--out nil techo-sync--feed nil
@@ -8656,7 +8667,8 @@ Note due a send, then a page of the feed."
 (defun techo-sync--pump-work ()
   "Put the next request on the wire: an owed one, a due one, then the feed's.
 First the read of a restore the person asked for, if one waits
-\(`techo-sync--send-restore', slice M2d2).  A Note whose turn sends
+\(`techo-sync--send-restore', slice M2d2); then an attach's
+\(`techo-sync--send-attach', slice M3e9).  A Note whose turn sends
 nothing, because its step stopped or stalled
 it or made it wait, leaves the wire to the next: each Note takes one
 turn, until a request is out.  A waiting Note whose facts changed
@@ -8666,6 +8678,7 @@ one.  The feed's is a behind Note's read, or a page
 the replay (`techo-sync--replay-due-p', slice M3d5)."
   (let ((taken nil) (id nil))
     (techo-sync--send-restore)
+    (techo-sync--send-attach)
     (while (and (not techo-sync--out)
                 (setq id (techo-sync--next-work taken)))
       (push id taken)
@@ -9110,7 +9123,8 @@ sent, it waits (slice M3e4).  Reads the store."
   "Return non-nil while a request is out or work waits for the wire now.
 Work owed or due while the client-wide wait holds it back counts too:
 it goes once the probe is answered.  So does a restore's read the
-person asked for (`techo-sync--restoring', slice M2d2).  A stalled sync
+person asked for (`techo-sync--restoring', slice M2d2), or an
+attach's (`techo-sync--attaching', slice M3e9).  A stalled sync
 waits for the person, and the work behind it with it.  So does a link
 step due (`techo-sync--link-due', slice M3d4); a link held, moot,
 waiting or stalled does not.  So does a page of the replay that may
@@ -9124,6 +9138,7 @@ store is opened."
              (if (plist-get sync :suspect)
                  (not (plist-get sync :stalled))
                (or techo-sync--restoring
+                   techo-sync--attaching
                    (cl-some (lambda (id)
                               (let ((record (techo-sync-record id)))
                                 (or (techo-sync--due-p record)
@@ -10821,6 +10836,31 @@ heading in it makes the heading a Task; %s" (file-name-nondirectory file)
         ;; A heading whose drawer is whole already goes now (A2).
         (techo-sync-saved file)))))
 
+(defun techo-sync--enrol-line-back (file text start)
+  "Put back the TECHO_KIND line of the heading at START of FILE, an archive file.
+TEXT is the current buffer's whole text.  Only for a heading whose ID
+has a record in FILE already, its node read from the server (`:base'):
+so an enrolment there still makes no node (slice M3e9's review).  The
+line goes where a forget takes it from; the rest stays.  Return non-nil
+when it is back; nil when this is no such heading, nothing done."
+  (let* ((truename (file-truename file))
+         (heading (and start (techo-sync--archive-only-p truename)
+                       (seq-find (lambda (heading) (= (plist-get heading :start) (1- start)))
+                                 (techo-note-id-headings text))))
+         (record (and heading (null (plist-get heading :kind))
+                      (techo-sync-record (plist-get heading :id))))
+         (new (and record (equal (plist-get record :file) truename)
+                   (plist-get record :base) (not (plist-get record :rekeyed))
+                   (plist-get (techo-note-heading-manage-text
+                               text (1- start) (techo-sync--kind-of record))
+                              :text))))
+    (when new
+      (barf-if-buffer-read-only)
+      (techo-sync--check-lock)
+      (techo-sync--change-buffer text new)
+      (techo-sync--log 'user "%s has its TECHO_KIND line back: save the file" (techo-sync--name record))
+      t)))
+
 (defun techo-sync--enrol-heading (start)
   "Enrol the heading at START, in the current buffer's Task file, as a Task.
 The buffer is widened.  Its drawer goes in after its heading line, or
@@ -10835,7 +10875,9 @@ version 7 (A1); one that could not sync as it is.  In a Contact file
 the heading is enrolled as a Contact, its block `{}' put in after the
 drawer (slice M3d8), a planning line refused; a managed heading of
 the other kind is refused, with the words its save says
-\(`techo-sync--misplaced-words')."
+\(`techo-sync--misplaced-words').  In an archive file nothing is
+enrolled; a heading synced there already gets its TECHO_KIND line back
+\(`techo-sync--enrol-line-back', slice M3e9)."
   (let* ((file (buffer-file-name))
          (kind (techo-sync--heading-kind file))
          (what (if (equal kind "contact") "Contact" "Task"))
@@ -10843,7 +10885,8 @@ the other kind is refused, with the words its save says
          (enrolled (and start (techo-sync--heading-enrol-text text (1- start) kind)))
          (managed (and start (equal (plist-get enrolled :detail) 'managed)
                        (techo-sync--managed-at text start))))
-    (cond ((techo-sync--archive-only-p (file-truename file))
+    (cond ((techo-sync--enrol-line-back file text start))
+          ((techo-sync--archive-only-p (file-truename file))
            ;; Only what came from a Task file is a node there (slice M3e7).
            (user-error "Techo: %s is an archive file: enrol the heading in its Task file, then \
 archive it; or stop using this one as an archive file with M-x techo-sync-forget here, once no \
@@ -13377,14 +13420,16 @@ into the Task's keyword first, over MINE, the status last agreed."
                             (revision (plist-get (plist-get (techo-sync-review-of record) :node)
                                                  :revision))
                             ;; A command the file asks for goes after it (slice M3c7).
-                            (command (techo-sync--status-wanted resolved)))
+                            (command (techo-sync--status-wanted resolved))
+                            ;; So does a move (slice M3e9's review).
+                            (moving (techo-sync--move-wanted resolved)))
                        (techo-sync--put-settled (plist-get record :id) resolved)
                        ;; The file kept is a save whose steps are taken: its links
                        ;; too (slice M3d4's first review).
                        (techo-sync--links-saved (plist-get record :id) (plist-get resolved :save))
                        (techo-sync--pump)
-                       (format "%s is resolved, keeping the file%s%s" (techo-sync--name record)
-                               (cond ((and (not (techo-sync-pending-p resolved)) (not command))
+                       (format "%s is resolved, keeping the file%s%s%s" (techo-sync--name record)
+                               (cond ((and (not (techo-sync-pending-p resolved)) (not command) (not moving))
                                       (format ": it holds the server's revision %s already, so \
 nothing is sent" revision))
                                      ((not (techo-sync-pending-p resolved))
@@ -13413,7 +13458,10 @@ held again if the Note is still in the trash" revision
                                                     (or (car (techo-sync--finished
                                                               (plist-get resolved :save)))
                                                         "TODO"))))
-                                     (t ""))))))))))
+                                     (t ""))
+                               (if moving
+                                   (concat "; " (techo-sync--keep-move-words (car moving)))
+                                 "")))))))))
     (techo-sync--log 'user "%s" said)))
 
 (defun techo-sync--take-theirs (file)
@@ -15471,8 +15519,8 @@ heading of its ID already, not synced yet, which that file's save takes" name wh
                             (file-name-nondirectory file) what))
       (`(,file . ,_) (format "%s, made on another device, is not appended to %s: %s holds a \
 heading or a line with its ID, %s, that Techo does not sync, as a %s forgotten here keeps it.  To \
-have it here again, take that ID line out of %s, or delete the heading, and save: its next change \
-on another device then appends it to %s"
+have it here again, M-x techo-sync-attach at that heading; or take that ID line out of %s, or \
+delete the heading, and save: its next change on another device then appends it to %s"
                              name where (file-name-nondirectory file) id what
                              (file-name-nondirectory file) where)))))
 
@@ -15936,8 +15984,10 @@ checked first.  The person is told.  Return `done'."
 
 (defun techo-sync--arrived-words (record)
   "Return what the person is told of RECORD's Task, made elsewhere, once appended.
-A Contact's, appended to the contacts file (slice M3d8b)."
-  (format "%s: made on another device, appended to %s"
+A Contact's, appended to the contacts file (slice M3d8b).  One the
+person asked for by its ID is said so (slice M3e9)."
+  (format (if techo-sync--fetched-again "%s: fetched again, appended to %s"
+            "%s: made on another device, appended to %s")
           (techo-sync--name record) (techo-sync--arrival-file-words (techo-sync--kind-of record))))
 
 (defun techo-sync--arrival-recovered (id intent capture read told)
@@ -15999,7 +16049,7 @@ and the ways out.  A Contact's named so (slice M3d8b)."
        (format "%s, a %s made on another device, is not in %s, and Techo had begun to append \
 it: it may have been deleted, so it is not appended again.  It stays on the server.  M-x \
 techo-sync-forget in %s, with point in none of its %ss, stops syncing it; its next change on \
-another device then appends it" name what capture capture what))
+another device then appends it, or M-x techo-sync-attach with its ID now" name what capture capture what))
       ('target-twice
        (format "%s, a %s made on another device, is in %s twice: neither is synced until one is \
 removed or given a new ID, and saved" name what capture))
@@ -16141,6 +16191,466 @@ arrive when they next change on another device" option what
                     (format ", and the %d waiting at the next poll" count)
                   ""))
       (format "%ss made on other devices go to %s, not here" what option))))
+
+;;;; A Task fetched again (slice M3e9)
+
+;; `techo-sync-attach' syncs a heading again whose node's record was
+;; forgotten here (the owner's D13).  One read of the node, and nothing is
+;; stored before its answer: a kill, a timeout or no network leaves nothing
+;; behind.  What it decides is pure (`techo-sync-attach-outcome'): the
+;; heading as the server has it rests on the version read; one that differs
+;; is in review, `prose', on it, nothing written or sent till the person
+;; resolves it.  No create goes from here, ever.  An ID whose heading is
+;; missing here is appended by the arrival's own path (`techo-sync--arrive').
+
+(defun techo-sync-attach-outcome (probe text node mark)
+  "Decide how the heading of PROBE in TEXT is attached to NODE; decide only.
+PROBE is the start of a record: the node's `:id', its `:file', `:shape'
+`heading', the `:source' of one in an archive file, the `:rekey-of' of
+a re-keyed one, and `:kind', what the heading is in its file, which the
+record does not keep.  TEXT is that file's, the heading managed in it;
+NODE the server's version just read, under the restore mark MARK.
+\(:rest RECORD): the heading is as NODE has it, compared as a save is
+with the last agreement (`techo-sync-pending-p'), its status and parent
+too: RECORD rests on NODE.  (:review RECORD): it differs, and RECORD is
+in a review `prose' on NODE, which nothing but `techo-sync-resolve'
+ends (`:attached').  Or (:refused RULE :detail DETAIL :by WHOSE), WHOSE
+`file' or `server': another `kind'; the heading's own refusal; NODE's,
+which this file cannot hold.  The links the heading lists are its
+baseline and ask for nothing.  Pure but for the store's reads of names
+and of an archive file's source."
+  (let* ((record (append (techo-sync--without-key probe :kind)
+                         (list :machine 'upload :state (plist-get techo-machine-upload :initial)
+                               :base node :base-mark mark :sends 0 :generation 0)))
+         (record (techo-sync--with-context record text))
+         (kind (equal (plist-get probe :kind) (plist-get node :kind)))
+         (projected (and kind (techo-sync--node-project record text)))
+         (value (plist-get projected :value))
+         (held (techo-sync--props-held node))
+         (agreed (and value (not held) (techo-sync--agreed-for node text record))))
+    (cond
+     ((not kind) (list :refused 'kind :detail (plist-get node :kind) :by 'server))
+     ((null value) (append projected '(:by file)))
+     (held (list :refused 'props-inexact :detail held :by 'server))
+     ((plist-get agreed :refused) (append agreed '(:by server)))
+     (t
+      (let* ((hash (techo-sync--node-hash record text))
+             (record (append record (list :save value :hash hash
+                                          :agreed (plist-get agreed :value) :agreed-hash nil
+                                          :links (techo-sync--link-sets value)))))
+        (if (or (techo-sync-pending-p record) (techo-sync--status-wanted record)
+                (techo-sync--move-wanted record))
+            (list :review
+                  (plist-put record :review
+                             (list :reason 'prose :attached t
+                                   :revision (plist-get node :revision)
+                                   :words (techo-sync--attached-words record node)
+                                   :node node :mark mark)))
+          (list :rest (thread-first record
+                                    (plist-put :agreed value)
+                                    (plist-put :agreed-hash hash)))))))))
+
+(defun techo-sync--attached-words (record node)
+  "Return the words of the review of RECORD, attached to NODE and not as it is."
+  (format "its heading is not as the server's revision %s has it; nothing of it is sent or \
+written till it is resolved: %s" (plist-get node :revision) (techo-sync--ways-out node record)))
+
+(defun techo-sync--attach-recorded-words (record)
+  "Return why RECORD's node is not attached: it has a record here already."
+  (let ((name (techo-sync--name record))
+        (file (and (plist-get record :file) (abbreviate-file-name (plist-get record :file)))))
+    (cond
+     ((plist-get record :rekeyed)
+      (format "%s was given a new ID here, its node deleted on the server: the old ID is synced \
+no more" name))
+     ((techo-sync--chosen-p record)
+      (format "%s is kept here only: its node is deleted on the server, and there is nothing to \
+fetch" name))
+     ((techo-sync--unmanaged-here-p record)
+      (format "%s has a record here already, %s" name (techo-sync--unmanaged-words record)))
+     ((plist-get record :missing)
+      (format "%s has a record here already, its heading missing from %s: put the heading back, \
+or M-x techo-sync-forget there, with point in no Task, stops syncing it; then attach it" name file))
+     (t (format "%s has a record here already, in %s: nothing is fetched" name file)))))
+
+(defun techo-sync--unmanaged-here-p (record)
+  "Return non-nil when RECORD's heading is in its file, not managed.
+It holds RECORD's ID and no TECHO_KIND line: Emacs was killed, or the
+buffer closed or reverted, after an attach made RECORD and before its
+file was saved with the line; or the line was taken out.  Its text is
+here, so it is not a heading deleted (slice M3e9's review).  Reads the
+disk."
+  (let ((file (plist-get record :file)))
+    (and file (techo-sync--heading-p record) (not (plist-get record :rekeyed))
+         (seq-some (lambda (heading)
+                     (and (equal (plist-get heading :id) (plist-get record :id))
+                          (null (plist-get heading :kind))))
+                   (techo-note-id-headings
+                    (or (plist-get (techo-sync--promote-read file) :text) ""))))))
+
+(defun techo-sync--unmanaged-words (record)
+  "Return the way on for RECORD, its heading in its file not managed."
+  (format "its heading in %s without its TECHO_KIND line, so nothing of it syncs: \
+if its buffer shows the line, save it; else M-x techo-sync-enrol on that heading puts the line back, \
+then save"
+          (file-name-nondirectory (plist-get record :file))))
+
+(defun techo-sync--attach-source (truename heading)
+  "Return the Task file HEADING of the archive file TRUENAME came from, or nil.
+By the Task files' own settings: one whose archive files hold TRUENAME
+\(`techo-sync--archives-of'), and which can be read.  Org's ARCHIVE_FILE
+property names which; one that names no such file is not guessed past.
+With no such property, the only one.  Reads the disk and the store."
+  (let ((homes (seq-filter
+                (lambda (home)
+                  (and (not (equal home truename)) (not (techo-sync--archive-only-p home))
+                       (member truename (techo-sync--archives-of (list :file home)))
+                       (techo-sync--source-context home)))
+                (techo-sync-field :task-files)))
+        (named (plist-get heading :archive-file)))
+    (cond ((and named (file-remote-p named)) nil)
+          (named (car (member (file-truename
+                               (expand-file-name named (file-name-directory truename)))
+                              homes)))
+          ((null (cdr homes)) (car homes)))))
+
+(defun techo-sync--attach-buffers-problem (file text busy)
+  "Return why the buffers of FILE, its text TEXT, stop an attach; or nil.
+As they hold a server version (`techo-sync--judge-buffers'): unsaved
+edits above all, for what is judged is the text saved.  BUSY as that
+takes it."
+  (let ((why (techo-sync--judge-buffers file (techo-note-buffers file) text busy)))
+    (and why (replace-regexp-in-string
+              "then poll again\\'" "then give the command again"
+              (string-replace "the next poll tries again" "give the command again" why)))))
+
+(defun techo-sync--attach-elsewhere (id file text)
+  "Return why node ID, in FILE, whose text is TEXT, is not its one place; or nil.
+Its ID twice in FILE, in another enrolled file, or perhaps in one that
+cannot be read as text; or a promotion is making it.  FILE nil: the
+heading is said to be missing here, so any place is one too many.
+Reads the disk and the store."
+  (let ((others (mapcar (lambda (other) (cons other (techo-sync--ids-in other)))
+                        (remove file (techo-sync-field :enrolled)))))
+    (cond
+     ((and file (< 1 (techo-note-id-count text id)))
+      (format "%s holds the ID %s more than once: leave it in one heading, save, then attach it"
+              (file-name-nondirectory file) id))
+     ((equal (techo-sync--arrival-here id (list (make-hash-table))) '(promotion))
+      (format "a promotion here is making the Task %s" id))
+     ((cl-loop for (other . found) in others
+               when (assoc (downcase id) (plist-get found :ids))
+               return (if file
+                          (format "%s holds the ID %s too: leave it in one file, save, then \
+attach it" (abbreviate-file-name other) id)
+                        (format "%s holds the ID %s already: M-x techo-sync-attach at that \
+heading syncs it again" (abbreviate-file-name other) id))))
+     ((cl-loop for (other . found) in others
+               when (plist-get found :unreadable)
+               return (format "%s, an enrolled file, cannot be read as text (%s), and may hold \
+the ID too: make it readable, then attach it" (abbreviate-file-name other)
+                              (plist-get found :unreadable)))))))
+
+(defun techo-sync--attach-unsaved-copy (id)
+  "Return why node ID is in an unsaved buffer of an enrolled file, or nil.
+A heading cut from one file and pasted into another not saved yet: an
+append would make a second copy of it (slice M3e9's review)."
+  (cl-loop for file in (techo-sync-field :enrolled)
+           when (cl-some (lambda (buffer)
+                           (and (buffer-modified-p buffer)
+                                (< 0 (techo-note-id-count
+                                      (with-current-buffer buffer
+                                        (save-restriction
+                                          (widen)
+                                          (buffer-substring-no-properties (point-min) (point-max))))
+                                      id))))
+                         (techo-note-buffers file))
+           return (format "%s, unsaved in its buffer, holds the ID %s: save it, then M-x \
+techo-sync-attach at that heading" (abbreviate-file-name file) id)))
+
+(defun techo-sync--attach-judged (id file &optional busy)
+  "Judge node ID's heading in FILE, a truename, for an attach, as it is now.
+\(:text TEXT :new NEW :probe PROBE): TEXT what FILE holds, NEW that text
+with the heading managed (`techo-note-heading-manage-text'), and PROBE
+as `techo-sync-attach-outcome' takes it; or (:problem WORDS), the first
+that refuses it.  FILE nil: the heading is missing here, and nil means
+nothing refuses it.  BUSY non-nil: Emacs is in the middle of a command.
+Reads the disk and the store; stores and writes nothing."
+  (let* ((record (techo-sync-record id))
+         (read (and file (techo-sync--task-file-p file) (techo-sync--promote-read file)))
+         (text (plist-get read :text))
+         (name (and file (file-name-nondirectory file)))
+         (heading (and text (seq-find (lambda (h) (equal (plist-get h :id) id))
+                                      (techo-note-id-headings text))))
+         (archive (and file (techo-sync--archive-only-p file)))
+         (source (and heading archive (techo-sync--attach-source file heading)))
+         (old (and heading (not (equal (plist-get heading :org-id) id))
+                   (plist-get heading :org-id)))
+         (kind (and file (techo-sync--heading-kind (or source file))))
+         (new nil))
+    (cond
+     ((not (techo-note-v7-p id))
+      (list :problem (format "%s is not an ID Techo gives a node (a version 7 UUID, in lower \
+case)" id)))
+     (record (list :problem (techo-sync--attach-recorded-words record)))
+     ((null file)
+      (let ((why (or (techo-sync--attach-elsewhere id nil nil)
+                     (techo-sync--attach-unsaved-copy id))))
+        (and why (list :problem why))))
+     ((not (techo-sync--task-file-p file))
+      (list :problem
+            (format (if (techo-sync--enrolled-p file)
+                        "%s is enrolled as a Note's file: only a heading of a Task file or a \
+Contact file is attached"
+                      "%s is not enrolled as a Task file or a Contact file: C-u M-x \
+techo-sync-enrol there first")
+                    name)))
+     ((null text)
+      (list :problem (if (plist-get read :missing) (format "%s is gone from disk" name)
+                       (format "%s cannot be read as text (%s): make it readable first" name
+                               (or (plist-get read :detail) (plist-get read :refused))))))
+     ((techo-sync--file-drawer-p text)
+      (list :problem (techo-sync--task-file-drawer-words name)))
+     ((techo-sync--attach-buffers-problem file text busy)
+      (list :problem (techo-sync--attach-buffers-problem file text busy)))
+     ((null heading)
+      (list :problem (format "no heading of %s, as saved, holds the ID %s" name id)))
+     ((techo-sync--attach-elsewhere id file text)
+      (list :problem (techo-sync--attach-elsewhere id file text)))
+     ;; A TECHO_ID reads only as the re-key made here (D1, slice M3e1).
+     ((and old (not (equal (plist-get (techo-sync-record old) :rekeyed) id)))
+      (list :problem (format "the heading's TECHO_ID %s is not one Techo gave it here, beside its \
+ID %s" id old)))
+     ((and archive (null source))
+      (list :problem (format "%s is an archive file, and which Task file this heading came from is \
+not known, so how its keyword reads is not either: move the heading to its Task file, save both, \
+then attach it there" name)))
+     ((and (plist-get heading :kind) (not (equal (plist-get heading :kind) kind)))
+      (list :problem (or (techo-sync--misplaced-words (or source file) (plist-get heading :kind))
+                         (format "its TECHO_KIND is %s, and %s holds %ss" (plist-get heading :kind)
+                                 name kind))))
+     ((plist-get (setq new (techo-note-heading-manage-text text (plist-get heading :start) kind))
+                 :refused)
+      (list :problem (format "the heading cannot be synced where it is (%s)"
+                             (plist-get new :refused))))
+     (t (list :text text :new (plist-get new :text)
+              :probe (append (list :id id :file file :shape 'heading :kind kind)
+                             (and source (list :source source))
+                             (and old (list :rekey-of old))))))))
+
+(defun techo-sync--attach-heading-at (position)
+  "Return the innermost heading with an ID around POSITION, or nil.
+In the current buffer, widened, when it visits a file; as
+`techo-note-id-headings' lists it."
+  (and position (buffer-file-name)
+       (save-restriction
+         (widen)
+         (techo-note-id-heading-at (buffer-substring-no-properties (point-min) (point-max))
+                                   (1- position)))))
+
+;;;###autoload
+(defun techo-sync-attach (&optional id position)
+  "Sync a heading again whose Task, or Contact, was forgotten here.
+The heading holding POSITION, point when interactive, by the ID its
+drawer keeps; its file must be enrolled and saved.  One read of its
+node goes, and nothing is stored before the answer: with none, give the
+command again.  The heading as the server has it is synced from then
+on, nothing sent.  One that differs is in review: nothing of it is sent
+or written till `techo-sync-resolve' says which to keep.  Either way
+its TECHO_KIND line goes back into its buffer, for the file's next save.
+
+ID, a node's, asked for when point is in no heading with one, or with a
+prefix argument: a Task whose heading is missing here is fetched and
+appended to `techo-capture-file', and a Contact to `techo-contacts-file',
+as one made on another device is.  An ID that stands in an enrolled
+file is refused, the file named.
+
+Nothing is ever made on the server.  Return non-nil when the read is
+asked.  When no store opens, return why (`techo-sync--command')."
+  (interactive
+   (if (or current-prefix-arg (null (techo-sync--attach-heading-at (point))))
+       (list (downcase (string-trim (read-string "Fetch the Task or Contact of ID: "))))
+     (list nil (point))))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let ((id (or id (plist-get (techo-sync--attach-heading-at position) :id))))
+       (if (member id '(nil ""))
+           (progn (techo-sync--log 'user "Nothing to attach: point is in no heading with an ID, \
+and none was given")
+                  nil)
+         (techo-sync--attach id (and position (file-truename (buffer-file-name)))))))))
+
+(defun techo-sync--attach (id file)
+  "Ask for the read that attaches node ID, in FILE or missing here; or say why not.
+FILE is a truename, nil for a heading missing here.  Judged as things
+are now, and again at the answer (`techo-sync--attach-answer').  The
+read waits in memory (`techo-sync--attaching') for the pump, as a
+restore's does.  Return non-nil when it is asked."
+  (let ((problem (cond ((plist-get (techo-sync--attach-judged id file) :problem))
+                       ((assoc id techo-sync--attaching) "it is being fetched already")
+                       ((null techo-sync--key) "sign in first, with M-x techo-sync-login"))))
+    (if problem
+        (progn (techo-sync--log 'user "%s was not attached: %s" id problem) nil)
+      (setq techo-sync--attaching (append techo-sync--attaching (list (cons id file))))
+      (techo-sync--ask-now)
+      (techo-sync--log 'user "%s is read from the server%s" id
+                       (cond ((techo-sync-sync-stop)
+                              (format ", once the sync of the restore mark goes on: %s"
+                                      (techo-sync-sync-stop)))
+                             ((techo-sync-down) " once it answers")
+                             (t "")))
+      (techo-sync--pump)
+      t)))
+
+(defun techo-sync--send-attach ()
+  "Send the read of the oldest attach asked for, when the wire is free.
+It stays asked till its answer is taken, as a restore's does
+\(`techo-sync--send-restore')."
+  (let ((entry (car techo-sync--attaching)))
+    (when (and entry (not techo-sync--out))
+      (techo-sync--send (techo-sync-get-request (car entry)) (format "attach %s" (car entry))
+                        (lambda (answer _token)
+                          (techo-sync--attach-answered (car entry) (cdr entry) answer))))))
+
+(defun techo-sync--attaches-dropped (why)
+  "Forget each attach asked and not answered, telling the person WHY."
+  (dolist (entry techo-sync--attaching)
+    (techo-sync--log 'user "%s was not attached: %s before its answer" (car entry) why))
+  (setq techo-sync--attaching nil))
+
+(defun techo-sync--attach-answered (id file answer)
+  "Take ANSWER, the read that attaches node ID, in FILE: it is asked no more.
+An error in it is told, and stops nothing else."
+  (setq techo-sync--attaching (assoc-delete-all id techo-sync--attaching))
+  (condition-case problem
+      (let ((why (techo-sync--attach-answer id file answer)))
+        (when why (techo-sync--log 'user "%s was not attached: %s" id why)))
+    (techo-sync-not-open (signal (car problem) (cdr problem)))
+    (error (techo-sync--log 'user "%s: an error attaching it: %s" id
+                            (error-message-string problem)))))
+
+(defun techo-sync--attach-answer (id file answer)
+  "Take ANSWER, the read of node ID, for FILE; return why not attached, or nil.
+Through the client's sync first, as a restore's
+\(`techo-sync--restore-answer').  Only a 200 that shows the node, with
+every member the record rests on, goes on; only a 404 with Techo's own
+code says there is none (the guide, \"When a request fails\"); any other
+is a fault, to try again.  Nothing is stored for any of them."
+  (techo-sync--check-lock)
+  (let* ((status (plist-get answer :status))
+         (json (techo-sync--json answer))
+         (code (and (consp json) (alist-get 'code json)))
+         (sync (techo-store-sync techo-sync--store))
+         (facts (techo-sync-sync-answer-facts sync answer nil))
+         (node (and (eql status 200) (techo-sync--node json))))
+    ;; The client's sync takes the answer first: its mark, its 401, its fault.
+    (and status (techo-sync--sync-answer answer nil))
+    (cond
+     ((or (memq 'mark-old facts) (memq 'mark-new facts) (plist-get sync :suspect))
+      "the server's database was restored meanwhile, and Techo syncs with it first; give the \
+command again once that is done")
+     ((eql status 401) "the server refused the key (401): log in again, then give the command again")
+     ((and (eql status 404) (equal code "not_found"))
+      "the server holds no node of that ID for this account: it was deleted, or is another \
+account's.  To sync the heading as a new Task, take its ID line out, save, and enrol it")
+     ((not (and node (equal (plist-get node :id) id) (natnump (plist-get node :revision))
+                (cl-every (lambda (key) (stringp (alist-get key json))) '(kind state title body))
+                (not (eq (alist-get 'props json :null) :null))))
+      (format "its read got no answer Techo can take (%s%s): nothing is stored; give the command \
+again" (or status (plist-get answer :error)) (if code (format " %s" code) "")))
+     (file (techo-sync--attach-heading id file node))
+     (t (techo-sync--attach-missing id node)))))
+
+(defun techo-sync--attach-heading (id file node)
+  "Attach node ID's heading in FILE to NODE, just read; or return why not.
+Judged again, on the file as it is now.  One event makes the record,
+as `techo-sync-attach-outcome' decides it.  Then its TECHO_KIND line, if
+it lacks it, goes into the buffer as the person's own edit
+\(`techo-sync--change-buffer'), never the other way round: a managed
+heading with no record would be sent as a new node at a save, while a
+record whose heading is not managed yet sends nothing.  The person is
+told once."
+  (let* ((judged (techo-sync--attach-judged id file (techo-sync--busy-p)))
+         (text (plist-get judged :text)) (new (plist-get judged :new))
+         (buffer (car (techo-note-buffers file)))
+         (outcome (and text (techo-sync-attach-outcome
+                             (plist-get judged :probe) new node
+                             (plist-get (techo-store-sync techo-sync--store) :synced))))
+         (record (or (plist-get outcome :rest) (plist-get outcome :review))))
+    (cond
+     ((plist-get judged :problem))
+     ((plist-get outcome :refused)
+      (techo-sync--attach-refused-words (plist-get judged :probe) outcome node))
+     ((not (or (equal new text) buffer))
+      (format "no buffer visits %s: visit it, and give the command again"
+              (file-name-nondirectory file)))
+     (t
+      (techo-sync--event
+       (lambda ()
+         (when (techo-sync-record id) (error "It is synced here already"))
+         (techo-store-put-record techo-sync--store id record)
+         (techo-sync--arrival-forget id)))
+      (unless (equal new text)
+        (with-current-buffer buffer
+          (techo-sync--change-buffer text new)
+          (techo-sync--protect-quietly buffer)))
+      (techo-sync--log 'user "%s" (techo-sync--attach-done-words record (not (equal new text))))
+      nil))))
+
+(defun techo-sync--attach-refused-words (probe outcome node)
+  "Return why PROBE's heading is not attached to NODE: OUTCOME refused it.
+As `techo-sync-attach-outcome' gives it."
+  (let ((rule (plist-get outcome :refused)) (name (file-name-nondirectory (plist-get probe :file))))
+    (cond
+     ((eq rule 'kind)
+      (format "its node is a %s, and a heading of %s is a %s" (plist-get node :kind) name
+              (plist-get probe :kind)))
+     ((eq (plist-get outcome :by) 'file)
+      (or (techo-sync-contact-refusal-words rule (plist-get outcome :detail))
+          (format "its heading cannot be synced as it is (%s)" (techo-sync--refusal-words outcome))))
+     ((techo-sync--keyword-refusal-p outcome)
+      (techo-sync--keyword-words outcome node "attach it again"))
+     (t (format "the server's version cannot be written into %s (%s)" name
+                (techo-sync--refusal-words outcome))))))
+
+(defun techo-sync--attach-done-words (record managed)
+  "Return what the person is told of RECORD, attached.
+MANAGED non-nil: its TECHO_KIND line went back into its buffer."
+  (let ((review (plist-get record :review)) (state (plist-get (plist-get record :base) :state)))
+    (concat
+     (techo-sync--name record) " is synced again"
+     (if review (concat ", in review: " (plist-get review :words))
+       (format ": it is as the server's revision %s has it, and nothing is sent"
+               (plist-get (plist-get record :base) :revision)))
+     (cond ((equal state "trashed") ".  It is in the server's trash: M-x techo-untrash here takes \
+it out")
+           ((and (plist-get record :source) (equal state "active"))
+            ".  It is not archived on the server: M-x techo-archive here archives it"))
+     (and (plist-get record :links) ".  The links it lists are taken as they are: one the server \
+does not have goes once it is taken out, saved, and put back")
+     (and managed ".  Its TECHO_KIND line is back in its heading: save the file"))))
+
+(defun techo-sync--attach-missing (id node)
+  "Append NODE, node ID, its heading missing here, as an arrival; or say why not.
+Only a live Task or Contact (`techo-sync--arrival-p').  Judged again,
+then by the arrival's own path, its record, intent, marker and recovery
+unchanged (`techo-sync--arrive'): appended once, or waiting among those
+made elsewhere, with words, said again for the person asked."
+  (let ((problem (plist-get (techo-sync--attach-judged id nil) :problem)))
+    (cond
+     (problem)
+     ((not (member (plist-get node :kind) '("task" "contact")))
+      (format "it is a %s, and only a Task or a Contact is appended to a file"
+              (plist-get node :kind)))
+     ((not (techo-sync--arrival-p node))
+      "it is in the server's trash: untrash it on another device first")
+     (t
+      (dolist (kind '(arrival arrival-here))
+        (setq techo-sync--said (assoc-delete-all (cons kind id) techo-sync--said)))
+      (setq techo-sync--arrivals-told nil)
+      (let ((techo-sync--fetched-again t)) (techo-sync--arrive id node))
+      nil))))
 
 ;;;; Login and the key
 
@@ -16952,6 +17462,7 @@ opens, why \(`techo-sync--command')."
         (techo-sync--down-clear)
         ;; Nor to answer a restore asked, whose read now never goes (M2d2).
         (techo-sync--restores-dropped "you logged out")
+        (techo-sync--attaches-dropped "you logged out")
         (techo-sync--event
          (lambda ()
            (techo-sync--key-dead)
@@ -17572,7 +18083,10 @@ it does to its status, judged as the keep will judge it against NODE
 \(`techo-sync--keep-status', RESTORED non-nil for a review `restored',
 the review of slice M3c7): takes NODE's status into a keyword that
 shows the status last agreed with the server, keeps the keyword and
-sends its command after the file, or asks about the status first.
+sends its command after the file, or asks about the status first.  A
+move the keep will send after it is said too, unless the keep would be
+refused for its parent (`techo-sync--keep-parent-problem', slice M3e9's
+review).
 Pure but for the parent's name, read from the store."
   (let* ((moving (and record (techo-sync--move-wanted record)))
          (commanding (and record (techo-sync--status-wanted record)))
@@ -17586,6 +18100,9 @@ Pure but for the parent's name, read from the store."
                  (_ ""))))
     (when (and moving (equal (car moving) (plist-get node :parent)))
       (setq moving nil))
+    (when (and moving (null (techo-sync--keep-parent-problem record save node)))
+      (setq keep (concat keep (if (equal keep "") ": " ", and ")
+                         (techo-sync--keep-move-words (car moving)))))
     (when (and commanding (equal (techo-sync--op-status (car commanding)) there))
       (setq commanding nil))
     (cond ((and (techo-sync--foreign-p node)
@@ -17642,6 +18159,12 @@ changed since, to THERE (`techo-sync--keep-status', `take'); VERB says
 what the keyword does, \"shows\" or \"showed\".  Pure."
   (format "its keyword %s %s, the status last agreed with the server, and the server's has \
 changed since, to %s, so the server's is taken" verb mine there))
+
+(defun techo-sync--keep-move-words (parent)
+  "Return, in words, the move under PARENT that keeping the file sends.
+Nil is the top level: the move its TECHO_PARENT asks for goes after the
+file (`techo-sync--move-wanted', slice M3e9's review)."
+  (format "its move %s goes after the file" (techo-sync--parent-words parent)))
 
 (defun techo-sync--keep-sent-words (mine)
   "Return, in words, what keeping the file does to a keyword showing MINE.
@@ -20217,14 +20740,14 @@ answer is passed over" (techo-sync--name record)))
   "Return RECORD with no `:settle', `:gone' or `:review': its read settled it.
 Its read showed its node: neither gone nor to be read again, nor
 purged (`:purged', slice M2d1).  A key it does not hold is not added.
-A review of an undone merge stays (`techo-sync-undo-merge'): only the
-person ends it.  It rests on RECORD's base and its mark, as the read
-left them."
+A review of an undone merge stays (`techo-sync-undo-merge'), and one an
+attach opened (`techo-sync-attach', slice M3e9): only the person ends it.
+It rests on RECORD's base and its mark, as the read left them."
   (let ((review (plist-get record :review)))
     (dolist (key '(:settle :gone :review))
       (when (plist-get record key) (setq record (plist-put record key nil))))
     (when (plist-get record :purged) (setq record (plist-put record :purged nil)))
-    (if (plist-get review :undone)
+    (if (or (plist-get review :undone) (plist-get review :attached))
         (plist-put record :review (thread-first (copy-sequence review)
                                                 (plist-put :node (plist-get record :base))
                                                 (plist-put :mark (plist-get record :base-mark))))
@@ -23978,6 +24501,9 @@ of these that fits:
                 apart; the server keeps it, and a restore brings it back
                 \(`techo-restore-local-copy'), unless its record holds
                 it (`techo-sync--restore-hold'), which is said;
+  `unmanaged'   a heading in its file, its TECHO_KIND line out
+                (`techo-sync--unmanaged-here-p', slice M3e9): the way to
+                put it back, and no trash is offered, its text here;
   `archive'     a heading in none of its files, which may be in an
                 archive file Techo cannot see or read (slice M3e7):
                 its words, and no trash is offered;
@@ -24003,7 +24529,7 @@ fits none: its file is where it was.  Pure."
          (there (plist-get facts :there))
          (away (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where)))
          ;; Held where it is by the Note itself, then deleted here.
-         (lost (and (not there) (not (plist-get record :trash))))
+         (lost (and (not there) (not (plist-get record :trash)) (not (plist-get facts :unmanaged))))
          (lost-words (if (plist-get record :save)
                          "and its file is gone from disk too: the text it last saved is kept \
 only in Techo's record of it"
@@ -24040,11 +24566,14 @@ only in Techo's record of it"
                                 ((plist-get facts :move))
                                 (t (format "in the server's trash; its text is in %s" file)))))
           ((plist-get record :gone)
-           (cons 'gone (if there
+           (cons 'gone (if (or there (plist-get facts :unmanaged))
                            (format "the server does not hold it (%s); its text is kept in %s"
                                    (plist-get record :gone) file)
                          (format "the server does not hold it (%s), %s"
                                  (plist-get record :gone) lost-words))))
+          ;; Its text is here: no trash is offered (slice M3e9's review).
+          ((and (not there) (plist-get facts :unmanaged))
+           (cons 'unmanaged (plist-get facts :unmanaged)))
           ;; It may be in an archive file: no trash is offered (slice M3e7).
           ((and (not there) (plist-get facts :archive))
            (cons 'archive (plist-get facts :archive)))
@@ -24229,7 +24758,8 @@ and holds anything at all, as an unmounted mount point does not."
 (defun techo-sync--missing-facts (record)
   "Return the disk's facts of RECORD's file now, for `techo-sync-missing-kind'.
 Its directory first (`techo-sync--dir-status'); only one that is there
-is looked in: whether anything is at the file's name, the words of its
+is looked in: whether anything is at the file's name, whether a heading
+is there without its TECHO_KIND line, the words of its
 local trash (`techo-sync--move-words'), and whether a move owed waits
 \(`techo-sync-move-problem', `techo-sync--unmoved-words')."
   (let* ((non-essential t)
@@ -24244,6 +24774,9 @@ local trash (`techo-sync--move-words'), and whether a move owed waits
                                    (techo-sync--holds-id-p file (plist-get record :id))
                                  (techo-sync--there-p file))))
                    (list :there there
+                         ;; There, its TECHO_KIND line out (slice M3e9).
+                         :unmanaged (and (not there) (techo-sync--unmanaged-here-p record)
+                                         (techo-sync--unmanaged-words record))
                          ;; Perhaps archived where Techo cannot see (slice M3e7).
                          :archive (and (not there) (techo-sync--heading-p record)
                                        (techo-sync--archive-missing-words record))
@@ -24338,7 +24871,7 @@ nothing is sent: a folder trashed or untrashed on the server since
 the last poll is not known till the next.  The list's entries, each
 \(ID NAME FILE KIND WORDS), are `techo-sync-missing-entries''s; KIND is
 `deleted', `unavailable', `trashed', `purged', `gone', `held', `kept',
-`archive' or `folder-trashed' (`techo-sync-missing-kind').
+`unmanaged', `archive' or `folder-trashed' (`techo-sync-missing-kind').
 They go to the buffer `techo-missing-buffer', a tabulated list
 \(`techo-missing-mode'): \\<techo-missing-mode-map>\\[techo-missing-visit]
 visits an entry's file, \\[techo-missing-restore] restores a deleted one,

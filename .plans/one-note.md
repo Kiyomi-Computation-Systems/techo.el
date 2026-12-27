@@ -1355,10 +1355,10 @@ Task arrives when it next changes.
 - **Never when its ID is already here:** any `:ID:` or
   `:TECHO_ID:` line, managed or not, in any enrolled file on
   disk, or the Task of an open promotion. So a forgotten Task
-  does not come back as a second copy. Said once, with the way
-  to have it again: take the ID line out, or delete the heading,
-  and save; its next change elsewhere appends it. (Enrolling the
-  heading again would make a new Task.)
+  does not come back as a second copy. Said once, with the ways
+  to have it again: `techo-sync-attach` at the heading (M3e9); or
+  take the ID line out, or delete the heading, and save, and its
+  next change elsewhere appends it.
 - **An enrolled file that exists and cannot be read as text**
   (CR LF, a coding, no permission) holds every arrival, and is
   named once a session: its IDs are unknown. A file that is gone
@@ -1378,7 +1378,8 @@ Task arrives when it next changes.
   file as it is. The heading there as written: acknowledged.
   Absent before the marker: appended. **Absent after the marker:
   never appended again;** the record is held `:missing`, and the
-  way out is forget, then its next change elsewhere. Edited or
+  way out is forget, then `techo-sync-attach` with its ID (M3e9)
+  or its next change elsewhere. Edited or
   twice: the intent is dropped, the record agreed on what was
   written, and the next save sends what differs.
 - **The marker is taken back** when the write did not replace the
@@ -2514,6 +2515,74 @@ those the fake transport gives.
   commits and at the answers to writes of nodes and links; that window is
   neither, so it would need a point of its own, and a mark of each step done
   for the second Emacs. The ERT spec holds it.
+
+## A Task fetched again (M3e9)
+
+`techo-sync-attach` syncs a heading again whose Task, or Contact, was
+forgotten here (D13). A forget leaves the heading's ID and takes its
+`TECHO_KIND` line.
+
+- **One `GET`, and nothing stored before its answer.** The read waits in
+  memory (`techo-sync--attaching`), as a restore's does. A kill, a timeout
+  or a session's end leaves nothing; the command is given again. No create
+  goes from here.
+- **What it decides is pure** (`techo-sync-attach-outcome`):
+  - *As the server has it*, by the comparison a save uses, status and parent
+    too: at rest on the revision read.
+  - *Anything differs:* a review `prose` on that revision. Nothing is
+    written or sent till `techo-sync-resolve`. Kept: one `PUT` with
+    `If-Match`, then the status command or the move the file asks for,
+    each named beforehand and at the keep.
+    Taken: the guarded write, the keyword and parent with it.
+  - *Another kind*, a heading that does not project, or a version this file
+    cannot hold: refused, nothing stored.
+- **The review is marked `:attached`,** so a restore that confirms the node
+  does not lift it (`techo-sync--settled`): only the person ends it.
+- **The record first, then the `TECHO_KIND` line,** put into the buffer as
+  the person's own edit, for them to save. A managed heading with no record
+  would be sent as a new node. Killed between the two, or the buffer closed
+  unsaved: the next save finds the heading missing, nothing is sent, and
+  `techo-sync-enrol` there puts the line back. In an archive file too, only
+  for a heading whose ID has a record there with a server version
+  (`techo-sync--enrol-line-back`), so it makes no node. Till then the missing
+  list has it as `unmanaged`: the way back is named, and no trash is offered,
+  for its text is here.
+- **Judged at the command and again at the answer:** no record of the ID;
+  the file enrolled for Tasks or Contacts; no unsaved edits in it ("save
+  first"); the ID once in the file and in no other enrolled file, all of them
+  readable; no managed heading around it or in it. A `TECHO_ID` counts only
+  when this device's re-key gave it.
+- **An archived node** attaches; an edit then follows D8. **A trashed one**
+  attaches too, its heading left where it is and its edits held till
+  `techo-untrash`.
+- **In an archive file** the heading reads by the Task file it came from: the
+  one its `ARCHIVE_FILE` names, else the only enrolled one that archives
+  there. Not known: refused.
+- **A heading missing here:** with a prefix argument, or point in no heading
+  with an ID, the ID is asked for. A live Task goes the arrival's way
+  (M3c8c) unchanged, a Contact into `techo-contacts-file`; so it is appended
+  once, or waits with the arrivals. An ID that stands in an enrolled file, on
+  disk or in its unsaved buffer (a heading cut and pasted), a trashed node
+  and any other kind are refused.
+- **Only a coded `404`** says the node is gone, or another account's. A bare
+  `404`, a `5xx`, a timeout, and a `200` without its kind, state, title, body,
+  props or revision are faults: nothing stored, "again".
+
+**Known:**
+
+- Links are not compared. `GET /v1/nodes/{id}/links` lists them; not reading
+  it is this client's choice, of one `GET`. Those the heading lists
+  are its baseline and ask for nothing; one the server lacks goes once it is
+  taken out, saved, and put back.
+- A Note is not attached: a forgotten Note's file is not enrolled.
+- While in review, a later version from the server is not shown in it. Keep
+  mine then meets a `412`, and the head is read as usual.
+- An archive file whose Task file is no longer enrolled is refused. With no
+  `ARCHIVE_FILE` and the true Task file gone, the only other one that archives
+  there is taken for it: a keyword read otherwise opens a review, where it
+  could have rested.
+- Keep mine on an archived node sends the `PUT` and no unarchive: D8 follows a
+  save's edit, not a resolve. `techo-unarchive` brings it out.
 
 ## Pre-checks
 

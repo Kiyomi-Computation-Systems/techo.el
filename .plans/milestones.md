@@ -752,7 +752,10 @@ kind.
     `techo-sync-keys`, a rotation, a key revoked elsewhere and logout
     against a real server, on both transports; in no kill trip. A
     Task command answered `200` and not made rests refused.
-  - M3e9: a Task fetched again (D13).
+  - M3e9, done 2026-12-26: a Task fetched again (D13).
+    `techo-sync-attach`: one `GET`, never a create; the same rests,
+    what differs is a review; a heading missing here is appended
+    once (`techo-e2e-attaches`).
   - M3e10: the exit, M3's.
 
 **M3 exit:** every kind and every command in the tables above runs
