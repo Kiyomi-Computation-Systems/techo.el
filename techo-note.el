@@ -2881,6 +2881,111 @@ TECHO_KIND lines, `unrepresentable'.  Pure."
           (techo-note--refuse 'unrepresentable))
         (list :text new)))))
 
+;; A heading that holds an ID and is not managed (slice M3e9): a Task
+;; forgotten here keeps its ID and loses its TECHO_KIND line
+;; (`techo-note-heading-forget-text'); an attach puts the line back.
+
+(defun techo-note-id-headings (text)
+  "List the headings of TEXT with an ID in their own drawer, managed or not.
+In order, each (:id ID :org-id ORG-ID :kind KIND :archive-file FILE
+:start START :end END): ID the node's, the drawer's TECHO_ID, else its
+ORG-ID, which is its `ID' line's; KIND its TECHO_KIND, nil when it is
+not managed; FILE its ARCHIVE_FILE, where Org's archive says it came
+from; START and END its subtree, as `techo-note-file-nodes' gives them.
+A drawer Org does not read as the heading's own holds none.  Pure."
+  (let ((pos 0) (rest (techo-note--lines text)) (heads nil))
+    (while rest
+      (let ((level (techo-note--heading-level (car rest))))
+        (when level (push (list level pos (techo-note--heading-keys rest)) heads)))
+      (setq pos (+ pos (length (car rest))) rest (cdr rest)))
+    (cl-loop for ((level start keys) . after) on (nreverse heads)
+             for get = (lambda (key) (let ((value (cdr (assoc key keys))))
+                                       (and (not (equal value "")) value)))
+             for org-id = (funcall get "ID")
+             for id = (or (funcall get "TECHO_ID") org-id)
+             when id
+             collect (list :id id :org-id org-id :kind (funcall get "TECHO_KIND")
+                           :archive-file (funcall get "ARCHIVE_FILE") :start start
+                           :end (or (cl-loop for (other at) in after
+                                             when (<= other level) return at)
+                                    (length text))))))
+
+(defun techo-note--heading-keys (lines)
+  "Return the properties of the heading LINES start with: ((KEY . VALUE) ...).
+Those of its own drawer, as `techo-note--managed' finds it, each KEY in
+upper case; nil when it has none Org reads as one."
+  (let ((rest (cdr lines)))
+    (when (and rest (techo-note--match techo-note--planning-re (techo-note--bare (car rest)) t))
+      (setq rest (cdr rest)))
+    (let ((end (and rest
+                    (techo-note--match techo-note--properties-re (techo-note--bare (car rest)) t)
+                    (techo-note--drawer-end rest)))
+          (keys nil))
+      (and end
+           (cl-loop for line in (seq-subseq rest 1 end)
+                    for bare = (techo-note--bare line)
+                    always (techo-note--match techo-note--property-re bare)
+                    do (push (cons (upcase (match-string 2 bare)) (or (match-string 4 bare) ""))
+                             keys))
+           (nreverse keys)))))
+
+(defun techo-note-id-heading-at (text at)
+  "Return the innermost heading of TEXT with an ID around offset AT; or nil.
+As `techo-note-id-headings' lists it; AT TEXT's end is in the last
+subtree.  Pure."
+  (car (last (seq-filter (lambda (heading)
+                           (and (<= (plist-get heading :start) at)
+                                (or (< at (plist-get heading :end))
+                                    (= at (plist-get heading :end) (length text)))))
+                         (techo-note-id-headings text)))))
+
+(defun techo-note-id-count (text id)
+  "Return how many property lines of TEXT, `ID' or `TECHO_ID', name ID.
+In any case, wherever they stand, as an ID is looked for in the
+enrolled files.  Pure."
+  (let ((case-fold-search t) (start 0) (count 0)
+        (re (concat "^[ \t]*:\\(?:TECHO_\\)?ID:[ \t]+" (regexp-quote id) "[ \t\r]*$")))
+    (while (string-match re text start)
+      (setq count (1+ count) start (match-end 0)))
+    count))
+
+(defun techo-note-heading-manage-text (text start kind)
+  "Return TEXT with the heading at START managed as a KIND: (:text NEW).
+The inverse of `techo-note-heading-forget-text': a TECHO_KIND line, and
+nothing else, goes into its drawer, after its ID line, or the TECHO_ID
+line under that, in the line's indentation; so a heading forgotten here
+is again byte for byte what it was.  One managed already is as it is.
+Or (:refused RULE :detail nil): START at no heading, `not-a-subtree'; a
+heading with no ID, `no-id'; one in a managed heading, or holding one,
+`nested-managed'.  Pure."
+  (catch 'techo-note-refused
+    (unless (and (<= 0 start) (< start (length text))
+                 (or (= start 0) (eq (aref text (1- start)) ?\n))
+                 (techo-note--heading-level (car (techo-note--lines (substring text start)))))
+      (techo-note--refuse 'not-a-subtree))
+    (let ((heading (or (seq-find (lambda (heading) (= (plist-get heading :start) start))
+                                 (techo-note-id-headings text))
+                       (techo-note--refuse 'no-id))))
+      (when (seq-some (lambda (node)
+                        (and (/= (plist-get node :start) start)
+                             (< (plist-get node :start) (plist-get heading :end))
+                             (< start (plist-get node :end))))
+                      (techo-note-file-nodes text))
+        (techo-note--refuse 'nested-managed))
+      (if (plist-get heading :kind)
+          (list :text text)
+        (let ((pos start) (after nil) (indent "") (done nil))
+          (cl-loop for line in (techo-note--lines (substring text start))
+                   for bare = (techo-note--bare line)
+                   until done
+                   do (setq pos (+ pos (length line)))
+                   (cond ((techo-note--match techo-note--end-re bare t) (setq done t))
+                         ((and (techo-note--match techo-note--property-re bare)
+                               (member (upcase (match-string 2 bare)) '("ID" "TECHO_ID")))
+                          (setq indent (match-string 1 bare) after pos))))
+          (list :text (concat (substring text 0 after) indent ":TECHO_KIND: " kind "\n"
+                              (substring text after))))))))
+
 (defun techo-note-heading-new-id (text start id &optional config)
   "Return TEXT with the managed heading at START holding ID: (:text NEW).
 Only the value of the `ID' line of its property drawer changes, the

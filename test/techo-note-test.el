@@ -6173,6 +6173,70 @@ Named only while the heading reads otherwise under the two."
       (setq own '(:todo ("LATER") :done ("DONE")))
       (should-not (named "TODO DONE Task")))))
 
+;;;; A heading that holds an ID and is not managed (slice M3e9)
+
+(ert-deftest techo-note-test-a-forgotten-heading-is-managed-again-as-it-was ()
+  "The TECHO_KIND line goes back where a forget took it from, byte for byte.
+After the ID line, or the TECHO_ID line under it, in that line's
+indentation; a heading managed already is as it is."
+  (dolist (drawer '(":ID: %s\n" "  :ID: %s\n" ":ID: other\n:TECHO_ID: %s\n"))
+    (let* ((id "019ae000-0000-7000-8000-00000000000a")
+           (indent (if (string-prefix-p "  " drawer) "  " ""))
+           (text (concat "#+title: x\n* TODO Milk\nDEADLINE: <2026-12-04 Fri>\n:PROPERTIES:\n"
+                         (format drawer id) indent ":TECHO_KIND: task\n:TECHO_TAGS: [\"a\"]\n:END:\n"
+                         "Two litres.\n** Sub\n* Plain\n"))
+           (start (string-search "* TODO" text))
+           (forgotten (plist-get (techo-note-heading-forget-text text start) :text)))
+      (should-not (techo-note-file-nodes forgotten))
+      (should (equal (techo-note-heading-manage-text forgotten start "task") (list :text text)))
+      (should (equal (techo-note-heading-manage-text text start "task") (list :text text))))))
+
+(ert-deftest techo-note-test-a-heading-managed-again-is-refused-beside-another ()
+  "No ID, no heading, or a managed heading around it or in it: refused."
+  (let ((task (lambda (stars id kind)
+                (concat stars " T\n:PROPERTIES:\n:ID: " id "\n" (if kind ":TECHO_KIND: task\n" "")
+                        ":END:\n"))))
+    (should (equal (techo-note-heading-manage-text "* T\n:PROPERTIES:\n:X: 1\n:END:\n" 0 "task")
+                   '(:refused no-id :detail nil)))
+    (should (equal (techo-note-heading-manage-text "text\n* T\n" 0 "task")
+                   '(:refused not-a-subtree :detail nil)))
+    (should (equal (techo-note-heading-manage-text
+                    (concat (funcall task "*" "a" nil) (funcall task "**" "b" t)) 0 "task")
+                   '(:refused nested-managed :detail nil)))
+    (let ((outer (funcall task "*" "a" t)))
+      (should (equal (techo-note-heading-manage-text
+                      (concat outer (funcall task "**" "b" nil)) (length outer) "task")
+                     '(:refused nested-managed :detail nil))))))
+
+(ert-deftest techo-note-test-headings-are-listed-by-the-id-their-drawer-holds ()
+  "Each heading whose own drawer has an ID or a TECHO_ID, managed or not.
+The node's ID is the TECHO_ID; an ID in a drawer Org does not read as
+the heading's, or in its text, is none."
+  (let ((text (concat ":PROPERTIES:\n:ID: file\n:END:\n* A\n:PROPERTIES:\n:id: a\n:END:\n** B\n"
+                      ":PROPERTIES:\n:ID: b\n:TECHO_ID: n\n:ARCHIVE_FILE: ~/f.org\n:TECHO_KIND: task\n:END:\n"
+                      "* C\ntext\n:PROPERTIES:\n:ID: c\n:END:\n* D\n:PROPERTIES:\n:ID: d\n")))
+    (should (equal (mapcar (lambda (h) (list (plist-get h :id) (plist-get h :org-id)
+                                             (plist-get h :kind) (plist-get h :archive-file)
+                                             (substring text (plist-get h :start)
+                                                        (+ 4 (plist-get h :start)))))
+                           (techo-note-id-headings text))
+                   '(("a" "a" nil nil "* A\n") ("n" "b" "task" "~/f.org" "** B"))))
+    (should (equal (mapcar (lambda (h) (plist-get h :end)) (techo-note-id-headings text))
+                   (list (string-search "* C\n" text) (string-search "* C\n" text))))
+    ;; The one around a position: the innermost.
+    (dolist (case '(("* A" "a") ("* B" "n") (":TECHO_KIND" "n") ("* C" nil) (":ID: file" nil)))
+      (should (equal (list (car case)
+                           (plist-get (techo-note-id-heading-at
+                                       text (string-search (car case) text))
+                                      :id))
+                     case)))))
+
+(ert-deftest techo-note-test-property-lines-naming-an-id-are-counted ()
+  "Each `ID' or `TECHO_ID' line of the ID, in any case; no other mention."
+  (should (= 3 (techo-note-id-count ":ID: a\n  :techo_id: A\n:ID: ab\n[[id:a]]\n:X_ID: a\n:id: a \n"
+                                    "a")))
+  (should (= 0 (techo-note-id-count "" "a"))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

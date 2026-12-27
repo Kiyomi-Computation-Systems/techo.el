@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1725 mutants: 1721 killed, 4 survived.
+1756 mutants: 1752 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1718 met only the tests the previous record names for them, and one of
+1749 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 7 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1725 tests.
+Baseline: `shell-ert` 1757 tests.
 
 ## Survivors
 
@@ -1763,3 +1763,34 @@ Baseline: `shell-ert` 1725 tests.
 | `purge-s-200-taken-as-made` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s` (its recorded tests, run alone) |
 | `shown-state-stored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-shown-untrashed-keeps-its-stored-base` (its recorded tests, run alone) |
 | `edit-behind-our-untrash-not-held` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrash-elsewhere-ends-our-refused-step`, `sync-test-an-untrash-elsewhere-ends-our-wish` (its recorded tests, run alone) |
+| `attach-rests-a-heading-that-differs` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-is-attached-in-its-file`, `sync-test-a-later-version-leaves-an-attach-s-heading`, `sync-test-an-attach-s-review-kept-sends-one-put` (its recorded tests, run alone) |
+| `attach-ignores-a-status` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attached-task-that-differs-is-in-review` (its recorded tests, run alone) |
+| `attach-ignores-a-parent` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attached-task-that-differs-is-in-review` (its recorded tests, run alone) |
+| `attach-sends-what-differs-unasked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contact-is-attached-in-its-file`, `sync-test-a-later-version-leaves-an-attach-s-heading`, `sync-test-an-attach-s-review-outlives-a-restore` (its recorded tests, run alone) |
+| `settled-lifts-an-attach-s-review` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-s-review-outlives-a-restore` (its recorded tests, run alone) |
+| `attach-takes-another-kind` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-of-another-kind-is-refused` (its recorded tests, run alone) |
+| `attach-with-no-restore-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archived-or-trashed-node-is-attached`, `sync-test-an-attached-task-as-the-server-has-it-rests` (its recorded tests, run alone) |
+| `attach-asks-for-the-links-listed` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-asks-for-no-link` (its recorded tests, run alone) |
+| `attach-over-a-record` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-refused-before-its-read`, `sync-test-an-attach-of-a-heading-missing-here-appends-it-once` (its recorded tests, run alone) |
+| `attach-of-an-id-held-twice` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-refused-before-its-read` (its recorded tests, run alone) |
+| `attach-of-an-id-held-elsewhere` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-judged-again-at-its-answer`, `sync-test-an-attach-is-refused-before-its-read`, `sync-test-an-attach-of-a-heading-missing-here-is-refused` (its recorded tests, run alone) |
+| `attach-past-a-file-not-read` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-refused-before-its-read` (its recorded tests, run alone) |
+| `attach-over-unsaved-edits` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-judged-again-at-its-answer`, `sync-test-an-attach-is-refused-before-its-read` (its recorded tests, run alone) |
+| `attach-by-a-techo-id-not-ours` | `techo-sync.el` | killed | shell-ert: `sync-test-a-re-keyed-heading-is-attached-by-its-new-id` (its recorded tests, run alone) |
+| `attach-in-an-archive-of-no-known-source` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-in-an-archive-file-is-attached-by-its-source` (its recorded tests, run alone) |
+| `attach-guesses-past-the-source-named` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-in-an-archive-file-is-attached-by-its-source` (its recorded tests, run alone) |
+| `attach-on-a-replaced-database` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-with-no-answer-keeps-nothing` (its recorded tests, run alone) |
+| `attach-answer-skips-the-sync` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-with-no-answer-keeps-nothing` (its recorded tests, run alone) |
+| `attach-of-another-node-s-answer` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-with-no-answer-keeps-nothing` (its recorded tests, run alone) |
+| `attach-manages-before-its-record` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archived-or-trashed-node-is-attached`, `sync-test-an-attach-asks-for-no-link`, `sync-test-an-attach-survives-a-kill` (its recorded tests, run alone) |
+| `attach-appends-an-id-held-here` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-of-a-heading-missing-here-is-refused` (its recorded tests, run alone) |
+| `attach-appends-a-trashed-task` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-of-a-heading-missing-here-is-refused` (its recorded tests, run alone) |
+| `manage-beside-a-managed-heading` | `techo-note.el` | killed | shell-ert: `note-test-a-heading-managed-again-is-refused-beside-another`, `sync-test-an-attach-is-refused-before-its-read` (its recorded tests, run alone) |
+| `attach-appends-beside-an-unsaved-copy` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-by-id-sees-an-unsaved-copy` (its recorded tests, run alone) |
+| `attach-missing-not-judged-again` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-by-id-sees-an-unsaved-copy` (its recorded tests, run alone) |
+| `missing-list-trashes-a-heading-here` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-here-without-its-line-is-not-trashed` (its recorded tests, run alone) |
+| `attach-of-half-a-node` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-of-half-a-node-keeps-nothing` (its recorded tests, run alone) |
+| `attach-in-a-file-with-a-drawer` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-refused-beside-a-drawer-or-a-promotion` (its recorded tests, run alone) |
+| `attach-beside-a-promotion` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-refused-beside-a-drawer-or-a-promotion` (its recorded tests, run alone) |
+| `attach-replaces-a-record-made-meanwhile` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-never-replaces-a-record` (its recorded tests, run alone) |
+| `enrol-in-an-archive-file-with-no-record` | `techo-sync.el` | killed | shell-ert: `sync-test-enrol-in-an-archive-file-puts-a-record-s-line-back` (its recorded tests, run alone) |

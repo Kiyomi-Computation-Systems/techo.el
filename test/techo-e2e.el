@@ -4425,6 +4425,114 @@ nothing sent"
       (and (null (techo-e2e-since mark)) (cl-notany #'techo-sync-record (list jam kale)))
       (techo-e2e-since mark))))
 
+;;;; A Task fetched again (slice M3e9)
+
+(defun techo-e2e-forget-heading (file title)
+  "Forget the Task TITLE of FILE; save FILE, kill its buffer."
+  (techo-e2e-in-tasks file (lambda ()
+                             (search-forward title)
+                             (techo-sync-forget file nil (point)))))
+
+(defun techo-e2e-attach (file title)
+  "Attach the heading TITLE of FILE; wait, save FILE, kill its buffer."
+  (with-current-buffer (find-file-noselect file)
+    (goto-char (point-min))
+    (search-forward title)
+    (techo-sync-attach nil (point))
+    (techo-e2e-wait)
+    (save-buffer)
+    (kill-buffer))
+  (techo-e2e-wait))
+
+(defun techo-e2e-attaches ()
+  "Check a Task forgotten here and fetched again (M3e9).
+21. Leek, synced from again.org, the capture file, is forgotten, then
+attached: one read, the file byte for byte as it was, agreed; edited
+after, one PUT.  22. Forgotten, edited, attached: in review, one read
+and nothing written; kept, one PUT, which the other device reads.
+23. Forgotten, its heading deleted: attached by its ID, it is appended
+once, one read.  An ID the server holds no node of keeps nothing.  Then
+it is forgotten."
+  (let* ((title (concat "Leek " techo-e2e-scripts))
+         (file (techo-e2e-write "again.org" (concat "#+title: Again\n* TODO " title "\nTwo.\n")))
+         (techo-capture-file file)
+         (mark nil) (id nil) (before nil))
+    (techo-e2e-enrol-tasks file)
+    (techo-e2e-in-tasks file (lambda () (techo-e2e-enrol-heading title)))
+    (setq id (car (techo-e2e-task-ids file)) before (techo-e2e-bytes file))
+    ;; 21. As the server has it: at rest.
+    (techo-e2e-forget-heading file title)
+    (techo-e2e-check "attach: forgotten first, no record and no Task in the file"
+      (and id (null (techo-sync-record id)) (null (techo-e2e-task-ids file)))
+      (techo-e2e-bytes file))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-attach file title)
+    (techo-e2e-check "attach: the heading as the server has it rests; one read, the file as it was"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200)))
+           (equal (techo-e2e-bytes file) before)
+           (null (plist-get (techo-sync-record id) :review))
+           (techo-e2e-task-agreed-p file id))
+      (techo-e2e-since mark) (techo-e2e-bytes file) (techo-sync-record id))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda () (search-forward "Two.") (replace-match "Three." t t)))
+    (techo-e2e-check "attach: a later edit lands once"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+           (equal (alist-get 'body (techo-e2e-node id)) "Three.\n")
+           (techo-e2e-task-agreed-p file id))
+      (techo-e2e-since mark) (techo-e2e-node id))
+    ;; 22. Changed while forgotten: in review, then kept.
+    (techo-e2e-forget-heading file title)
+    (techo-e2e-in-tasks file (lambda () (search-forward "Three.") (replace-match "Four." t t)))
+    (setq before (techo-e2e-bytes file) mark (techo-e2e-mark))
+    (techo-e2e-attach file title)
+    (techo-e2e-check "attach: a heading that differs is in review; one read, nothing sent or written"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200)))
+           (eq (plist-get (techo-sync-review-of (techo-sync-record id)) :kind) 'prose)
+           (equal (string-replace ":TECHO_KIND: task\n" "" (techo-e2e-bytes file)) before)
+           (equal (alist-get 'body (techo-e2e-node id)) "Three.\n"))
+      (techo-e2e-since mark) (techo-e2e-bytes file) (techo-sync-record id))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda ()
+                               (search-forward title)
+                               (techo-sync-resolve file nil (point))))
+    (techo-e2e-check "attach: kept, one PUT; the other device reads the heading's text"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+           (equal (alist-get 'body (techo-e2e-node id)) "Four.\n")
+           (techo-e2e-task-agreed-p file id))
+      (techo-e2e-since mark) (techo-e2e-node id) (techo-sync-record id))
+    ;; 23. Its heading missing here: appended once.
+    (setq before (techo-e2e-subtree file id))
+    (techo-e2e-forget-heading file title)
+    (techo-e2e-in-tasks file (lambda ()
+                               (search-forward (concat "* TODO " title))
+                               (delete-region (match-beginning 0) (point-max))))
+    ;; The append puts a blank line before the heading.
+    (setq before (concat (techo-e2e-bytes file) "\n" before) mark (techo-e2e-mark))
+    (techo-sync-attach id)
+    (techo-e2e-wait)
+    (techo-e2e-poll)
+    (techo-e2e-check "attach: missing here, it is appended once, as it was; nothing but reads"
+      (and (equal (techo-e2e-bytes file) before)
+           (equal (car (techo-e2e-since mark)) '("GET" "/v1/nodes/ID" 200))
+           (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+           (techo-e2e-task-agreed-p file id))
+      (techo-e2e-since mark) (techo-e2e-bytes file) (techo-sync-record id))
+    (let ((none (techo-sync-uuid (truncate (* 1000 (float-time)))))
+          (bytes (techo-e2e-bytes file)))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-attach none)
+      (techo-e2e-wait)
+      (techo-e2e-check "attach: an ID the server has no node of keeps nothing"
+        (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 404)))
+             (null (techo-sync-record none)) (equal (techo-e2e-bytes file) bytes))
+        (techo-e2e-since mark)))
+    ;; Forgotten, so the later phases do not meet it.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-forget-heading file title)
+    (techo-e2e-check "attach: forgotten; nothing sent"
+      (and (null (techo-e2e-since mark)) (null (techo-sync-record id)))
+      (techo-e2e-since mark))))
+
 ;;;; Contact files (slice M3d8)
 
 (defun techo-e2e-contact-sent (bodies)
@@ -6138,6 +6246,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-tasks)
     (techo-e2e-promotion)
     (techo-e2e-arrivals)
+    (techo-e2e-attaches)
     (techo-e2e-contacts)
     (techo-e2e-contact-arrivals)
     (techo-e2e-links)

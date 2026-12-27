@@ -154,8 +154,9 @@ close-out under **Close-outs**, newest first.
   2026-12-25. M3e6 (2026-12-25): archive, pure. M3e7 (2026-12-26): archive
   in the shell. The server pin is `99c8f03` since 2026-12-26. M3e8a
   (2026-12-26): the small lifecycle rules. M3e8b
-  (2026-12-26): the keys phase in the round trip. **Next:**
-  M3e9, a Task fetched again.
+  (2026-12-26): the keys phase in the round trip. M3e9
+  (2026-12-26): a Task fetched again. **Next:** M3e10, the
+  exit, M3's.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -287,6 +288,44 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e9: a Task fetched again (2026-12-26)
+
+- **`techo-sync-attach`** (D13) syncs again a heading whose
+  record was forgotten: one `GET`, and nothing stored before
+  its answer. It never makes a node.
+- **As the server has it:** a record at rest. **It differs**
+  (text, status, parent, tags, title, dates): a review, and
+  nothing written or sent till it is resolved. Keeping sends
+  the `PUT`, then the move or the command, and says so.
+- **A heading missing here** (an ID asked for, in no enrolled
+  file) is appended once by the arrival's guarded append. An ID
+  in an enrolled file's unsaved buffer is refused: save first.
+- **Contacts too; Notes not.** A trashed node attaches, its
+  edits held till `techo-untrash`. An archived one attaches;
+  a kept review there sends no `unarchive`.
+- **Links are not compared:** the client reads one `GET`, not
+  the node's links route. The heading's links are the baseline
+  and are not sent, said once.
+- **The record first, then the `TECHO_KIND` line** in the
+  buffer. A kill between leaves the heading listed as here
+  without its line: no trash is offered, and
+  `techo-sync-enrol` puts the line back, in an archive file
+  too, only where the ID has a record there.
+- **The shell was written before its tests** (the builder's
+  word). The review broke the guards by hand: all held but two
+  refusals with no test, which have one each now.
+- **The review:** no lost or overwritten text, no create, no
+  double send. One medium, in older code the attach reaches:
+  keeping said "nothing is sent" and sent a move. Fixed, with
+  six smaller ones.
+- **Gaps:** enrol's line-back guard in an archive file has one
+  mutant for the whole guard, none for its three conditions.
+  The gate took 3,847 s (1,462 + 179 + 2,206), over the hour,
+  on a machine another session was loading.
+- 32 new ERT tests (2,037); the shell's mutants are 1,756,
+  1,752 killed. The round trip has 780 checks; the attach
+  phase is in no kill trip.
 
 ### M3 slice M3e8b: the keys phase (2026-12-26)
 
