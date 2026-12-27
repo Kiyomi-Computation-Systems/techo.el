@@ -1729,7 +1729,7 @@ rule that avoids it.
   stale site, so one run names one of five.
 - **The same shape as**
   [a breakage's site](#a-breakages-site-left-the-code-and-no-gate-said-so),
-  which `check-slice` now checks by its sites alone. The frozen
-  suites have no such check yet.
-- **Do:** after a slice that changes a generated table or a model,
-  grep the mutation scripts for the old row's text.
+  which `check-slice` checks by its sites alone.
+- **Since 2026-12-27** `check-slice` runs `make check-frozen-sites`:
+  each frozen mutant's one site, and no mutant. A slice that
+  changes a row a mutant holds fails its own gate, and names it.

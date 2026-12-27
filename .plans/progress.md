@@ -157,7 +157,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-26): the keys phase in the round trip. M3e9
   (2026-12-26): a Task fetched again. M3e9b (2026-12-26): four
   round-trip steps the exit's table wanted. **M3e's exit, and
-  M3's, passed on 2026-12-26** (M3e10). **Next:** M4.
+  M3's, passed on 2026-12-26** (M3e10). The gate finds the
+  frozen mutants' sites since 2026-12-27. **Next:** M4.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -289,6 +290,26 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### The gate finds the frozen mutants' sites (2026-12-27)
+
+- **Why:** M3e's canary stopped at five model mutants whose
+  rows M3e3 had changed, six slices before
+  ([traps.md](traps.md#a-frozen-mutants-site-left-the-code-and-no-gate-said-so)).
+  The breakages went stale the same way at M3d.
+- **`make check-frozen-sites`** runs each of the ten frozen
+  suites with `--sites`: every mutant has one site, and none
+  is run. 1,482 mutants, under a second. `check-slice` runs
+  it.
+- **One list of suites** in the Makefile serves it and
+  `make check-frozen-mutations`, so a new suite is in both.
+- **Watched failing:** a condition added to a queue-table row
+  failed it, naming `queue-effects-swapped`.
+- **It does not say a mutant is still killed;** the canary
+  does.
+- **The gate here** was `make check-slice` alone: only the
+  Makefile and records change, and no test or production
+  file. No round trip and no kill trip ran.
 
 ### M3 slice M3e10: M3e's exit, and M3's (2026-12-26)
 
