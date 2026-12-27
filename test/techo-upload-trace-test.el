@@ -262,29 +262,6 @@ models go `dead'; a purge is M3e's."
                              ('state (techo-upload-trace-test-writes-p difference 'outcome))
                              ('effects (techo-upload-trace-test-unwritten-p
                                         difference 'outcome))))))
-    (canonical-write (facts effects taken:save taken:tag-ack) "M4a"
-                     "Writing the acknowledged tags back into the file is M4a's: \
-the shell raises no `canonical-write' and computes no `acknowledged' for it, so \
-its row without it writes nothing, neither the stored tags into the save nor \
-the acknowledgment cleared; the trace's `write-tags' needs a save the shell \
-never makes."
-                     ,(lambda (step difference)
-                        (let* ((before (techo-upload-trace-test-record (plist-get step :before)))
-                               (ack (plist-get before :tag-ack)))
-                          (and (techo-upload-trace-test-event-p step "canonical-write")
-                               (techo-upload-trace-test-fact-p step "acknowledged")
-                               (pcase (car difference)
-                                 ('facts (techo-upload-trace-test-facts-but-p
-                                          difference '("acknowledged")))
-                                 ('effects (techo-upload-trace-test-unwritten-p
-                                            difference :value))
-                                 ('taken:save
-                                  (and (equal (nth 2 difference) (plist-get before :save))
-                                       (equal (nth 1 difference)
-                                              (plist-put (copy-sequence (nth 2 difference))
-                                                         :tags (cdr ack)))))
-                                 ('taken:tag-ack (and (null (nth 1 difference))
-                                                      (equal (nth 2 difference) ack))))))))
     (live (taken:live) "none: by design"
           "The shell sets the callback token (`:live') when the request goes \
 on the wire (`techo-sync--send-note'), outside the step; the model's `issue' \
@@ -609,7 +586,8 @@ model's unprovable word is one of the shell's
 A save's value is the save the step made (the model's latest save
 after it); a freeze's new request ID, the model's next; an answer's,
 the answer, its token and the request ID it was sent with; a timeout
-or a restart, the transport's error."
+or a restart, the transport's error; a canonical write's, the save with
+the acknowledged tags as stored, and the generation it was asked for."
   (let* ((before (plist-get step :before)) (after (plist-get step :after))
          (wire (techo-upload-trace-test-wire step))
          (sync (techo-sync-trace-test-record before)))
@@ -620,6 +598,13 @@ or a restart, the transport's error."
        ((or "dispatch" "retry")
         (list :rid-new (format "r%d" (1+ (techo-upload-trace-test-get before :ids 0)))))
        ("recover" (list :answer '(:error restart)))
+       ;; The file with the stored tags in it: the latest save's fields but
+       ;; for the acknowledged ones (slice M4a2).
+       ("canonical-write"
+        (let ((record (techo-upload-trace-test-record before)))
+          (list :value (plist-put (copy-sequence (plist-get record :save)) :tags
+                                  (cdr (plist-get record :tag-ack)))
+                :generation (plist-get step :generation))))
        (_ (and wire
                (list :answer (nth 0 wire)
                      :token (plist-get (plist-get step :answer) :token)

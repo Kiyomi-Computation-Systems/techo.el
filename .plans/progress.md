@@ -161,8 +161,10 @@ close-out under **Close-outs**, newest first.
   M3's, passed on 2026-12-26** (M3e10). The gate finds the
   frozen mutants' sites since 2026-12-27. M4 began on
   2026-12-27 with M4a's plan, decided by the owner. M4a1
-  (2026-12-27): the tag core, and the merge by name. **Next:**
-  M4a2, the metadata write.
+  (2026-12-27): the tag core, and the merge by name. M4a2
+  (2026-12-27): the metadata write, and the `tags` kill trip.
+  **Next:** a small slice the owner asked for, the give-up
+  lookup sent from rest; then M4a3, a refused word.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -294,6 +296,55 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a2: the metadata write (2026-12-27)
+
+- **An acknowledgment alone is no local edit** (T12): a folded
+  tag no longer holds a newer version, a trash or a restore. A
+  real edit behind one still holds.
+- **One owed write for a node at rest,** of named lines and
+  never the body ([one-note.md](one-note.md)): the server's
+  spelling of a tag in place of the typed one (T2; never for
+  order alone, nor a tag typed twice), and a line the person
+  took out (T1): `TECHO_TAGS` where the server's list is not
+  empty, `TECHO_CONTENT_TYPE`, a Contact's block.
+- **A line is owed only on proof:** the record's `:lines-held`
+  says the save before held it. A record from an earlier build
+  proves nothing until its next save.
+- **Made as a feed write is made:** an intent, a guarded write
+  that waits for an unsaved buffer or newer bytes, a commit
+  that agrees the bytes, recovery. It sends nothing, and is
+  told once for each removal.
+- **M4a1's two gaps are closed** by one rule where a node
+  comes to rest (`techo-sync--put-settled`), looked at again
+  at each poll.
+- **A `TECHO_TAGS` line taken out is no edit,** but while a
+  request is given up it is one, as before (the owner,
+  2026-12-27): its write settles that request. Dropping the
+  given-up ID when nothing is pending was probed and is
+  unsafe: a late copy of the refused write came back into the
+  file as another device's edit.
+- **The fourth kill trip, `tags`** (T9): 21 points, about two
+  minutes, in `KILL_TRIPS=all`; a slice's gate runs it whole.
+- **Open, the next slice's:** a given-up ID with nothing
+  pending holds a node (old tags typed back, a tag respelled,
+  an Org type line taken out), as before this slice. The
+  designed end is the give-up lookup sent from rest
+  ([incoming.md](incoming.md), row "Unsettled").
+- **Limits:** after a restore's `base-mark-stale` stop and a
+  resume, the stopped save is sent only once saved again
+  (older; a tag reorder can now meet it). A Contact's block
+  typed, saved unsent, then taken out is put back empty. A
+  restored line goes last in its drawer. Contact properties a
+  block cannot hold exactly are not put back.
+- **Seen, not looked into:** some restart tests fail when run
+  alone, on `main` too, and pass in the whole suite.
+- **The gate, each part exit 0, 43 minutes:** `make check-slice`
+  1,316 s (2,100 tests; shell mutants 1,788 of 1,792 killed,
+  the four survivors recorded equivalents; store 75 of 75;
+  queue 428 of 429); the round trip on url.el 169 s, 843
+  checks; the 0k and trash trips at one point in two 988 s
+  (69 and 80 points); the `tags` trip whole 120 s (21 points).
 
 ### M4 slice M4a1: the tag core, and the merge by name (2026-12-27)
 

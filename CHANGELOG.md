@@ -36,6 +36,16 @@ Note round trip against a disposable server (`make check-e2e`).
   cannot tell if a word of yours is a tag the server took off, or when
   there would be more than 50 tags; it says which.
 - Typing `Errands` over the stored tag `errands` sends nothing.
+- Once a node is at rest, its `TECHO_TAGS` line is rewritten the way
+  Techo stores the tags (`Work` becomes `work`). A list that differs
+  only in order is left alone. Nothing is sent, and you are told once.
+- A `TECHO_TAGS` or `TECHO_CONTENT_TYPE` line you delete, or a
+  Contact's `TECHO_CONTACT` block, comes back with the server's value,
+  and nothing is sent, unless Techo refused your last edit: then a
+  deleted `TECHO_TAGS` line is sent as an edit first. To clear tags,
+  write `[]`.
+- Tags Techo stored in another spelling no longer hold back the
+  server's next change.
 - An edit to an archived Note, or to a Task archived on another
   device, brings it out: the edit goes, then its unarchive. An edit in
   an archive file does not. If another device archived the Note while

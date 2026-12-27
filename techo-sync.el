@@ -511,6 +511,9 @@ the store (`techo-store-replay'): a restart carries it on.")
 (defvar techo-sync--timer nil
   "The poll timer, while one is armed (`techo-sync--arm-poll').")
 
+(defvar techo-sync--lines-armed nil
+  "The timer of the metadata write, while it is armed (`techo-sync--lines-soon').")
+
 (defvar techo-sync--said nil
   "What a poll told the person, for a cause that may stand at every poll.
 An alist of (KEY . WORDS), kept by `techo-sync--say-once'.  In memory
@@ -585,6 +588,7 @@ restores asked for go from memory; the save hook goes.  The logs stay."
     ;; So also when the lock is lost (slice M2c3).
     (techo-sync--disarm-poll)
     (when techo-sync--pending-timer (cancel-timer techo-sync--pending-timer))
+    (when techo-sync--lines-armed (cancel-timer techo-sync--lines-armed))
     ;; A new session starts with no wait (slice M2c2).
     (techo-sync--down-clear)
     (remove-hook 'after-save-hook #'techo-sync--after-save)
@@ -605,6 +609,7 @@ restores asked for go from memory; the save hook goes.  The logs stay."
           techo-sync--replay nil
           techo-sync--said nil techo-sync--pending nil
           techo-sync--pending-timer nil techo-sync--moves-tried nil
+          techo-sync--lines-armed nil
           techo-sync--restoring nil techo-sync--arrivals-told nil)
     (unwind-protect
         (when store (techo-store-close store))
@@ -703,6 +708,8 @@ for Org's export copy of one (`techo-sync--export-unprotected')."
         (progn (techo-sync--restarted)
                (techo-sync--recover-intents)
                (techo-sync--remove-leftovers)
+               ;; A line owed before the session (slice M4a2).
+               (techo-sync--lines-soon)
                (add-hook 'find-file-hook #'techo-sync--protect-visited)
                (add-hook 'after-revert-hook #'techo-sync--protect-visited)
                ;; Org restarted kills the buffer's copy filter (slice M3d2's review).
@@ -978,8 +985,7 @@ when they are no object.  Pure."
 ;; the rewrite alone, and a merge does not take it for an edit; and a
 ;; write of the server's STORED into the file keeps the block as SENT,
 ;; its bytes as they are (`techo-sync--props-written').  It needs no
-;; clearing: it holds only while the base's props are STORED.  Unlike
-;; the tag acknowledgment it does not hold the feed back.  Props the file
+;; clearing: it holds only while the base's props are STORED.  Props the file
 ;; cannot hold exactly are never written into it, nor sent back
 ;; (`techo-sync--props-problem').
 
@@ -1237,7 +1243,13 @@ no agreement, every save is an edit.  A content type is one as a write
 sends it (`techo-sync--same-type-p', slice M3d2): an edit of the type
 line of a body that is not Org is an edit, held (`techo-sync--body-held').
 Tags proven to be stored as the agreed ones are no edit, however they
-are typed (`techo-sync--same-tags-p', slice M4a1)."
+are typed (`techo-sync--same-tags-p', slice M4a1).  Nor is a tags line
+taken out: it asks for nothing, and is put back
+\(`techo-sync--lines-owed', slice M4a2); nor, agreed with none, one put
+in that holds the base's tags.  But while a request is given up
+\(`:given-up') a tags line taken out of an agreed copy that held one is
+an edit: its write, which names no tags, settles that request, and
+nothing else at rest would."
   (let ((save (plist-get record :save)) (agreed (plist-get record :agreed)))
     (not (and agreed
               (equal (plist-get save :body) (plist-get agreed :body))
@@ -1247,7 +1259,13 @@ are typed (`techo-sync--same-tags-p', slice M4a1)."
               (equal (techo-sync--dates save) (techo-sync--dates agreed))
               (equal (techo-sync--at save) (techo-sync--at agreed))
               (techo-sync--same-props-p save agreed)
-              (techo-sync--same-tags-p (plist-get save :tags) (plist-get agreed :tags))))))
+              (or (and (eq (plist-get save :tags) :keep)
+                       (or (null (plist-get record :given-up))
+                           (eq (plist-get agreed :tags) :keep)))
+                  (techo-sync--same-tags-p (plist-get save :tags)
+                                           (if (eq (plist-get agreed :tags) :keep)
+                                               (plist-get (plist-get record :base) :tags)
+                                             (plist-get agreed :tags))))))))
 
 ;;;; Requests
 
@@ -3039,6 +3057,14 @@ facts of a revision's copy are not computed: this slice reads none."
                                (techo-sync--decision record event context)))
                   (add fact)))
                (budget (add 'budget-spent))))
+        ('canonical-write
+         ;; No save since the write was judged, and the tags as typed are
+         ;; those acknowledged still (slice M4a2).
+         (when (and (plist-get record :tag-ack)
+                    (eql (plist-get context :generation) (or (plist-get record :generation) 0))
+                    (techo-sync--same-raw (plist-get save :tags)
+                                          (car (plist-get record :tag-ack))))
+           (add 'acknowledged)))
         ('resume
          (add (intern (format "stage-%s" (plist-get record :stage))))
          (when (eq (plist-get record :stage) 'looking)
@@ -4266,7 +4292,8 @@ the Note and save again"
   '(:intent :behind :gone :shape :context :conflict :missing :id-changed :held-context :stopped
     :source :archiving :archiving-from :old-copy :life
     :rekey-of :rekeyed :kept-local
-    :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack)
+    :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack
+    :lines-out :lines-held)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
 `techo-sync--hand-off-decided'): what the feed left waiting past the
@@ -4283,10 +4310,12 @@ node's edge records and the link sets they were born from (`:edges',
 `:links', slice M3d4): a link made before the create was answered goes
 after it, from the upload record.  And a Contact's props
 acknowledgment (`:props-ack', slice M3d8), as the tag acknowledgment
-is handed over.  And the file an archived heading came from, where Org
-said it archived it and on what, its mark as an older copy, and an
-archive wished before the node was made (`:source', `:archiving',
-`:archiving-from', `:old-copy', `:life', slice M3e7).  And a re-key's marks
+is handed over.  And the lines the person took out of its drawer, and
+those its file holds (`:lines-out', `:lines-held', slice M4a2).  And the
+file an archived heading came from, where Org said it archived it and on
+what, its mark as an older copy, and an archive wished before the node
+was made (`:source', `:archiving', `:archiving-from', `:old-copy',
+`:life', slice M3e7).  And a re-key's marks
 \(slice M3e2): a new node's old one (`:rekey-of'), which offers it
 keep-local alone if it is purged in turn, and the person's choice
 \(`:rekeyed', `:kept-local'), which
@@ -8780,9 +8809,11 @@ Nor a Note a promotion out of it reserves (`:promotion', slice
 M3c8b) till the promotion is finished or abandoned.  Nor a Task made
 on another device, arriving (`:intent' `:arrival', slice M3c8c): no
 agreement holds it back from a send till its recovery decides it.  Nor
-a node deleted on the server for good while it holds what the server
-never took, till the person chooses, nor one re-keyed or kept here
-only, ever (`techo-sync--rekey-held', D4, slice M3e2)."
+one whose metadata write is not acknowledged (`:intent' `:lines',
+slice M4a2): saved meanwhile, the bytes Techo wrote would pass for the
+person's edit.  Nor a node deleted on the server for good while it
+holds what the server never took, till the person chooses, nor one
+re-keyed or kept here only, ever (`techo-sync--rekey-held', D4, slice M3e2)."
   (and record
        (not (techo-sync--rekey-held record))
        (not (techo-sync-precheck-hold record))
@@ -8793,6 +8824,8 @@ only, ever (`techo-sync--rekey-held', D4, slice M3e2)."
        (not (plist-get record :promotion))
        ;; A Task made elsewhere, arriving (slice M3c8c).
        (not (plist-get (plist-get record :intent) :arrival))
+       ;; A metadata write in doubt: its bytes are no edit (slice M4a2).
+       (not (plist-get (plist-get record :intent) :lines))
        (not (plist-get record :review)) (not (plist-get record :settle))
        (not (plist-get record :in-flight)) (not (plist-get record :owed))
        (not (and (plist-get record :retry-at)
@@ -10120,6 +10153,36 @@ a block, so never sent back from one (slice M3d8).  Pure."
                                           parent-title nil (techo-sync--context-of record text)
                                           (techo-sync--rekey-config record)))))))
 
+(defun techo-sync--node-lines (record text &optional facts)
+  "Return which managed lines RECORD's node has in TEXT, its file's text.
+Keys as `techo-note-held-lines' gives them: `:tags', `:content-type'
+and a Contact's block, `:props'.  FACTS are TEXT's, as
+`techo-sync--node-project' takes them.  Slice M4a2.  Pure."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-held-lines text 'file))
+    ('heading
+     (let* ((facts (techo-sync--facts-of record text facts))
+            (node (plist-get (techo-sync--heading-of record (plist-get facts :nodes)) :node)))
+       (and node (techo-note-held-lines (substring text (plist-get node :start) (plist-get node :end))
+                                        'heading (plist-get facts :context)))))))
+
+(defun techo-sync--node-with-lines (record text lines value)
+  "Return TEXT, RECORD's file's, with LINES of its node made VALUE's: (:text NEW).
+As `techo-note-with-lines' does it, in a heading's subtree alone,
+spliced back over its own bytes; or its refusal.  Slice M4a2.  Pure."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-with-lines text 'file lines value nil (techo-sync--rekey-config record)))
+    ('heading
+     (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
+       (if (plist-get found :refused) found
+         (let* ((node (plist-get found :node))
+                (start (plist-get node :start)) (end (plist-get node :end))
+                (new (techo-note-with-lines (substring text start end) 'heading lines value
+                                            (techo-sync--context-of record text)
+                                            (techo-sync--rekey-config record))))
+           (if (plist-get new :refused) new
+             (techo-note-splice text start end (plist-get new :text)))))))))
+
 (defun techo-sync--heading-splice (record text injected)
   "Return TEXT with RECORD's heading made INJECTED's subtree: (:text NEW).
 INJECTED is `techo-sync--heading-inject''s, or its refusal, given
@@ -11407,7 +11470,9 @@ synced until one is removed or given a new ID"
              (techo-sync--log 'user "%s moved to %s"
                               (techo-sync--name same-id)
                               (file-name-nondirectory file))
-             (techo-sync--save-events (techo-sync--linked moved (plist-get read :text))
+             (techo-sync--save-events (techo-sync--linked
+                                       (techo-sync--lines-noted moved (plist-get read :text))
+                                       (plist-get read :text))
                                       value (plist-get read :hash))))
           ((null known)
            (let ((id (plist-get value :id)))
@@ -11415,9 +11480,11 @@ synced until one is removed or given a new ID"
               techo-sync--store id
               ;; A first save past a limit makes no create (slice M3a1).
               (techo-sync--prechecked
-               (list :id id :file truename :machine 'create
-                     :state (plist-get techo-machine-create :initial)
-                     :hash (plist-get read :hash) :sends 0)
+               (techo-sync--lines-noted
+                (list :id id :file truename :machine 'create
+                      :state (plist-get techo-machine-create :initial)
+                      :hash (plist-get read :hash) :sends 0)
+                (plist-get read :text))
                value))
              (techo-sync--step id 'capture (list :value value))
              ;; Every member of its link sets is new (slice M3d4, A5).
@@ -11430,7 +11497,9 @@ synced until one is removed or given a new ID"
                                   (file-name-nondirectory
                                    (plist-get known :conflict)))
                ;; R1: its wait for a Task goes with the link to it.
-               (techo-sync--save-events (techo-sync--linked known (plist-get read :text))
+               (techo-sync--save-events (techo-sync--linked
+                                         (techo-sync--lines-noted known (plist-get read :text))
+                                         (plist-get read :text))
                                         value (plist-get read :hash)))))
     (techo-sync--pump)))
 
@@ -11841,16 +11910,20 @@ it now reads."
             techo-sync--store id
             ;; A first save past a limit makes no create (slice M3a1).
             (techo-sync--prechecked
-             (list :id id :file truename :shape 'heading :context (plist-get facts :context)
-                   :machine 'create :state (plist-get techo-machine-create :initial)
-                   :hash (plist-get node :hash) :sends 0)
+             (techo-sync--lines-noted
+              (list :id id :file truename :shape 'heading :context (plist-get facts :context)
+                    :machine 'create :state (plist-get techo-machine-create :initial)
+                    :hash (plist-get node :hash) :sends 0)
+              (plist-get read :text) facts)
              value))
            (techo-sync--step id 'capture (list :value value))
            ;; Every member of its link sets is new (slice M3d4, A5).
            (techo-sync--links-saved id value)
            (techo-sync--say-wait id))
           (t
-           (techo-sync--save-events (thread-first (copy-sequence record)
+           (techo-sync--save-events (thread-first (techo-sync--lines-noted
+                                                   record (plist-get read :text) facts)
+                                                  (copy-sequence)
                                                   (plist-put :context (plist-get facts :context))
                                                   (plist-put :held-context nil))
                                     value (plist-get node :hash))
@@ -12025,26 +12098,6 @@ Pure."
            (plist-get record :review) (plist-get record :settle)
            (plist-get record :apply-held) (techo-sync--own-hold record))))
 
-(defun techo-sync--respelled (old record value hash)
-  "Return RECORD, the save VALUE of bytes HASH taken as agreed if a respelling.
-OLD is the record before that save, RECORD after its events.  A save
-that changes only how the tags are typed, each proven to be stored as
-the agreed one (`techo-sync--same-tags-p'), says what the server
-holds.  So it is the agreed copy: the server's next version, a Task
-command and a trash go on as for any node at rest (slice M4a1).  Only
-over bytes that were the agreed ones, and at rest
-\(`techo-sync--at-rest-p'), where a tag added or taken off is pending.
-Any other save leaves RECORD as it is.  Pure."
-  (if (and (plist-get old :agreed-hash)
-           (equal (plist-get old :agreed-hash) (plist-get old :hash))
-           (techo-sync--same-save-p value (plist-put (copy-sequence (plist-get old :save))
-                                                     :tags (plist-get value :tags)))
-           (techo-sync--at-rest-p record))
-      (thread-first (copy-sequence record)
-                    (plist-put :agreed value)
-                    (plist-put :agreed-hash hash))
-    record))
-
 (defun techo-sync--same-save-p (a b)
   "Return non-nil when A and B are one save's value, a Task's `closed' aside.
 Its `closed' is read from its `CLOSED:' line, local text (decision 6),
@@ -12091,11 +12144,11 @@ asks for its `unarchive' too (`techo-sync--edit-unarchives-p', D8,
 slice M3e8a).  A save of text the server never sees, alone, at rest, makes
 its bytes the agreed ones (`techo-sync--local-save-p'), so the
 server's next change is written into them; one that only types the
-tags another way is the agreed copy too (`techo-sync--respelled')."
+tags another way is the agreed copy too, judged where it is put
+\(`techo-sync--put-settled')."
   (let* ((id (plist-get record :id)) (old (plist-get record :save))
          (merged (plist-get (plist-get record :merge) :merged))
          (local (techo-sync--local-save-p record value))
-         (before record)
          (record (plist-put (copy-sequence record) :hash hash))
          ;; An upload's table takes no parent: the save's parent is the
          ;; move it asks for, the queue's (slice M3b4a).
@@ -12158,8 +12211,6 @@ tags another way is the agreed copy too (`techo-sync--respelled')."
         (if stop (techo-sync--stop id stop)
           ;; The person's save releases an edit held for the trash (M3a4).
           (setq record (techo-sync--released record))
-          ;; Its tags only typed another way: the agreed copy (slice M4a1).
-          (setq record (techo-sync--respelled before record value hash))
           (techo-sync--put-settled id record)
           ;; Its link changes, in this same event (slice M3d4, A5).
           (techo-sync--links-saved id value)
@@ -14819,11 +14870,13 @@ of it back.  Return `done', or as a hold returns.  TOLD as
            (techo-store-put-record
             techo-sync--store task-id
             (techo-sync--prechecked
-             (list :id task-id :file capture :shape 'heading
-                   :context (plist-get (techo-sync--with-context (copy-sequence probe) text)
-                                       :context)
-                   :machine 'create :state (plist-get techo-machine-create :initial)
-                   :hash (techo-sync--node-hash probe text) :sends 0)
+             (techo-sync--lines-noted
+              (list :id task-id :file capture :shape 'heading
+                    :context (plist-get (techo-sync--with-context (copy-sequence probe) text)
+                                        :context)
+                    :machine 'create :state (plist-get techo-machine-create :initial)
+                    :hash (techo-sync--node-hash probe text) :sends 0)
+              text)
              task))
            (techo-sync--step task-id 'capture (list :value task))
            ;; Its own link properties, the person's in the Note till now:
@@ -14831,7 +14884,9 @@ of it back.  Return `done', or as a hold returns.  TOLD as
            (techo-sync--links-saved task-id task)
            ;; The Note's save, from its file: its next edit waits for the
            ;; Task's create (operations.md E, D9).  The intent goes with it.
-           (techo-sync--save-events (thread-first (copy-sequence now)
+           (techo-sync--save-events (thread-first (techo-sync--lines-noted
+                                                   now (plist-get note :text))
+                                                  (copy-sequence)
                                                   (plist-put :promotion nil)
                                                   (plist-put :dependency task-id))
                                     value (techo-sync--node-hash now (plist-get note :text))))))
@@ -16638,7 +16693,8 @@ told once."
       (techo-sync--event
        (lambda ()
          (when (techo-sync-record id) (error "It is synced here already"))
-         (techo-store-put-record techo-sync--store id record)
+         ;; Its first text here says which lines were there (slice M4a2).
+         (techo-store-put-record techo-sync--store id (techo-sync--lines-noted record new))
          (techo-sync--arrival-forget id)))
       (unless (equal new text)
         (with-current-buffer buffer
@@ -17807,9 +17863,11 @@ Never judged by fewer items than the limit."
 
 (defun techo-sync-local-edit-p (record)
   "Return non-nil when RECORD is not ready to take a server version.
-A local edit not yet agreed, a request out or given up, a tag
-acknowledgment, or another state than the upload machine's `idle'.
-Or a move of its own to make, out, refused or read
+A local edit not yet agreed, a request out or given up, or another
+state than the upload machine's `idle'.  A tag acknowledgment is none:
+the server holds those tags, spelled its way, so its next version is
+written as over any agreed copy (slice M4a2).  Or a move of its own to
+make, out, refused or read
 \(`techo-sync--move-pending-p', slice M3b4a): a server version
 written then would put back the parent the person's line moves it
 from.  So does a Task command out, refused or read (slice M3c6); one
@@ -17820,7 +17878,6 @@ keyword's agrees, and one of a third status opens the review `status'
   (not (and (eq (plist-get record :machine) 'upload)
             (eq (plist-get record :state) 'idle)
             (null (plist-get record :in-flight)) (null (plist-get record :given-up))
-            (null (plist-get record :tag-ack))
             (not (techo-sync-pending-p record))
             (not (techo-sync--move-pending-p record)))))
 
@@ -18817,7 +18874,7 @@ new node's (`techo-sync--check-base').  Pure."
                           (techo-sync--foreign-p
                            (list :content-type (techo-sync--file-type record value))))
                       (techo-sync--agreed-for node text record))))
-    (thread-first (techo-sync--review-ended record)
+    (thread-first (techo-sync--review-ended (techo-sync--lines-noted record text))
                   ;; The person chose the copy (slice M3e7).
                   (techo-sync--without-key :old-copy)
                   (plist-put :base (plist-get review :node))
@@ -19267,8 +19324,14 @@ An edit's `unarchive' that lapsed (`techo-sync--edit-lapsed', slice
 M3e8a) is dropped and told here too, whatever the commit; and any wish
 of a node Dead goes (`techo-sync--dead-p'), a folder's purge telling
 what it did, its stop telling the rest.
+Here too a node come to rest is judged for its metadata (slice M4a2;
+each poll looks again, `techo-sync--lines-due'): bytes that say what
+the server holds, its tags only typed another way, are agreed
+\(`techo-sync--respelling-agreed'); and a line owed in its file
+\(`techo-sync--lines-owed') is written once this command is over
+\(`techo-sync--lines-soon').
 In the event open, or one commit of its own."
-  (let* ((record (techo-sync--life-judged record))
+  (let* ((record (techo-sync--respelling-agreed (techo-sync--life-judged record)))
          (why (plist-get record :life-dropped))
          (lapsed (techo-sync--edit-lapsed record))
          ;; Dead, it is nowhere a wish could take it, nor a cancel leave it
@@ -19278,6 +19341,7 @@ In the event open, or one commit of its own."
     (when why (setq record (techo-sync--without-key record :life-dropped)))
     (when (or lapsed dead) (setq record (techo-sync--life-cleared (copy-sequence record))))
     (techo-store-put-record techo-sync--store id record)
+    (when (techo-sync--lines-owed record) (techo-sync--lines-soon))
     (when so-far
       (techo-sync--log 'user "%s's purge stops, its node gone: %s" (techo-sync--name record) so-far))
     (when lapsed
@@ -19293,6 +19357,11 @@ Its upload, or its queue-table record, is `dead': a write's 404 or a
 head read's.  Pure; slice M3e8a."
   (or (eq (plist-get record :state) 'dead)
       (eq (plist-get (plist-get record :move) :state) 'dead)))
+
+(defun techo-sync--put-if-held (plist key value)
+  "Return PLIST with KEY's value VALUE, or as it is when KEY has none.
+PLIST is copied, never changed.  Pure."
+  (if (plist-get plist key) (plist-put (copy-sequence plist) key value) plist))
 
 (defun techo-sync--without-key (plist key)
   "Return a copy of PLIST without KEY and its value.  Pure."
@@ -19384,7 +19453,9 @@ The worker's writes not acknowledged are decided before the page is
 asked (`techo-sync--recover-intents'), and then each Note behind the
 server is judged again (`techo-sync--judge-behind').  What the polls
 told once of a Note's cause that has cleared is forgotten
-\(`techo-sync--said-sweep').  Then each file that is owed a move to or
+\(`techo-sync--said-sweep').  Then each file at rest that is owed a line
+of its drawer takes it (`techo-sync--lines-due', slice M4a2), and each
+that is owed a move to or
 from its local trash moves, or is told why it waits
 \(`techo-sync--owed-moves', slice M2d1), and each heading our purge
 deleted loses its TECHO_KIND line, or is told why it waits
@@ -19395,6 +19466,10 @@ of it went unanswered goes again (slice M3d5)."
   (techo-sync--open)
   (techo-sync--recover-intents)
   (techo-sync--said-sweep)
+  ;; Before the moves and the page: a file rests on its own bytes first.
+  (techo-sync--lines-due)
+  ;; An M-x poll is a command: an open file takes its lines after it.
+  (when (techo-sync--busy-p) (techo-sync--lines-soon))
   (techo-sync--owed-moves)
   (if (plist-get techo-sync--feed :page)
       (setq techo-sync--feed (plist-put techo-sync--feed :again t))
@@ -20331,12 +20406,14 @@ the read it sends is answered between commands."
 (defun techo-sync--intent-what (intent)
   "Return what the worker's write of INTENT writes, in the person's words.
 A merge's (`:apply'), an undo's (`:undo'), a re-key's new ID
-\(`:rekey', slice M3e2), a Task made on another device (`:arrival',
-slice M3c8c), or the server's version."
+\(`:rekey', slice M3e2), a line of its drawer (`:lines', slice M4a2), a
+Task made on another device (`:arrival', slice M3c8c), or the server's
+version."
   (cond ((plist-get intent :apply) "the merge")
         ((plist-get intent :undo) "what it held before the merge")
         ;; A re-key's TECHO_ID line (slice M3e2).
         ((plist-get intent :rekey) "its new ID")
+        ((plist-get intent :lines) "its metadata lines")
         ((plist-get intent :arrival)
          ;; A Contact's (slice M3d8b).
          (format "the %s made on another device"
@@ -20368,6 +20445,9 @@ the buffers its recovery found (`:held' on the intent,
           ((plist-get intent :rekey)
            (format "the re-key of %s as a new node, %s, is not finished: %s"
                    name (plist-get intent :new) (or held "the next poll finishes it")))
+          ((plist-get intent :lines)
+           (format "a write of %s's metadata lines is not acknowledged yet: %s"
+                   name (or held "the next poll decides it")))
           ;; A Task made elsewhere, arriving (slice M3c8c).
           ((plist-get intent :arrival)
            (format "%s, a %s made on another device, is not appended yet: %s"
@@ -21137,7 +21217,7 @@ transaction."
                     (not (equal (or (car (techo-sync--finished value)) "TODO")
                                 (or (alist-get 'status (plist-get node :props)) "TODO")))))
          (review (plist-get record :review))
-         (record (thread-first record
+         (record (thread-first (techo-sync--lines-noted record text)
                                (plist-put :base node)
                                (techo-sync-behind-settled)
                                ;; The mark the node was read under, kept by the
@@ -21150,6 +21230,8 @@ transaction."
                                (plist-put :hash hash)
                                (plist-put :agreed-hash (and (not kept) hash))
                                (plist-put :intent nil)
+                               ;; The file holds NODE's tags now (slice M4a2).
+                               (techo-sync--put-if-held :tag-ack nil)
                                ;; A Task takes the context it was written under.
                                (techo-sync--with-context text)
                                ;; A restore's file holds no link line (slice M3d4).
@@ -21170,6 +21252,244 @@ transaction."
       (techo-sync--links-told id (techo-queue-edge-intents id (plist-get record :links)
                                                            (plist-get taken :links))
                               (techo-sync--edge-context id (plist-get taken :edges))))))
+
+;;;; The metadata write (slice M4a2)
+
+;; One owed write for a node at rest, of named lines, never its body:
+;; its tags spelled as the server stores them, in place of the person's
+;; spelling; and a line the person took out, put back.  It is made as a
+;; feed write is, its intent committed first, and sends nothing.
+;;
+;; `:lines-out' lists the lines taken out: keys of
+;; `techo-note-held-lines' the save before held, or that were out
+;; already.  `:lines-held', the lines the latest save's text holds, is
+;; the one proof of that: a save's value is none, for a Contact with no
+;; block reads with the props agreed (`techo-sync--contact-kept'), and a
+;; body that is not Org under the type agreed (`techo-note-typed').
+
+(defun techo-sync--lines-noted (record text &optional facts)
+  "Return RECORD, the lines in TEXT, its file's, and those taken out noted.
+`:lines-held' lists the managed lines TEXT holds
+\(`techo-sync--node-lines').  `:lines-out' gains each line that key
+listed and TEXT does not hold, and loses each TEXT holds.  That key
+alone proves a line was there: a record without it proves none, and
+nothing is owed for it.  TEXT is the bytes RECORD's `:save' is, or is
+about to be, read from.  FACTS as `techo-sync--node-lines' takes them.
+Pure; slice M4a2."
+  (let* ((held (techo-sync--node-lines record text facts))
+         (before (plist-get record :lines-held)) (was (plist-get record :lines-out))
+         (out (cl-loop for key in '(:tags :content-type :props)
+                       when (and (not (memq key held)) (or (memq key was) (memq key before)))
+                       collect key)))
+    (if (and (equal held before) (equal out was)) record
+      (thread-first (copy-sequence record)
+                    (plist-put :lines-held held) (plist-put :lines-out out)))))
+
+(defun techo-sync--respelling-agreed (record)
+  "Return RECORD, its latest save agreed when it only spells its tags anew.
+Each tag proven to be stored as the agreed one, or no tags line at
+all, and nothing else changed, those bytes say what the server holds,
+whenever they were saved: at rest, while a write was out or a settle
+owed, or under an acknowledgment.  So the server's next version, a
+Task command and a trash go on over them (slice M4a1).  At rest only
+\(`techo-sync--at-rest-p'), where a tag added or taken off is pending.
+A keyword not agreed is another change.  Any other RECORD as it is.  Pure."
+  (let* ((save (plist-get record :save)) (agreed (plist-get record :agreed))
+         (tags (plist-get save :tags)))
+    (if (and agreed (plist-get record :hash)
+             (not (equal (plist-get record :hash) (plist-get record :agreed-hash)))
+             (not (equal tags (plist-get agreed :tags)))
+             (techo-sync--same-save-p save (plist-put (copy-sequence agreed) :tags tags))
+             (techo-sync--at-rest-p record))
+        (thread-first (copy-sequence record)
+                      (plist-put :agreed save)
+                      (plist-put :agreed-hash (plist-get record :hash)))
+      record)))
+
+(defun techo-sync--lines-owed (record)
+  "Return the lines RECORD's file is owed, as an alist of (KEY . WHY), or nil.
+KEY is one of `techo-note-held-lines'; WHY is `restored', a line the
+person took out (`:lines-out'), its value the server's; or `spelled',
+its tags line, the same tags as the server's as far as the client can
+prove it (`techo-sync--effective-tags'), typed otherwise.  Another
+order, or a tag typed twice, is never written over, and an empty list
+is no line to put back.  Props the block cannot hold exactly are not
+written (`techo-sync--props-held').
+Only a node at rest is owed any (`techo-sync--at-rest-p'): one with an
+edit or a Task command to send, a request out, a stop, a review, a
+lifecycle wish, or gone, purged or in its local trash gets its lines
+once it rests in its file again.  Pure but for the store's reads."
+  (let* ((save (plist-get record :save)) (base (plist-get record :base))
+         (out (plist-get record :lines-out))
+         (mine (plist-get save :tags)) (stored (plist-get base :tags))
+         (owed (append
+                (cond ((and (vectorp mine) (vectorp stored)
+                            (not (techo-sync--same-raw mine stored))
+                            (techo-sync--same-raw (techo-sync--effective-tags
+                                                   mine stored (plist-get record :tag-ack))
+                                                  stored))
+                       '((:tags . spelled)))
+                      ((and (memq :tags out) (not (seq-empty-p stored))) '((:tags . restored))))
+                (and (memq :content-type out) (stringp (plist-get base :content-type))
+                     '((:content-type . restored)))
+                (and (memq :props out) base (not (techo-sync--props-held base))
+                     '((:props . restored))))))
+    (and owed base
+         (techo-sync--at-rest-p record) (techo-sync--may-step-p record)
+         (not (cl-some (lambda (key) (plist-get record key))
+                       '(:gone :purged :trash :life :waiting :unmanage)))
+         (not (techo-sync--status-wanted record))
+         owed)))
+
+(defun techo-sync--lines-value (record)
+  "Return what a metadata write puts in RECORD's file: its base's values.
+A Contact's props as its block held them (`techo-sync--props-written').
+Pure; slice M4a2."
+  (let ((base (plist-get record :base)))
+    (list :tags (plist-get base :tags) :content-type (plist-get base :content-type)
+          :props (techo-sync--props-written (plist-get base :props) (plist-get record :props-ack)))))
+
+(defun techo-sync--lines-write (id)
+  "Write the lines node ID's file is owed, if any, and acknowledge the write.
+As a feed write is made (`techo-sync--write-target'), of those lines
+alone (`techo-sync--node-with-lines'): the file read once, its node's
+bytes those the latest save took, nothing that blocks or defers a
+write, its buffers judged last, Emacs in the middle of no command; the
+intent, (:lines OWED :before HASH :after HASH :generation N), N the
+save it was judged on, commits just before the file is written, through
+an open buffer with nothing unsaved; then the commit that acknowledges
+it (`techo-sync--lines-written').  Held, nothing is written and the
+next poll tries again, with a word in the log alone.  Outside any
+event and any transaction."
+  (when (techo-sync--lines-owed (techo-sync-record id))
+    (let* ((record (techo-sync-record id)) (file (plist-get record :file))
+           (read (techo-sync--write-read record)) (text (plist-get read :text))
+           (problem (or (techo-sync--file-problem record t nil read)
+                        (and (not (equal (plist-get read :hash) (plist-get record :hash)))
+                             "its file changed since its last save")
+                        (techo-sync--write-problem id record)))
+           ;; As it is now: the judgement of what blocks it is kept on it.
+           (record (techo-sync-record id)) (owed (techo-sync--lines-owed record))
+           (new (and (not problem) (techo-sync--node-with-lines
+                                    record text (mapcar #'car owed) (techo-sync--lines-value record))))
+           (after (plist-get new :text))
+           (why (or problem
+                    (and (null after) (format "its lines cannot be written (%s)" (plist-get new :refused)))
+                    (plist-get (techo-sync--take record 'canonical-write
+                                                 (list :value (plist-get record :save)
+                                                       :generation (or (plist-get record :generation) 0)))
+                               :stop)))
+           (buffers (techo-note-buffers file)) (receipt nil))
+      (when (techo-store-in-transaction-p techo-sync--store)
+        (error "Techo: a file write inside a store transaction"))
+      (techo-sync--check-lock)
+      (if (setq why (or why (techo-sync--judge-buffers file buffers text (techo-sync--busy-p))))
+          (techo-sync--log 'step "%s: its metadata lines wait: %s" (techo-sync--name record) why)
+        (let ((intent (list :lines owed :before (plist-get read :hash)
+                            :after (techo-sync--node-hash record after)
+                            :generation (or (plist-get record :generation) 0))))
+          (setq receipt
+                (condition-case problem
+                    (techo-sync--node-write
+                     record file (car buffers) after read
+                     (lambda ()
+                       (techo-store-put-record techo-sync--store id
+                                               (plist-put (copy-sequence record) :intent intent))))
+                  ;; Not written, or not synced: the next poll decides it.
+                  ((techo-note-buffer-refused techo-note-error)
+                   (techo-sync--log 'step "%s: the write of its metadata lines is not done (%s); the \
+next poll decides it" (techo-sync--name record) (error-message-string problem))
+                   nil)))
+          (when receipt
+            (techo-sync--lines-written id intent after (plist-get receipt :hash))))))))
+
+(defun techo-sync--lines-written (id intent text hash)
+  "Acknowledge the metadata write INTENT of TEXT, its node's bytes hashing to HASH.
+In one commit: TEXT's projection is node ID's latest save and its
+agreement, HASH the hash of both; the table's `canonical-write' clears
+the acknowledgment, the file holding the stored tags now; the lines
+are out no more; a merge's undo record holds the merge as it reads
+now; the intent goes.  The base stays, and nothing is sent.  A record
+whose latest save is neither the bytes written over nor those written,
+or no longer at rest, loses the intent alone.  The person is told each
+line, once."
+  (let ((name nil))
+    (techo-sync--event
+     (lambda ()
+       (let* ((record (plist-put (copy-sequence (techo-sync-record id)) :intent nil))
+              (value (plist-get (techo-sync--node-project record text) :value))
+              (merge (plist-get record :merge)))
+         (setq name (techo-sync--name record))
+         (if (not (and value (eq (plist-get record :machine) 'upload)
+                       (eq (plist-get record :state) 'idle)
+                       (member (plist-get record :hash)
+                               (list (plist-get intent :before) (plist-get intent :after)))))
+             (techo-sync--put-settled id record)
+           (let ((taken (techo-sync--take record 'canonical-write
+                                          (list :value value
+                                                :generation (plist-get intent :generation)))))
+             (techo-sync--commit
+              id (list :record
+                       (thread-first
+                         ;; A restore learnt since has no row: the bytes agree all the same.
+                         (techo-sync--put-if-held (or (plist-get taken :record) record) :tag-ack nil)
+                         (copy-sequence)
+                         (techo-sync--lines-noted text)
+                         (plist-put :merge (if (and merge (techo-sync--same-save-p
+                                                           (plist-get record :save)
+                                                           (plist-get merge :merged)))
+                                               (plist-put (copy-sequence merge) :merged value)
+                                             merge))
+                         (plist-put :save value) (plist-put :hash hash)
+                         (plist-put :agreed value) (plist-put :agreed-hash hash)
+                         (plist-put :blocked nil)
+                         (techo-sync--with-context text)))))))))
+    (dolist (line (plist-get intent :lines))
+      (techo-sync--log 'user "%s: %s" name (techo-sync--line-words line text id)))))
+
+(defun techo-sync--line-words (line text id)
+  "Return what the person is told of LINE, (KEY . WHY), written in node ID's TEXT.
+Pure but for the store's read."
+  (pcase line
+    ('(:tags . spelled)
+     (let ((record (techo-sync-record id)))
+       (format "TECHO_TAGS now reads %s, the same tags as Techo stores them"
+               (decode-coding-string
+                (json-serialize (plist-get (plist-get (techo-sync--node-project record text) :value)
+                                           :tags))
+                'utf-8))))
+    (`(:tags . ,_) "TECHO_TAGS restored; to clear the tags, leave the value empty or write []")
+    (`(:content-type . ,_) "TECHO_CONTENT_TYPE restored; taking the line out changes nothing")
+    (_ "its TECHO_CONTACT block restored; to clear the Contact's fields, leave {} in it")))
+
+(defun techo-sync--lines-due ()
+  "Write the lines each node at rest is owed (`techo-sync--lines-write').
+A node that came to rest where `techo-sync--put-settled' did not see
+it is judged there first.  One node's failure is logged, and the
+others go on.  Outside any event and any transaction."
+  (dolist (id (techo-store-ids techo-sync--store))
+    (condition-case problem
+        (let* ((record (techo-sync-record id)) (agreed (techo-sync--respelling-agreed record)))
+          (unless (eq agreed record)
+            (techo-sync--check-lock)
+            (techo-sync--put-settled id record))
+          (techo-sync--lines-write id))
+      (techo-sync-not-open (signal (car problem) (cdr problem)))
+      (error (techo-sync--log 'step "node %s: its metadata lines were not written: %s; the next \
+poll tries again" id (error-message-string problem))))))
+
+(defun techo-sync--lines-soon ()
+  "Write the lines owed once the command under way is over: arm one timer."
+  (unless techo-sync--lines-armed
+    (setq techo-sync--lines-armed (run-at-time 0 nil #'techo-sync--lines-timer))))
+
+(defun techo-sync--lines-timer ()
+  "Write the lines owed, for the timer: none with no store open.
+What holds one now is judged again at the next poll."
+  (when techo-sync--lines-armed (cancel-timer techo-sync--lines-armed))
+  (setq techo-sync--lines-armed nil)
+  (when (and techo-sync--store (not (techo-store-in-transaction-p techo-sync--store)))
+    (techo-sync--background #'techo-sync--lines-due)))
 
 ;;;; Applying a merge (slice M2b3)
 
@@ -21454,7 +21774,7 @@ M3a1).  A step the table has no row for stops the Note, its intent
 cleared: the file holds the merge, the record does not."
   (techo-sync--event
    (lambda ()
-     (let* ((record (techo-sync-record id))
+     (let* ((record (techo-sync--lines-noted (techo-sync-record id) text))
             (value (plist-get (techo-sync--node-project record text) :value))
             (context (list :value value :text text
                            :decision (list :fact 'merge-changes :merged value
@@ -21777,7 +22097,7 @@ hash, the write intent goes, and so does the merge's undo record: the
 merge is undone.  The review the intent committed with stays, and the
 person is told it, with its ways out (`techo-sync-resolve'); a Note
 whose review went meanwhile is told the undo is taken."
-  (let* ((record (techo-sync-record id))
+  (let* ((record (techo-sync--lines-noted (techo-sync-record id) text))
          (value (plist-get (techo-sync--node-project record text) :value)))
     (techo-store-put-record
      techo-sync--store id
@@ -22016,7 +22336,9 @@ mark no longer synced to; a merge's (`:apply', slice M2b3) is
 acknowledged as its write is (`techo-sync--applied'), and the Note
 takes `apply'; an undo's (`:undo', slice M2b4) too
 \(`techo-sync--undone'), and the Note stays in the review its intent
-committed with.  A sync that fails keeps the intent, and is logged.
+committed with; a metadata write's (`:lines', slice M4a2) as its write
+is (`techo-sync--lines-written'), and nothing is sent for it.  A sync
+that fails keeps the intent, and is logged.
 None of these is acknowledged while a buffer visiting the file, under
 any name, has unsaved edits or holds other text
 \(`techo-sync-recovery-buffer-problem', slice M2c1): its next save
@@ -22097,6 +22419,10 @@ written into it; its write intent is retired" name what))
         (let ((words (techo-sync--merge-type-words record intent)))
           (techo-sync--applied id intent (plist-get read :text) hash)
           (when words (techo-sync--log 'user "%s" words)))))
+     ;; A metadata write's: finished by the bytes there (slice M4a2).
+     ((and (plist-get intent :lines) (equal hash (plist-get intent :after)))
+      (when (techo-sync--synced-again id file name what)
+        (techo-sync--lines-written id intent (plist-get read :text) hash)))
      ((equal hash (plist-get intent :after))
       (when (techo-sync--synced-again id file name what)
         ;; Another body kind taken: said as the write would have, judged
@@ -23344,14 +23670,18 @@ it.  N's create goes once this commits, by the pump.  Its own event."
           techo-sync--store new
           ;; A first save past a limit makes no create (slice M3a1).
           (techo-sync--prechecked
-           ;; A Task takes the context it was written under (the node seam).
-           (techo-sync--with-context
-            (append (list :id new :file (plist-get old :file)
-                          :source (plist-get old :source) :context (plist-get old :context))
-                    (and heading (list :shape 'heading))
-                    (list :machine 'create :state (plist-get techo-machine-create :initial)
-                          :hash hash :sends 0 :rekey-of id))
-            text)
+           ;; A Task takes the context it was written under (the node seam);
+           ;; the lines TEXT holds were there (slice M4a2).
+           (let ((made (techo-sync--with-context
+                        (append (list :id new :file (plist-get old :file)
+                                      :source (plist-get old :source)
+                                      :context (plist-get old :context))
+                                (and heading (list :shape 'heading))
+                                (list :machine 'create
+                                      :state (plist-get techo-machine-create :initial)
+                                      :hash hash :sends 0 :rekey-of id))
+                        text)))
+             (techo-sync--lines-noted made text))
            value))
          (techo-sync--step new 'capture (list :value value))
          ;; Every member of its link sets is new, as at enrolment (A5).

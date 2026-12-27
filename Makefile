@@ -222,9 +222,9 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 
 # For k = 1, 2, ...: the round trip killed with SIGKILL right after its k-th
 # kill point (a commit that writes, or a worker's write of a Note file), then
-# finished by a second Emacs on the same store and files. Three trips: slice
-# 0k's, the local trash's, and the merge trip's, whose end checks the order of
-# the writes in the proxy's node log. A PUT's or a move's applied answer, before
+# finished by a second Emacs on the same store and files. Four trips: slice
+# 0k's, the local trash's, the merge trip's, whose end checks the order of
+# the writes in the proxy's node log, and the tags trip's (slice M4a2). A PUT's or a move's applied answer, before
 # the client takes it, is a kill point too. KILL_TRIPS picks the trips, as --trip takes
 # them: `all' unless set; a slice runs `both', the two shorter ones, with
 # TRANSPORT=url.
@@ -238,7 +238,7 @@ KILL_TRIPS ?= all
 KILL_SAMPLE ?= 1
 KILL_OFFSET ?=
 KILL_SAMPLED ?= all
-check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right; KILL_TRIPS=0k|trash|merge|both|all (default all), KILL_SAMPLE=N every Nth point from KILL_OFFSET+1, KILL_SAMPLED=merge|all
+check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right; KILL_TRIPS=0k|trash|merge|tags|both|all (default all), KILL_SAMPLE=N every Nth point from KILL_OFFSET+1, KILL_SAMPLED=merge|all
 	@scripts/require-tools "$(GOAL)" guix git
 	scripts/server-env python3 -B test/check-e2e.py --kills --trip $(KILL_TRIPS) --transport $(TRANSPORT) \
 	  --sample $(KILL_SAMPLE) $(if $(KILL_OFFSET),--offset $(KILL_OFFSET)) --sampled $(KILL_SAMPLED)

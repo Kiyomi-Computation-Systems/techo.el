@@ -6237,6 +6237,102 @@ the heading's, or in its text, is none."
                                     "a")))
   (should (= 0 (techo-note-id-count "" "a"))))
 
+;;;; The lines the metadata write puts in (M4a2)
+
+(defun techo-note-test-lines-note (&optional tags type rest)
+  "Return a Note's text: a comment, its drawer with TAGS and TYPE lines, REST."
+  (concat "# a comment\n  :properties:\n  :id: 019ae000-0000-7000-8000-000000000001\n"
+          "  :TECHO_KIND: note\n" (or tags "") "  :CUSTOM:   kept  as it is\n" (or type "")
+          "  :END:\n" (or rest "#+title: Shopping\n:LOGBOOK:\n- a\n:END:\n* apples\n no end")))
+
+(defun techo-note-test-lines-heading (&optional kind lines rest)
+  "Return a heading of KIND, a Task by default: LINES in its drawer, REST."
+  (concat "** " (if (equal kind "contact") "Maya\n" "TODO Milk\nDEADLINE: <2026-12-01 Tue>\n")
+          ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000001\n:TECHO_KIND: "
+          (or kind "task") "\n" (or lines "") ":X: y\n:END:\n" (or rest "")))
+
+(ert-deftest techo-note-test-the-lines-a-node-holds-are-read-from-its-text ()
+  "Its tags line, its type line and a Contact's block, each when it is there.
+A line there with nothing in it is held; one in another drawer is not."
+  (let ((tags "  :TECHO_TAGS: []\n") (type "  :techo_content_type:\n"))
+    (should (equal (techo-note-held-lines (techo-note-test-lines-note) 'file) nil))
+    (should (equal (techo-note-held-lines (techo-note-test-lines-note tags) 'file) '(:tags)))
+    (should (equal (techo-note-held-lines (techo-note-test-lines-note nil type) 'file)
+                   '(:content-type)))
+    (should (equal (techo-note-held-lines
+                    (techo-note-test-lines-note nil nil (concat "* a\n:PROPERTIES:\n" tags ":END:\n"))
+                    'file)
+                   nil)))
+  (should (equal (techo-note-held-lines (techo-note-test-lines-heading nil ":TECHO_TAGS:\n") 'heading)
+                 '(:tags)))
+  (should (equal (techo-note-held-lines (techo-note-test-lines-heading "contact") 'heading) nil))
+  (should (equal (techo-note-held-lines (techo-note-test-lines-heading
+                                         "contact" nil ":LOGBOOK:\n- a\n:END:\n:TECHO_CONTACT:\n{}\n:END:\n")
+                                        'heading)
+                 '(:props)))
+  (should (equal (techo-note-held-lines "no drawer\n" 'file) nil)))
+
+(ert-deftest techo-note-test-a-metadata-write-changes-its-lines-alone ()
+  "Each line asked for is put in or replaced; every other byte stays.
+A line there keeps its place, its indentation and its key's spelling; a
+new one goes last in the drawer.  No final newline is added."
+  (let ((value '(:tags ["日本" "work"] :content-type "text/org")))
+    (cl-flet ((written (text lines) (plist-get (techo-note-with-lines text 'file lines value) :text)))
+      (should (equal (written (techo-note-test-lines-note "  :techo_tags:   [\"Work\", \"日本\"] \n") '(:tags))
+                     (techo-note-test-lines-note "  :techo_tags: [\"日本\",\"work\"]\n")))
+      (should (equal (written (techo-note-test-lines-note) '(:tags :content-type))
+                     (techo-note-test-lines-note
+                      nil "  :TECHO_TAGS: [\"日本\",\"work\"]\n  :TECHO_CONTENT_TYPE: text/org\n")))
+      ;; Asked for one, the other missing stays missing.
+      (should (equal (written (techo-note-test-lines-note) '(:content-type))
+                     (techo-note-test-lines-note nil "  :TECHO_CONTENT_TYPE: text/org\n"))))
+    (should (equal (techo-note-with-lines (techo-note-test-lines-heading) 'heading '(:tags) value)
+                   (list :text (string-replace ":X: y\n" ":X: y\n:TECHO_TAGS: [\"日本\",\"work\"]\n"
+                                               (techo-note-test-lines-heading)))))))
+
+(ert-deftest techo-note-test-a-contact-s-block-goes-back-where-enrolment-puts-it ()
+  "After the local text at the log position, before the body, every byte kept.
+A heading that ends at its drawer with no newline gets one, for the
+block to begin a line."
+  (let ((block ":TECHO_CONTACT:\n{\"name\":\"Maya\"}\n:END:\n") (log ":LOGBOOK:\n- a\n:END:\n")
+        (value '(:props ((name . "Maya")))))
+    (cl-flet ((written (rest)
+                (plist-get (techo-note-with-lines (techo-note-test-lines-heading "contact" nil rest)
+                                                  'heading '(:props) value)
+                           :text)))
+      (should (equal (written "Prose, no end")
+                     (techo-note-test-lines-heading "contact" nil (concat block "Prose, no end"))))
+      (should (equal (written (concat log "Prose.\n"))
+                     (techo-note-test-lines-heading "contact" nil (concat log block "Prose.\n"))))
+      (let ((bare (string-trim-right (techo-note-test-lines-heading "contact"))))
+        (should (equal (plist-get (techo-note-with-lines bare 'heading '(:props) value) :text)
+                       (concat bare "\n" block)))))))
+
+(ert-deftest techo-note-test-a-metadata-write-that-reads-otherwise-is-refused ()
+  "Nothing is given back unless the lines asked for, and they alone, read as asked.
+A type line over an Org body that is no block of that type, a block
+already there, a text with no drawer."
+  (cl-flet ((refused (text shape lines value)
+              (let ((new (techo-note-with-lines text shape lines value)))
+                (and (not (plist-get new :text)) (plist-get new :refused)))))
+    (should (eq (refused (techo-note-test-lines-note) 'file '(:content-type)
+                         '(:content-type "text/markdown"))
+                'foreign-body-malformed))
+    (should (eq (refused (techo-note-test-lines-note) 'file '(:tags) '(:tags ["a\nb" 3]))
+                'tags-invalid))
+    (should (eq (refused "plain\n" 'file '(:tags) '(:tags ["a"])) 'not-managed))
+    ;; A fault in what puts the block back: the body would change with it.
+    (cl-letf (((symbol-function 'techo-note--with-block)
+               (lambda (text &rest _) (concat text ":TECHO_CONTACT:\n{}\n:END:\nmore\n"))))
+      (should (eq (refused (techo-note-test-lines-heading "contact") 'heading '(:props) '(:props nil))
+                  'unrepresentable))))
+  ;; A block whose type line was taken out reads as that type again.
+  (let ((block "#+title: S\n#+begin_src markdown\n,* a\n#+end_src\n"))
+    (should (equal (techo-note-with-lines (techo-note-test-lines-note nil nil block) 'file
+                                          '(:content-type) '(:content-type "text/markdown"))
+                   (list :text (techo-note-test-lines-note
+                                nil "  :TECHO_CONTENT_TYPE: text/markdown\n" block))))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

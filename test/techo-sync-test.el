@@ -2833,7 +2833,14 @@ Requests of a Note's own are left on the wire."
 HOW is `feed', the feed's page showing it, or `note', a second Note's
 create answered showing it; that create is held and goes on.  The feed
 starts again; the Note's read gets no answer, so its base stays the
-one read at m0 (`techo-sync-test-feed-starts-again')."
+one read at m0 (`techo-sync-test-feed-starts-again').  The metadata
+write, which would end an acknowledgment first, is held here."
+  (advice-add 'techo-sync--lines-write :override #'ignore)
+  (unwind-protect (techo-sync-test-restore-learnt-1 how)
+    (advice-remove 'techo-sync--lines-write #'ignore)))
+
+(defun techo-sync-test-restore-learnt-1 (how)
+  "Learn a restore by HOW, for `techo-sync-test-restore-learnt'."
   (cl-flet ((m1 (answer) (techo-sync-test-marked techo-sync-test-m1 answer)))
     (pcase how
       ('feed
@@ -5547,7 +5554,7 @@ or more tags than the server's limit, which is never cut."
 (ert-deftest techo-sync-test-a-spelling-of-the-stored-tags-is-no-edit ()
   "Raw tags proven to be stored as the agreed ones are no edit.
 Another tag, one taken off, a word whose stored form is not known, and
-a tags line taken out or put in, are edits as before.  A word past
+a tags line put in with other tags, are edits as before.  A word past
 ASCII is never folded here: whether the server stores `É' as `é' is
 its to say."
   (cl-flet ((pending (tags &optional agreed)
@@ -5562,8 +5569,11 @@ its to say."
     (should (pending ["Errands"]))
     (should (pending ["Errands" "日本" "home"]))
     (should (pending ["errands" "日 本"]))
-    (should (pending :keep))
-    (should (pending ["errands" "日本"] :keep))
+    ;; A line taken out asks for nothing: it is put back (slice M4a2).
+    (should-not (pending :keep))
+    ;; So does one put in that holds the server's tags; another's is an edit.
+    (should-not (pending ["Errands" "日本"] :keep))
+    (should (pending ["errands"] :keep))
     (should (pending ["É"] ["é"]))
     (should (pending ["ΟΔΟΣ"] ["οδοσ"]))))
 
@@ -5911,9 +5921,9 @@ it is an edit, sent on that version."
                        '("\"2\"" ["errands" "home" "garden"])))))))
 
 (ert-deftest techo-sync-test-a-tag-change-is-never-taken-as-agreed ()
-  "A tag added, taken off or not known, or the line taken out: an edit, sent.
+  "A tag added, taken off or not known: an edit, sent.
 The agreed copy stays the server's till the answer."
-  (dolist (tags '("[\"Errands\",\"home\",\"new\"]" "[\"Errands\"]" "[]" "[\"errands\",\"HÔME\"]" nil))
+  (dolist (tags '("[\"Errands\",\"home\",\"new\"]" "[\"Errands\"]" "[]" "[\"errands\",\"HÔME\"]"))
     (techo-sync-test-session
       (techo-sync-test-created-with techo-sync-test-fruit "[\"errands\",\"home\"]")
       (let ((agreed (plist-get (techo-sync-test-record) :agreed-hash)))
@@ -5924,7 +5934,7 @@ The agreed copy stays the server's till the answer."
                          (list tags ["errands" "home"] agreed)))
           (should (equal (list (plist-get put :method)
                                (alist-get 'tags (techo-sync-test-body put) 'none))
-                         (list "PUT" (if tags (json-parse-string tags) 'none)))))))))
+                         (list "PUT" (json-parse-string tags)))))))))
 
 (ert-deftest techo-sync-test-a-merge-the-file-cannot-hold-goes-to-review ()
   "A merge the file cannot hold, a title line in the head's body: in review.
@@ -6855,36 +6865,41 @@ The server holding what the save holds already: at rest on the head,
 the file's bytes agreed, nothing to send.  The same lines changed: in
 review, nothing sent, and a resolve sends the file on top of the
 head.  Moved to another parent: taken, see
-`techo-sync-test-after-the-lookups-a-moved-head-is-taken'."
+`techo-sync-test-after-the-lookups-a-moved-head-is-taken'.  The file
+holds a tags line: with none, a spelling's rule would agree its bytes
+whatever Decide read (`techo-sync--respelling-agreed')."
   (dolist (case '((((body . "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
                    idle nil nil)
                   (((body . "* THEIRS\n* pears\n* plums\n* figs\n* limes\n"))
                    review prose nil)))
     (techo-sync-test-session
-      (techo-sync-test-created-with techo-sync-test-fruit)
-      (let* ((sent (techo-sync-test-given-up-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n"
-                                                 "Bad"))
-             (mine (techo-sync-test-bytes "n.org")))
-        (techo-sync-test-head-read 2 (car case))
-        (techo-sync-test-looked-up (techo-sync-test-rid (car sent))
-                                   (techo-sync-test-unknown-request))
-        (let ((record (techo-sync-test-record)))
-          (should (equal (list (car case) (plist-get record :state)
-                               (plist-get (techo-sync-review-of record) :kind)
-                               (and (plist-get record :stopped) t)
-                               (plist-get record :given-up) (techo-sync-test-bytes "n.org")
-                               techo-sync-test-wire)
-                         (list (car case) (nth 1 case) (nth 2 case) (nth 3 case) nil mine nil)))
-          (when (eq (nth 1 case) 'idle)
-            ;; The file's bytes are agreed: they hold the head.
-            (should (equal (list (plist-get (plist-get record :base) :revision)
-                                 (techo-sync-pending-p record) (plist-get record :agreed-hash))
-                           (list 2 nil (techo-sync-test-hash mine))))))
-        (when (eq (nth 1 case) 'review)
-          (techo-sync-resolve "n.org")
-          (should (equal (techo-sync-test-put-of (techo-sync-test-request))
-                         (list "\"2\"" techo-sync-test-m0
-                               "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))))))))
+      (let ((text (symbol-function 'techo-sync-test-text)))
+        (cl-letf (((symbol-function 'techo-sync-test-text)
+                   (lambda (&optional title body tags) (funcall text title body (or tags "[]")))))
+          (techo-sync-test-created-with techo-sync-test-fruit)
+          (let* ((sent (techo-sync-test-given-up-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n"
+                                                     "Bad"))
+                 (mine (techo-sync-test-bytes "n.org")))
+            (techo-sync-test-head-read 2 (car case))
+            (techo-sync-test-looked-up (techo-sync-test-rid (car sent))
+                                       (techo-sync-test-unknown-request))
+            (let ((record (techo-sync-test-record)))
+              (should (equal (list (car case) (plist-get record :state)
+                                   (plist-get (techo-sync-review-of record) :kind)
+                                   (and (plist-get record :stopped) t)
+                                   (plist-get record :given-up) (techo-sync-test-bytes "n.org")
+                                   techo-sync-test-wire)
+                             (list (car case) (nth 1 case) (nth 2 case) (nth 3 case) nil mine nil)))
+              (when (eq (nth 1 case) 'idle)
+                ;; The file's bytes are agreed: they hold the head.
+                (should (equal (list (plist-get (plist-get record :base) :revision)
+                                     (techo-sync-pending-p record) (plist-get record :agreed-hash))
+                               (list 2 nil (techo-sync-test-hash mine))))))
+            (when (eq (nth 1 case) 'review)
+              (techo-sync-resolve "n.org")
+              (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                             (list "\"2\"" techo-sync-test-m0
+                                   "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))))))))))
 
 (ert-deftest techo-sync-test-after-the-lookups-a-moved-head-is-taken ()
   "Once every ID given up never landed, a head moved elsewhere is taken (M3b3b).
@@ -15573,7 +15588,6 @@ file; OUT")
 once that is answered")
                    ((:given-up ((:rid "r"))) "a request of it was given up, and is not settled \
 yet; OUT")
-                   ((:tag-ack ("x")) "a request of it is not settled (`idle'); OUT")
                    ((:state waiting) "a request of it is not settled (`waiting'); OUT")))
     (should (equal (list changes (techo-sync-restore-problem
                                   (techo-sync-test-restore-facts
@@ -19133,14 +19147,10 @@ not in this slice.  Nothing is read."
   "A save of local text alone moves the agreement only when all of it holds.
 Its projection is the last save's, content type too; the file held the
 agreed bytes before it; and the Note is at rest.  Else the server's
-next change is held as before, the file kept: a content type line
-taken out (the projection changed), a save while stopped, and a save
-after one made while stopped (the bytes before it not the agreed ones)."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (let ((agreed (plist-get (techo-sync-test-record) :agreed-hash)))
-      (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" (techo-sync-test-text)))
-      (techo-sync-test-held-on-disk (techo-sync-test-bytes "n.org") agreed)))
+next change is held as before, the file kept: a save while stopped, and
+a save after one made while stopped (the bytes before it not the agreed
+ones).  A content type line taken out, whose projection changed, is put
+back instead (slice M4a2)."
   (techo-sync-test-session
     (techo-sync-test-created)
     (let ((agreed (plist-get (techo-sync-test-record) :agreed-hash)))
@@ -19649,7 +19659,10 @@ its node is a note, and a node's kind never changes (identity-changed); put the 
 note and save, then resolve\\'"))
   (techo-sync-test-session
     (techo-sync-test-created)
-    (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" (techo-sync-test-text)))
+    ;; Saved stopped, so not agreed, then resumed.
+    (techo-sync--stop techo-sync-test-id "a stand-in")
+    (techo-sync-test-save (techo-sync-test-with-custom (techo-sync-test-text)))
+    (techo-sync-resume "n.org")
     (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
     (should (equal (techo-sync-test-behind :why)
                    "n.org changed on disk since its last agreement with the server, so the \
@@ -20236,8 +20249,11 @@ write of the server's later is held for it, never put over it."
          (moved (techo-sync-test-child-text techo-sync-test-other-parent))
          (kind (string-replace ":TECHO_KIND: note" ":TECHO_KIND: project" plain)))
     (should (equal (cdr (techo-sync--agreed-on node plain nil)) (techo-sync--text-hash plain)))
-    (should-not (equal (cdr (techo-sync--agreed-on node moved nil)) (techo-sync--text-hash moved)))
+    ;; Its bytes name another parent: none are agreed.
+    (should (equal (cdr (techo-sync--agreed-on node moved nil)) nil))
     (should-not (plist-get (car (techo-sync--agreed-on node moved nil)) :parent))
+    ;; Its value but for the parent is its own: no tags line, not the node's `[]'.
+    (should (eq (plist-get (car (techo-sync--agreed-on node moved nil)) :tags) :keep))
     (should-not (equal (cdr (techo-sync--agreed-on node kind nil)) (techo-sync--text-hash kind)))))
 
 (defun techo-sync-test-folder-under (id parent &optional body)
@@ -21614,9 +21630,9 @@ no move when the file names the top level, where the server holds it."
   "A refused move, a restore, the review kept on revision 3 under m1, then retry.
 Review 4.
 The move record keeps no base: the base never goes back to the one the
-move was refused on.  The kept file's edit goes first, on revision 3
-under m1; then the move, frozen on the base the Note rests on then,
-`If-Match' \"4\" under m1."
+move was refused on.  The kept file holds revision 3's text, its tags
+line never there no edit (slice M4a2), so the move goes at once, on the
+base the Note rests on, `If-Match' \"3\" under m1."
   (techo-sync-test-session
     (techo-sync-test-refused-then-restored-and-kept)
     (techo-sync-retry "n.org")
@@ -21624,14 +21640,9 @@ under m1; then the move, frozen on the base the Note rests on then,
       (should (equal (list (plist-get (plist-get record :base) :revision)
                            (plist-get record :base-mark))
                      (list 3 techo-sync-test-m1))))
-    (let ((put (techo-sync-test-request)))
-      (should (equal (butlast (techo-sync-test-put-of put)) (list "\"3\"" techo-sync-test-m1)))
-      (techo-sync-test-reply (techo-sync-test-marked
-                              techo-sync-test-m1
-                              (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 4)))))
     (let ((move (techo-sync-test-request)))
       (should (equal (cddr (butlast (techo-sync-test-move-of move)))
-                     (list "\"4\"" techo-sync-test-m1))))))
+                     (list "\"3\"" techo-sync-test-m1))))))
 
 (ert-deftest techo-sync-test-a-cancel-not-taken-writes-nothing ()
   "A cancel the queue does not take writes nothing and changes nothing (review 5).
@@ -42870,6 +42881,27 @@ Props the file cannot hold are refused."
                        (list (car case) (techo-sync-test-maya-arrived) (eq (car case) 'differs)))))
       (should-not (techo-sync-test-writes)))))
 
+(ert-deftest techo-sync-test-a-contact-attached-with-no-block-gets-none ()
+  "Its block was never there: a save after the attach owes it none (slice M4a2)."
+  (let ((text (string-replace ":TECHO_CONTACT:\n{}\n:END:\n" ""
+                              (techo-sync-test-people (techo-sync-test-contact nil "Prose.\n" "{}")))))
+    (should-not (string-search "TECHO_CONTACT" text))
+    (techo-sync-test-contacts-arriving
+      (techo-sync-test-write-file "c.org" (string-replace ":TECHO_KIND: contact\n" "" text))
+      (techo-sync-test-attach "c.org" "Maya")
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                          1 nil '((body . "Prose.\n")))))
+      (should (techo-sync-test-maya))
+      (should-not (plist-get (techo-sync-test-maya) :review))
+      (techo-sync-test-attach-saved "c.org")
+      (setq text (string-replace "Prose." "Prose, mine." text))
+      (techo-sync-test-save text "c.org")
+      (should-not (plist-get (techo-sync-test-maya) :lines-out))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-maya-node
+                                                          2 nil '((body . "Prose, mine.\n")))))
+      (techo-sync-test-metadata-polled)
+      (should (equal (techo-sync-test-bytes "c.org") text)))))
+
 (ert-deftest techo-sync-test-a-re-keyed-heading-is-attached-by-its-new-id ()
   "Its drawer's TECHO_ID, when Techo gave it here: read as that node.
 One Techo did not give is refused."
@@ -43098,6 +43130,660 @@ Before the read, told why, nothing kept."
       (should made)
       (should-not (plist-get (techo-sync-test-milk) :base))
       (should (= 1 (techo-sync-test-told "error attaching it"))))))
+
+;;;; The metadata write (M4a2)
+
+(defun techo-sync-test-folded (typed stored)
+  "Create n.org of the five lines, its tags TYPED, JSON text, stored as STORED.
+It rests with those raw tags acknowledged."
+  (techo-sync-test-save (techo-sync-test-errands typed))
+  (techo-sync-test-reply
+   (techo-sync-test-echoed 201 (techo-sync-test-node
+                                techo-sync-test-id 1
+                                `((body . ,techo-sync-test-fruit) (tags . ,stored)))))
+  (should (equal (plist-get (techo-sync-test-record) :tag-ack)
+                 (cons (json-parse-string typed) stored))))
+
+(defun techo-sync-test-newer (tags &optional op state)
+  "Return the feed's page of the Note at revision 2, of TAGS, by OP, in STATE."
+  (techo-sync-test-items
+   (techo-sync-test-item 1 techo-sync-test-id 2 op
+                         `((tags . ,tags) (snapshot . 1) (state . ,(or state "active"))))))
+
+(ert-deftest techo-sync-test-an-acknowledgment-holds-no-newer-version-back ()
+  "`Work', stored as `work', is acknowledged; the server's next version is written.
+The poll is a command, so nothing goes into the open file at its start:
+only the acknowledgment tells the file from the server's when the page
+comes."
+  (techo-sync-test-session
+    (techo-sync-test-folded "[\"Work\"]" ["work"])
+    (techo-sync-test-visiting buffer
+      (let ((this-command 'techo-sync-poll)) (techo-sync-poll))
+      (should (equal (plist-get (techo-sync-test-record) :tag-ack) '(["Work"] . ["work"])))
+      (techo-sync-test-reply (techo-sync-test-newer ["home" "work"]))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (plist-get record :behind)
+                             (plist-get record :tag-ack) techo-sync-test-wire)
+                       (list (techo-sync-test-errands "[\"home\",\"work\"]") nil nil nil))))
+      (should (techo-sync-test-agreed-now-p ["home" "work"])))))
+
+(ert-deftest techo-sync-test-an-acknowledgment-hides-no-edit ()
+  "An edit saved behind an acknowledgment holds a version, and a trash, back.
+Saved while the page is out, its PUT waits: the file stays the
+person's and the Note is behind."
+  (dolist (edit (list (techo-sync-test-errands "[\"Work\"]" "* mine\n")
+                      (techo-sync-test-errands "[\"Work\",\"new\"]")))
+    (dolist (op '("update" "trash"))
+      (techo-sync-test-session
+        (techo-sync-test-folded "[\"Work\"]" ["work"])
+        (techo-sync-test-visiting buffer
+          (let ((this-command 'techo-sync-poll)) (techo-sync-poll)))
+        (techo-sync-test-save edit)
+        (should (= 1 (length techo-sync-test-wire)))
+        (techo-sync-test-reply (techo-sync-test-newer
+                                ["home" "work"] op (if (equal op "trash") "trashed")))
+        (should (equal (list op (techo-sync-test-bytes "n.org")
+                             (and (plist-get (techo-sync-test-record) :behind) t)
+                             (and (techo-sync-local-edit-p (techo-sync-test-record)) t))
+                       (list op edit t t)))))))
+
+(defun techo-sync-test-metadata-polled ()
+  "Poll with nothing new on the server; fail if anything but the page is asked."
+  (techo-sync-poll)
+  (should (= 1 (length techo-sync-test-wire)))
+  (techo-sync-test-reply (techo-sync-test-empty-page (techo-sync-field :seq))))
+
+(defun techo-sync-test-writes-sent ()
+  "Return how many requests that change a node were sent so far."
+  (seq-count (lambda (request) (member (plist-get request :method) '("PUT" "POST")))
+             techo-sync-test-sent))
+
+(ert-deftest techo-sync-test-acknowledged-tags-are-written-back-as-stored ()
+  "`Work', stored as `work': the file takes `work', once, and nothing is sent.
+Through an open buffer with nothing unsaved, or into the closed file.
+The acknowledgment is done with, and the new bytes are agreed."
+  (dolist (open '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-folded "[\"Work\",\"日本\"]" ["work" "日本"])
+      (let ((buffer (and open (find-file-noselect "n.org"))) (sent (techo-sync-test-writes-sent)))
+        (unwind-protect
+            (progn
+              (techo-sync-test-metadata-polled)
+              (should (equal (techo-sync-test-bytes "n.org")
+                             (techo-sync-test-errands "[\"work\",\"日本\"]")))
+              (should (techo-sync-test-agreed-now-p ["work" "日本"]))
+              (should-not (plist-get (techo-sync-test-record) :tag-ack))
+              (when buffer
+                (with-current-buffer buffer
+                  (should (equal (techo-sync-test-buffer-state "* limes\n") '(t t nil t nil)))))
+              (techo-sync-test-metadata-polled)
+              (techo-sync-test-save (techo-sync-test-bytes "n.org"))
+              (should (equal (list open (techo-sync-test-writes-sent) techo-sync-test-wire)
+                             (list open sent nil)))
+              (techo-sync-test-told-once "TECHO_TAGS now reads \\[\"work\",\"日本\"\\]"))
+          (when buffer (techo-sync-test-kill buffer)))))))
+
+(ert-deftest techo-sync-test-a-tag-list-in-another-order-is-never-rewritten ()
+  "The person's order, and a tag typed twice, stay; a spelling is written with the order."
+  (dolist (case '(("[\"home\",\"work\"]" "[\"home\",\"work\"]")
+                  ("[\"work\",\"home\",\"work\"]" "[\"work\",\"home\",\"work\"]")
+                  ("[\"Work\",\"home\"]" "[\"home\",\"work\"]")))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"home\",\"work\"]")
+      (techo-sync-test-save (techo-sync-test-errands "[\"work\",\"home\"]"))
+      (techo-sync-test-save (techo-sync-test-errands (car case)))
+      (techo-sync-test-metadata-polled)
+      (should (equal (list case (techo-sync-test-bytes "n.org"))
+                     (list case (techo-sync-test-errands (cadr case))))))))
+
+(defun techo-sync-test-line-owed (kind line)
+  "Make a node of KIND, `note', `task' or `contact', then save it less LINE.
+LINE is a regexp of its drawer's line, or `block'.  Return (FILE ID WHOLE)."
+  (pcase-let ((`(,file ,id)
+               (pcase kind
+                 ('note (techo-sync-test-created-with techo-sync-test-fruit "[\"home\",\"work\"]")
+                        (list "n.org" techo-sync-test-id))
+                 ('task (techo-sync-test-milk-at "TODO")
+                        (let ((id (concat techo-sync-test-task-a "\n:TECHO_KIND: task\n:TECHO_TAGS: ")))
+                          (techo-sync-test-milk-edited (concat id "[]") (concat id "[\"home\"]")))
+                        (techo-sync-test-strict)
+                        (list "t.org" techo-sync-test-task-a))
+                 ('contact (techo-sync-test-maya-made)
+                           (list "c.org" techo-sync-test-task-b)))))
+    (let ((whole (techo-sync-test-bytes file)))
+      (techo-sync-test-save
+       (if (eq line 'block)
+           (string-replace "\n:TECHO_CONTACT:\n{\"emails\":{\"e1\":{\"address\":\"maya@example.com\"}}}\n:END:"
+                           "" whole)
+         (with-temp-buffer
+           (insert whole)
+           (goto-char (point-min))
+           (re-search-forward (regexp-quote id))
+           (re-search-forward (concat "^" line ".*\n"))
+           (replace-match "")
+           (buffer-string)))
+       file)
+      (should-not (equal (techo-sync-test-bytes file) whole))
+      (list file id whole))))
+
+(defun techo-sync-test-same-lines-p (a b)
+  "Return non-nil when the texts A and B hold the same lines, in any order."
+  (equal (sort (split-string a "\n") #'string<) (sort (split-string b "\n") #'string<)))
+
+(ert-deftest techo-sync-test-a-line-taken-out-comes-back-and-nothing-is-sent ()
+  "A tags line, a type line or a Contact's block taken out: an edit of nothing.
+Nothing is sent, the line is put back with the server's value, the
+person told once which, and the node rests on its new bytes."
+  (dolist (case '((note ":TECHO_TAGS:" "TECHO_TAGS restored")
+                  (note ":TECHO_CONTENT_TYPE:" "TECHO_CONTENT_TYPE restored")
+                  (task ":TECHO_TAGS:" "TECHO_TAGS restored")
+                  (contact ":TECHO_CONTENT_TYPE:" "TECHO_CONTENT_TYPE restored")
+                  (contact block "TECHO_CONTACT block restored")))
+    (techo-sync-test-session
+      (pcase-let* ((sent nil)
+                   (`(,file ,id ,whole) (techo-sync-test-line-owed (nth 0 case) (nth 1 case))))
+        (should (equal (list case techo-sync-test-wire) (list case nil)))
+        (setq sent (techo-sync-test-writes-sent))
+        (techo-sync-test-metadata-polled)
+        (should (techo-sync-test-same-lines-p (techo-sync-test-bytes file) whole))
+        (techo-sync-test-metadata-polled)
+        (techo-sync-test-save (techo-sync-test-bytes file) file)
+        (let ((record (techo-sync-record id)))
+          (should (equal (list case (techo-sync-test-writes-sent) techo-sync-test-wire
+                               (and (equal (plist-get record :agreed-hash) (plist-get record :hash)) t)
+                               (techo-sync-local-edit-p record))
+                         (list case sent nil t nil))))
+        (techo-sync-test-told-once (nth 2 case))))))
+
+(ert-deftest techo-sync-test-a-line-never-there-is-not-added ()
+  "Enrolment wrote no tags line, or the server's list is empty: none is added.
+A Contact enrolled with no block gets none either."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (let ((record (techo-sync-test-record)))
+                              (plist-put record :base (plist-put (copy-sequence (plist-get record :base))
+                                                                 :tags ["home"]))))
+    (techo-sync-test-metadata-polled)
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text)))
+    ;; Nor while another line is put back.
+    (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" (techo-sync-test-text)))
+    (techo-sync-test-metadata-polled)
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text))))
+  (techo-sync-test-session
+    (techo-sync-test-created "[]")
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-metadata-polled)
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text))))
+  (techo-sync-test-session
+    (techo-sync-test-contact-file)
+    (let ((text (string-replace ":TECHO_CONTACT:\n{}\n:END:\n" ""
+                                (techo-sync-test-people (techo-sync-test-contact nil "Prose.\n" "{}")))))
+      (techo-sync-test-save text "c.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-maya-node
+                                                          1 nil '((body . "Prose.\n")))))
+      (techo-sync-test-metadata-polled)
+      (should (equal (techo-sync-test-bytes "c.org") text))
+      ;; Nor at a later save of it that touches none.
+      (techo-sync-test-save (concat text "# a comment\n") "c.org")
+      (techo-sync-test-metadata-polled)
+      (should (equal (techo-sync-test-bytes "c.org") (concat text "# a comment\n"))))))
+
+(ert-deftest techo-sync-test-a-line-taken-out-with-an-edit-comes-back-after-it ()
+  "A body edit saved with the tags line taken out sends the body, no tags.
+Meanwhile nothing is written; answered, the line comes back."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+    (let ((mine (techo-sync-test-errands nil "* mine\n")))
+      (techo-sync-test-save mine)
+      (should-not (assq 'tags (techo-sync-test-body (techo-sync-test-request))))
+      (techo-sync--lines-due)
+      (should (equal (techo-sync-test-bytes "n.org") mine))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2
+                                                         '((tags . ["home"]) (body . "* mine\n")))))
+      (techo-sync-test-metadata-polled)
+      (should (techo-sync-test-same-lines-p (techo-sync-test-bytes "n.org")
+                                            (techo-sync-test-errands "[\"home\"]" "* mine\n")))
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+(defun techo-sync-test-respelled-at (when)
+  "Make n.org, tagged errands, and save it `Errands' at WHEN; let it rest.
+WHEN: `out', while a body's PUT is out; `settle', while it is to
+settle; `ack', under another spelling's acknowledgment."
+  (pcase when
+    ('out (techo-sync-test-created-with techo-sync-test-fruit "[\"errands\"]")
+          (techo-sync-test-save (techo-sync-test-errands "[\"errands\"]" "* mine\n"))
+          (techo-sync-test-save (techo-sync-test-errands "[\"Errands\"]" "* mine\n"))
+          (techo-sync-test-reply
+           (techo-sync-test-echoed 200 (techo-sync-test-node
+                                        techo-sync-test-id 2
+                                        '((tags . ["errands"]) (body . "* mine\n"))))))
+    ('settle (techo-sync-test-created-with techo-sync-test-fruit "[\"errands\"]")
+             (techo-store-put-record techo-sync--store techo-sync-test-id
+                                     (plist-put (techo-sync-test-record) :settle t))
+             (techo-sync-test-save (techo-sync-test-errands "[\"Errands\"]"))
+             (techo-sync-poll)
+             (techo-sync-test-reply
+              (techo-sync-test-marked
+               techo-sync-test-m0
+               (techo-sync-test-answer
+                200 (techo-sync-test-node techo-sync-test-id 1
+                                          `((tags . ["errands"]) (body . ,techo-sync-test-fruit))))))
+             (techo-sync-test-reply (techo-sync-test-empty-page 0)))
+    ('ack (techo-sync-test-folded "[\"ERRANDS\"]" ["errands"])
+          (techo-sync-test-save (techo-sync-test-errands "[\"Errands\"]")))))
+
+(ert-deftest techo-sync-test-a-spelling-saved-any-time-ends-agreed ()
+  "A respelling saved with a write out, a settle owed or tags acknowledged.
+Once the node rests its bytes are agreed and nothing is sent; the
+stored spelling is written; the server's next version goes in, and a
+trash, whichever comes."
+  (dolist (when '(out settle ack))
+    (dolist (next '(update trash))
+      (techo-sync-test-session
+        (techo-sync-test-respelled-at when)
+        (should (equal (list when techo-sync-test-wire (techo-sync-test-agreed-now-p ["Errands"]))
+                       (list when nil t)))
+        (let ((revision (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+              (body (if (eq when 'out) "* mine\n" techo-sync-test-fruit)))
+          (techo-sync-poll)
+          (should (equal (list when (techo-sync-test-bytes "n.org"))
+                         (list when (techo-sync-test-errands "[\"errands\"]" body))))
+          (techo-sync-test-reply
+           (techo-sync-test-items
+            (techo-sync-test-item 1 techo-sync-test-id (1+ revision) (symbol-name next)
+                                  `((tags . ,(if (eq next 'trash) ["errands"] ["errands" "home"]))
+                                    (state . ,(if (eq next 'trash) "trashed" "active"))
+                                    (snapshot . 1)))))
+          (when (eq next 'update)
+            (should (equal (list when (techo-sync-test-bytes "n.org"))
+                           (list when (techo-sync-test-errands "[\"errands\",\"home\"]" body)))))
+          (should (equal (list when next (file-exists-p "n.org")
+                               (plist-get (techo-sync-test-record) :behind))
+                         (list when next (eq next 'update) nil))))))))
+
+(ert-deftest techo-sync-test-a-metadata-write-waits-for-the-person ()
+  "Nothing is written while the person's work, or Techo's, stands in the way.
+An unsaved buffer, a command under way in an open one, bytes on disk
+newer than the last save, an auto-save newer than the file, an edit not
+sent, a request out, a stop, a review, a lifecycle wish.  Each gone, the
+line comes back."
+  (dolist (hold '(unsaved command disk autosave pending out stop review wish))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+      (let* ((without (techo-sync-test-errands nil)) (mine (techo-sync-test-errands nil "* mine\n"))
+             (held (if (memq hold '(disk pending out)) mine without)) (buffer nil))
+        (cl-flet ((mark (key value) (techo-store-put-record
+                                     techo-sync--store techo-sync-test-id
+                                     (plist-put (techo-sync-test-record) key value))))
+          (techo-sync-test-save without)
+          (unwind-protect
+              (progn
+                (pcase hold
+                  ('unsaved (setq buffer (techo-sync-test-edited "n.org")))
+                  ('command (setq buffer (find-file-noselect "n.org")))
+                  ('disk (with-temp-file "n.org" (insert mine)))
+                  ('autosave (with-temp-file "#n.org#" (insert mine))
+                             (set-file-times "#n.org#" (time-add nil 60)))
+                  ('pending (setq techo-sync--key nil) (techo-sync-test-save mine))
+                  ('out (techo-sync-test-save mine) (should techo-sync-test-wire))
+                  ('stop (mark :stopped "a spec"))
+                  ('review (mark :review (list :reason 'prose :words "a spec")))
+                  ('wish (mark :life 'archive)))
+                (let ((this-command (and (eq hold 'command) 'query-replace)))
+                  (techo-sync--lines-due))
+                (should (equal (list hold (techo-sync-test-bytes "n.org")
+                                     (plist-get (techo-sync-test-record) :intent)
+                                     (techo-sync-test-told "TECHO_TAGS"))
+                               (list hold held nil 0)))
+                (when (eq hold 'unsaved)
+                  (should (string-suffix-p "* unsaved\n" (with-current-buffer buffer (buffer-string))))))
+            (when buffer (techo-sync-test-kill buffer)))
+          (pcase hold
+            ('disk (with-temp-file "n.org" (insert without)))
+            ('autosave (delete-file "#n.org#"))
+            ('pending (setq techo-sync--key "techo_k") (techo-sync-push))
+            ('stop (mark :stopped nil))
+            ('review (mark :review nil))
+            ('wish (mark :life nil)))
+          (when (memq hold '(pending out))
+            (techo-sync-test-reply
+             (techo-sync-test-echoed 200 (techo-sync-test-node
+                                          techo-sync-test-id 2
+                                          '((tags . ["home"]) (body . "* mine\n"))))))
+          (techo-sync--lines-due)
+          (should (equal (list hold (techo-sync-test-same-lines-p
+                                     (techo-sync-test-bytes "n.org")
+                                     (techo-sync-test-errands
+                                      "[\"home\"]" (and (memq hold '(pending out)) "* mine\n"))))
+                         (list hold t))))))))
+
+(ert-deftest techo-sync-test-a-task-asking-for-its-command-is-not-written ()
+  "A keyword saved whose command is not made holds the line back; made, it comes."
+  (techo-sync-test-session
+    (pcase-let ((`(,_ ,_ ,whole) (techo-sync-test-line-owed 'task ":TECHO_TAGS:")))
+      (setq techo-sync--key nil)
+      (techo-sync-test-milk-edited "* TODO Milk\n" "* DONE Milk\n")
+      (techo-sync--lines-due)
+      (should-not (string-search "\"home\"" (techo-sync-test-bytes "t.org")))
+      (setq techo-sync--key "techo_k")
+      (techo-sync-push)
+      (techo-sync-test-strict)
+      (techo-sync--lines-due)
+      (should (equal (techo-sync-test-commands-sent) '("done")))
+      (should (techo-sync-test-same-lines-p
+               (techo-sync-test-bytes "t.org")
+               (string-replace "* TODO Milk" "* DONE Milk" whole))))))
+
+(ert-deftest techo-sync-test-a-task-read-otherwise-by-its-file-takes-no-line ()
+  "Another program's keywords line reads the Task otherwise: no line is written.
+Its own bytes are those last saved; written, its keyword would be agreed
+as a word of its title.  The keywords back, the line comes back."
+  (techo-sync-test-session
+    (pcase-let ((`(,file ,id ,whole) (techo-sync-test-line-owed 'task ":TECHO_TAGS:")))
+      (let* ((without (techo-sync-test-bytes file))
+             (other (string-replace "#+TODO: TODO |" "#+TODO: NEXT |" without)))
+        (should-not (equal other without))
+        (with-temp-file file (insert other))
+        (techo-sync--lines-due)
+        (should (equal (list (techo-sync-test-bytes file)
+                             (plist-get (plist-get (techo-sync-record id) :agreed) :title))
+                       (list other "Milk")))
+        (with-temp-file file (insert without))
+        (techo-sync--lines-due)
+        (should (techo-sync-test-same-lines-p (techo-sync-test-bytes file) whole))))))
+
+(ert-deftest techo-sync-test-a-metadata-write-cut-short-is-decided-and-never-sent ()
+  "Killed before the file is written, or after it and before its commit.
+The restart retires the intent, and the write is made again; or it
+finishes it by the bytes there.  Either way the file is whole and says
+what the server holds, once told, and nothing is sent.  `É' is stored
+as `é', which the client cannot prove: only the write says it is no edit."
+  (dolist (cut '(before after))
+    (dolist (typed '("[\"Work\",\"É\"]" nil))
+      (techo-sync-test-scoped
+        (techo-sync-test-on-disk)
+        (if typed
+            (progn
+              (techo-sync-test-save (techo-sync-test-text nil "* mine\n" typed))
+              (techo-sync-test-reply
+               (techo-sync-test-echoed 200 (techo-sync-test-node
+                                            techo-sync-test-id 2
+                                            '((tags . ["work" "é"]) (body . "* mine\n"))))))
+          (techo-sync-test-save (techo-sync-test-text nil "* mine\n" "[\"work\",\"é\"]"))
+          (techo-sync-test-reply
+           (techo-sync-test-echoed 200 (techo-sync-test-node
+                                        techo-sync-test-id 2
+                                        '((tags . ["work" "é"]) (body . "* mine\n")))))
+          (techo-sync-test-save (techo-sync-test-text nil "* mine\n")))
+        (progn
+          (should (techo-sync-test-killed-in (if (eq cut 'before) 'techo-note-write
+                                               'techo-sync--lines-written)
+                    (techo-sync--lines-due)))
+          (should (plist-get (plist-get (techo-sync-test-record) :intent) :lines))
+          (techo-sync-test-reopened)
+          (should-not (plist-get (techo-sync-test-record) :intent))
+          (techo-sync-test-key-again)
+          (techo-sync-poll)
+          (should (equal (list cut typed
+                               (techo-sync-test-same-lines-p
+                                (techo-sync-test-bytes "n.org")
+                                (techo-sync-test-text nil "* mine\n" "[\"work\",\"é\"]"))
+                               ;; Since the restart, which empties the list.
+                               (techo-sync-test-writes-sent)
+                               (seq-filter (lambda (e) (not (string-search "/changes" (plist-get (car e) :url))))
+                                           techo-sync-test-wire)
+                               (and (techo-sync-test-agreed-now-p ["work" "é"]) t)
+                               ;; The base stays: the write was of no revision.
+                               (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+                         (list cut typed t 0 nil t 2))))))))
+
+(ert-deftest techo-sync-test-a-metadata-write-not-synced-sends-nothing-meanwhile ()
+  "Its directory's sync failed: the file holds it, the intent waits for the poll.
+The file saved meanwhile as it is sends nothing, `É' for `é' or not;
+the poll finishes the write.  Saved with an edit on it, the intent is
+dropped, told, and the edit is sent."
+  (dolist (edit '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-folded "[\"É\"]" ["é"])
+      (let ((techo-note-sync-function
+             (let ((calls 0))
+               (lambda (files) (setq calls (1+ calls)) (ignore files)
+                 (when (= calls 1) (signal 'file-error '("a spec")))))))
+        (techo-sync--lines-due)
+        (should (plist-get (plist-get (techo-sync-test-record) :intent) :lines))
+        (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-errands "[\"é\"]")))
+        (techo-sync-test-save (if edit (techo-sync-test-errands "[\"é\"]" "* mine\n")
+                                (techo-sync-test-bytes "n.org")))
+        (should-not techo-sync-test-wire)
+        (techo-sync-poll))
+      (should-not (plist-get (techo-sync-test-record) :intent))
+      (should (equal (list edit (length (techo-sync-test-puts))
+                           (techo-sync-test-told "changed after Techo began to write its metadata lines"))
+                     (list edit (if edit 1 0) (if edit 1 0)))))))
+
+(ert-deftest techo-sync-test-a-merge-is-undone-after-a-metadata-write ()
+  "A merge's undo stays once the write changes its tags line: it is the merge still."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+    (let ((mine (techo-sync-test-errands "[\"home\",\"É\"]" "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
+          (merged "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))
+      (techo-sync-test-save mine)
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")
+                                     (tags . ["home"])))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 3
+                                                         `((body . ,merged) (tags . ["home" "é"])))))
+      ;; Typed as before in the merge: the client could not tell its stored form.
+      (should (equal (techo-sync-test-bytes "n.org")
+                     (techo-sync-test-errands "[\"home\",\"É\"]" merged)))
+      (techo-sync--lines-due)
+      (should (equal (techo-sync-test-bytes "n.org")
+                     (techo-sync-test-errands "[\"home\",\"é\"]" merged)))
+      (techo-sync-undo-merge "n.org")
+      (should (equal (techo-sync-test-bytes "n.org") mine)))))
+
+(ert-deftest techo-sync-test-a-node-at-rest-with-a-line-owed-arms-one-timer ()
+  "The write is made once the command that saved is over, by a timer, not in it.
+It is armed once however many nodes rest, and goes with the session."
+  (techo-sync-test-session
+    (cl-flet ((armed () (seq-count (lambda (timer) (eq (timer--function timer) #'techo-sync--lines-timer))
+                                   timer-list)))
+      (techo-sync--lines-timer)
+      (should (= 0 (armed)))
+      (techo-sync-test-folded "[\"Work\"]" ["work"])
+      (techo-sync-test-save (techo-sync-test-errands "[\"WORK\"]"))
+      (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-errands "[\"WORK\"]")))
+      (should (= 1 (armed)))
+      (techo-sync--lines-timer)
+      (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-errands "[\"work\"]")))
+      (should (= 0 (armed)))
+      (techo-sync-test-save (techo-sync-test-errands "[\"WORK\"]"))
+      (should (= 1 (armed)))
+      (techo-sync-reset)
+      (should (= 0 (armed))))))
+
+(ert-deftest techo-sync-test-a-line-put-back-by-hand-is-no-edit ()
+  "The tags line taken out, then typed again before Techo writes it: nothing is sent."
+  (dolist (tags '("[\"home\"]" "[\"Home\"]"))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+      (techo-sync-test-save (techo-sync-test-errands nil))
+      (techo-sync-test-save (techo-sync-test-errands tags))
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-metadata-polled)
+      (should (equal (list tags (techo-sync-test-bytes "n.org") (techo-sync-test-told "TECHO_TAGS restored"))
+                     (list tags (techo-sync-test-errands "[\"home\"]") 0)))
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+(ert-deftest techo-sync-test-a-line-taken-out-while-the-create-is-out-comes-back ()
+  "The create record's line taken out is the upload record's to put back."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-errands "[\"home\"]"))
+    (techo-sync-test-save (techo-sync-test-errands nil))
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 201 (techo-sync-test-node
+                                  techo-sync-test-id 1
+                                  `((body . ,techo-sync-test-fruit) (tags . ["home"])))))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-metadata-polled)
+    (should (techo-sync-test-same-lines-p (techo-sync-test-bytes "n.org")
+                                          (techo-sync-test-errands "[\"home\"]")))))
+
+(defun techo-sync-test-blockless (&optional body)
+  "Return c.org with Maya's heading of BODY, `Prose.' by default, and no block."
+  (let ((text (string-replace ":TECHO_CONTACT:\n{}\n:END:\n" ""
+                              (techo-sync-test-people
+                               (techo-sync-test-contact nil (or body "Prose.\n") "{}")))))
+    (should-not (string-search "TECHO_CONTACT" text))
+    text))
+
+(defun techo-sync-test-property-typed (file text)
+  "Save FILE as TEXT with a property of the person's added; it stays so, unsaid."
+  (let ((typed (string-replace ":TECHO_CONTENT_TYPE: text/org\n"
+                               ":TECHO_CONTENT_TYPE: text/org\n:X: y\n" text)))
+    (should-not (equal typed text))
+    (techo-sync-test-save typed file)
+    (techo-sync-test-metadata-polled)
+    (should (equal (list (techo-sync-test-bytes file) (techo-sync-test-told "restored"))
+                   (list typed 0)))))
+
+(ert-deftest techo-sync-test-a-record-that-proves-no-line-is-owed-none ()
+  "A record an earlier build made says of no line that it was held: none is owed.
+Its Contact's props show no block missing."
+  (techo-sync-test-session
+    (techo-sync-test-contact-file)
+    (techo-sync-test-save (techo-sync-test-blockless) "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-maya-node
+                                                        1 nil '((body . "Prose.\n")))))
+    (let ((record (techo-sync-test-maya)))
+      (dolist (key '(:lines-held :no-block)) (setq record (techo-sync--without-key record key)))
+      (techo-store-put-record techo-sync--store techo-sync-test-task-b record))
+    (techo-sync-test-property-typed "c.org" (techo-sync-test-blockless))))
+
+(ert-deftest techo-sync-test-a-re-keyed-contact-with-no-block-gets-none ()
+  "Purged on the server and sent as a new node, she had no block: none is written."
+  (techo-sync-test-session
+    (techo-sync-test-contact-file)
+    (techo-sync-test-save (techo-sync-test-blockless) "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-maya-node
+                                                        1 nil '((body . "Prose.\n")))))
+    (techo-sync-test-save (techo-sync-test-blockless "Met twice.\n") "c.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-task-b 3 "purge" :null))
+    (let ((buffer (find-file-noselect "c.org")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (goto-char (point-min))
+            (search-forward "Maya Chen")
+            (techo-rekey "c.org" (point)))
+        (techo-sync-test-kill buffer)))
+    (let ((new (plist-get (techo-sync-record techo-sync-test-task-b) :rekeyed)))
+      (should new)
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 201 (techo-sync-test-node
+                                    new 1 `((kind . "contact") (title . "Maya Chen")
+                                            (body . "Met twice.\n")
+                                            (props . ,(make-hash-table)))))))
+    (let ((text (techo-sync-test-bytes "c.org")))
+      (techo-sync-test-property-typed "c.org" text)
+      ;; Her type line was there, and the re-key's record says so.
+      (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" text) "c.org")
+      (techo-sync-test-metadata-polled)
+      (should (techo-sync-test-same-lines-p (techo-sync-test-bytes "c.org") text)))))
+
+(ert-deftest techo-sync-test-a-line-taken-out-of-a-renamed-file-comes-back ()
+  "The save that shows the file's new name shows the line gone too."
+  (techo-sync-test-session
+    (pcase-let ((`(,_ ,id ,whole) (techo-sync-test-line-owed 'note ":TECHO_CONTENT_TYPE:")))
+      (techo-sync-test-metadata-polled)
+      (rename-file "n.org" "m.org")
+      (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" whole) "m.org")
+      (techo-sync-test-metadata-polled)
+      (should (equal (file-name-nondirectory (plist-get (techo-sync-record id) :file)) "m.org"))
+      (should (techo-sync-test-same-lines-p (techo-sync-test-bytes "m.org") whole)))))
+
+(ert-deftest techo-sync-test-a-tags-line-taken-out-after-a-refusal-frees-the-note ()
+  "With a request given up, the tags line taken out is an edit: its PUT settles it.
+The PUT names no tags.  Answered, the Note rests, the line comes back,
+and the server's next version is written.  With none given up, nothing
+is sent for the line."
+  (dolist (refused '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+      (when refused
+        (techo-sync-test-save (techo-sync-test-errands "[\"home\",\"bad\"]"))
+        (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+        (should (plist-get (techo-sync-test-record) :given-up)))
+      (let ((sent (techo-sync-test-writes-sent)))
+        (techo-sync-test-save (techo-sync-test-errands nil))
+        (should (equal (list refused (- (techo-sync-test-writes-sent) sent)
+                             (length techo-sync-test-wire))
+                       (if refused '(t 1 1) '(nil 0 0))))
+        (when refused
+          (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+          (should-not (assq 'tags (techo-sync-test-body (techo-sync-test-request))))
+          (techo-sync-test-reply
+           (techo-sync-test-echoed 200 (techo-sync-test-node
+                                        techo-sync-test-id 2
+                                        `((tags . ["home"]) (body . ,techo-sync-test-fruit)))))
+          (should-not (plist-get (techo-sync-test-record) :given-up)))
+        (techo-sync-test-metadata-polled)
+        (should (techo-sync-test-same-lines-p (techo-sync-test-bytes "n.org")
+                                              (techo-sync-test-errands "[\"home\"]")))
+        (should (techo-sync-test-agreed-now-p ["home"]))
+        (techo-sync-poll)
+        ;; Another device's tag, on the revision held here.
+        (let ((base (if refused 2 1)))
+          (techo-sync-test-reply
+           (techo-sync-test-items
+            (techo-sync-test-item 1 techo-sync-test-id (1+ base) nil
+                                  `((tags . ["home" "new"]) (snapshot . ,base))))))
+        (should (techo-sync-test-agreed-now-p ["home" "new"]))
+        (should (equal (list refused (- (techo-sync-test-writes-sent) sent))
+                       (list refused (if refused 1 0))))))))
+
+(ert-deftest techo-sync-test-a-line-taken-out-outside-emacs-comes-back-after-a-merge ()
+  "Another program takes the tags line out before a merge: no save saw it.
+The merge keeps the rest, sends no tags, and the line comes back."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n" nil "[\"home\"]")
+    (let ((coding-system-for-write 'utf-8-unix) (merged "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))
+      (write-region (techo-sync-test-errands nil "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+                    nil "n.org" nil 'silent)
+      (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")
+                                     (tags . ["home"])))
+      (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-errands nil merged)))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 3
+                                                         `((body . ,merged) (tags . ["home"])))))
+      (techo-sync-test-metadata-polled)
+      (should (techo-sync-test-same-lines-p (techo-sync-test-bytes "n.org")
+                                            (techo-sync-test-errands "[\"home\"]" merged))))))
+
+(ert-deftest techo-sync-test-a-file-kept-with-no-tags-line-takes-the-next-version ()
+  "A review kept over a version with tags, the file never having had a tags line.
+Nothing of it is an edit, so nothing is sent; its bytes are agreed, and
+the server's next version is written into it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-put-record
+     techo-sync--store techo-sync-test-id
+     (let ((record (techo-sync-test-record)))
+       (plist-put record :review
+                  (list :reason 'prose :revision 2 :words "a spec" :mark techo-sync-test-m0
+                        :node (plist-put (plist-put (copy-sequence (plist-get record :base)) :revision 2)
+                                         :tags ["home"])))))
+    (techo-sync-resolve "n.org")
+    (should-not (techo-sync-test-puts))
+    (techo-sync-test-metadata-polled)
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text)))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 3 nil
+                                                  '((tags . ["home" "new"]) (snapshot . 1))))
+    (should (string-search ":TECHO_TAGS: [\"home\",\"new\"]" (techo-sync-test-bytes "n.org")))))
 
 (provide 'techo-sync-test)
 
