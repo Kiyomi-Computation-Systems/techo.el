@@ -1833,6 +1833,66 @@ text/org\n:END:\n#+title: %s\n%s" d-id title body))
            (null (techo-missing)))
       (techo-sync-feed-stop) (techo-missing))))
 
+(defun techo-e2e-missing-key (id key)
+  "Press KEY on node ID's row of the missing list, shown anew.
+Return the row's entry, or nil when ID has none."
+  (techo-missing)
+  (with-current-buffer techo-missing-buffer
+    (goto-char (point-min))
+    (while (not (or (eobp) (equal (car (tabulated-list-get-id)) id)))
+      (forward-line 1))
+    (let ((entry (tabulated-list-get-id)))
+      (when entry (call-interactively (key-binding (kbd key))))
+      entry)))
+
+(defun techo-e2e-missing-trash ()
+  "The missing list's one-key trash (slice M3e9b).
+dt.org, at rest, is deleted here: `techo-missing' lists it deleted.
+The key t on its row sends one `POST .../trash', on the node's
+revision; the server holds it trashed, its text whole; no file is
+made here, and its row is `held' then, its move to the local trash
+having no file to move.  The key again, and a poll, send nothing.
+Then it is forgotten."
+  (let* ((id (techo-e2e-new-note "dt.org" (techo-e2e-plain-text "Deleted, then trashed")))
+         (file (techo-e2e-file "dt.org"))
+         (node (techo-e2e-node id))
+         (mark nil) (wire nil) (sent nil) (entry nil))
+    (techo-e2e-poll)
+    (delete-file file)
+    (setq mark (techo-e2e-mark) wire (techo-e2e-wire) sent (length techo-e2e-sent)
+          entry (techo-e2e-missing-key id "t"))
+    (techo-e2e-wait)
+    (techo-e2e-check "missing: dt.org, deleted here, has its row, as deleted"
+      (eq (nth 3 entry) 'deleted)
+      entry)
+    (techo-e2e-check "missing: the key t there is the list's one-key trash"
+      (eq (with-current-buffer techo-missing-buffer (key-binding (kbd "t")))
+          #'techo-missing-trash)
+      (with-current-buffer techo-missing-buffer (key-binding (kbd "t"))))
+    (techo-e2e-check "missing: t on its row is one POST .../trash, 200, on the node's revision"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/trash" 200)))
+           (equal (mapcar (lambda (r) (seq-take r 3)) (techo-e2e-wire-since wire))
+                  '(("POST" "/v1/nodes/ID/trash" 200)))
+           (equal (mapcar (lambda (r) (nth 3 r)) (techo-e2e-sent-since sent))
+                  (list (format "\"%d\"" (alist-get 'revision node)))))
+      (techo-e2e-since mark) (techo-e2e-wire-since wire) (techo-e2e-sent-since sent))
+    (let ((now (techo-e2e-node id)))
+      (techo-e2e-check "missing: the server has it trashed, its title and body as they were"
+        (and (equal (alist-get 'state now) "trashed")
+             (equal (list (alist-get 'title now) (alist-get 'body now))
+                    (list (alist-get 'title node) (alist-get 'body node))))
+        now))
+    (setq mark (techo-e2e-mark) entry (techo-e2e-missing-key id "t"))
+    (techo-e2e-poll)
+    (techo-e2e-check "missing: its row is held after; t again and a poll send nothing, no file made"
+      (and (eq (nth 3 entry) 'held)
+           (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+           (not (file-exists-p file)) (not (file-exists-p (concat file "_trash"))))
+      entry (techo-e2e-since mark) (techo-sync-record id))
+    (techo-sync-forget file)
+    (kill-buffer techo-missing-buffer)
+    (techo-e2e-check "missing: dt.org forgotten" (null (techo-sync-record id)))))
+
 ;;;; Re-key and keep-local (slice M3e2)
 
 (defconst techo-e2e-rekey-line "* an edit kept through a purge\n"
@@ -3991,7 +4051,10 @@ other device reads WONTDO.  12. Both devices edit Eggs, the other its
 title, this one its body, marking it DONE in the same save: the edit
 meets a 412, the merge keeps the keyword (the status rebase, slice
 M3c6's review) and goes once, then `done': Eggs ends merged and DONE
-on both.  Return Eggs's ID."
+on both.  Last, reopened from here (M3e9b): its keyword set to TODO
+and saved, `POST .../reopen' goes once, on the revision `done' made;
+the server holds it TODO with no `closed', and the next poll sends
+nothing.  Return Eggs's ID."
   (let ((mark (techo-e2e-mark)) (eggs nil))
     ;; 9. The done-when.
     (techo-e2e-in-tasks file (lambda ()
@@ -4077,7 +4140,48 @@ on both.  Return Eggs's ID."
              (string-suffix-p ":END:\nTwo dozen.\n" subtree)
              (techo-e2e-task-agreed-p file eggs))
         (techo-e2e-since mark) node subtree))
+    ;; Reopened from here (slice M3e9b).
+    (techo-e2e-reopen-here file eggs)
     eggs))
+
+;;;; Reopen sent from here (slice M3e9b)
+
+(defun techo-e2e-reopen-here (file eggs)
+  "Reopen Task EGGS of FILE from here.
+Its keyword, DONE, is set to TODO and saved: `POST .../reopen' goes
+once, on the revision `done' made; the server holds it TODO with no
+`closed', and the next poll sends nothing."
+  (let ((done (techo-e2e-node eggs)) (sent (length techo-e2e-sent)) (wire (techo-e2e-wire))
+        (mark nil))
+    (techo-e2e-check "commands: before the reopen, the server has Eggs DONE with a closed"
+      (and (equal (alist-get 'status (alist-get 'props done)) "DONE")
+           (natnump (alist-get 'closed (alist-get 'props done))))
+      done)
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-keyword file "Eggs, brown" "DONE" "TODO")
+    (techo-e2e-wait)
+    (techo-e2e-check "commands: TODO set here on a DONE Task: one reopen, 200, on done's revision"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/reopen" 200)))
+           (equal (mapcar (lambda (r) (seq-take r 3)) (techo-e2e-wire-since wire))
+                  '(("POST" "/v1/nodes/ID/reopen" 200)))
+           (equal (mapcar (lambda (r) (nth 3 r)) (techo-e2e-sent-since sent))
+                  (list (format "\"%d\"" (alist-get 'revision done)))))
+      (techo-e2e-since mark) (techo-e2e-wire-since wire) (techo-e2e-sent-since sent) done)
+    (let ((node (techo-e2e-node eggs)))
+      (techo-e2e-check "commands: reopened from here, the server has it TODO, with no closed"
+        (and (equal (alist-get 'status (alist-get 'props node)) "TODO")
+             (null (assq 'closed (alist-get 'props node)))
+             (eql (alist-get 'revision node) (1+ (alist-get 'revision done)))
+             (equal (list (alist-get 'title node) (alist-get 'body node))
+                    '("Eggs, brown" "Two dozen.\n")))
+        node))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-poll)
+    (techo-e2e-check "commands: reopened from here, at rest: the next poll sends nothing"
+      (and (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+           (string-prefix-p "* TODO Eggs, brown\n" (techo-e2e-subtree file eggs))
+           (techo-e2e-task-agreed-p file eggs))
+      (techo-e2e-since mark) (techo-e2e-subtree file eggs) (techo-sync-record eggs))))
 
 ;;;; A Task command's 412 (slice M3c7)
 
@@ -4444,6 +4548,80 @@ nothing sent"
     (kill-buffer))
   (techo-e2e-wait))
 
+(defun techo-e2e-forget-gone (file id)
+  "Forget Task ID, its heading gone from FILE, point in no heading there.
+Return the choices offered: Tasks gone from FILE, by title and ID."
+  (let ((offered nil))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (setq offered choices)
+                 (seq-find (lambda (choice) (string-search id choice)) choices))))
+      (with-current-buffer (find-file-noselect file)
+        (goto-char (point-min))
+        (techo-sync-forget file nil (point))
+        (kill-buffer)))
+    (techo-e2e-wait)
+    offered))
+
+(defun techo-e2e-heading-restored (file title id)
+  "Check a heading's restore, forget then attach (M3e9b): Task ID, TITLE, in FILE.
+24. The heading, managed and at rest, is deleted and FILE saved: it is
+listed missing, and nothing is sent.  Forgotten with point in no
+heading, chosen by its ID; attached by its ID: one `GET' in all, the
+heading appended once, as it was, its record at rest on the server's
+revision.  An edit after is one PUT on that revision."
+  (let ((mark (techo-e2e-mark)) (wire (techo-e2e-wire)) (sent nil) (rest nil)
+        (subtree (techo-e2e-subtree file id)) (node (techo-e2e-node id)))
+    (techo-e2e-in-tasks file (lambda ()
+                               (search-forward (concat "* TODO " title))
+                               (delete-region (match-beginning 0) (point-max))))
+    (setq rest (techo-e2e-bytes file))
+    (techo-e2e-check "restored: its heading deleted and saved, it is listed missing; nothing sent"
+      (and subtree (null (techo-e2e-task-ids file))
+           (eq (nth 3 (assoc id (techo-missing))) 'deleted)
+           (null (techo-e2e-since mark)) (null (techo-e2e-wire-since wire)))
+      (assoc id (techo-missing)) (techo-e2e-since mark) (techo-e2e-bytes file))
+    (let ((offered (techo-e2e-forget-gone file id)))
+      (techo-e2e-check "restored: forgotten with point in no heading, offered by its ID; nothing sent"
+        (and (seq-find (lambda (choice) (string-search id choice)) offered)
+             (null (techo-sync-record id)) (null (assoc id (techo-missing)))
+             (equal (techo-e2e-bytes file) rest) (null (techo-e2e-wire-since wire)))
+        offered (techo-sync-record id) (techo-e2e-wire-since wire)))
+    (techo-sync-attach id)
+    (techo-e2e-wait)
+    (techo-e2e-check "restored: attached by its ID, one GET, 200, and no write"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200)))
+           (equal (mapcar (lambda (r) (seq-take r 3)) (techo-e2e-wire-since wire))
+                  '(("GET" "/v1/nodes/ID" 200))))
+      (techo-e2e-since mark) (techo-e2e-wire-since wire))
+    (techo-e2e-poll)
+    (let ((bytes (techo-e2e-bytes file)) (record (techo-sync-record id)))
+      (techo-e2e-check "restored: the heading is appended once, as it was, the rest untouched"
+        (and (string-prefix-p rest bytes) (string-suffix-p subtree bytes)
+             (string-blank-p (substring bytes (length rest) (- (length subtree))))
+             (equal (techo-e2e-task-ids file) (list id)))
+        bytes rest subtree)
+      (techo-e2e-check "restored: its record is at rest on the server's revision; only reads went"
+        (and (techo-e2e-task-agreed-p file id) (null (techo-sync-review-of record))
+             (null (plist-get record :missing)) (null (assoc id (techo-missing)))
+             (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+             (equal (techo-e2e-node id) node)
+             (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-wire-since wire)))
+        record node (techo-e2e-wire-since wire)))
+    (setq mark (techo-e2e-mark) wire (techo-e2e-wire) sent (length techo-e2e-sent))
+    (techo-e2e-in-tasks file (lambda () (search-forward "Four.") (replace-match "Five." t t)))
+    (let ((now (techo-e2e-node id)))
+      (techo-e2e-check "restored: a later edit is one PUT, 200, on the revision fetched"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (mapcar (lambda (r) (seq-take r 3)) (techo-e2e-wire-since wire))
+                    '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (mapcar (lambda (r) (nth 3 r)) (techo-e2e-sent-since sent))
+                    (list (format "\"%d\"" (alist-get 'revision node))))
+             (equal (alist-get 'body now) "Five.\n")
+             (eql (alist-get 'revision now) (1+ (alist-get 'revision node)))
+             (techo-e2e-task-agreed-p file id))
+        (techo-e2e-since mark) (techo-e2e-wire-since wire) (techo-e2e-sent-since sent) now))))
+
 (defun techo-e2e-attaches ()
   "Check a Task forgotten here and fetched again (M3e9).
 21. Leek, synced from again.org, the capture file, is forgotten, then
@@ -4451,7 +4629,8 @@ attached: one read, the file byte for byte as it was, agreed; edited
 after, one PUT.  22. Forgotten, edited, attached: in review, one read
 and nothing written; kept, one PUT, which the other device reads.
 23. Forgotten, its heading deleted: attached by its ID, it is appended
-once, one read.  An ID the server holds no node of keeps nothing.  Then
+once, one read.  An ID the server holds no node of keeps nothing.
+24. A heading's restore (M3e9b, `techo-e2e-heading-restored').  Then
 it is forgotten."
   (let* ((title (concat "Leek " techo-e2e-scripts))
          (file (techo-e2e-write "again.org" (concat "#+title: Again\n* TODO " title "\nTwo.\n")))
@@ -4526,6 +4705,8 @@ it is forgotten."
         (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 404)))
              (null (techo-sync-record none)) (equal (techo-e2e-bytes file) bytes))
         (techo-e2e-since mark)))
+    ;; 24. Its heading deleted, then forgotten and attached: a restore.
+    (techo-e2e-heading-restored file title id)
     ;; Forgotten, so the later phases do not meet it.
     (setq mark (techo-e2e-mark))
     (techo-e2e-forget-heading file title)
@@ -4995,6 +5176,43 @@ still listed"
                   (kill-buffer)))))
         (kill-buffer techo-links-buffer)))))
 
+(defun techo-e2e-link-save (file line request server ids name)
+  "Save FILE with LINE in its drawer; check the one link request it sends.
+LINE is (PROPERTY . VALUE), VALUE nil to take it out.  REQUEST is the
+request, (METHOD PATH STATUS), in the shell's log and the proxy's;
+SERVER the links out the server lists after for the first of IDS.
+Once a poll has read the feed, the store agrees with the server on
+each of IDS, and nothing more is sent.  NAME names the checks."
+  (let ((mark (techo-e2e-mark)) (wire (techo-e2e-wire)))
+    (techo-e2e-link-lines file (list line))
+    (techo-e2e-check (concat "links: " name ", one request")
+      (and (equal (techo-e2e-since mark) (list request))
+           (equal (mapcar (lambda (r) (seq-take r 3)) (techo-e2e-wire-since wire)) (list request)))
+      (techo-e2e-since mark) (techo-e2e-wire-since wire))
+    (techo-e2e-check (concat "links: " name ", the server's links route agrees")
+      (equal (techo-e2e-server-links (car ids)) server)
+      (techo-e2e-server-links (car ids)))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-poll)
+    (techo-e2e-check (concat "links: " name ", the next poll sends nothing, the store agrees")
+      (and (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+           (null (techo-e2e-edges-agree ids)))
+      (techo-e2e-since mark) (techo-e2e-edges-agree ids))))
+
+(defun techo-e2e-links-by-hand (file a b c)
+  "Links of FILE, node A's, made and taken out here, one a save (M3e9b).
+A TECHO_BLOCKS line naming B is one PUT, 201; taken out, one DELETE,
+204.  A TECHO_MENTIONS line naming C the same: a link the server
+holds, taken out here.  The server's links route agrees each time."
+  (dolist (link (list (list "TECHO_BLOCKS" "blocks" b) (list "TECHO_MENTIONS" "mentions" c)))
+    (pcase-let ((`(,property ,type ,target) link))
+      (let ((path (format "/v1/nodes/ID/links/%s/ID" type)))
+        (techo-e2e-link-save file (cons property (format "[\"%s\"]" target))
+                             (list "PUT" path 201) (list (cons type target)) (list a b c)
+                             (concat "a " property " line added here"))
+        (techo-e2e-link-save file (list property) (list "DELETE" path 204) nil (list a b c)
+                             (concat "the " property " line taken out here"))))))
+
 (defun techo-e2e-links ()
   "Links made and removed here, and one held for the trash (slice M3d4).
 la.org lists lb.org, held here, in TECHO_RELATED, and a Note the other
@@ -5002,7 +5220,9 @@ device made, never held here, in TECHO_MENTIONS: one save, two PUTs,
 each 201, and no replace; each carries its request ID and the mark
 synced to, no `If-Match'; the other device's `GET .../links' lists
 both.  Both lines taken out: two DELETEs, each 204, and the list is
-empty.  Then a Note the other device made and put in its trash:
+empty.  A blocks link and a mention made and taken out, one a save
+\(`techo-e2e-links-by-hand').
+Then a Note the other device made and put in its trash:
 listed, its PUT is refused 409 and held, the person told; nothing
 more goes for it; untrashed there, `techo-sync-retry' sends it, and
 the other device's list shows it.  Then la.org and lb.org are
@@ -5077,6 +5297,7 @@ with the server"
       (and (null (techo-store-links-in techo-sync--store a))
            (null (techo-e2e-edges-agree (list a b c))))
       (techo-store-links-in techo-sync--store a) (techo-e2e-edges-agree (list a b c)))
+    (techo-e2e-links-by-hand file a b c)
     (let ((trashed (techo-e2e-other-note (concat "Trashed " techo-e2e-scripts))))
       (techo-e2e-check "links: the other device trashes the target" (eql 200 (techo-e2e-put-away
                                                                                trashed "trash")))
@@ -6223,6 +6444,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-content-type)
     (techo-e2e-markdown)
     (techo-e2e-missing (techo-e2e-trash))
+    ;; Slice M3e9b: the missing list's one-key trash.
+    (techo-e2e-missing-trash)
     (techo-e2e-rekey)
     ;; Slice M3e4: trash, untrash and purge from here.
     (techo-e2e-put-away-here)

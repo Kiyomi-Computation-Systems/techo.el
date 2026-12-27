@@ -155,8 +155,9 @@ close-out under **Close-outs**, newest first.
   in the shell. The server pin is `99c8f03` since 2026-12-26. M3e8a
   (2026-12-26): the small lifecycle rules. M3e8b
   (2026-12-26): the keys phase in the round trip. M3e9
-  (2026-12-26): a Task fetched again. **Next:** M3e10, the
-  exit, M3's.
+  (2026-12-26): a Task fetched again. M3e9b (2026-12-26): four
+  round-trip steps the exit's table wanted. **Next:** M3e10,
+  the exit, M3's.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -288,6 +289,29 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e9b: steps the exit's table wanted (2026-12-26)
+
+- **Why:** M3e10's coverage table (D14) found three rows of
+  M0 to M3 in no phase of the round trip. The owner had them
+  added before the exit, with D13's restore of a heading.
+- **`reopen` sent from here:** DONE to TODO, saved: one
+  `POST .../reopen` on `done`'s revision; the server has no
+  `closed`.
+- **Links by hand:** a `TECHO_BLOCKS` line and a
+  `TECHO_MENTIONS` line, each added (one PUT, 201) and taken
+  out (one DELETE, 204); the server's links route agrees.
+- **The missing list's `t`:** a file deleted here, the key on
+  its row: one `POST .../trash`. The row is `held` after, as
+  no file is here to move; `t` again sends nothing.
+- **A heading's restore is forget, then attach by ID** (the
+  owner's reading of D13): one `GET`, the heading appended
+  once as it was, at rest; a later edit is one PUT.
+- **No production code changed, and nothing was found.** Each
+  of the 28 new checks was watched failing. The round trip has
+  827 checks. The steps are in no kill trip.
+- **The gate:** `check-slice` and the round trip here; the kill
+  trips ran in M3e10's exit run, on the tree stacked on this.
 
 ### M3 slice M3e9: a Task fetched again (2026-12-26)
 
