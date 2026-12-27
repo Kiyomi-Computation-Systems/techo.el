@@ -228,7 +228,9 @@ gate took seventeen minutes on 18 cores that day.
   `BASELINE=0`, 24 minutes.
 - **The breakages' sites** are counted by `make check-slice`
   (`check-e2e-breakages.py --sites`): a breakage whose site a
-  slice moved fails that slice's gate.
+  slice moved fails that slice's gate. So are the frozen
+  suites' (`make check-frozen-sites`, under a second): the
+  canary still runs them, the gate only finds their sites.
   A layer that twice finds a defect the gates missed goes back into
   the gate. A model is still run by hand while a slice that changes
   the protocol is designed.

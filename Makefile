@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary
+.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations check-frozen-sites mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary
 
 .DEFAULT_GOAL := help
 
@@ -148,21 +148,19 @@ check-probes: ## Run the local-save, promotion, owner-lock and store probes, whi
 # specifications measure time, and a loaded machine fails them, which
 # would read as a kill. The model suites then run side by side. Each
 # suite runs TECHO_JOBS mutants at once (6 unless set).
+# The frozen suites: the prototypes' and the models' mutants.  FROZEN_ALONE
+# run one after another, FROZEN_TOGETHER five at once.  check-slice checks
+# each mutant's site in both lists, and runs none.
+FROZEN_ALONE = identity body-contract incoming-write org-tag local-boundary
+FROZEN_TOGETHER = tag tag-bulk feed operations machine
+
 check-frozen-mutations: ## Run the prototypes' and the models' mutants against their whole suites, in scratch copies
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-runner-mutations.py
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
-	  check-identity-mutations.py \
-	  check-body-contract-mutations.py \
-	  check-incoming-write-mutations.py \
-	  check-org-tag-mutations.py \
-	  check-local-boundary-mutations.py
+	  $(foreach s,$(FROZEN_ALONE),check-$(s)-mutations.py)
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
-	  check-tag-mutations.py \
-	  check-tag-bulk-mutations.py \
-	  check-feed-mutations.py \
-	  check-operations-mutations.py \
-	  check-machine-mutations.py
+	  $(foreach s,$(FROZEN_TOGETHER),check-$(s)-mutations.py)
 
 mutation-records: ## Rerun every mutant against its whole suite (hours; no gate) and rewrite the mutation records under .plans/
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
@@ -273,7 +271,13 @@ check-slice: check-help test checkdoc ## The gate: the specs, the lint, the quic
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
 	  $(foreach s,$(SUITES),'check-$(s)-mutations.py --quick $(PLANS)/$(s)-mutations.md --report $(PLANS)/$(s)-mutations.md')
 	$(PYTHON) -B $(PLANS)/check-e2e-breakages.py --sites
+	$(MAKE) check-frozen-sites
 	$(MAKE) check-records
+
+check-frozen-sites: ## Check that each frozen mutant still has its one site in the code, and run none
+	@scripts/require-tools "$(GOAL)" $(PYTHON)
+	@set -e; for s in $(FROZEN_ALONE) $(FROZEN_TOGETHER); do \
+	  $(PYTHON) -B $(PLANS)/check-$$s-mutations.py --sites; done
 
 # No gate: the M0 prototypes, the probes, the explorations and the
 # prototypes' and models' mutants, once a milestone on an idle machine.
