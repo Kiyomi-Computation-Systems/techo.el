@@ -305,6 +305,104 @@ def rule_live_buffer_twins(record=None):
         bad('live-buffer-twins', record.name, f'the 0i case {case} has no row in the "Production twins" table')
 
 
+LANDING = '## Where each kind and command lands'
+COVERAGE = '### Exit coverage'
+# A row's slices, one of them in M0 (0a to 0l) to M3.
+PLACED = re.compile(r'\b(?:0[a-l]|M[0-3][a-z]?\d*[a-z]?)\b')
+TICKED = re.compile(r'`([^`]+)`')
+# Elisp that calls nothing: strings, comments, and the characters that would open one.
+NO_CODE = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*|\?\\.|\?[";]', re.S)
+CALL = re.compile(r"(?:\(|#')([a-z][\w-]*)")
+
+
+def table_rows(text, heading):
+    """Yield (line, cells) for each row of the tables under HEADING, up to the next heading."""
+    lines = text.splitlines()
+    if heading not in lines:
+        return
+    for number, line in enumerate(lines[lines.index(heading) + 1:], lines.index(heading) + 2):
+        if line.startswith('#'):
+            return
+        following = lines[number] if number < len(lines) else ''
+        if line.startswith('|') and not line.startswith('|---') and not following.startswith('|---'):
+            yield number, [cell.strip() for cell in line.strip().strip('|').split('|')]
+
+
+def elisp_calls(text):
+    """Map each function and macro TEXT defines to the names at the head of a list, or after #', in it."""
+    forms = {}
+    for form in re.split(r'^(?=\()', NO_CODE.sub('', text), flags=re.M):
+        named = re.match(r'\((?:defun|defmacro) ([\w-]+)', form)
+        if named:
+            forms[named[1]] = set(CALL.findall(form, named.end()))
+    return forms
+
+
+def reached(forms, start):
+    """Every name START calls, itself or through FORMS, however deep."""
+    names, waiting = set(), [start]
+    while waiting:
+        for name in forms.get(waiting.pop(), set()) - names:
+            names.add(name)
+            waiting.append(name)
+    return names
+
+
+def rule_coverage(plan=None, e2e=None):
+    """Each kind and command placed in M0 to M3 has its phase of `make check-e2e` (D14, slice M3e10).
+
+    milestones.md's "Exit coverage" table has a line or more for each such
+    row, each `name` in the row's own cell among them. A line names one
+    phase, a function of techo-e2e.el that `techo-e2e-run` reaches, and
+    what the phase calls to drive the row, itself or through that file's
+    functions at any depth. A line that says **open** fails: the exit
+    has passed, and claims every line.
+    A call is a name at the head of a list or after #': the rule reads no
+    argument, no condition and no check, and does not follow a quoted name; a quoted
+    list's head, and a call in a branch never taken, count as calls."""
+    plan = plan or (HERE / 'milestones.md').read_text()
+    forms = elisp_calls(e2e or (HERE.parent / 'test' / 'techo-e2e.el').read_text())
+    trip = reached(forms, 'techo-e2e-run')
+    lines = list(table_rows(plan, COVERAGE))
+    if not lines:
+        bad('coverage', 'milestones.md', f'no "{COVERAGE}" table, or no line in it')
+        return
+    landing = {cells[0]: number for number, cells in table_rows(plan, LANDING) if PLACED.search(cells[-1])}
+    named = {}
+    for number, cells in lines:
+        where = f'milestones.md:{number}'
+        if len(cells) != 4:
+            bad('coverage', where, f'{len(cells)} cells, expected 4')
+            continue
+        row, part, calls, phase = cells
+        if row not in landing:
+            bad('coverage', where, f'"{row}" is no row placed in M0 to M3')
+        named.setdefault(row, set()).update(TICKED.findall(part + calls))
+        if phase == '**open**':
+            bad('coverage', where, f'"{row}" is open: no phase drives it')
+            continue
+        phases = TICKED.findall(phase)
+        if len(phases) != 1:
+            bad('coverage', where, f'"{row}" names no phase, or more than one')
+        elif phases[0] not in forms:
+            bad('coverage', where, f'{phases[0]} is no function of techo-e2e.el')
+        elif phases[0] not in trip:
+            bad('coverage', where, f'{phases[0]} is not reached from techo-e2e-run')
+        else:
+            if not TICKED.findall(calls):
+                bad('coverage', where, f'"{row}" names no call')
+            for name in TICKED.findall(calls):
+                if name not in reached(forms, phases[0]):
+                    bad('coverage', where, f'{phases[0]} never calls {name}')
+    for row, number in landing.items():
+        if row not in named:
+            bad('coverage', f'milestones.md:{number}', f'"{row}" has no line in the "{COVERAGE}" table')
+            continue
+        for name in TICKED.findall(row):
+            if name not in named[row]:
+                bad('coverage', f'milestones.md:{number}', f'no line for `{name}` of "{row}"')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-models', action='store_true')
@@ -320,13 +418,14 @@ def main():
     rule_mutation_counts()
     rule_no_invisible_characters()
     rule_live_buffer_twins()
+    rule_coverage()
     rule_figures(not args.no_models)
     for failure in failures:
         print(f'check-records: FAILED {failure}', file=sys.stderr)
     if failures:
         raise SystemExit(1)
-    print('check-records: no record contradicts the pin, the container, the models, the mutation records '
-          'or the live-buffer twins.')
+    print('check-records: no record contradicts the pin, the container, the models, the mutation records, '
+          "the live-buffer twins or the exit's coverage.")
 
 
 if __name__ == '__main__':

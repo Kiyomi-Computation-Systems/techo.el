@@ -37,10 +37,10 @@ server pin in [server_pin.py](server_pin.py). And:
 
 | Command or action | Slice |
 |---|---|
-| `techo-sync-login`, enrol, save (create, replace) | 0k; durable in M1a; enrolling a file that has an Org ID in M4b |
-| Logout, `techo-keys`, `techo-rotate-key` | M1b |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | 0k; durable in M1a; enrolling a file that has an Org ID in M4b |
+| `techo-sync-logout`, `techo-sync-keys`, `techo-sync-rotate-key` | M1b |
 | Poll | 0k by hand; scheduled in M2c |
-| Resume, retry, cancel | resume 0k; retry and cancel in M3a |
+| `techo-sync-resume`, `techo-sync-retry`, `techo-sync-cancel` | resume 0k; retry and cancel in M3a |
 | Resolve a review | `prose` in M2b; every other reason in M4c |
 | `techo-restore-local-copy` | M2d |
 | Move (a `TECHO_PARENT` change) | M3b; the `techo-move` command in M4c |
@@ -48,8 +48,8 @@ server pin in [server_pin.py](server_pin.py). And:
 | Promote a TODO | M3c |
 | Link and unlink (`TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`) | M3d |
 | Archive and unarchive (`org-archive-subtree`) | M3e |
-| `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash | M3e |
-| Re-key or keep local after a purge | M3e |
+| `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | M3e |
+| Re-key or keep local after a purge (`techo-rekey`, `techo-keep-local`) | M3e |
 | The tag editor, `C-c C-q`, bulk rename and remove | M4a |
 | `techo-status`, `techo-tags-view`, the marks in a buffer | M4c |
 
@@ -177,7 +177,7 @@ mark since `6c2d7a1` ("The restore mark").
   never resumes this one's cursor or records. The key and the store are
   bound to the server's address (I6). Plain `http:` to a host that is not
   loopback is refused (I9). A key that cannot be stored is revoked, or
-  named to the person (I5). Logout (I4), `techo-keys`, `techo-rotate-key`
+  named to the person (I5). Logout (I4), `techo-sync-keys`, `techo-sync-rotate-key`
   (I7), the login-wait file. Whether url.el's Bearer registration stays
   global ([one-note.md](one-note.md#decisions-to-revisit)). The store's
   place moves from `user-emacs-directory` (M1a) to identity.md's; a
@@ -195,7 +195,7 @@ mark since `6c2d7a1` ("The restore mark").
     to M1b3 with the data directory
     ([progress.md](progress.md#m1-slice-m1b2-the-keys-life-2026-12-09)).
     A `401` drops the key for good (I12);
-    logout (I4); `techo-keys`; `techo-rotate-key` (I7); the login-wait
+    logout (I4); `techo-sync-keys`; `techo-sync-rotate-key` (I7); the login-wait
     file; a late login answer's key revoked.
   - **M1b3a, the data directory and the login's wait. Done**
     ([progress.md](progress.md#m1-slice-m1b3a-the-data-directory-and-the-logins-wait-2026-12-09)).
@@ -756,11 +756,92 @@ kind.
     `techo-sync-attach`: one `GET`, never a create; the same rests,
     what differs is a review; a heading missing here is appended
     once (`techo-e2e-attaches`).
-  - M3e10: the exit, M3's.
+  - M3e9b, done 2026-12-26: round-trip steps for the three rows the
+    coverage table found open (`reopen` from here; a blocks link and
+    a mention unlinked here; the missing list's `t`), and a heading's
+    restore by forget, then attach (D13, the owner's reading).
+  - M3e10, done 2026-12-26: the exit, M3's. It passed. No production
+    code: the
+    [coverage table](#exit-coverage) (D14), the rule of `check-records`
+    that holds it, and "Production differs" brought up to date
+    ([one-note.md](one-note.md#production-differs)). Its run
+    (the owner, 2026-12-26): D15's without curl, the 0k and trash kill
+    trips at one point in two.
 
-**M3 exit:** every kind and every command in the tables above runs
-through `make check-e2e`; the operations specs replay against production,
-the two re-key events excused (D3).
+**M3 exit** (passed 2026-12-26, M3e10), in two parts:
+
+- **Every kind and every command** in [the tables
+  above](#where-each-kind-and-command-lands) placed in M0 to M3 runs
+  through `make check-e2e`: [the coverage table](#exit-coverage) names
+  the phase of each (D14). No line there is open, since M3e9b.
+- **The operations specs replay against production:** `make test`
+  replays the model's named traces of the queue through the queue core
+  ([techo-queue-trace-test.el](../test/techo-queue-trace-test.el)). The
+  two re-key events, `rekey` and `keep`, are excused (D3). A link's own
+  steps and the tag command's are in no trace either: ERT holds the
+  edge core ([one-note.md](one-note.md#edges-pure-m3d3)). 138 of the
+  154 named specs have a trace (2026-12-26). The 16 with none: eight
+  on links, six on the restore mark, a purge and a Task command.
+  Where ERT holds the six was not checked at the exit. What the shell takes by hand, past
+  the queue table, is held by ERT and the round trip
+  ([one-note.md](one-note.md#production-differs)).
+
+### Exit coverage
+
+One line or more for each row placed in M0 to M3 (D14). The phase is a
+function of [techo-e2e.el](../test/techo-e2e.el) that the round trip
+reaches; the calls are what it calls to drive the row: a command, or
+the round trip's own function for a step that is a plain save. `make
+check-records` fails on a row with no line, a name in the row's own cell
+with no line, an open line, a phase that is not there or not reached, and
+a call its phase never makes.
+
+Its limits:
+
+- It does not read what a phase checks. A call in a branch never taken,
+  and a quoted list's head, count as calls.
+- A command is driven on the kinds its line names, not on every kind:
+  no Contact or folder is trashed from here outside a purge, no Task or
+  Contact is re-keyed, and no Journal's text is replaced from here.
+- A move is driven by writing the file and calling the save's handler,
+  not by a buffer's save; the merge kill trip saves one in a buffer.
+- A `prose` review is resolved here by keeping the file only.
+
+| Row | Part | Calls | Phase |
+|---|---|---|---|
+| Note | made here, and changed | `techo-sync-enrol`, `save-buffer` | `techo-e2e-create-and-replace` |
+| Note | changed elsewhere | `techo-sync-poll` | `techo-e2e-remote-edit` |
+| Note | changed on both sides, merged | `save-buffer` | `techo-e2e-merge` |
+| Project and Journal (folders, parents) | both made here; the Project changed here; both changed, trashed and untrashed elsewhere | `techo-sync-enrol`, `save-buffer`, `techo-sync-poll` | `techo-e2e-folders` |
+| Project and Journal (folders, parents) | a Note made in a Project | `techo-sync-enrol` | `techo-e2e-parents` |
+| Task, including promotion | made and changed here, changed elsewhere | `techo-sync-enrol`, `save-buffer`, `techo-sync-poll` | `techo-e2e-tasks` |
+| Task, including promotion | made elsewhere | `techo-sync-poll` | `techo-e2e-arrivals` |
+| Task, including promotion | promoted | `techo-promote` | `techo-e2e-promotion` |
+| Contact | made and changed here, changed elsewhere | `techo-sync-enrol`, `save-buffer`, `techo-sync-poll` | `techo-e2e-contacts` |
+| Contact | made elsewhere | `techo-sync-poll` | `techo-e2e-contact-arrivals` |
+| A body that is not Org | Markdown from elsewhere, read-only here | `techo-sync-poll`, `techo-sync-revert-body` | `techo-e2e-markdown` |
+| Links (`mentions`, `related`, `blocks`) | `mentions` and `related` out of a Note here; `blocks` into it, made elsewhere | `save-buffer`, `techo-sync-poll`, `techo-links` | `techo-e2e-links` |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | login | `techo-sync-login` | `techo-e2e-login` |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | enrol, create, replace | `techo-sync-enrol`, `save-buffer` | `techo-e2e-create-and-replace` |
+| `techo-sync-logout`, `techo-sync-keys`, `techo-sync-rotate-key` |  | `techo-sync-logout`, `techo-sync-keys`, `techo-sync-rotate-key` | `techo-e2e-keys` |
+| Poll | by hand | `techo-sync-poll` | `techo-e2e-remote-edit` |
+| Poll | by the timer, armed by its option | `customize-set-variable` | `techo-e2e-unattended` |
+| `techo-sync-resume`, `techo-sync-retry`, `techo-sync-cancel` | a resume after a stall | `techo-sync-resume` | `techo-e2e-restore-stripped` |
+| `techo-sync-resume`, `techo-sync-retry`, `techo-sync-cancel` | a retry of a refused save, a cancel of a create never sent | `techo-sync-retry`, `techo-sync-cancel` | `techo-e2e-retry-and-cancel` |
+| Resolve a review | `prose`, the file kept | `techo-sync-resolve` | `techo-e2e-race` |
+| `techo-restore-local-copy` |  | `techo-restore-local-copy` | `techo-e2e-missing` |
+| Move (a `TECHO_PARENT` change) | `TECHO_PARENT` changed in the file, and saved | `techo-sync-saved` | `techo-e2e-moves` |
+| `done`, `wontdo`, `reopen` (a keyword change) | `done`, `wontdo` | `save-buffer` | `techo-e2e-task-commands` |
+| `done`, `wontdo`, `reopen` (a keyword change) | `reopen`, sent from here (M3e9b) | `techo-e2e-reopen-here` | `techo-e2e-task-commands` |
+| Promote a TODO |  | `techo-promote` | `techo-e2e-promotion` |
+| Link and unlink (`TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`) | `TECHO_MENTIONS` linked; `TECHO_RELATED` linked and unlinked | `save-buffer` | `techo-e2e-links` |
+| Link and unlink (`TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`) | `TECHO_BLOCKS` linked and unlinked; `TECHO_MENTIONS` unlinked (M3e9b) | `techo-e2e-links-by-hand` | `techo-e2e-links` |
+| Archive and unarchive (`org-archive-subtree`) | a Task, by Org; its heading moved back | `org-archive-subtree`, `save-buffer` | `techo-e2e-archive-here` |
+| Archive and unarchive (`org-archive-subtree`) | a Note, by command | `techo-archive`, `techo-unarchive` | `techo-e2e-archive-here` |
+| `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | a Note and a Task | `techo-trash`, `techo-untrash`, `techo-purge` | `techo-e2e-put-away-here` |
+| `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | a folder's purge | `techo-purge`, `techo-sync-resolve` | `techo-e2e-folder-purge` |
+| `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | the missing list's `t` (M3e9b) | `techo-missing-trash` | `techo-e2e-missing-trash` |
+| Re-key or keep local after a purge (`techo-rekey`, `techo-keep-local`) |  | `techo-rekey`, `techo-keep-local` | `techo-e2e-rekey` |
 
 ## M4, tags and Org tooling
 
@@ -901,7 +982,7 @@ The 0l review's items, by number. Items 1 to 3 were 0l's own and are done.
 | Item | What | Slice |
 |---|---|---|
 | 4 | The Emacs 30.1 and SQLite floors checked | M1a |
-| 5 | Revoke or name an unstored key; logout, `techo-keys`, rotate | M1b |
+| 5 | Revoke or name an unstored key; logout, `techo-sync-keys`, rotate | M1b |
 | 6 | Key and store bound to the host; the account checked at login | M1b |
 | 7 | Plain `http:` refused | M1b |
 | 8 | Blocked writes as reviews; leftover temporary files removed | M1c |

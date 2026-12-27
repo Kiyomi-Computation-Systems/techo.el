@@ -84,6 +84,7 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-feed-contract.py
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(PYTHON) -B $(PLANS)/check-model-output.py
+	$(PYTHON) -B $(PLANS)/check-record-rules.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
 	$(PYTHON) -B test/check-kill-sample.py
 	$(BATCH) -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit

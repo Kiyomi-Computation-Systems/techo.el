@@ -1715,3 +1715,21 @@ rule that avoids it.
   fixed number of answers and fails. An ad hoc run gives every
   subprocess a timeout. An agent past its expected time is
   looked at, not waited for.
+
+## A frozen mutant's site left the code, and no gate said so
+
+- **Seen at M3e's exit (2026-12-26):** the canary stopped at
+  `queue-effects-swapped: expected one mutation site in
+  techo-machine.el, found 0`. M3e3 had added `(not took-landing)`
+  to the queue table's rows for a `not-found` answering a request
+  that is out; five mutants of `check-machine-mutations.py` still
+  held the old text.
+- **Why nothing said so:** the frozen suites are the canary's, and
+  the canary runs once a milestone. The runner stops at the first
+  stale site, so one run names one of five.
+- **The same shape as**
+  [a breakage's site](#a-breakages-site-left-the-code-and-no-gate-said-so),
+  which `check-slice` now checks by its sites alone. The frozen
+  suites have no such check yet.
+- **Do:** after a slice that changes a generated table or a model,
+  grep the mutation scripts for the old row's text.

@@ -156,8 +156,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-26): the small lifecycle rules. M3e8b
   (2026-12-26): the keys phase in the round trip. M3e9
   (2026-12-26): a Task fetched again. M3e9b (2026-12-26): four
-  round-trip steps the exit's table wanted. **Next:** M3e10,
-  the exit, M3's.
+  round-trip steps the exit's table wanted. **M3e's exit, and
+  M3's, passed on 2026-12-26** (M3e10). **Next:** M4.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -289,6 +289,55 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3e10: M3e's exit, and M3's (2026-12-26)
+
+- **M3e is done, and M3 with it:** lifecycle, archive, purge
+  and re-key, M3e0 to M3e10, from 2026-12-23
+  ([milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
+  No production code changed in this slice.
+- **The coverage table** (D14,
+  [milestones.md](milestones.md#exit-coverage)): a line for each
+  kind and command placed in M0 to M3, naming the round trip's
+  phase that drives it. `check-records` fails on a row with no
+  line, a phase not there or not reached, and a call its phase
+  never makes. It does not read what a phase checks.
+- **It found three rows in no phase;** M3e9b added them. It
+  also found two command names the records had wrong:
+  `techo-sync-keys` and `techo-sync-rotate-key`.
+- **The replay clause says less than it did:** 138 of the 154
+  named specs have a queue trace. A link's own steps are in
+  none; the 16 specs with none are eight on links, six on the
+  restore mark, a purge and a Task command.
+- **"Production differs"** is brought up to M3e9
+  ([one-note.md](one-note.md#production-differs)).
+- **The exit, each part passing** (the owner's run B, on this
+  tree): `make check-slice` 1,195 s; the round trip on url.el
+  166 s (827 checks); the 0k and trash kill trips, one point
+  in two, 963 s (69 and 80 points); the merge kill trip, one
+  point in three, 487 s (44 points). 2,811 s in all, 47
+  minutes.
+- **Given up at the exit:** curl; half the points of the 0k
+  and trash trips; two in three of the merge trip's. Option 2,
+  as planned, no longer fits the hour: M3e7's gate with the
+  merge trip took 3,706 s.
+- **After the exit, not gating, on the same tree:** `make
+  check-e2e-breakages BASELINE=0` passed, 1,621 s (29 of 29
+  caught). `make check-canary` failed at its frozen suites,
+  3,232 s: five model mutants pointed at rows of the queue
+  table that M3e3 had changed
+  ([traps.md](traps.md#a-frozen-mutants-site-left-the-code-and-no-gate-said-so)).
+  Re-pointed, `make check-frozen-mutations` passed, 2,288 s,
+  and `make check-records MODELS=1` after it. The canary was
+  not run whole again.
+- **A read-only review of the table** found every line true,
+  two of them weak (a Journal's text is not replaced from here;
+  a move is not a buffer's save), and the rule blind to a step
+  that is a plain save. Such a line now names the round trip's
+  own function, and an open line fails.
+- **Commands in no row and in no phase:** a key's revoke from
+  here, the missing list's keys other than `t`, and
+  `techo-promote-abandon` (a kill trip calls it).
 
 ### M3 slice M3e9b: steps the exit's table wanted (2026-12-26)
 
