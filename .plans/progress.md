@@ -34,7 +34,8 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `d05caf1`** ([server_pin.py](server_pin.py)), Techo
+- **The server pin was `d05caf1`** from 2026-12-19; it is `99c8f03`
+  since 2026-12-26 ([server_pin.py](server_pin.py)). At `d05caf1`: Techo
   `main` after its slice 13, the OpenAPI description, and its guide
   PRs #42 to #56 (moved from `3a37dba` on 2026-12-19). Both server
   probes, `make check-e2e`, its two shorter kill trips and its
@@ -158,7 +159,10 @@ close-out under **Close-outs**, newest first.
   (2026-12-26): a Task fetched again. M3e9b (2026-12-26): four
   round-trip steps the exit's table wanted. **M3e's exit, and
   M3's, passed on 2026-12-26** (M3e10). The gate finds the
-  frozen mutants' sites since 2026-12-27. **Next:** M4.
+  frozen mutants' sites since 2026-12-27. M4 began on
+  2026-12-27 with M4a's plan, decided by the owner. M4a1
+  (2026-12-27): the tag core, and the merge by name. **Next:**
+  M4a2, the metadata write.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -290,6 +294,48 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a1: the tag core, and the merge by name (2026-12-27)
+
+- **M4a is planned and decided** (the owner, 2026-12-27: T1 to
+  T12 and A1 to A5 as recommended;
+  [milestones.md](milestones.md#m4a-tags)). Nine slices.
+- **`techo-tags.el`,** pure: the classifier (proven, refused,
+  unproven), the refused lists held to the server library's
+  record, the U+FE0F strip, the ASCII preview, and the merge
+  by rules 1 to 5 ([one-note.md](one-note.md#the-tag-core-m4a1)).
+- **A spelling of a stored tag is no edit:** `Errands` over
+  `errands` sends nothing. An unproven word is never folded:
+  `É` over `é` is an edit.
+- **Tags changed on both sides merge by name.** The review
+  `tags` stays for an unproven word against a removal, and for
+  a result over 50; it says which.
+- **A respelling at rest becomes the agreed copy** (the
+  review's finding, one rule): else a newer version, a Task's
+  DONE and a trash waited behind "changed on disk".
+- **Known gaps, M4a2's:** a respelling saved while the node is
+  not at rest (a write out, or a settle owed) is not agreed
+  when it comes to rest, and a Note's newer version then waits
+  for the next sent edit; tags sent as typed leave an
+  acknowledgment that holds a newer version. No text is lost
+  in either.
+- **Limits:** a merge may rewrite the tag line in stored
+  spellings, sorted; `É` here and `é` there merge to both
+  words; of the rule's "at rest", only "nothing pending" has a
+  mutant.
+- **The model's unprovable word is ASCII,** which the shell
+  proves: the upload trace test reads `Server Future` as
+  `Séance`. The excusals `tags-merged` and `tags-raw` are gone.
+- **The reviews:** nothing lost, overwritten or sent twice, no
+  removed tag back. One guard had no failing test (an unproven
+  word folded in the compare); it has one, and a mutant.
+- 35 new ERT tests (2,072); the shell's mutants are 1,770,
+  1,766 killed. The round trip has 835 checks: `日本` added
+  offline beside a peer's tag merges with no review.
+- **The gate** (T9): `check-slice` 1,220 s; the round trip
+  167 s; the 0k and trash kill trips at one point in two,
+  1,211 s (69 and 80 points); the merge trip at one in three,
+  551 s (44 points). 3,149 s, 52 minutes, on a loaded machine.
 
 ### The gate finds the frozen mutants' sites (2026-12-27)
 

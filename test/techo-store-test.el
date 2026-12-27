@@ -44,6 +44,9 @@
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
                                               techo-store-test-directory)))
+(require 'techo-tags
+         (eval-when-compile (expand-file-name "../techo-tags.el"
+                                              techo-store-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-store-test-directory)))
@@ -456,7 +459,8 @@ and version 1 by upgrading it" file))
 ;;;; Only the store's helpers touch SQLite
 
 (defconst techo-store-test-package
-  '("techo-machine.el" "techo-store.el" "techo-http.el" "techo-note.el" "techo-sync.el")
+  '("techo-machine.el" "techo-store.el" "techo-http.el" "techo-note.el" "techo-tags.el"
+    "techo-sync.el")
   "The package's Elisp.")
 
 (defun techo-store-test-symbols (form)
@@ -552,7 +556,7 @@ form of every package file but `techo-note.el', which makes them, is
 read and every symbol walked, as for SQLite."
   (should (equal (techo-store-test-shell)
                  '("techo-http.el" "techo-machine.el" "techo-queue.el" "techo-store.el"
-                   "techo-sync.el")))
+                   "techo-sync.el" "techo-tags.el")))
   (let ((seam (techo-store-test-seam)))
     (should (memq 'techo-sync--node-read seam))
     (should (memq 'techo-sync--node-at seam))

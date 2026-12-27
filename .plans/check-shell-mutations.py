@@ -1,6 +1,7 @@
 """Mutants of slice 0k's shell, each against the shell's whole ERT suite.
 
-The suite is the seven ERT files of the shell: the Note file's projection
+The suite is the eight ERT files of the shell: the tag core (M4a1), its lists
+held to the server's record; the Note file's projection
 and the worker's write (held to the Org contract's prototype), the
 transports (url.el against a loopback server written in the spec, curl as a
 fake program), the shell through a fake transport, (M1d3a, M1d3b, M1d3c)
@@ -22,11 +23,12 @@ from mutation_runner import Check, Mutant, Suite, main
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 NOTE, HTTP, SYNC, STORE, MACHINE = 'techo-note.el', 'techo-http.el', 'techo-sync.el', 'techo-store.el', 'techo-machine.el'
-TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el',
+TAGS = 'techo-tags.el'
+TESTS = ('test/techo-tags-test.el', 'test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el',
          'test/techo-sync-trace-test.el', 'test/techo-create-trace-test.el', 'test/techo-upload-trace-test.el',
          'test/techo-feed-trace-test.el')
-FILES = (('techo-machine.el', 'techo-queue.el', STORE, HTTP, NOTE, SYNC) + TESTS
-         + ('.plans/body-contract.el', '.plans/org-tags.el', 'test/traces/sync.json', 'test/traces/create.json',
+FILES = (('techo-machine.el', 'techo-queue.el', STORE, HTTP, NOTE, TAGS, SYNC) + TESTS
+         + ('.plans/body-contract.el', '.plans/org-tags.el', '.plans/tag-normalization-results.json', 'test/traces/sync.json', 'test/traces/create.json',
             'test/traces/upload.json', 'test/traces/feed.json'))
 ERT = 'shell-ert'
 
@@ -336,8 +338,8 @@ MUTANTS = (
      "('stalled (cond (nil"),
     (SYNC, 'sync-tags-never-acknowledged', '         (cons raw (plist-get node :tags)))))', '         nil)))'),
     (SYNC, 'sync-save-clears-live',
-     '          (setq record (techo-sync--released record))\n          (techo-sync--put-settled id record)',
-     '          (setq record (techo-sync--released record))\n'
+     '          (setq record (techo-sync--respelled before record value hash))\n          (techo-sync--put-settled id record)',
+     '          (setq record (techo-sync--respelled before record value hash))\n'
      '          (techo-sync--put-settled id (plist-put record :live nil))'),
     (SYNC, 'sync-stopped-answer-dropped',
      '          (techo-sync--commit id taken)\n          (techo-sync--log \'step "%s: an answer to a stopped Note settled: %s"',
@@ -1855,14 +1857,37 @@ MUTANTS = (
      '       ((and nil (plist-get body :too-large))\n'),
     (SYNC, 'decide-prose-conflict-merged', '       ((plist-get body :conflict)\n',
      '       ((and nil (plist-get body :conflict))\n'),
-    (SYNC, 'decide-tags-on-both-sides-taken', '          ((or (techo-sync--same-raw remote base) (techo-sync--same-raw effective remote))',
-     '          (t'),
-    (SYNC, 'decide-tags-acknowledgment-ignored', '  (let ((effective (techo-sync--effective-tags local base ack)))',
-     '  (let ((effective local))'),
+    # M4a1: tags merge by name (techo-tags.el); what no merge by name settles is a person's.
+    (SYNC, 'decide-tags-review-merged', "       ((plist-member tags :review)\n", "       ((and nil (plist-member tags :review))\n"),
+    (SYNC, 'decide-tags-acknowledgment-ignored', '(techo-tags-merge base local remote ack)', '(techo-tags-merge base local remote)'),
+    (SYNC, 'decide-tags-edit-taken-for-a-spelling', '           (equal (techo-tags-stored a nil) (techo-tags-stored b nil)))))',
+     '           t)))'),
+    # M4a1's review: an unproven word is never folded, and a respelling alone is the agreed copy.
+    (SYNC, 'tags-unproven-word-folded-as-no-edit', '           (equal (techo-tags-stored a nil) (techo-tags-stored b nil)))))',
+     "           (equal (mapcar #'downcase (techo-tags-stored a nil)) (mapcar #'downcase (techo-tags-stored b nil))))))"),
+    (SYNC, 'tag-edit-taken-as-agreed',
+     '           (techo-sync--at-rest-p record))\n      (thread-first (copy-sequence record)\n                    (plist-put :agreed value)',
+     '           t)\n      (thread-first (copy-sequence record)\n                    (plist-put :agreed value)'),
+    (SYNC, 'respelling-agreed-over-unagreed-bytes',
+     '           (equal (plist-get old :agreed-hash) (plist-get old :hash))\n', ''),
+    (SYNC, 'respelling-agreed-with-another-change',
+     '           (techo-sync--same-save-p value (plist-put (copy-sequence (plist-get old :save))\n'
+     '                                                     :tags (plist-get value :tags)))\n', ''),
+    (TAGS, 'tags-removed-remotely-come-back', '(append (seq-difference words removed) added)', '(append words added)'),
+    (TAGS, 'tags-local-addition-dropped', '(append (seq-difference words removed) added)',
+     '(append (seq-intersection words (seq-intersection base remote)) added)'),
+    (TAGS, 'tags-remote-addition-dropped', '(append (seq-difference words removed) added)', '(append (seq-difference words removed) nil)'),
+    (TAGS, 'tags-unproven-word-merged-past-a-removal', '      (if (and unproven removed)\n', '      (if (and nil unproven removed)\n'),
+    (TAGS, 'tags-over-fifty-sent', '          (if (> (length tags) techo-tags-most)\n', '          (if (and nil (> (length tags) techo-tags-most))\n'),
+    (TAGS, 'tags-over-fifty-cut', "              (list :review 'too-many (length tags))\n", '              (list :tags (seq-take tags techo-tags-most))\n'),
+    (TAGS, 'tags-no-line-sent-as-an-empty-list', '((eq local :keep) (list :tags :keep))', '((eq local :keep) (list :tags []))'),
+    (TAGS, 'tags-unknown-base-merged', "((null base) (list :review 'no-base))", "((and nil base) (list :review 'no-base))"),
+    (TAGS, 'tags-acknowledgment-proves-any-set', "  (if (and ack (equal (techo-tags--set (append tags nil))\n                      (techo-tags--set (append (car ack) nil))))\n",
+     '  (if ack\n'),
     (SYNC, 'decide-title-on-both-sides-taken', "       ((null title) '(:fact merge-conflict :reason title))\n",
      ''),
-    (SYNC, 'decide-tags-after-the-title', "       ((null tags) '(:fact merge-conflict :reason tags))\n       ((null title) '(:fact merge-conflict :reason title))\n",
-     "       ((null title) '(:fact merge-conflict :reason title))\n       ((null tags) '(:fact merge-conflict :reason tags))\n"),
+    (SYNC, 'decide-tags-after-the-title', "       ((plist-member tags :review)\n        (list :fact 'merge-conflict :reason 'tags :tags (cdr tags)))\n       ((null title) '(:fact merge-conflict :reason title))\n",
+     "       ((null title) '(:fact merge-conflict :reason title))\n       ((plist-member tags :review)\n        (list :fact 'merge-conflict :reason 'tags :tags (cdr tags)))\n"),
     (SYNC, 'decide-same-change-conflicts', '        ((or (equal remote base) (equal local remote)) (list local))))',
      '        ((equal remote base) (list local))))'),
     (SYNC, 'decide-never-kept', '       ((and (equal (plist-get body :merged) (plist-get save :body))',
@@ -5002,8 +5027,11 @@ EMACS = os.environ.get('EMACS', 'emacs')
 SUITE = Suite(
     title="Slice 0k's shell: mutation evidence",
     intro=('Mutants of the shell\'s production Elisp, [techo-note.el](../techo-note.el),\n'
-           '[techo-http.el](../techo-http.el), [techo-sync.el](../techo-sync.el) and\n'
+           '[techo-http.el](../techo-http.el), [techo-tags.el](../techo-tags.el),\n'
+           '[techo-sync.el](../techo-sync.el) and\n'
            '[techo-store.el](../techo-store.el), each run against the shell\'s ERT suites:\n'
+           '[techo-tags-test.el](../test/techo-tags-test.el) (the tag core, its lists held to the\n'
+           'server\'s record),\n'
            '[techo-note-test.el](../test/techo-note-test.el) (held to the Org contract\'s prototype),\n'
            '[techo-http-test.el](../test/techo-http-test.el) (url.el against a loopback server\n'
            'written in the spec),\n'
@@ -5017,7 +5045,8 @@ SUITE = Suite(
            'No Techo server: the end-to-end run and its deliberate breakages are\n'
            '[one-note.md](one-note.md)\'s.'),
     files=FILES,
-    checks=(Check(ERT, 'ert', (EMACS, '-Q', '--batch', '-l', '{dir}/test/techo-note-test.el',
+    checks=(Check(ERT, 'ert', (EMACS, '-Q', '--batch', '-l', '{dir}/test/techo-tags-test.el',
+                               '-l', '{dir}/test/techo-note-test.el',
                                '-l', '{dir}/test/techo-http-test.el', '-l', '{dir}/test/techo-sync-test.el',
                                '-l', '{dir}/test/techo-sync-trace-test.el',
                                '-l', '{dir}/test/techo-create-trace-test.el',
