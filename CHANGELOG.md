@@ -26,11 +26,16 @@ Note round trip against a disposable server (`make check-e2e`).
   stops the Note. The client reads the server's version and merges by
   line. Lines changed on each side are both kept: first in the file,
   and in an open buffer with no unsaved edits, then on the server as
-  a new edit. If both sides changed the same lines, the title or the
-  tags, the Note goes to review: nothing is written or sent, and
+  a new edit. If both sides changed the same lines or the title, the
+  Note goes to review: nothing is written or sent, and
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note moved to another
   parent on the server meanwhile stops, saying so.
+- Tags changed on two devices merge by name: each tag added is kept,
+  each one taken off goes. The Note goes to review only when Techo
+  cannot tell if a word of yours is a tag the server took off, or when
+  there would be more than 50 tags; it says which.
+- Typing `Errands` over the stored tag `errands` sends nothing.
 - An edit to an archived Note, or to a Task archived on another
   device, brings it out: the edit goes, then its unarchive. An edit in
   an archive file does not. If another device archived the Note while

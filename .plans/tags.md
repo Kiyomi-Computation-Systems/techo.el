@@ -1,12 +1,15 @@
 # Tags in the Emacs client
 
 Status: **accepted** by the owner on 2026-11-28. The server contract is
-implemented; the production client remains unimplemented. Creation, upload,
+implemented. In production since M4a1 (2026-12-27): the property, tags
+as sets, the acknowledgment, the feed's `tags` items, the classifier, the
+preview and rules 1 to 5 ([one-note.md](one-note.md#the-tag-core-m4a1));
+the rest is M4a2 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
 probes](org-tag-boundary.md) are checked; full Unicode normalization parity
 does not hold on the measured runtimes. Earlier results retain their original,
-narrower bounds. The production client is still pending.
+narrower bounds.
 
 Slice 0g of [M0](m0.md), 2026-12-02, corrects three parts. Each is marked
 **proposed** where it stands, and the accepted text it refines says so:

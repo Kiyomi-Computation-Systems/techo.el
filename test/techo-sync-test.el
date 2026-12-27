@@ -40,6 +40,9 @@
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
                                               techo-sync-test-directory)))
+(require 'techo-tags
+         (eval-when-compile (expand-file-name "../techo-tags.el"
+                                              techo-sync-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-sync-test-directory)))
@@ -1453,7 +1456,7 @@ save's raw ones."
 
 (ert-deftest techo-sync-test-decide-what-both-sides-changed-is-reviewed ()
   "Both sides changing the same lines, the title or the tags: `merge-conflict'.
-Its reason names what: `prose', `title' or `tags', in that order.  A
+Its reason names what: `prose', `tags' or `title', in that order.  A
 body whose merge is too large to make is reviewed as `prose'."
   (cl-flet ((reason (save head) (let ((d (techo-sync-test-decide save head)))
                                   (list (plist-get d :fact) (plist-get d :reason)))))
@@ -1463,13 +1466,13 @@ body whose merge is too large to make is reviewed as `prose'."
     (should (equal (reason (techo-sync-test-decide-save :title "Mine")
                            (techo-sync-test-decide-head :title "Theirs"))
                    '(merge-conflict title)))
-    (should (equal (reason (techo-sync-test-decide-save :tags ["x" "m"])
-                           (techo-sync-test-decide-head :tags ["x" "t"]))
+    (should (equal (reason (techo-sync-test-decide-save :tags ["x" "日本"])
+                           (techo-sync-test-decide-head :tags ["t"]))
                    '(merge-conflict tags)))
-    (should (equal (reason (techo-sync-test-decide-save :tags ["x" "m"] :title "Mine")
+    (should (equal (reason (techo-sync-test-decide-save :tags ["x" "日本"] :title "Mine")
                            (techo-sync-test-decide-head :tags ["t"] :title "Theirs"))
                    '(merge-conflict tags)))
-    (should (equal (reason (techo-sync-test-decide-save :body "mine\n" :tags ["m"])
+    (should (equal (reason (techo-sync-test-decide-save :body "mine\n" :tags ["日本"])
                            (techo-sync-test-decide-head :body "theirs\n" :tags ["t"]))
                    '(merge-conflict prose)))
     (let ((techo-note-merge-cells 3))
@@ -5499,6 +5502,71 @@ stays, and the person is told why."
 revision 1 not taken: Emacs is in the middle of a command"))))
         (techo-sync-test-kill buffer)))))
 
+;;;; Tags merged by name (M4a1): the pure parts
+
+(ert-deftest techo-sync-test-decide-tags-changed-on-both-sides-merge-by-name ()
+  "Tags changed on both sides merge by name: each addition kept, each removal made.
+The save's words go as stored where that is proven, as typed where not.
+A line the merge leaves the same tags keeps its own spelling; a save
+with no tags line keeps none, whatever the server's tags became."
+  (cl-flet ((merged (save head &optional ack)
+              (let ((decision (techo-sync-test-decide
+                               (techo-sync-test-decide-save :tags save)
+                               (techo-sync-test-decide-head :tags head :title "Theirs") ack)))
+                (list (plist-get decision :fact)
+                      (plist-get (plist-get decision :merged) :tags)))))
+    (should (equal (merged ["x" "m"] ["x" "t"]) '(merge-changes ["m" "t" "x"])))
+    (should (equal (merged ["M"] ["x" "t"]) '(merge-changes ["m" "t"])))
+    (should (equal (merged ["x" "m"] []) '(merge-changes ["m"])))
+    (should (equal (merged ["X"] []) '(merge-changes [])))
+    (should (equal (merged ["x" "日本"] ["t" "x"]) '(merge-changes ["t" "x" "日本"])))
+    (should (equal (merged ["É"] ["t" "x"] '(["É"] . ["x"])) '(merge-changes ["t" "x"])))
+    (should (equal (merged ["x" "m" "a"] ["x"]) '(merge-changes ["x" "m" "a"])))
+    (should (equal (merged :keep ["t"]) '(merge-changes :keep)))))
+
+(ert-deftest techo-sync-test-decide-says-why-tags-need-a-person ()
+  "A review `tags' says which of its two reasons it is, and shows it.
+A word whose stored form is not known, where the server took a tag off;
+or more tags than the server's limit, which is never cut."
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :tags ["x" "日本"])
+                                         (techo-sync-test-decide-head :tags []))
+                 '(:fact merge-conflict :reason tags :tags (unproven "日本"))))
+  (let ((mine (vconcat ["x"] (mapcar (lambda (n) (format "m%02d" n)) (number-sequence 1 25))))
+        (theirs (vconcat ["x"] (mapcar (lambda (n) (format "t%02d" n)) (number-sequence 1 25)))))
+    (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :tags mine)
+                                           (techo-sync-test-decide-head :tags theirs))
+                   '(:fact merge-conflict :reason tags :tags (too-many 51))))
+    (should (equal (length (plist-get (plist-get (techo-sync-test-decide
+                                                  (techo-sync-test-decide-save
+                                                   :tags (seq-subseq mine 0 25))
+                                                  (techo-sync-test-decide-head :tags theirs))
+                                                 :merged)
+                                      :tags))
+                   50))))
+
+(ert-deftest techo-sync-test-a-spelling-of-the-stored-tags-is-no-edit ()
+  "Raw tags proven to be stored as the agreed ones are no edit.
+Another tag, one taken off, a word whose stored form is not known, and
+a tags line taken out or put in, are edits as before.  A word past
+ASCII is never folded here: whether the server stores `É' as `é' is
+its to say."
+  (cl-flet ((pending (tags &optional agreed)
+              (let ((agreed (or agreed ["errands" "日本"])))
+                (techo-sync-pending-p
+                 (list :save (list :body "b\n" :title "t" :tags tags)
+                       :agreed (list :body "b\n" :title "t" :tags agreed)
+                       :base (list :revision 1 :body "b\n" :title "t"
+                                   :tags (if (eq agreed :keep) ["errands" "日本"] agreed)))))))
+    (should-not (pending ["Errands" "日本"]))
+    (should-not (pending ["日本" " ERRANDS " "errands"]))
+    (should (pending ["Errands"]))
+    (should (pending ["Errands" "日本" "home"]))
+    (should (pending ["errands" "日 本"]))
+    (should (pending :keep))
+    (should (pending ["errands" "日本"] :keep))
+    (should (pending ["É"] ["é"]))
+    (should (pending ["ΟΔΟΣ"] ["οδοσ"]))))
+
 ;;;; Decide and merge after a final 412 (M2b3): the shell
 
 (defconst techo-sync-test-fruit "* apples\n* pears\n* plums\n* figs\n* limes\n"
@@ -5708,9 +5776,11 @@ lines of revision 1; nothing is sent or written: M-x techo-sync-resolve" (plist-
                        '(idle nil nil nil)))))))
 
 (ert-deftest techo-sync-test-a-title-or-tags-changed-on-both-sides-go-to-review ()
-  "A title, or tags, changed on both sides: in review, saying which."
+  "A title changed on both sides: in review, saying which.
+Tags too, where they cannot be merged by name: a word whose stored form
+is not known, the server having taken a tag off."
   (dolist (case `(("title" "Mine" nil ((title . "Theirs") (tags . ["fruit"])))
-                  ("tags" nil "[\"mine\"]" ((tags . ["theirs"])))))
+                  ("tags" nil "[\"日本\"]" ((tags . ["theirs"])))))
     (techo-sync-test-session
       (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
       (techo-sync-test-refused-412 techo-sync-test-fruit (nth 1 case) (or (nth 2 case) "[\"fruit\"]"))
@@ -5721,6 +5791,140 @@ lines of revision 1; nothing is sent or written: M-x techo-sync-resolve" (plist-
                        (list (car case) 'review (intern (car case)) nil)))
         (should (techo-sync-test-said (format "both changed the %s of revision 1" (car case))
                                       (plist-get (plist-get record :review) :words)))))))
+
+(ert-deftest techo-sync-test-tags-added-on-both-sides-merge ()
+  "A tag added here and another there, with a line edited there: one merged PUT.
+The word here is one whose stored form the client cannot tell.  The
+file and the PUT hold both tags and the other side's line, and nobody
+is asked."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
+    (let ((theirs "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))
+      (techo-sync-test-refused-412 techo-sync-test-fruit nil "[\"fruit\",\"日本\"]")
+      (techo-sync-test-head-read 2 `((tags . ["fruit" "home"]) (body . ,theirs)))
+      (let ((put (techo-sync-test-request)))
+        (should (equal (list (length techo-sync-test-wire) (techo-sync-test-put-of put)
+                             (alist-get 'tags (techo-sync-test-body put)))
+                       (list 1 (list "\"2\"" techo-sync-test-m0 theirs) ["fruit" "home" "日本"]))))
+      (should (equal (techo-sync-test-bytes "n.org")
+                     (techo-sync-test-text nil theirs "[\"fruit\",\"home\",\"日本\"]")))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        `((tags . ["fruit" "home" "日本"])
+                                                          (body . ,theirs)))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get record :review)
+                             (plist-get record :tag-ack) (techo-sync-pending-p record)
+                             techo-sync-test-wire)
+                       '(idle nil nil nil nil)))))))
+
+(ert-deftest techo-sync-test-a-merge-with-no-tags-line-sends-no-tags ()
+  "A file with no tags line merges with none: the PUT names no tags.
+An empty list there would clear the server's."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-head-read 2 '((tags . ["home"])
+                                   (body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (let ((put (techo-sync-test-request)) (both "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))
+      (should (equal (techo-sync-test-put-of put) (list "\"2\"" techo-sync-test-m0 both)))
+      (should-not (assq 'tags (techo-sync-test-body put)))
+      (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text nil both))))))
+
+(ert-deftest techo-sync-test-tags-only-a-person-can-merge-are-kept ()
+  "Tags that cannot be merged by name: in review, the file kept, nothing sent.
+The words name the word whose stored form is not known, or how many
+tags there would be.  Resolving it sends the file's tags."
+  (let* ((many (lambda (letter) (vconcat ["fruit"]
+                                         (mapcar (lambda (n) (format "%s%02d" letter n))
+                                                 (number-sequence 1 25)))))
+         (json (lambda (tags) (decode-coding-string (json-serialize tags) 'utf-8))))
+    (dolist (case (list (list ["fruit" "日本"] [] "日本")
+                        (list (funcall many "m") (funcall many "t") "51")))
+      (techo-sync-test-session
+        (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
+        (techo-sync-test-refused-412 techo-sync-test-fruit nil (funcall json (car case)))
+        (let ((mine (techo-sync-test-bytes "n.org")))
+          (techo-sync-test-head-read 2 `((tags . ,(nth 1 case))))
+          (let ((record (techo-sync-test-record)))
+            (should (equal (list (plist-get record :state)
+                                 (plist-get (techo-sync-review-of record) :kind)
+                                 (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                           (list 'review 'tags mine nil)))
+            (should (string-search (nth 2 case)
+                                   (plist-get (plist-get record :review) :words)))))
+        (techo-sync-resolve "n.org")
+        (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                       (car case)))))))
+
+(ert-deftest techo-sync-test-a-spelling-of-a-stored-tag-sends-nothing ()
+  "`Errands' typed over the stored `errands' sends nothing by itself.
+The next edit sends the tags as typed."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"errands\"]")
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-fruit "[\"Errands\"]"))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-record) :stopped)
+                         (plist-get (plist-get (techo-sync-test-record) :save) :tags))
+                   '(nil nil ["Errands"])))
+    (techo-sync-test-save (techo-sync-test-text nil "* apples\n" "[\"Errands\"]"))
+    (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                   ["Errands"]))))
+
+(defun techo-sync-test-errands (tags &optional body)
+  "Return n.org of BODY, the five lines by default, with TAGS, a JSON array's text."
+  (techo-sync-test-text nil (or body techo-sync-test-fruit) tags))
+
+(defun techo-sync-test-agreed-now-p (tags)
+  "Return non-nil when n.org, its tags typed as TAGS, is the agreed copy at rest."
+  (let ((record (techo-sync-test-record)))
+    (and (equal (plist-get (plist-get record :agreed) :tags) tags)
+         (equal (plist-get record :agreed-hash) (techo-sync--bytes-hash "n.org"))
+         (null (plist-get record :behind)) (not (techo-sync-local-edit-p record)))))
+
+(ert-deftest techo-sync-test-a-spelling-saved-lets-a-newer-version-in ()
+  "`Errands' saved over the stored `errands' is the agreed copy, nothing sent.
+The base keeps its revision.  A newer version is then written into the
+file as at any Note at rest, whether it came after the save or was on
+the server, not seen here, before it.  A tag of the person's added to
+it is an edit, sent on that version."
+  (dolist (when '(after before))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"errands\"]")
+      (when (eq when 'before) (techo-sync-poll))
+      (techo-sync-test-save (techo-sync-test-errands "[\"Errands\"]"))
+      (should (techo-sync-test-agreed-now-p ["Errands"]))
+      (should (equal (list when (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                           (length techo-sync-test-wire))
+                     (list when 1 (if (eq when 'before) 1 0))))
+      (when (eq when 'after) (techo-sync-poll))
+      (techo-sync-test-reply
+       (techo-sync-test-items
+        (techo-sync-test-item 1 techo-sync-test-id 2 nil
+                              '((tags . ["errands" "home"]) (snapshot . 1)))))
+      (should (equal (techo-sync-test-bytes "n.org")
+                     (techo-sync-test-errands "[\"errands\",\"home\"]")))
+      (should (techo-sync-test-agreed-now-p ["errands" "home"]))
+      (techo-sync-test-save (techo-sync-test-errands "[\"errands\",\"home\",\"garden\"]"))
+      (let ((put (techo-sync-test-request)))
+        (should (equal (list (techo-sync-test-header put "If-Match")
+                             (alist-get 'tags (techo-sync-test-body put)))
+                       '("\"2\"" ["errands" "home" "garden"])))))))
+
+(ert-deftest techo-sync-test-a-tag-change-is-never-taken-as-agreed ()
+  "A tag added, taken off or not known, or the line taken out: an edit, sent.
+The agreed copy stays the server's till the answer."
+  (dolist (tags '("[\"Errands\",\"home\",\"new\"]" "[\"Errands\"]" "[]" "[\"errands\",\"HÔME\"]" nil))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"errands\",\"home\"]")
+      (let ((agreed (plist-get (techo-sync-test-record) :agreed-hash)))
+        (techo-sync-test-save (techo-sync-test-errands tags))
+        (let ((record (techo-sync-test-record)) (put (techo-sync-test-request)))
+          (should (equal (list tags (plist-get (plist-get record :agreed) :tags)
+                               (plist-get record :agreed-hash))
+                         (list tags ["errands" "home"] agreed)))
+          (should (equal (list (plist-get put :method)
+                               (alist-get 'tags (techo-sync-test-body put) 'none))
+                         (list "PUT" (if tags (json-parse-string tags) 'none)))))))))
 
 (ert-deftest techo-sync-test-a-merge-the-file-cannot-hold-goes-to-review ()
   "A merge the file cannot hold, a title line in the head's body: in review.
@@ -17090,7 +17294,7 @@ the title."
         (should (equal (reason (techo-sync-test-decide-save :props x :title "Mine")
                                (techo-sync-test-decide-head :props y :title "Theirs"))
                        '(merge-conflict title)))
-        (should (equal (reason (techo-sync-test-decide-save :props x :tags ["m"])
+        (should (equal (reason (techo-sync-test-decide-save :props x :tags ["日本"])
                                (techo-sync-test-decide-head :props y :tags ["t"]))
                        '(merge-conflict tags)))
         (should (equal (reason (techo-sync-test-decide-save :props x :body "mine\n")
@@ -26550,6 +26754,7 @@ Its snapshot is 1: no read is needed for its body."
     (techo-sync-test-item seq techo-sync-test-task-a (plist-get milk :revision) op
                           `((kind . "task") (title . ,(plist-get milk :title))
                             (state . ,(plist-get milk :state)) (snapshot . 1)
+                            (tags . ,(or (plist-get milk :tags) []))
                             (props . ((status . ,(plist-get milk :status))))))))
 
 (defun techo-sync-test-stand-in-seen ()
@@ -26773,6 +26978,84 @@ revision 1, in STATUS."
                 (techo-sync-test-subtree-hash (techo-sync-test-bytes "t.org")
                                               techo-sync-test-task-a))
          (not (techo-sync-pending-p record)))))
+
+(defun techo-sync-test-milk-edited (&rest edits)
+  "Save t.org as it is but for EDITS, OLD NEW each, OLD found in it once."
+  (let ((text (techo-sync-test-bytes "t.org")))
+    (while edits
+      (let ((old (pop edits)) (new (pop edits)))
+        (should (= 2 (length (split-string text (regexp-quote old)))))
+        (setq text (string-replace old new text))))
+    (techo-sync-test-save text "t.org")))
+
+(defun techo-sync-test-milk-done-by (ways &optional waiting)
+  "Make Milk, its tag errands, take each of WAYS, and poll till all is answered.
+With WAITING, judge it as they left it, nothing polled after.
+`spelt' saves the tag as Errands, `done' the keyword DONE, `both' the
+two in one save, and `newer' polls a new title of the server's, `held'
+one while a buffer of t.org holds an unsaved edit, dropped after.
+Return the commands sent, Milk's status and title there, why it is
+behind or in review, if it is, whether its bytes are agreed, and its
+heading."
+  (let ((spelt '("\"errands\"" "\"Errands\"")) (done '("* TODO Milk\n" "* DONE Milk\n")))
+    (techo-sync-test-session
+      (techo-sync-test-milk-at "TODO")
+      (let ((id (concat techo-sync-test-task-a "\n:TECHO_KIND: task\n:TECHO_TAGS: ")))
+        (techo-sync-test-milk-edited (concat id "[]") (concat id "[\"errands\"]")))
+      (techo-sync-test-strict)
+      (should (techo-sync-test-milk-agreed-p))
+      (dolist (way ways)
+        (pcase way
+          ('newer (techo-sync-test-bump :title "Oat milk")
+                  (techo-sync-test-polled (techo-sync-test-served-item 1))
+                  (setq done '("* TODO Oat milk\n" "* DONE Oat milk\n")))
+          ('held (techo-sync-test-bump :title "Oat milk")
+                 (let ((buffer (find-file-noselect "t.org")))
+                   (unwind-protect
+                       (progn
+                         (with-current-buffer buffer (goto-char (point-max)) (insert "x"))
+                         (techo-sync-test-polled (techo-sync-test-served-item 1)))
+                     (with-current-buffer buffer (set-buffer-modified-p nil))
+                     (kill-buffer buffer))))
+          ('spelt (apply #'techo-sync-test-milk-edited spelt))
+          ('done (apply #'techo-sync-test-milk-edited done))
+          ('both (apply #'techo-sync-test-milk-edited (append spelt done)))))
+      (unless waiting
+        (dotimes (_ 3) (techo-sync-test-strict) (techo-sync-poll))
+        (techo-sync-test-strict))
+      (list (techo-sync-test-commands-sent) (plist-get techo-sync-test-milk :status)
+            (plist-get techo-sync-test-milk :title)
+            (plist-get (techo-sync-test-milk-says :behind) :why)
+            (plist-get (techo-sync-test-milk-says :review) :words)
+            (and (techo-sync-test-milk-agreed-p) t)
+            (nth 1 (split-string (techo-sync-test-bytes "t.org") "\n\\* \\|\n:PROPERTIES:"))))))
+
+(ert-deftest techo-sync-test-a-spelling-saved-holds-no-done-back ()
+  "Milk's `Errands' saved over the stored `errands', and Milk set DONE.
+The spelling changes nothing of what is sent and written, wherever a
+newer version falls among the saves: the version is written, the
+keyword kept, and `done' goes."
+  (should (equal (techo-sync-test-milk-done-by '(spelt done))
+                 '(("done") "DONE" "Milk" nil nil t "DONE Milk")))
+  (dolist (case '(((done) (both))
+                  ((newer done) (spelt newer done) (newer both))
+                  ((done newer) (spelt done newer) (done spelt newer) (done newer spelt) (both newer))
+                  ;; The version waits, and so does `done'.
+                  ((held done) (held spelt done) (held done spelt) (held both))))
+    (let ((plain (techo-sync-test-milk-done-by (car case))))
+      (should (equal (cons (car case) (nthcdr 1 plain))
+                     (list (car case) "DONE" (if (cdar case) "Oat milk" "Milk")
+                           nil nil t (if (cdar case) "DONE Oat milk" "DONE Milk"))))
+      (dolist (steps (cdr case))
+        (should (equal (cons steps (techo-sync-test-milk-done-by steps)) (cons steps plain)))))))
+
+(ert-deftest techo-sync-test-a-spelling-saved-agrees-no-unsent-done ()
+  "`Errands' saved with a DONE not sent, or after it: those bytes are not agreed.
+They show a status the server does not hold.  `done' waits here for a
+newer version."
+  (dolist (steps '((held both) (held done spelt)))
+    (should (equal (cons steps (seq-take (nthcdr 5 (cons nil (techo-sync-test-milk-done-by steps t))) 3))
+                   (list steps nil nil "DONE Milk")))))
 
 (defun techo-sync-test-milk-calls ()
   "Return the method of each request to Milk's node, its create aside, in order."
@@ -27554,6 +27837,10 @@ request ID, answered 200."
 
 ;;;; The review of slice M3c7
 
+(defun techo-sync-test-many-tags (word)
+  "Return 26 tags made of WORD, as a vector."
+  (vconcat (mapcar (lambda (n) (format "%s%02d" word n)) (number-sequence 1 26))))
+
 (defun techo-sync-test-milk-kept-over-their-status (kind)
   "Have both sides change Milk's KIND, `prose', `title' or `tags'; DONE there.
 The person never touches the keyword, TODO.  Their edit meets a 412 on
@@ -27563,14 +27850,17 @@ the strict server, a review KIND opens, and the person keeps the file."
   (pcase kind
     ('prose (techo-sync-test-bump :status "DONE" :body "first, theirs\nsecond\nthird\n"))
     ('title (techo-sync-test-bump :status "DONE" :title "Milk, theirs"))
-    ('tags (techo-sync-test-bump :status "DONE" :tags ["theirs"])))
+    ;; Too many together, 52: no merge by name (slice M4a1).
+    ('tags (techo-sync-test-bump :status "DONE" :tags (techo-sync-test-many-tags "theirs"))))
   (techo-sync-test-save
    (pcase kind
      ('prose (techo-sync-test-milk-file "TODO" "first, mine\nsecond\nthird\n"))
      ('title (string-replace "TODO Milk" "TODO Milk, mine"
                              (techo-sync-test-milk-file "TODO" "first\nsecond\nthird\n")))
      ('tags (techo-sync-test-cancelled-file
-             (string-replace ":TECHO_TAGS: []" ":TECHO_TAGS: [\"mine\"]"
+             (string-replace ":TECHO_TAGS: []"
+                             (concat ":TECHO_TAGS: "
+                                     (json-serialize (techo-sync-test-many-tags "mine")))
                              (techo-sync-test-task techo-sync-test-task-a "Milk"
                                                    :body "first\nsecond\nthird\n")))))
    "t.org")

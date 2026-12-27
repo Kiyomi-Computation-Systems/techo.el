@@ -996,6 +996,57 @@ then forgotten."
     (techo-sync-poll)
     (techo-e2e-wait)))
 
+(defun techo-e2e-merge-tags ()
+  "Check a tag added here offline and another added there: both are kept.
+The Note holds the tag `fruit'.  The proxy fails one request, so the
+client is offline, waiting; `日本', whose stored form it cannot tell, is
+added here meanwhile, and the other device adds `home' and edits a
+line.  Back online: one 412, one merged PUT, nobody asked, and both
+tags and the line are on the server and in the file (slice M4a1, rule
+4 of tags.md).  The Note is then forgotten."
+  (let* ((head "#+title: Tagged\n")
+         (lines (lambda (two) (concat "* one " techo-e2e-scripts "\n* " two "\n* three\n")))
+         (id (techo-e2e-new-note "tagged.org" (concat head (funcall lines "two"))))
+         (file (techo-e2e-file "tagged.org")) (mark nil) (theirs nil))
+    (techo-e2e-edit id "Tagged" (funcall lines "two") nil ["fruit"])
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-control "fail" '((prefix . "/") (count . 1) (status . 503) (retry_after . 2)))
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (techo-e2e-check "tags: the file holds the server's tag before"
+        (equal (techo-e2e-set-property "TECHO_TAGS" "[\"fruit\",\"日本\"]") "[\"fruit\"]")
+        (buffer-string))
+      (save-buffer)
+      (kill-buffer))
+    (with-timeout (30 (signal 'techo-e2e-failed (list "tags" 'never-offline)))
+      (while (not (techo-sync-down)) (accept-process-output nil 0.02)))
+    (setq theirs (techo-e2e-edit id "Tagged" (funcall lines "TWO, theirs") nil ["fruit" "home"]))
+    (techo-e2e-check "tags: the other device's edit came while the client was offline"
+      (techo-sync-down)
+      (techo-e2e-since mark))
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node id)) (record (techo-sync-record id))
+          (puts (seq-filter (lambda (r) (equal (car r) "PUT")) (techo-e2e-since mark))))
+      (techo-e2e-check "tags: offline once, one 412, one merged PUT, no review"
+        (and (equal puts '(("PUT" "/v1/nodes/ID" 503) ("PUT" "/v1/nodes/ID" 412)
+                           ("PUT" "/v1/nodes/ID" 200)))
+             (eq (plist-get record :state) 'idle) (null (plist-get record :review))
+             (not (techo-sync-pending-p record)))
+        (techo-e2e-since mark) record)
+      (techo-e2e-check "tags: both tags and the other device's line are on the server"
+        (and (equal (alist-get 'tags node) ["fruit" "home" "日本"])
+             (equal (alist-get 'body node) (funcall lines "TWO, theirs"))
+             (eql (alist-get 'revision node) (1+ theirs)))
+        node)
+      (techo-e2e-check "tags: both tags and the other device's line are in the file"
+        (and (string-search ":TECHO_TAGS: [\"fruit\",\"home\",\"日本\"]\n" (techo-e2e-bytes file))
+             (string-suffix-p (concat head (funcall lines "TWO, theirs")) (techo-e2e-bytes file)))
+        (techo-e2e-bytes file)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
 (defun techo-e2e-given-up ()
   "Check the give-up rule after a final 412.
 A request given up is looked up first.
@@ -6436,6 +6487,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-changed-on-disk id)
     (techo-e2e-race)
     (techo-e2e-merge)
+    ;; Slice M4a1: tags added on both sides.
+    (techo-e2e-merge-tags)
     (techo-e2e-given-up)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)

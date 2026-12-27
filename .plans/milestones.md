@@ -864,6 +864,31 @@ for tags, IDs, moves and reviews.
   `make check-e2e`; a tag set with `C-c C-q` reaches the server; a bulk
   rename survives a kill.
 - Items 14, 15 (the remap, the tag editor), 32, 36 (tags with no preview).
+- **Planned and decided** (the owner, 2026-12-27), nine slices:
+  - T1: only a line the person took out comes back.
+  - T2: the server's spelling is written into the file; a difference
+    in order alone is left.
+  - T3: the client asks for a stored form after a `412` with an
+    unproven word, in the editor, and before a bulk command.
+  - T4: completion from `GET /v1/tags`, kept.
+  - T5: on a heading inside a Note, `C-c C-q` stays Org's (this
+    narrows F7).
+  - T6: a refused word holds the save; the ways out are in the editor.
+  - T7: a bulk rename marks its nodes at the first `200`; each sends
+    nothing new until its file holds the new name.
+  - T8: a bulk command asks once, and may be issued offline.
+  - T9: a fourth kill trip, `tags`, whole; the 0k and trash trips at
+    one point in two at a slice's gate, whole after the exit.
+  - T10, T11: M4a's rows join the coverage table at M4a's exit, whose
+    run adds the merge trip at one in three.
+  - T12: an acknowledgment holding the feed is fixed in M4a2.
+  - M4a1, done 2026-12-27: the tag core (`techo-tags.el`) and the
+    merge by name; `日本` added offline beside a peer's tag merges
+    with no review (`techo-e2e-merge-tags`).
+  - M4a2: the metadata write. M4a3: a refused word. M4a4: asking the
+    server. M4a5: the editor and `C-c C-q`. M4a6: the bulk command,
+    pure. M4a7: the bulk command in the shell. M4a8: the rewrite, and
+    the record's end. M4a9: the exit.
 
 ### M4b. IDs and links through Org
 

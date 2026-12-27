@@ -42,8 +42,9 @@
 ;; the request expected (`techo-sync-decide'): a head no further on
 ;; stops the Note, for a resume to read again (slice M3a4); another
 ;; parent is a hand-off, which stops, and another state is taken (the
-;; queue's rebase, M3a4); the same lines, the title or the tags changed on both sides
-;; put the Note in review, for `techo-sync-resolve'; a save the merge
+;; queue's rebase, M3a4); the same lines or the title changed on both
+;; sides, or tags no merge by name can settle (`techo-tags-merge',
+;; slice M4a1), put the Note in review, for `techo-sync-resolve'; a save the merge
 ;; keeps goes on top of the head; else the merge, its body merged
 ;; line by line (`techo-note-merge-body'), goes into the file, outside
 ;; any event, as a feed write does, its write intent first
@@ -279,6 +280,7 @@
 (require 'techo-note)
 (require 'techo-queue)
 (require 'techo-store)
+(require 'techo-tags)
 
 ;;;; Settings
 
@@ -1182,12 +1184,22 @@ as JSON (`techo-sync--same-props-p', slice M3d8)."
        (techo-sync--same-raw (plist-get save :tags) (plist-get sent :tags))))
 
 (defun techo-sync--effective-tags (tags base-tags ack)
-  "Return the stored form of the raw TAGS, as far as the slice can prove it.
+  "Return the stored form of the raw TAGS, as far as the client can prove it.
 :keep is the BASE-TAGS; tags an acknowledgment ACK covers are its
-stored ones; any other raw list is taken as it is (no preview)."
-  (cond ((eq tags :keep) base-tags)
-        ((and ack (techo-sync--same-raw tags (car ack))) (cdr ack))
-        (t tags)))
+stored ones; of any other raw list each word is its stored form where
+that is proven, BASE-TAGS being stored tags, and as typed where not
+\(`techo-tags-stored', slice M4a1).  Pure."
+  (if (eq tags :keep) base-tags
+    (techo-tags-stored tags (append base-tags nil) ack)))
+
+(defun techo-sync--same-tags-p (a b)
+  "Return non-nil when the raw tag lists A and B are stored as the same tags.
+As far as the client can prove it (`techo-tags-stored'): `Errands' is
+`errands', slice M4a1.  A word it cannot prove is the same only as
+typed.  A list and no tags line (:keep) are never the same.  Pure."
+  (or (techo-sync--same-raw a b)
+      (and (vectorp a) (vectorp b)
+           (equal (techo-tags-stored a nil) (techo-tags-stored b nil)))))
 
 (defun techo-sync--at-base-p (save base ack &optional props-ack)
   "Return non-nil when the latest SAVE equals BASE on every sent field.
@@ -1223,7 +1235,9 @@ a server value that only normalises differently is no edit.  A Task's
 `status' is no edit: its change is a Task command (slice M3c6).  With
 no agreement, every save is an edit.  A content type is one as a write
 sends it (`techo-sync--same-type-p', slice M3d2): an edit of the type
-line of a body that is not Org is an edit, held (`techo-sync--body-held')."
+line of a body that is not Org is an edit, held (`techo-sync--body-held').
+Tags proven to be stored as the agreed ones are no edit, however they
+are typed (`techo-sync--same-tags-p', slice M4a1)."
   (let ((save (plist-get record :save)) (agreed (plist-get record :agreed)))
     (not (and agreed
               (equal (plist-get save :body) (plist-get agreed :body))
@@ -1233,8 +1247,7 @@ line of a body that is not Org is an edit, held (`techo-sync--body-held')."
               (equal (techo-sync--dates save) (techo-sync--dates agreed))
               (equal (techo-sync--at save) (techo-sync--at agreed))
               (techo-sync--same-props-p save agreed)
-              (techo-sync--same-raw (plist-get save :tags)
-                                    (plist-get agreed :tags))))))
+              (techo-sync--same-tags-p (plist-get save :tags) (plist-get agreed :tags))))))
 
 ;;;; Requests
 
@@ -1455,10 +1468,10 @@ server's `413' `props_too_large' names it (`techo-sync--after-step').")
 (defconst techo-sync-request-most 2097152
   "The most bytes a write's JSON body may take, as sent: the guide's 2 MiB.")
 
-(defconst techo-sync-tags-most 50
+(defconst techo-sync-tags-most techo-tags-most
   "The most tags a node may carry, as sent.")
 
-(defconst techo-sync-tag-most 256
+(defconst techo-sync-tag-most techo-tags-typed-most
   "The most code points a tag may hold, as sent.")
 
 (defun techo-sync-precheck (value base &optional ack)
@@ -2107,18 +2120,17 @@ takes the other; the same change on both sides is taken once."
         ((or (equal remote base) (equal local remote)) (list local))))
 
 (defun techo-sync--merge-tags (base local remote ack)
-  "Return (TAGS) for the tags merged three ways, or nil when both changed them.
-BASE and REMOTE are stored tags, LOCAL the save's raw ones, or `:keep'
-when the file has none: then the server keeps its own, and so does the
-merge.  ACK is the tag acknowledgment, which names raw tags the server
-stores in another form (`techo-sync--effective-tags').  Unchanged
-locally, the merge takes REMOTE's stored tags; else, REMOTE unchanged
-or changed alike, LOCAL's raw ones.  Each compared as a set."
-  (let ((effective (techo-sync--effective-tags local base ack)))
-    (cond ((eq local :keep) (list :keep))
-          ((techo-sync--same-raw effective base) (list remote))
-          ((or (techo-sync--same-raw remote base) (techo-sync--same-raw effective remote))
-           (list local)))))
+  "Return the tags merged by name, as `techo-tags-merge' does (slice M4a1).
+\(:tags TAGS), or (:review REASON ...) for a person to decide: a word
+whose stored form is not known, the server having taken a tag off, or
+more tags than it takes.  BASE and REMOTE are stored tags, LOCAL the
+save's raw ones, or `:keep' when the file has none: then the server
+keeps its own, and so does the merge.  ACK is the tag acknowledgment.
+A merge that is LOCAL's own words, each as stored already, is LOCAL as
+typed: its line is not rewritten for its order alone.  A word typed
+another way is written as stored.  Pure."
+  (let* ((merge (techo-tags-merge base local remote ack)) (tags (plist-get merge :tags)))
+    (if (and (vectorp tags) (techo-sync--same-raw tags local)) (list :tags local) merge)))
 
 (defun techo-sync--merge-props (base local remote ack)
   "Return (PROPS), a Contact's props merged three ways; nil when both changed them.
@@ -2189,7 +2201,10 @@ each, as a plist (`techo-sync-head-past-p' the first):
                          both sides changed the same body lines
                          (`prose', with the merge's :hunks, or
                          :too-large and the cells it needed), the tags
-                         (`tags'), the title (`title'), the TECHO_AT
+                         (`tags', where no merge by name can settle
+                         them; :tags says why, (unproven WORD...) or
+                         (too-many COUNT), slice M4a1), the title
+                         (`title'), the TECHO_AT
                          (`at', slice M3a1), a Task's `deadline' or
                          `scheduled' (slice M3c5), or a Contact's props
                          (`contact', slice M3d8), first found in that
@@ -2221,8 +2236,8 @@ alone.  The title, the TECHO_AT, a Task's `deadline' and
 one value; a Task's status is HEAD's, but for
 a change of the person's HEAD left alone, which stays SAVE's, and a
 change on both sides to two others, which is for a person to decide
-\(`techo-sync--rebased-status'); the tags as a set, a change on both
-sides being for a person to decide (`techo-sync--merge-tags').  Pure."
+\(`techo-sync--rebased-status'); the tags by name
+\(`techo-sync--merge-tags').  Pure."
   (if (not (techo-sync-head-past-p (or expected (plist-get base :revision)) head))
       '(:fact fault)
     (let* ((foreign (or (techo-sync--foreign-p head) (techo-sync--foreign-p base)))
@@ -2277,7 +2292,8 @@ sides being for a person to decide (`techo-sync--merge-tags').  Pure."
         (list :fact 'merge-conflict :reason 'prose :too-large (plist-get body :too-large)))
        ((plist-get body :conflict)
         (list :fact 'merge-conflict :reason 'prose :hunks (plist-get body :conflict)))
-       ((null tags) '(:fact merge-conflict :reason tags))
+       ((plist-member tags :review)
+        (list :fact 'merge-conflict :reason 'tags :tags (cdr tags)))
        ((null title) '(:fact merge-conflict :reason title))
        ((null at) '(:fact merge-conflict :reason at))
        ((null deadline) '(:fact merge-conflict :reason deadline))
@@ -2293,7 +2309,7 @@ sides being for a person to decide (`techo-sync--merge-tags').  Pure."
              ;; A Task's status is the head's: no step of ours sets it.
              (equal (car status) (and (car status) (or (car (techo-sync--finished save)) "TODO")))
              (techo-sync--same-raw
-              (techo-sync--effective-tags (car tags) (plist-get head :tags) ack)
+              (techo-sync--effective-tags (plist-get tags :tags) (plist-get head :tags) ack)
               (techo-sync--effective-tags (plist-get save :tags) (plist-get head :tags) ack))
              ;; A file to be filed elsewhere is no file kept as it is.
              (equal (car parent) (plist-get save :parent)))
@@ -2302,7 +2318,7 @@ sides being for a person to decide (`techo-sync--merge-tags').  Pure."
                                       (plist-put :body (plist-get body :merged))
                                       (plist-put :content-type type)
                                       (plist-put :title (car title))
-                                      (plist-put :tags (car tags))
+                                      (plist-put :tags (plist-get tags :tags))
                                       (plist-put :props
                                                  (if contact (car props)
                                                    (techo-sync--merged-props
@@ -11955,8 +11971,9 @@ it were.  Pure."
 
 (defun techo-sync--sent-fields-equal-p (a b)
   "Return non-nil when the Task values A and B are one in every field sent.
-Its ID and kind, title, body, content type, tags as a set, parent,
-`deadline', `scheduled' and status, TODO when it names none: all a
+Its ID and kind, title, body, content type, tags as the server stores
+them (`techo-sync--same-tags-p', slice M4a1), parent, `deadline',
+`scheduled' and status, TODO when it names none: all a
 create or a replace sends, or a Task command will (slice M3c6), and a
 Contact's props as JSON (slice M3d8).  Local text is in neither, and
 `closed' is the server's.  Pure."
@@ -11966,7 +11983,7 @@ Contact's props as JSON (slice M3d8).  Local text is in neither, and
        (equal (plist-get a :title) (plist-get b :title))
        (equal (plist-get a :body) (plist-get b :body))
        (equal (plist-get a :content-type) (plist-get b :content-type))
-       (techo-sync--same-raw (plist-get a :tags) (plist-get b :tags))
+       (techo-sync--same-tags-p (plist-get a :tags) (plist-get b :tags))
        (equal (plist-get a :parent) (plist-get b :parent))
        (equal (techo-sync--dates a) (techo-sync--dates b))
        (techo-sync--same-props-p a b)
@@ -11995,10 +12012,38 @@ review).  Pure."
          (techo-sync--sent-fields-equal-p
           value (techo-sync--with-status
                  agreed (list :props (list (cons 'status (techo-sync--server-status record))))))
-         (not (techo-sync-local-edit-p record))
-         (not (or (plist-get record :intent) (plist-get record :stopped)
-                  (plist-get record :review) (plist-get record :settle)
-                  (plist-get record :apply-held) (techo-sync--own-hold record))))))
+         (techo-sync--at-rest-p record))))
+
+(defun techo-sync--at-rest-p (record)
+  "Return non-nil when RECORD's node is at rest: nothing to send, nothing held.
+Nothing pending and no request out or given up
+\(`techo-sync-local-edit-p'), no write intent, stop, review, settle,
+merge waiting, nor any mark that holds it (`techo-sync--own-hold').
+Pure."
+  (not (or (techo-sync-local-edit-p record)
+           (plist-get record :intent) (plist-get record :stopped)
+           (plist-get record :review) (plist-get record :settle)
+           (plist-get record :apply-held) (techo-sync--own-hold record))))
+
+(defun techo-sync--respelled (old record value hash)
+  "Return RECORD, the save VALUE of bytes HASH taken as agreed if a respelling.
+OLD is the record before that save, RECORD after its events.  A save
+that changes only how the tags are typed, each proven to be stored as
+the agreed one (`techo-sync--same-tags-p'), says what the server
+holds.  So it is the agreed copy: the server's next version, a Task
+command and a trash go on as for any node at rest (slice M4a1).  Only
+over bytes that were the agreed ones, and at rest
+\(`techo-sync--at-rest-p'), where a tag added or taken off is pending.
+Any other save leaves RECORD as it is.  Pure."
+  (if (and (plist-get old :agreed-hash)
+           (equal (plist-get old :agreed-hash) (plist-get old :hash))
+           (techo-sync--same-save-p value (plist-put (copy-sequence (plist-get old :save))
+                                                     :tags (plist-get value :tags)))
+           (techo-sync--at-rest-p record))
+      (thread-first (copy-sequence record)
+                    (plist-put :agreed value)
+                    (plist-put :agreed-hash hash))
+    record))
 
 (defun techo-sync--same-save-p (a b)
   "Return non-nil when A and B are one save's value, a Task's `closed' aside.
@@ -12045,10 +12090,12 @@ M3e2).  An edit of an archived node, its heading in no archive file,
 asks for its `unarchive' too (`techo-sync--edit-unarchives-p', D8,
 slice M3e8a).  A save of text the server never sees, alone, at rest, makes
 its bytes the agreed ones (`techo-sync--local-save-p'), so the
-server's next change is written into them."
+server's next change is written into them; one that only types the
+tags another way is the agreed copy too (`techo-sync--respelled')."
   (let* ((id (plist-get record :id)) (old (plist-get record :save))
          (merged (plist-get (plist-get record :merge) :merged))
          (local (techo-sync--local-save-p record value))
+         (before record)
          (record (plist-put (copy-sequence record) :hash hash))
          ;; An upload's table takes no parent: the save's parent is the
          ;; move it asks for, the queue's (slice M3b4a).
@@ -12111,6 +12158,8 @@ server's next change is written into them."
         (if stop (techo-sync--stop id stop)
           ;; The person's save releases an edit held for the trash (M3a4).
           (setq record (techo-sync--released record))
+          ;; Its tags only typed another way: the agreed copy (slice M4a1).
+          (setq record (techo-sync--respelled before record value hash))
           (techo-sync--put-settled id record)
           ;; Its link changes, in this same event (slice M3d4, A5).
           (techo-sync--links-saved id value)
@@ -18213,6 +18262,18 @@ forgetting the Contact is the other way out.  Pure."
 Emacs can write back exactly; then it goes on by itself, the file merged with that version.  \
 M-x techo-sync-forget at its heading is the other way out")
 
+(defun techo-sync--tags-review-words (why)
+  "Return why tags changed on both sides are not merged, to end a sentence.
+WHY is `techo-tags-merge''s reason with its data (slice M4a1); \"\" for
+one with nothing more to say.  Pure."
+  (pcase why
+    (`(unproven . ,words)
+     (format ", and Techo cannot tell if %s is a tag the server took off: it does not know \
+how the server spells it" (string-join words " or ")))
+    (`(too-many ,count)
+     (format ", and together they are %d tags, more than the server's %d" count techo-tags-most))
+    (_ "")))
+
 (defun techo-sync--conflict-words (record decision)
   "Return the words of RECORD's review for DECISION, Decide's conflict.
 What both sides changed, from which revision to which, or for a
@@ -18274,7 +18335,7 @@ revision %s than its create sent at revision %s" now since))
               ('title (format "and the server's revision %s both changed the title of \
 revision %s" now since))
               ('tags (format "and the server's revision %s both changed the tags of \
-revision %s" now since))
+revision %s%s" now since (techo-sync--tags-review-words (plist-get decision :tags))))
               ('at (format "and the server's revision %s both changed the TECHO_AT of \
 revision %s" now since))
               ;; A Task's dates (slice M3c5).

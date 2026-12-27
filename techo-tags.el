@@ -1,0 +1,229 @@
+;;; techo-tags.el --- Techo's tags: what a word is, and the merge by name -*- lexical-binding: t; -*-
+
+;; Copyright (c) 2026, Kiyomi Computation Systems LLC
+
+;; Author: Kiyomi Computation Systems LLC
+;; Version: 0.0.0
+;; Package-Requires: ((emacs "30.1"))
+;; Keywords: outlines, hypermedia
+;; URL: https://github.com/Kiyomi-Computation-Systems/techo.el
+;; SPDX-License-Identifier: BSD-3-Clause
+
+;; This file is not part of GNU Emacs.
+
+;;; Commentary:
+
+;; The tag core (slice M4a1, `.plans/tags.md'): pure functions of words,
+;; with no buffer, no store and no request.
+;;
+;; Techo folds a tag as it stores it: `Work Space' is kept as
+;; `work-space'.  Emacs's Unicode data is not the server's, so this file
+;; folds only what it can prove, and says which of three each word is
+;; (`techo-tags-classify'):
+;;
+;; - proven: its stored form is known.  It is a stored tag already, or
+;;   ASCII, whose rule is short (`techo-tags-preview');
+;; - refused: it holds a character the server refuses whatever the word
+;;   folds to, or it is blank or too long (`techo-tags-refusal');
+;; - unproven: anything else, `日本' among them.  The server judges it.
+;;
+;; `techo-tags-merge' merges a node's tags by name after both sides
+;; changed them, and asks for a person only where an unproven word
+;; could decide the result, or where the result is over the server's
+;; limit.
+;;
+;; The classifier is from the prototype `.plans/tag-normalize.el'; the
+;; merge is the tag half of the model's `reconcile'
+;; (`.plans/tag_model.py').  Both sides of the port, and where it
+;; differs, are in `.plans/one-note.md', "The tag core (M4a1)".
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+
+;;;; The server's limits
+
+(defconst techo-tags-most 50
+  "The most tags a node may carry, as sent.")
+
+(defconst techo-tags-typed-most 256
+  "The most characters a tag may hold, as sent.")
+
+(defconst techo-tags-stored-most 64
+  "The most characters a tag may hold, as stored.")
+
+;;;; What the server refuses whatever a word folds to
+
+(defconst techo-tags-refused-lists
+  `((control (#x0 . #x1f) (#x7f . #x9f))
+    (line-break (#x2028 . #x2029))
+    (noncharacter (#xfdd0 . #xfdef)
+                  ,@(mapcar (lambda (plane)
+                              (cons (+ (* plane #x10000) #xfffe) (+ (* plane #x10000) #xffff)))
+                            (number-sequence 0 16)))
+    (invisible (#xad . #xad) (#x34f . #x34f) (#x61c . #x61c) (#x115f . #x1160)
+               (#x17b4 . #x17b5) (#x180b . #x180f) (#x200b . #x200f) (#x202a . #x202e)
+               (#x2060 . #x206f) (#x3164 . #x3164) (#xfe00 . #xfe0f) (#xfeff . #xfeff)
+               (#xffa0 . #xffa0) (#xfff0 . #xfff8) (#x1bca0 . #x1bca3) (#x1d173 . #x1d17a)
+               (#xe0000 . #xe0fff)
+               ;; Format characters that are no default-ignorable code point.
+               (#xfff9 . #xfffb) (#x13430 . #x1343f)
+               ;; Characters that look blank.
+               (#x2800 . #x2800) (#x16fe4 . #x16fe4) (#x1d159 . #x1d159))
+    (private-use (#xe000 . #xf8ff) (#xf0000 . #xffffd) (#x100000 . #x10fffd)))
+  "The code points Techo refuses in a tag, by class: each a list of (FIRST . LAST).
+What the server's build at the pin does: the guide names the classes,
+not the code points (\"Tags\"), and says a later Techo may accept what
+this one refuses.  Folding maps each to itself or to another listed
+one.  `.plans/tag-normalization-results.json' records the server's.")
+
+(defconst techo-tags-space-chars
+  '(#x20 #xa0 #x1680 #x2000 #x2001 #x2002 #x2003 #x2004 #x2005 #x2006 #x2007 #x2008
+         #x2009 #x200a #x202f #x205f #x3000)
+  "What Techo trims from a tag's ends, by its build at the pin.
+Folding leaves each one a space, so a word of only these is refused.")
+
+(defun techo-tags-refused-char (char)
+  "Return the class of the list that refuses CHAR in a tag, or nil.  Pure."
+  (car (cl-find-if (lambda (class)
+                     (cl-some (lambda (range) (<= (car range) char (cdr range))) (cdr class)))
+                   techo-tags-refused-lists)))
+
+(defun techo-tags--check-word (raw)
+  "Signal `wrong-type-argument' unless RAW is a word: a string of characters.
+A unibyte string holding a byte above 127 is bytes, not characters."
+  (cond ((not (stringp raw)) (signal 'wrong-type-argument (list 'stringp raw)))
+        ((and (not (multibyte-string-p raw)) (cl-find-if (lambda (byte) (> byte 127)) raw))
+         (signal 'wrong-type-argument (list 'multibyte-string-p raw)))))
+
+(defun techo-tags-refusal (raw)
+  "Return why Techo refuses RAW, one tag as typed, whatever it folds to; or nil.
+Nil claims nothing: the server may still refuse the word.  Otherwise a
+plist: `:reason' `too-long' (as typed), `blank' (empty, or only
+spaces), or the class of the first refused character, with `:char' and
+`:index'.  Pure."
+  (techo-tags--check-word raw)
+  (cond ((> (length raw) techo-tags-typed-most) (list :reason 'too-long))
+        ((cl-every (lambda (char) (memq char techo-tags-space-chars)) raw) (list :reason 'blank))
+        (t (cl-loop for char across raw
+                    for index from 0
+                    for class = (techo-tags-refused-char char)
+                    when class return (list :reason class :char char :index index)))))
+
+;;;; What a word is
+
+(defun techo-tags-preview (raw)
+  "Return the stored form of RAW, one tag as typed, where it is ASCII.
+`invalid' when it is ASCII and Techo refuses it; `unproven' when it is
+not ASCII.  The rule for ASCII is written out, by no buffer's case
+table: lower case, no spaces at the ends, each run of spaces a hyphen.
+Pure."
+  (cond ((cl-some (lambda (char) (> char 127)) raw) 'unproven)
+        ((or (> (length raw) techo-tags-typed-most)
+             (cl-some (lambda (char) (or (< char 32) (= char 127))) raw))
+         'invalid)
+        (t (let* ((lower (apply #'string (mapcar (lambda (char)
+                                                   (if (<= ?A char ?Z) (+ char 32) char))
+                                                 raw)))
+                  (tag (replace-regexp-in-string " +" "-" (string-trim lower " +" " +"))))
+             (if (<= 1 (length tag) techo-tags-stored-most) tag 'invalid)))))
+
+(defun techo-tags-classify (raw known)
+  "Classify RAW, one tag as typed, by KNOWN, a list of stored tags.
+Return (proven . STORED), (refused . WHY) or (unproven . RAW).  A word
+equal to a stored tag is proven before the lists are asked: Techo
+stores a stored tag as itself (the guide, \"Tags\"), and a later one may
+have taken what the lists refuse.  WHY is `techo-tags-refusal''s
+plist; an ASCII word whose stored form is too long has the `:reason'
+`stored-too-long'.  Pure."
+  (techo-tags--check-word raw)
+  (if (member raw known) (cons 'proven raw)
+    (let ((preview (techo-tags-preview raw)) (why (techo-tags-refusal raw)))
+      (cond ((stringp preview) (cons 'proven preview))
+            (why (cons 'refused why))
+            ((eq preview 'invalid) (list 'refused :reason 'stored-too-long))
+            (t (cons 'unproven raw))))))
+
+(defun techo-tags-strip-fe0f (raw)
+  "Return RAW without U+FE0F when the rest is a word not refused, else nil.
+Emacs's emoji picker inserts U+FE0F, which Techo refuses.  Only an
+offer: the person takes it or not, and nothing strips a tag silently.
+Pure."
+  (techo-tags--check-word raw)
+  (when (seq-contains-p raw #xfe0f #'eq)
+    (let ((stripped (string-replace "\uFE0F" "" raw)))
+      (unless (eq (car (techo-tags-classify stripped nil)) 'refused) stripped))))
+
+;;;; A node's tags, and the merge
+
+(defun techo-tags--set (words)
+  "Return WORDS, a list, sorted and without duplicates, as a vector.  Pure."
+  (vconcat (sort (delete-dups (copy-sequence words)) #'string<)))
+
+(defun techo-tags--judged (tags known ack)
+  "Return each of TAGS, raw words, as `techo-tags-classify' judges it by KNOWN.
+ACK, (RAW . STORED), is an acknowledgment: when TAGS are RAW as a set,
+they are STORED's words, all proven.  It proves no other set, for it
+does not say which word is stored as which.  Pure."
+  (if (and ack (equal (techo-tags--set (append tags nil))
+                      (techo-tags--set (append (car ack) nil))))
+      (mapcar (lambda (tag) (cons 'proven tag)) (cdr ack))
+    (mapcar (lambda (tag)
+              (let ((judged (techo-tags-classify tag known)))
+                ;; The lists hold nothing back here: the server judges
+                ;; a word they refuse, as one that is not proven.
+                (if (eq (car judged) 'proven) judged (cons 'unproven tag))))
+            tags)))
+
+(defun techo-tags-stored (tags known &optional ack)
+  "Return TAGS, a vector of raw words, as stored, as far as that is proven.
+A vector, sorted, without duplicates: each proven word is its stored
+form, any other as typed.  KNOWN is a list of the server's stored
+tags; ACK an acknowledgment (`techo-tags--judged').  Pure."
+  (techo-tags--set (mapcar #'cdr (techo-tags--judged tags known ack))))
+
+(defun techo-tags-merge (base local remote &optional ack known)
+  "Merge a node's tags by name: LOCAL and REMOTE, both made from BASE.
+BASE and REMOTE are vectors of stored tags, BASE nil when it is not
+known.  LOCAL is a vector of raw words, or `:keep' when the file has no
+tags line.  ACK is the acknowledgment of raw words the server stored
+\(RAW . STORED).  KNOWN is a sequence of other stored tags of the
+account.  The rules are tags.md's, \"When a tag difference goes to
+review\", as the model's `reconcile':
+
+1. LOCAL `:keep': (:tags :keep).  The server keeps its own.
+2. BASE not known: (:review no-base).
+3. Every word of LOCAL proven: (:tags TAGS), a base name gone where
+   either side took it off, and every addition of either side.
+4. A word not proven, and REMOTE holds every base name: (:tags TAGS),
+   LOCAL's words, the proven as stored and the rest as typed, with
+   REMOTE's additions.  It is the merge by name whatever the server
+   stores those words as.
+5. A word not proven, and REMOTE took a base name off: (:review
+   unproven WORD...).  A word may be stored as that name, and then it
+   decides whether the name comes back.
+
+More than `techo-tags-most' tags to send are (:review too-many COUNT),
+never cut.  TAGS is a sorted vector.  Pure."
+  (cond
+   ((eq local :keep) (list :tags :keep))
+   ((null base) (list :review 'no-base))
+   (t
+    (let* ((judged (techo-tags--judged local (append base remote known nil) ack))
+           (words (mapcar #'cdr judged))
+           (unproven (mapcar #'cdr (seq-remove (lambda (j) (eq (car j) 'proven)) judged)))
+           (removed (seq-difference base remote))
+           (added (seq-difference remote base)))
+      (if (and unproven removed)
+          (cons :review (cons 'unproven unproven))
+        ;; Rules 3 and 4: with a word not proven, `removed' is empty.
+        (let ((tags (techo-tags--set (append (seq-difference words removed) added))))
+          (if (> (length tags) techo-tags-most)
+              (list :review 'too-many (length tags))
+            (list :tags tags))))))))
+
+(provide 'techo-tags)
+
+;;; techo-tags.el ends here

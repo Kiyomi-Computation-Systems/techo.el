@@ -17,7 +17,7 @@ from mutation_runner import Check, Mutant, Suite, main
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 STORE, SYNC = 'techo-store.el', 'techo-sync.el'
-FILES = ('techo-machine.el', 'techo-queue.el', STORE, 'techo-http.el', 'techo-note.el', SYNC,
+FILES = ('techo-machine.el', 'techo-queue.el', STORE, 'techo-http.el', 'techo-note.el', 'techo-tags.el', SYNC,
          'test/techo-store-test.el')
 ERT = 'store-ert'
 

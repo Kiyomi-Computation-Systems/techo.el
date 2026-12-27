@@ -21,7 +21,7 @@ from mutation_runner import Check, Mutant, Suite, main
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 QUEUE = 'techo-queue.el'
-FILES = ('techo-machine.el', QUEUE, 'techo-store.el', 'techo-http.el', 'techo-note.el', 'techo-sync.el',
+FILES = ('techo-machine.el', QUEUE, 'techo-store.el', 'techo-http.el', 'techo-note.el', 'techo-tags.el', 'techo-sync.el',
          'test/techo-queue-test.el', 'test/techo-queue-trace-test.el', 'test/traces/queue.json')
 ERT = 'queue-ert'
 

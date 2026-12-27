@@ -58,6 +58,9 @@
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
                                               techo-sync-trace-test-directory)))
+(require 'techo-tags
+         (eval-when-compile (expand-file-name "../techo-tags.el"
+                                              techo-sync-trace-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-sync-trace-test-directory)))

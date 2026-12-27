@@ -31,7 +31,10 @@
 ;;   step, the shell's step taken or not.
 ;;
 ;; The model's latest save (its text, title and tags) is the shell's
-;; Note value; tags it leaves out (None) are the shell's `:keep'.  A
+;; Note value; tags it leaves out (None) are the shell's `:keep'.  Its
+;; word the client cannot fold, `Server Future', is ASCII, which the
+;; shell can: it is read as `Séance', stored as `séance', which the
+;; shell cannot prove (`techo-upload-trace-test-unprovable').  A
 ;; version is a node as the shell keeps one once read; a frozen request
 ;; (`attempt'), the shell's attempt: its save, request ID, `If-Match',
 ;; mark and the node as it was.  The model's count of IDs made, N, is the
@@ -89,6 +92,9 @@
                                               techo-upload-trace-test-directory)))
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
+                                              techo-upload-trace-test-directory)))
+(require 'techo-tags
+         (eval-when-compile (expand-file-name "../techo-tags.el"
                                               techo-upload-trace-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
@@ -243,38 +249,6 @@ off."
                                  difference '("life-changed") (list (symbol-name fact))))
                         ('state (not (techo-upload-trace-test-ends-in-p
                                       difference "handoff"))))))))
-    (tags-merged (facts state) "M4a"
-                 "Tags changed on both sides are for a person to decide until M4a (the \
-owner's decision 5, 2026-12-15): where the models merge them as sets, or prove by \
-their preview that a raw word is stored as the head's, the shell's Decide reviews \
-them (`merge-conflict', reason `tags').  It proves a raw word's stored form only by \
-an acknowledgment: a needless review, never a loss."
-                 ,(lambda (step difference)
-                    (let ((record (techo-upload-trace-test-record (plist-get step :before))))
-                      (and (techo-upload-trace-test-event-p step "head")
-                           (eq (plist-get (techo-sync--decision
-                                           record 'head (techo-upload-trace-test-context step))
-                                          :reason)
-                               'tags)
-                           (pcase (car difference)
-                             ('facts (techo-upload-trace-test-facts-but-p
-                                      difference '("merge-changes" "merge-kept")
-                                      '("merge-conflict")))
-                             ('state (techo-upload-trace-test-ends-in-p
-                                      difference "review")))))))
-    (tags-raw (:save taken:save) "M4a"
-              "An apply writes the save's raw tags where the save alone changed them; \
-the models write the stored form their preview proves.  The merged request sends \
-the raw ones, and the server stores them so; writing the stored form back into \
-the file is M4a's (`canonical-write')."
-              ,(lambda (step difference)
-                 (let ((want (nth 1 difference)) (got (nth 2 difference))
-                       (before (techo-upload-trace-test-record (plist-get step :before))))
-                   (and (techo-upload-trace-test-event-p step "apply")
-                        (equal (plist-get got :tags) (plist-get (plist-get before :save) :tags))
-                        (not (equal (plist-get want :tags) (plist-get got :tags)))
-                        (equal (plist-put (copy-sequence want) :tags nil)
-                               (plist-put (copy-sequence got) :tags nil))))))
     (purged-replay (state effects) "M3e"
                    "A replay of a purged node makes the ID dead with its outcome, \
 which the shell cannot write: `techo-sync--outcome' takes a replay's only with \
@@ -591,14 +565,31 @@ and RID the request ID that request was sent with."
          (rid (and data (techo-upload-trace-test-sent data before kind))))
     (and data (list (techo-upload-trace-test-answer data rid) kind rid))))
 
+(defconst techo-upload-trace-test-unprovable
+  '(("\"Server Future\"" . "\"Séance\"") ("\"server-future\"" . "\"séance\""))
+  "The model's word its client cannot fold, and its stored form, as JSON.
+Each (MODEL . HERE).  tag_model.py stands `Server Future' for such a
+word, as `日本' is one; the shell proves any ASCII word, so HERE is one
+it cannot prove (slice M4a1).  It sorts among the traces' other tags
+as the model's does.")
+
 (defun techo-upload-trace-test-steps ()
   "Return every step of the upload's named traces, each a plist.
 A step is as the trace file has it, with its trace's name (`:trace')
 and its place in that trace (`:index', from 1, restore entries
 counted, as `techo-machine-test-replay' reports a step).  Restore
-entries are left out: each step starts from its own record."
+entries are left out: each step starts from its own record.  The
+model's unprovable word is one of the shell's
+\(`techo-upload-trace-test-unprovable')."
   (let* ((data (with-temp-buffer
                  (insert-file-contents techo-upload-trace-test-file)
+                 (pcase-dolist (`(,model . ,here) techo-upload-trace-test-unprovable)
+                   (goto-char (point-min))
+                   (let ((case-fold-search nil))
+                     (should (search-forward model nil t))
+                     (goto-char (point-min))
+                     (while (search-forward model nil t) (replace-match here t t))))
+                 (goto-char (point-min))
                  (json-parse-buffer :object-type 'plist :array-type 'array
                                     :null-object nil :false-object nil)))
          (steps (cl-loop for trace across (plist-get data :traces)

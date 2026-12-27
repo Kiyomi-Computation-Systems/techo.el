@@ -64,8 +64,9 @@ write.
 | [techo-sync.el](../techo-sync.el) | The shell: facts, effects, steps, the wire, saves, enrolment, login, the feed |
 | [techo-http.el](../techo-http.el) | One transport interface; url.el and curl behind it; what may be sent, and redaction |
 | [techo-note.el](../techo-note.el) | A Note file to a node value and back; strict UTF-8; the worker's write |
+| [techo-tags.el](../techo-tags.el) | What a tag's word is, and the merge by name (slice M4a1); pure |
 | [techo-store.el](../techo-store.el) | The records in SQLite (slice M1a, [store.md](store.md)): the floors, one transaction wrapper, one write path, reads through a cursor |
-| [techo-sync-test.el](../test/techo-sync-test.el), [techo-http-test.el](../test/techo-http-test.el), [techo-note-test.el](../test/techo-note-test.el) | Unit specs: a fake transport for the shell, url.el against a loopback server written in Emacs; part of `make test` |
+| [techo-sync-test.el](../test/techo-sync-test.el), [techo-http-test.el](../test/techo-http-test.el), [techo-note-test.el](../test/techo-note-test.el), [techo-tags-test.el](../test/techo-tags-test.el) | Unit specs: a fake transport for the shell, url.el against a loopback server written in Emacs; part of `make test` |
 | [techo-store-test.el](../test/techo-store-test.el) | The store's specs, and the shell on it against a fake server, the round trip killed at every commit; part of `make test` |
 | [techo-e2e.el](../test/techo-e2e.el), [check-e2e.py](../test/check-e2e.py) | The round trip in batch Emacs, and the harness that builds and starts the server; `make check-e2e` (host); the kill sweep, `make check-e2e-kills` (host) |
 | [check-shell-mutations.py](check-shell-mutations.py), [check-store-mutations.py](check-store-mutations.py), [check-e2e-breakages.py](check-e2e-breakages.py) | Mutants of the unit specs; deliberate breakages of the round trip |
@@ -468,7 +469,7 @@ before the lookups, which must be past every request's revision:
 | other lines changed than the save's | merges: the file is written, then the merge goes as a new request |
 | the same lines changed, or a merge past 1,000,000 table cells | review `prose` |
 | the title changed on both sides | review `title` |
-| the tags changed on both sides | review `tags`, until M4a |
+| the tags changed on both sides | merged by name (M4a1); review `tags` only for an unproven word against a removal, or for more than 50 |
 | `TECHO_AT` changed on both sides | review `at` (M3a1) |
 | a body not Org on either side, the save's body edited | review `content-type` (M3a1, M3d2); never a line merge |
 
@@ -2584,6 +2585,96 @@ forgotten here (D13). A forget leaves the heading's ID and takes its
 - Keep mine on an archived node sends the `PUT` and no unarchive: D8 follows a
   save's edit, not a resolve. `techo-unarchive` brings it out.
 
+## The tag core (M4a1)
+
+[techo-tags.el](../techo-tags.el) is pure: no buffer, no store, no request.
+The rules are [tags.md](tags.md)'s, "Proven, refused, unproven" and "When a
+tag difference goes to review".
+
+**What a word is** (`techo-tags-classify`):
+
+| Class | When | What the shell does now |
+|---|---|---|
+| proven | it is a stored tag the client holds, or ASCII that folds | compares and merges it as stored |
+| refused | it holds a character of the server's lists, is blank, or is too long | sends it as typed; the server's `400` says no (a hold is M4a3) |
+| unproven | anything else, `日本` | sends it as typed |
+
+A word over 256 characters never goes: the pre-check holds its save (M3a1).
+
+`techo-tags-strip-fe0f` offers `❤` for `❤️`. Nothing calls it yet (M4a5).
+
+**No edit.** `Errands` typed over the stored `errands` sends nothing by itself
+(`techo-sync--same-tags-p`, in `techo-sync-pending-p`). A tags line taken out
+or put in is still an edit, as before. So is `É` over `é`: a word not proven is
+never folded.
+
+**A respelling is the agreed copy.** A save that only types the tags another
+way, over the agreed bytes and at rest, is taken as agreed, value and hash
+(`techo-sync--respelled`, at the end of `techo-sync--save-events`). Nothing is
+sent and the base keeps its revision. So the server's next version, a Task's
+`done` and a trash go on as at any node at rest; that version writes the
+server's spelling. With a Task's keyword changed too, the bytes are not agreed
+yet: `techo-sync--sent-fields-equal-p` compares tags the same way, so a waiting
+version is still written, the keyword kept.
+
+**The merge after a `412`** (`techo-tags-merge`, by `techo-sync--merge-tags`):
+
+1. No tags line: none in the merge, none in the `PUT`; never `[]`.
+2. The base's tags not known: review. The shell always knows them.
+3. Every word proven: merged by name. A base name either side took off goes;
+   every addition stays.
+4. A word unproven, and the server took no base name off: proven words as
+   stored, the rest as typed, and the server's additions.
+5. A word unproven, and the server took one off: review `tags`. The word may
+   be that name.
+
+More than 50 to send is review `tags`, never cut. The review's words say which
+of the two it is: they name the word, or give the count. Resolving is as for
+any review.
+
+**What differs from the prototype and the model**
+
+- `reconcile` merges prose and tags in one; here `techo-sync-decide` merges
+  each field, and this is the tag half.
+- A refused word counts as unproven in the merge. The model has no refused
+  words.
+- A merge that leaves the file's own words, each typed as stored already, keeps
+  the line, its order too. The model writes a sorted list. One word typed
+  another way, and the whole line is written as stored and sorted, though only
+  prose changed there: `["Zed","fruit","Alpha"]` becomes
+  `["alpha","fruit","zed"]`, as in the model. Kept as typed, it would go with
+  the merge's `PUT` and leave an acknowledgment (see the known gaps).
+- The review carries its reason: `(unproven WORD...)` or `(too-many COUNT)`,
+  where the model says `normalization` or `tag-cap`.
+- The stored tags known are the base's and the head's. tags.md also allows any
+  other node's; `techo-tags-merge` takes them (`known`), and the shell passes
+  none yet (M4a4, with `GET /v1/tags`).
+- The model's unprovable word `Server Future` is ASCII, so the shell proves it.
+  The upload's trace test reads it as `Séance`, which the shell cannot. With
+  that, the shell merges tags as the model does on every step: the excusals
+  `tags-merged` and `tags-raw` are gone.
+
+**Known gaps.** No text is lost in any; each ends when the next edit is sent.
+
+- `Errands` saved over `errands` while the node is not at rest: a write of
+  it is out (the answer agrees the bytes sent, not these:
+  `techo-sync--agreed-bytes`), or it waits to settle. Nothing agrees the
+  respelling when it comes to rest. A newer version of a Note is then held,
+  "changed on disk". A Task's is written. M4a2.
+- Of the rule's "at rest", only "nothing pending" is held by a mutant. A
+  request out, a move owed, a review and a settle were driven by hand at
+  the review (2026-12-27), and have no test each.
+- Tags sent as typed (`Errands` with an edit) leave an acknowledgment, which
+  holds a newer version. M4a2.
+
+**Limits**
+
+- Respelling one tag clears the acknowledgment of the others. A word the server
+  had stored, `É` as `é`, is then unproven again, so a tag taken off there can
+  open a needless `tags` review, till M4a4 asks the server.
+- `É` here and `é` there merge to both words. The server stores one tag (rule
+  4), but they count as two toward 50 here.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -2914,7 +3005,8 @@ decide each Note's step; around them:
   step (M3b4).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
-  Org, props in an upload (M3a to M3d, M4b), the tag preview (M4a).
+  Org, props in an upload (M3a to M3d, M4b), the tag editor and the
+  metadata write (M4a).
 - **Live buffers** (0i): built. An open, unmodified buffer takes the
   server's version (M2b1), and recovery reads the buffers (M2c1); each
   0i case's production twin is listed in
@@ -2951,10 +3043,12 @@ decide each Note's step; around them:
   Recommended to the owner (M1b1): keep it. It is added only when
   none is registered and gives no credentials; without it url.el
   never calls the callback of a `401` with no key sent.
-- **Tags compare as sets, with no preview:** a raw tag the server folds
-  costs one needless replace before its acknowledgment. The guide at the
+- **Tags compare as sets of stored forms** (M4a1), where the client can
+  prove them: ASCII, or a tag of the node's base. Any other raw tag the
+  server folds to one it holds costs one needless replace before its
+  acknowledgment. The guide at the
   pin, `99c8f03`, has the server's own fold ("Ask what a tag would be
-  stored as", `POST /v1/tags/normalise`); M4a's preview may ask it.
+  stored as", `POST /v1/tags/normalise`); M4a4 asks it after a `412`, not before a write.
 - **The sync's own read is `GET /v1/changes/latest`**, a changes answer
   with the mark. One request is on the wire at a time, so a read goes
   again only after the last one answered or timed out (the models send

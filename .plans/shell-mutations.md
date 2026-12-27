@@ -1,8 +1,11 @@
 # Slice 0k's shell: mutation evidence
 
 Mutants of the shell's production Elisp, [techo-note.el](../techo-note.el),
-[techo-http.el](../techo-http.el), [techo-sync.el](../techo-sync.el) and
+[techo-http.el](../techo-http.el), [techo-tags.el](../techo-tags.el),
+[techo-sync.el](../techo-sync.el) and
 [techo-store.el](../techo-store.el), each run against the shell's ERT suites:
+[techo-tags-test.el](../test/techo-tags-test.el) (the tag core, its lists held to the
+server's record),
 [techo-note-test.el](../test/techo-note-test.el) (held to the Org contract's prototype),
 [techo-http-test.el](../test/techo-http-test.el) (url.el against a loopback server
 written in the spec),
@@ -16,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1756 mutants: 1752 killed, 4 survived.
+1770 mutants: 1766 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1749 met only the tests the previous record names for them, and one of
+1763 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 7 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1757 tests.
+Baseline: `shell-ert` 1792 tests.
 
 ## Survivors
 
@@ -740,8 +743,22 @@ Baseline: `shell-ert` 1757 tests.
 | `decide-state-handed-off` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-s-archived-head-is-taken-and-the-edit-sent`, `sync-test-a-412-s-trashed-head-is-taken-and-the-edit-held`, `sync-test-a-held-edit-and-the-local-trash` (its recorded tests, run alone) |
 | `decide-too-large-merged` | `techo-sync.el` | killed | shell-ert: `sync-test-decide-what-both-sides-changed-is-reviewed` (its recorded tests, run alone) |
 | `decide-prose-conflict-merged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-review-ends-at-a-restore`, `sync-test-a-412-review-that-missed-a-restore-is-not-resolved`, `sync-test-a-deleted-file-of-a-note-in-review-says-what-holds-it` (its recorded tests, run alone) |
-| `decide-tags-on-both-sides-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-title-or-tags-changed-on-both-sides-go-to-review`, `sync-test-decide-what-both-sides-changed-is-reviewed`, `upload-trace-test-answer-facts` (its recorded tests, run alone) |
-| `decide-tags-acknowledgment-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-decide-separate-lines-merge` (its recorded tests, run alone) |
+| `decide-tags-review-merged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-title-or-tags-changed-on-both-sides-go-to-review`, `sync-test-decide-merges-techo-at-as-one-value`, `sync-test-decide-says-why-tags-need-a-person` (its recorded tests, run alone) |
+| `decide-tags-acknowledgment-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-decide-tags-changed-on-both-sides-merge-by-name`, `upload-trace-test-step-records`, `upload-trace-test-values` (its recorded tests, run alone) |
+| `decide-tags-edit-taken-for-a-spelling` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-block-edit-meeting-a-412-is-said-as-it-is`, `sync-test-a-replace-sends-the-base-s-type-string-exactly`, `sync-test-a-replayed-replace-rests-on-the-body-it-sent` (its recorded tests, run alone) |
+| `tags-unproven-word-folded-as-no-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-spelling-of-the-stored-tags-is-no-edit` (its recorded tests, run alone) |
+| `tag-edit-taken-as-agreed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-block-edit-meeting-a-412-is-said-as-it-is`, `sync-test-a-refused-save-then-a-techo-at-change-is-sent`, `sync-test-a-reorder-keeps-a-puts-acknowledgment` (its recorded tests, run alone) |
+| `respelling-agreed-over-unagreed-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-local-save-moves-no-agreement-unless-at-rest`, `sync-test-a-spelling-saved-agrees-no-unsent-done` (its recorded tests, run alone) |
+| `respelling-agreed-with-another-change` | `techo-sync.el` | killed | shell-ert: `sync-test-a-local-save-moves-no-agreement-unless-at-rest`, `sync-test-a-spelling-saved-agrees-no-unsent-done`, `sync-test-the-words-of-the-kind-asked-and-of-a-kind-edited` (its recorded tests, run alone) |
+| `tags-removed-remotely-come-back` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-tags-changed-on-both-sides-merge-by-name`, `tags-test-merge-an-acknowledgment-proves-its-own-set-only`, `tags-test-merge-is-sound-and-precise-over-small-sets` (its recorded tests, run alone) |
+| `tags-local-addition-dropped` | `techo-tags.el` | killed | shell-ert: `create-trace-test-answer-facts`, `create-trace-test-states`, `sync-test-decide-says-why-tags-need-a-person` (its recorded tests, run alone) |
+| `tags-remote-addition-dropped` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-says-why-tags-need-a-person`, `sync-test-decide-separate-lines-merge`, `sync-test-decide-tags-changed-on-both-sides-merge-by-name` (its recorded tests, run alone) |
+| `tags-unproven-word-merged-past-a-removal` | `techo-tags.el` | killed | shell-ert: `sync-test-a-title-or-tags-changed-on-both-sides-go-to-review`, `sync-test-decide-merges-techo-at-as-one-value`, `sync-test-decide-says-why-tags-need-a-person` (its recorded tests, run alone) |
+| `tags-over-fifty-sent` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-says-why-tags-need-a-person`, `sync-test-keeping-the-file-sends-no-command-the-person-did-not-make`, `sync-test-tags-only-a-person-can-merge-are-kept` (its recorded tests, run alone) |
+| `tags-over-fifty-cut` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-says-why-tags-need-a-person`, `sync-test-keeping-the-file-sends-no-command-the-person-did-not-make`, `sync-test-tags-only-a-person-can-merge-are-kept` (its recorded tests, run alone) |
+| `tags-no-line-sent-as-an-empty-list` | `techo-tags.el` | killed | shell-ert: `create-trace-test-step-records`, `create-trace-test-values`, `sync-test-a-412-looks-up-the-id-given-up-before-it-merges` (its recorded tests, run alone) |
+| `tags-unknown-base-merged` | `techo-tags.el` | killed | shell-ert: `tags-test-merge-rule-2-no-base-is-reviewed` (its recorded tests, run alone) |
+| `tags-acknowledgment-proves-any-set` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-separate-lines-merge`, `tags-test-merge-an-acknowledgment-proves-its-own-set-only`, `tags-test-stored-is-the-form-as-far-as-proven` (its recorded tests, run alone) |
 | `decide-title-on-both-sides-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-title-or-tags-changed-on-both-sides-go-to-review`, `sync-test-decide-what-both-sides-changed-is-reviewed`, `upload-trace-test-answer-facts` (its recorded tests, run alone) |
 | `decide-tags-after-the-title` | `techo-sync.el` | killed | shell-ert: `sync-test-decide-what-both-sides-changed-is-reviewed` (its recorded tests, run alone) |
 | `decide-same-change-conflicts` | `techo-sync.el` | killed | shell-ert: `sync-test-decide-what-the-server-holds-already-is-kept`, `upload-trace-test-answer-facts`, `upload-trace-test-states` (its recorded tests, run alone) |
