@@ -251,7 +251,7 @@ by its ID; the transport's own logging is 0k's.
 |---|---|---|---|
 | Wrong email or password | `401` `invalid_credentials`, the same for both | "Wrong email or password." | Log in again. The client never retries: after a password reset, retries would spend the email's 5 tries |
 | Too many tries | `429` `rate_limited`, `Retry-After` up to 900 seconds | "Too many login tries: wait, then log in again", with the time | No login is sent until the time passes, across restarts (`login-wait`) |
-| The account has 100 keys | `409` `too_many_keys` | "The account has 100 keys: revoke one, then log in." | Revoke a key from a device that still works (`techo-keys` lists and revokes; `last_used` counts writes only, so a reading device looks unused). With no working key, the operator's `techo user password` revokes all |
+| The account has 100 keys | `409` `too_many_keys` | "The account has 100 keys: revoke one, then log in." | Revoke a key from a device that still works (`techo-sync-keys` lists and revokes; `last_used` counts writes only, so a reading device looks unused). With no working key, the operator's `techo user password` revokes all |
 | The server is busy | `503` `unavailable`, `Retry-After: 5` | "The server is busy: log in again in a few seconds." | Log in again |
 | A malformed request | `400`, `413`, `415` | "The server refused the login request." | The local checks make these a client bug |
 | A `500`, `502`, `504`, a timeout, no answer | none promised | "No answer to the login: a key may have been made; it is revoked if it comes." | Log in again; a late answer's key is revoked with itself |
@@ -279,7 +279,7 @@ again (`techo-id-a-refused-key-is-never-sent-again`, decision I12).
 
 ### Rotating the key
 
-`techo-rotate-key` records the rotation in the store, then sends `POST
+`techo-sync-rotate-key` records the rotation in the store, then sends `POST
 /v1/keys/{id}/regenerate` with the key itself. The answer's new secret is
 stored as above. If the answer never arrives, the guide says the old
 secret may be dead and the new one lost: "Try the old secret once." The
@@ -816,7 +816,7 @@ byte-compile with no warning.
   database swapped in by hand is outside what the guide promises.
 - **0k and M1:** 0k built the transport's logging (`key-never-logged`).
   The rest has a slice in [milestones.md](milestones.md): plain `http:`
-  (decision I9), `techo-keys`, the refusal message's details (M1b),
+  (decision I9), `techo-sync-keys`, the refusal message's details (M1b),
   and a network-filesystem check
   (M5a; Linux's `/proc/self/mountinfo` could tell; nothing portable can).
 - **Production differs** still, though less since M1b1: its shell
@@ -858,7 +858,7 @@ it can be.
 | I4 | Logout | The secret leaves memory at once; the key is revoked now, or by the next key when offline. On a netrc file the line stays, and the user is told which | Keep the secret until the revoke is confirmed |
 | I5 | `auth-source` cannot store the key | Refuse the login and revoke the key | Keep the key for the session in memory and revoke it at exit; a crash leaks a key toward the cap |
 | I6 | A new server address | Ask for a login: the stored key is never sent to another host | Offer to send the stored key to the new address after a confirmation |
-| I7 | Key rotation | `techo-rotate-key`, by regenerate: no password, no login try, no new key slot | No rotation command: logout and login |
+| I7 | Key rotation | `techo-sync-rotate-key`, by regenerate: no password, no login try, no new key slot | No rotation command: logout and login |
 | I8 | Binding a tree to an account | A `.techo-account` file in the Techo directory, which travels with the tree | This machine's store alone: no file in the tree, but a synced, copied or restored tree is not protected |
 | I9 | Plain `http:` to a host that is not loopback | Refused for login and every keyed request, unless the user opts in (a rule for the transport; not in the prototypes) | Allowed, with a warning |
 | I10 | The Emacs floor | 30.1: what stable distributions ship; nothing used is newer. Untested | 30.2: the version tested; or add a 30.1 run to the container |

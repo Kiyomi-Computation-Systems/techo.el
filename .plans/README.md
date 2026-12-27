@@ -121,7 +121,7 @@ modules. All commands in this index run from the **repository root**.
 | [machine_tables.py](machine_tables.py) | Generates the four tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
 | [machine_traces.py](machine_traces.py), [check-machine-mutations.py](check-machine-mutations.py) | Exports the create, upload and queue models' named traces and explored transitions, and the feed model's page calls (M2a1b), to `../test/traces/` (`make machine-traces`). `make test` checks the named traces are current and `make check-models` the explored ones. Since M3a2 each queue step carries its records, the client's sync, the answer and what a read would show. The second mutates the tables, the export and the models |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants. `--quick RECORD` is a slice's run: each mutant meets first the tests its record names, and the whole suite only when none of them fails an assertion. With `--report` it writes a quick record, its rows marked "(its recorded tests, run alone)"; `make check-slice` does that for each suite it runs |
-| [check-records.py](check-records.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts |
+| [check-records.py](check-records.py), [check-record-rules.py](check-record-rules.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts, or when a kind or command placed in M0 to M3 has no line in [the exit's coverage table](milestones.md#exit-coverage) (M3e10). The second is that last rule's own specs (`make test`) |
 
 ## Build and container scaffolding
 
@@ -201,6 +201,10 @@ gate took seventeen minutes on 18 cores that day.
   kill trips (`KILL_TRIPS=all`), and adds curl for the round trip
   and the two shorter kill trips (`TRANSPORT=curl`,
   `KILL_TRIPS=both`) and `make check-e2e-breakages MERGE_TRIP=0`.
+  That no longer fits the hour. M3's exit (2026-12-26, the owner)
+  ran the gate on url.el with the two shorter trips at one point
+  in two and the merge trip at one in three, 47 minutes; no curl,
+  and the breakages after it, not gating.
   The merge
   trip runs on url.el alone: it tests recovery from the store.
   The merge kill trip may be sampled at a slice's gate

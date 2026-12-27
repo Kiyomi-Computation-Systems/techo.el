@@ -2822,25 +2822,28 @@ they come from the live checkout.
 
 ## Production differs
 
-Where this slice's code differs from an owner decision. Each goes with
-the slice named ([milestones.md](milestones.md)).
+Where the code differs from an owner decision, a design or a model, as of
+M3e9. Each goes with the slice named ([milestones.md](milestones.md));
+"None named" says no slice is to remove it.
 
-| Decision | This slice | Slice |
+| Decision | The code | Slice |
 |---|---|---|
-| The store's place: under `(xdg-data-home)`, never `user-emacs-directory` ([identity.md](identity.md#location)) | Done (M1b3b): `DATA/scopes/ACCOUNT/store.db` | |
 | The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | The scope directory and the scope lock (M1b3b). With no Techo directory yet, `DATA/account` names the account where `.techo-account` will: one data directory is one account's. No tree lock, `techo-adopt` or overlap check; a second Emacs is told, and tries again only on a command, not every 60 seconds | M5a, with the tree (the owner, 2026-12-09) |
 | The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are not checked | M5a, with the tree |
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. A read-only buffer, read-only text or a file in another encoding holds the Note back the same way, in words naming the cause, tried again at each poll: the owner accepted this as final (2026-12-17), and no durable review is built | Closed (M2c1) |
-| A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
-| An edit brings a Note out of the archive (the owner, 2026-12-18) | Done (M3e8a, D8): the replace, then `unarchive`; not in an archive file, nor for an edit made before the client knew of the archive | |
-| A held edit goes by itself at the untrash | Done (M3e8a, D9): sent once the feed shows the node out of the trash, on its old base, through a `412` | |
-| A lifecycle wish on the record, run on its move's record (A1) | Done (M3e4): `techo-trash`, `techo-untrash`, `techo-purge`; Org's archive, `techo-archive` and `techo-unarchive` (M3e7) | |
-| A purge after a `412` goes again whenever the head is still trashed (the queue core's rebase) | The shell drops the wish wherever the base leaves the trash or holds other content than the person was asked of (M3e4); the core is unchanged | |
-| Decide asks the queue's rebase (M3a's plan) | A Note's only step sets no field, so the rebase always keeps it: Decide does not ask. The seam gates dispatch only | M3b, with the move |
-| The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
+| A purge after a `412` goes again whenever the head is still trashed (the queue core's rebase, [operations.md](operations.md#the-rebase-d)) | The shell drops the wish wherever the base leaves the trash or holds other content than the person was asked of (M3e4); the core is unchanged | None named |
+| A plain purge refused `409 has_children` is a step of the queue ([operations.md](operations.md#the-queue-c)) | No row of the queue table takes it: the shell rests it refused by hand, for retry and cancel (M3e4) | None named |
+| A folder's purge is one compound of the queue, its `DELETE` refused `has_children` looping by itself ([operations.md](operations.md#dependencies-across-nodes-e)) | Its phase is the record's; that refusal is a review for the person; any write elsewhere drops the rest; a `412`, `404` or `400` to `move-children` is taken by hand (M3e5) | None named |
+| A re-key is offered on a Dead node alone, and a finished Task is re-keyed open (the model, D3, [operations.md](operations.md#re-key-and-keep-local-m3e0)) | Offered at the feed's purge too, whatever the upload's state, and only while something is unsent; the new node follows the file, so a finished Task stays done (M3e1, M3e2) | None named |
+| An edit to an archived node sends the replace, then `unarchive` (D8) | Only a save's edit does. A file kept at a resolve, after an undone merge or an attach, sends its `PUT` alone (M3e8a, M3e9) | None named |
+| A held edit goes by itself at an untrash elsewhere (D9) | Not one of a node stopped, in two files or in review then: the person's save, resume or resolve sends it (M3e8a) | None named |
+| A heading's restore (D13) | `techo-restore-local-copy` refuses a Task or a Contact, as before. The way is to forget it, then `techo-sync-attach` with its ID, which appends it to the capture or Contacts file (M3e9) | None named |
+| A rotation is recorded in the store first, and the old secret tried once after a crash ([identity.md](identity.md#rotating-the-key)) | No such record: a kill inside a rotation costs one login, and no text (M1b2, tested in M3e8b) | None named |
+| Decide asks the queue's rebase (M3a's plan) | Decide has its own rebase of the parent (M3b3b) and of a Task's status (M3c6), and never calls the core's; the seam gates dispatch | None named |
+| After a restore, a held write whose node is not as it was is merged, as after a `412` ([restore-mark.md](restore-mark.md)) | It goes to the review `restored`, never a merge (the owner, M2b5) | Closed (M2b5) |
 | Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |
-| A re-key's `[[id:N]]` opens its file (D1) | Only `[[id:O]]`, Org's own `ID`, opens it; and a promotion out of a re-keyed Note is refused | M4b |
+| A re-key's `[[id:N]]` opens its file (D1) | Only `[[id:O]]`, Org's own `ID`, opens it; a promotion out of a re-keyed Note is refused, and so is its file renamed, till it is renamed back (M3e2) | M4b; the rename, none named |
 
 ## The restore mark
 
