@@ -8,7 +8,8 @@ M4a3 the hold of a refused word, its mark and its strip
 ([one-note.md](one-note.md#a-refused-word-m4a3)); since M4a4 the ask for a word's
 stored form and the account's tags ([one-note.md](one-note.md#asking-the-server-m4a4));
 since M4a5 the tag editor and its keys ([one-note.md](one-note.md#the-tag-editor-m4a5));
-the rest is M4a6 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
+since M4a6 [the bulk command's pure core](#the-core-in-elisp-m4a6), which nothing
+calls yet; the rest is M4a7 and M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
 probes](org-tag-boundary.md) are checked; full Unicode normalization parity
@@ -467,6 +468,12 @@ adds `from` after the rewrite is the person's new word and goes as typed.
 Cancel promises nothing of the server: what was changed stays changed, and
 rewritten saves stay rewritten (G3).
 
+**A late call after the reverse command** (known, not closed; M4a6's review). A call that
+timed out, or was out at a cancel, may still run. If the reverse command ran in between,
+that one call renames up to 500 nodes back, and nothing here learns why: they come as
+ordinary `tags` items. The guide refuses a request ID on these calls, so no rule of the
+client's closes it.
+
 **Retiring the record.** A finished record is kept until every carrier's
 request ID is settled: its answer known, or its landing known through an
 answer or a feed item carrying that request. A given-up carrier whose
@@ -552,6 +559,128 @@ writes apply when served, so the server's change never bumps a node we
 then write and no 412 of that kind arises; 0c's merge after it is the tag
 model's. The old name is one symbol: no unproven word stands for it. The
 feed and the local freshness read are not modelled (0h, [incoming.md](incoming.md#applying-a-node)).
+
+### The core in Elisp (M4a6)
+
+[techo-tags.el](../techo-tags.el), "The bulk command", ports the table above:
+pure, with no store, request or buffer. The comment at the head of that section
+documents the record, each event's data and each effect.
+
+| The shell calls | For |
+|---|---|
+| `techo-tags-bulk-step` | one event on the record: the next record, and what to do |
+| `techo-tags-bulk-answer` | an HTTP answer, decoded for the `answer` event |
+| `techo-tags-bulk-earlier` | the command that goes before this one, for `dispatch` |
+| `techo-tags-bulk-barrier` | the work that holds the first call; the `dispatch` event asks it |
+| `techo-tags-bulk-carrier-p` | whether a request's tags may carry the old name |
+| `techo-tags-bulk-rewritten` | a save's tags with the old name replaced (M4a8) |
+| `techo-tags-bulk-ended-p` | whether the record may go |
+| `techo-tags-bulk-words` | what the person is told |
+
+**Where it differs from the model, or says more than the table:**
+
+- *The mark.* The record holds none. A call says it goes with the last sync's mark,
+  and the shell puts it there. An answer counts only when no sync is due and any mark it
+  shows is the one the client is synced to **when the answer is taken**, not when the
+  call went: a slow answer of the replaced database would else finish the loop. One set
+  aside, or a `412` `restored`, leaves the command Ready and asks for a sync. The model
+  takes the answer's own mark; the guide says the mark synced to is the one the sync's
+  own reads show.
+- *Whose answer.* An answer and a feed page name the command they were asked for (its
+  `:seq`): each record counts its calls from 1, and a late answer to one is not the next's.
+- *A `400` or `413` with no code,* or an empty one, is not Techo's word (the guide,
+  "Errors"), so it stalls and the person may resume. With a code it is Refused, as the
+  table has it.
+- *A `200` without its counts* is no answer: the call goes again.
+- *Any `5xx`, and a `429`,* is as a `500`: Ready, the same call again, within the budget,
+  as `techo-sync-failure` has it.
+- *The wait.* After each of those and after no answer the core asks for the wait, not
+  after a `503` alone.
+- *The budget* (A2) is 50, or twice what the count asks for at 500 a call.
+  `GET /v1/tags` stops counting at 1,000, so today it is always 50.
+- *The record's end.* The feed is past the last call once it reaches the least
+  `latest.seq` of the pages asked for since the loop last finished. A page asked before
+  proves nothing (`:finishes` tells them apart), and a sweep starts this again. Nor does a
+  page of a database not synced to, or a place in the feed past the page's own end.
+- *A refused or cancelled record* has no end here: nothing more is sent, and the shell
+  drops it once the person was told.
+
+**One command at a time.** No command calls while an earlier one is not ended, refused or
+cancelled: `dispatch` has to be given it (`:earlier`). `a` to `b` finished and still
+watching a carrier, `b` to `a` done after it, and the carrier's landing would have the
+first one's sweep undo the second. An earlier command that waits on a carrier never
+learnt is cancelled by the person, and the words say so.
+
+**The shell's duties** (M4a7), which the core cannot see to:
+
+- no `dispatch` while a sync is due, nor while the client-wide wait is on: each would
+  spend the budget;
+- `:latest` and `:through` of a `feed` event come from one database;
+- `:seq` is the step counter's, moved on at each issue, so no two commands share one.
+
+**The twins.** Each test is `techo-tags-test-bulk-` and the name here. Of the 33 named
+bulk specifications 30 have a twin, over the record alone: what the model's server and
+wire do comes as events, so the half of a spec that reads the nodes stays the model's.
+
+| Specification (`test_`) | Twin |
+|---|---|
+| `issue_freezes_the_raw_names_and_rewrites_nothing` | `issue-freezes-the-raw-names` |
+| `the_first_live_200_rewrites_saves_not_requests` | `first-live-200-rewrites-saves-not-requests` |
+| `a_refused_command_rewrites_nothing` | `refused-command-rewrites-nothing` |
+| `the_first_call_waits_for_a_step_sent_before_it` | `first-call-waits-for-a-step-queued-before` |
+| `only_the_first_call_waits` | `only-the-first-call-waits` |
+| `the_loop_does_not_wait_for_a_refused_step` | `loop-does-not-wait-for-a-blocked-step` |
+| `every_call_sends_the_frozen_names` | `every-call-sends-the-frozen-names` |
+| `a_lost_reply_is_a_call_sent_again` | `lost-reply-is-a-call-sent-again` |
+| `a_growing_left_keeps_calling` | `growing-left-keeps-calling` |
+| `left_zero_from_a_retired_call_finishes_nothing` | `left-zero-from-a-retired-call-finishes-nothing` |
+| `a_carriers_answer_while_a_call_is_out_owes_the_sweep` | `carrier-while-a-call-is-out-owes-the-sweep` |
+| `a_call_sent_after_a_carriers_answer_is_the_sweep` | `call-sent-after-a-carrier-is-the-sweep` |
+| `a_carrier_learnt_after_the_loop_finished_owes_the_sweep` | `carrier-learnt-after-the-end-owes-the-sweep` |
+| `a_retry_while_the_old_copy_is_out_learns_which_landed` | `retry-while-the-old-copy-is-out` |
+| `a_retry_before_the_first_200_carries_the_name_and_is_a_carrier` | `retry-before-the-first-200-is-a-carrier` |
+| `a_retry_after_the_loop_finished_carries_the_rewritten_save` | `retry-after-the-end-is-no-carrier` |
+| `the_budget_stalls_and_only_a_resume_resets_it` | `budget-stalls-until-a-resume` |
+| `a_503_keeps_the_count` | `503-keeps-the-count` |
+| `resume_is_from_a_stall_only` | `resume-is-from-a-stall-only` |
+| `a_crash_keeps_the_record_and_the_count` | `restart-keeps-the-record-and-the-count` |
+| `a_400_refuses_and_nothing_more_is_sent` | `400-refuses-and-nothing-more-is-sent` |
+| `a_401_or_a_404_stalls_until_resumed` | `401-or-404-stalls-until-resumed` |
+| `a_500_may_have_run_and_a_503_did_not_both_call_again` | `500-and-503-both-call-again` |
+| `cancel_sends_nothing_more_but_a_call_out_may_land` | `cancel-sends-nothing-more` |
+| `a_late_copy_changes_only_the_server` | `late-copy-changes-nothing-here` |
+| `a_removal_takes_the_name_off` | `removal-calls-until-none-is-left` |
+| `every_seed_drains_to_a_sound_end` | `each-command-drains-to-its-end` |
+| `a_call_carries_the_mark_of_the_last_sync` | `call-carries-the-last-sync-s-mark` |
+| `a_restored_answer_calls_again_with_the_new_mark` | `restored-answer-calls-again` |
+| `an_answer_with_no_mark_is_judged_as_before` | `answer-with-no-mark-is-judged-as-before` |
+| `a_rename_onto_an_existing_tag_merges_them` | none: the server's own |
+| `a_call_changes_one_node_and_says_how_many_are_left` | none: the server's own |
+| `a_call_with_another_mark_is_refused_restored_and_changes_nothing` | none: the server's own |
+
+The last three say what the server does with a call. A twin would test only a fake
+server; the refusal of the last is an answer row.
+
+The tag command's specifications in
+[check-operations-specs.py](check-operations-specs.py), six of `Bulk` and the restore
+mark's one:
+
+| Specification (`test_`) | Twin |
+|---|---|
+| `t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent` | `carrier-while-a-call-is-out-owes-the-sweep` |
+| `t3_the_carrier_answer_after_the_loop_finished_owes_the_sweep` | `carrier-learnt-after-the-end-owes-the-sweep` |
+| `the_loop_waits_for_a_step_queued_before_it_that_can_move` | `first-call-waits-for-a-step-queued-before` |
+| `the_loop_does_not_wait_for_a_blocked_step` | `loop-does-not-wait-for-a-blocked-step` |
+| `steps_queued_after_the_command_do_not_wait` | `steps-queued-after-do-not-hold` |
+| `a_given_up_carrier_learnt_by_rule_9_owes_the_sweep` | `carrier-learnt-after-the-end-owes-the-sweep` |
+| `a_restored_tag_command_calls_again_with_the_new_mark` | `restored-answer-calls-again` |
+
+**The rest of the tests.** Each answer's row starts from its bytes on the wire. The
+shapes are the guide's: no exported trace holds a tag command. A `404` `not_found`, a
+`409` and the two `412`s are also read from the traces of a node's and a link's
+requests ([request-traces](request-traces)). `every-event-in-every-state` holds the model's safety
+checks (`check`) over every record that three calls reach. The mutants are `bulk-` in
+[check-shell-mutations.py](check-shell-mutations.py).
 
 ## Product choices
 

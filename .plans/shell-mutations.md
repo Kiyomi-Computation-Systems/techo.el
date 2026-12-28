@@ -19,18 +19,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1847 mutants: 1843 killed, 4 survived.
+1905 mutants: 1901 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1831 met only the tests the previous record names for them, and one of
+1897 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 16 met the whole suite and stopped
+only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1952 tests.
+Baseline: `shell-ert` 2006 tests.
 
 ## Survivors
 
@@ -1252,7 +1252,7 @@ Baseline: `shell-ert` 1952 tests.
 | `release-takes-no-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contacts-held-save-is-taken-again-whole`, `sync-test-a-hold-that-stays-is-told-at-a-release`, `sync-test-a-link-taken-out-is-not-made-by-a-marked-word` (its recorded tests, run alone) |
 | `release-judges-no-heading` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contacts-held-save-is-taken-again-whole`, `sync-test-a-hold-that-stays-is-told-at-a-release`, `sync-test-a-link-taken-out-is-not-made-by-a-marked-word` (its recorded tests, run alone) |
 | `stored-tag-stripped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-strip-that-mends-nothing-changes-nothing` (its recorded tests, run alone) |
-| `unproven-word-held` | `techo-tags.el` | killed | shell-ert: `sync-test-a-child-is-never-sent-before-its-parent-s-201`, `sync-test-a-command-goes-after-the-move-and-passes-one-that-waits`, `sync-test-a-create-s-412-asks-before-its-head-too` and 36 more |
+| `unproven-word-held` | `techo-tags.el` | killed | shell-ert: `sync-test-a-child-is-never-sent-before-its-parent-s-201`, `sync-test-a-command-goes-after-the-move-and-passes-one-that-waits`, `sync-test-a-create-s-412-asks-before-its-head-too` and 37 more |
 | `hold-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-save-is-said-and-kept-by-resume-and-restore`, `sync-test-a-hold-is-carried-at-the-hand-off`, `sync-test-a-new-notes-save-past-a-limit-is-not-created` (its recorded tests, run alone) |
 | `hold-not-kept-by-a-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-hold-ends-when-the-file-takes-another-version`, `sync-test-a-save-past-a-limit-is-kept-not-sent` (its recorded tests, run alone) |
 | `older-save-sent-under-a-held-one` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-save-is-said-and-kept-by-resume-and-restore`, `sync-test-a-hold-ends-when-the-file-takes-another-version`, `sync-test-a-hold-is-carried-at-the-hand-off` (its recorded tests, run alone) |
@@ -1880,11 +1880,69 @@ Baseline: `shell-ert` 1952 tests.
 | `attach-beside-a-promotion` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-refused-beside-a-drawer-or-a-promotion` (its recorded tests, run alone) |
 | `attach-replaces-a-record-made-meanwhile` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-never-replaces-a-record` (its recorded tests, run alone) |
 | `enrol-in-an-archive-file-with-no-record` | `techo-sync.el` | killed | shell-ert: `sync-test-enrol-in-an-archive-file-puts-a-record-s-line-back` (its recorded tests, run alone) |
-| `editor-counts-from-the-narrowing` | `techo-sync.el` | killed | shell-ert: `sync-test-the-editor-edits-the-task-narrowed-to-not-the-first`, `sync-test-the-editor-in-a-narrowed-buffer`, `sync-test-the-editor-in-an-indirect-buffer` and 1 more |
-| `editor-strips-unasked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-word-is-explained-in-the-editor`, `sync-test-a-refused-word-of-the-node-is-asked-of-first` |
-| `editor-drops-the-server-s-tags` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-renamed-starts-from-its-own-base`, `sync-test-a-task-moved-here-starts-from-its-own-base` |
-| `editor-guesses-while-a-write-is-out` | `techo-sync.el` | killed | shell-ert: `sync-test-the-editor-declines-when-the-servers-tags-are-not-known` |
-| `editor-guesses-while-its-tags-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-the-editor-declines-when-the-servers-tags-are-not-known` |
-| `editor-sends-under-unsaved-changes` | `techo-sync.el` | killed | shell-ert: `sync-test-as-typed-sends-nothing-over-unsaved-changes` |
-| `editor-takes-an-old-list` | `techo-sync.el` | killed | shell-ert: `sync-test-tags-changed-under-the-prompt-are-asked-again` |
-| `editor-sends-over-a-changed-file` | `techo-sync.el` | killed | shell-ert: `sync-test-as-typed-sends-nothing-over-unsaved-changes` |
+| `editor-counts-from-the-narrowing` | `techo-sync.el` | killed | shell-ert: `sync-test-the-editor-edits-the-task-narrowed-to-not-the-first`, `sync-test-the-editor-in-a-narrowed-buffer`, `sync-test-the-editor-in-an-indirect-buffer` (its recorded tests, run alone) |
+| `editor-strips-unasked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-word-is-explained-in-the-editor`, `sync-test-a-refused-word-of-the-node-is-asked-of-first` (its recorded tests, run alone) |
+| `editor-drops-the-server-s-tags` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-renamed-starts-from-its-own-base`, `sync-test-a-task-moved-here-starts-from-its-own-base` (its recorded tests, run alone) |
+| `editor-guesses-while-a-write-is-out` | `techo-sync.el` | killed | shell-ert: `sync-test-the-editor-declines-when-the-servers-tags-are-not-known` (its recorded tests, run alone) |
+| `editor-guesses-while-its-tags-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-the-editor-declines-when-the-servers-tags-are-not-known` (its recorded tests, run alone) |
+| `editor-sends-under-unsaved-changes` | `techo-sync.el` | killed | shell-ert: `sync-test-as-typed-sends-nothing-over-unsaved-changes` (its recorded tests, run alone) |
+| `editor-takes-an-old-list` | `techo-sync.el` | killed | shell-ert: `sync-test-tags-changed-under-the-prompt-are-asked-again` (its recorded tests, run alone) |
+| `editor-sends-over-a-changed-file` | `techo-sync.el` | killed | shell-ert: `sync-test-as-typed-sends-nothing-over-unsaved-changes` (its recorded tests, run alone) |
+| `bulk-later-call-sends-other-names` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-call-sends-the-frozen-names`, `tags-test-bulk-every-event-in-every-state` (its recorded tests, run alone) |
+| `bulk-call-names-no-mark` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-call-carries-the-last-sync-s-mark`, `tags-test-bulk-every-call-sends-the-frozen-names`, `tags-test-bulk-first-call-waits-for-a-step-queued-before` (its recorded tests, run alone) |
+| `bulk-retired-answer-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-left-zero-from-a-retired-call-finishes-nothing`, `tags-test-bulk-restart-keeps-the-record-and-the-count` (its recorded tests, run alone) |
+| `bulk-finished-with-a-sweep-owed` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-carrier-while-a-call-is-out-owes-the-sweep`, `tags-test-bulk-every-event-in-every-state` (its recorded tests, run alone) |
+| `bulk-finished-with-some-left` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answer-rows-from-the-guide`, `tags-test-bulk-budget-stalls-until-a-resume`, `tags-test-bulk-call-carries-the-last-sync-s-mark` (its recorded tests, run alone) |
+| `bulk-no-sweep-while-a-call-is-out` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-carrier-while-a-call-is-out-owes-the-sweep`, `tags-test-bulk-every-event-in-every-state` (its recorded tests, run alone) |
+| `bulk-no-sweep-after-the-end` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-carrier-learnt-after-the-end-owes-the-sweep`, `tags-test-bulk-record-ends-with-carriers-settled-and-the-feed-past`, `tags-test-bulk-retry-before-the-first-200-is-a-carrier` (its recorded tests, run alone) |
+| `bulk-carrier-refused-brings-a-sweep` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-carrier-that-did-not-apply-owes-nothing`, `tags-test-bulk-one-command-at-a-time`, `tags-test-bulk-record-ends-with-carriers-settled-and-the-feed-past` (its recorded tests, run alone) |
+| `bulk-request-made-after-the-end-is-a-carrier` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-retry-after-the-end-is-no-carrier` (its recorded tests, run alone) |
+| `bulk-unproven-word-is-no-carrier` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-what-carries-the-old-name` (its recorded tests, run alone) |
+| `bulk-carriers-not-asked-for` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-finish-needs-the-requests` (its recorded tests, run alone) |
+| `bulk-sweep-still-owed-by-the-next-call` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-call-sent-after-a-carrier-is-the-sweep` (its recorded tests, run alone) |
+| `bulk-restart-resets-the-count` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-restart-keeps-the-record-and-the-count` (its recorded tests, run alone) |
+| `bulk-restart-clears-a-stall` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-401-or-404-stalls-until-resumed`, `tags-test-bulk-budget-stalls-until-a-resume`, `tags-test-bulk-every-event-in-every-state` (its recorded tests, run alone) |
+| `bulk-restart-keeps-the-live-call` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-call-sends-the-frozen-names`, `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-restart-keeps-the-record-and-the-count` (its recorded tests, run alone) |
+| `bulk-call-after-a-cancel` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-cancel-sends-nothing-more`, `tags-test-bulk-every-event-in-every-state` (its recorded tests, run alone) |
+| `bulk-cancel-keeps-the-live-call` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-cancel-sends-nothing-more`, `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-one-command-at-a-time` (its recorded tests, run alone) |
+| `bulk-cancel-after-a-refusal` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-400-refuses-and-nothing-more-is-sent`, `tags-test-bulk-every-event-in-every-state` (its recorded tests, run alone) |
+| `bulk-budget-off-by-one` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-budget-stalls-until-a-resume`, `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-words` (its recorded tests, run alone) |
+| `bulk-budget-ignores-the-count` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-budget-is-fifty-or-twice-the-need` (its recorded tests, run alone) |
+| `bulk-resume-keeps-the-count` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-401-or-404-stalls-until-resumed`, `tags-test-bulk-budget-stalls-until-a-resume`, `tags-test-bulk-carrier-landing-while-stalled` (its recorded tests, run alone) |
+| `bulk-resume-from-ready` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-resume-is-from-a-stall-only` (its recorded tests, run alone) |
+| `bulk-barrier-holds-nothing` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-first-call-waits-for-a-step-queued-before` (its recorded tests, run alone) |
+| `bulk-barrier-holds-for-a-later-step` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-steps-queued-after-do-not-hold` (its recorded tests, run alone) |
+| `bulk-barrier-holds-for-a-blocked-step` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-loop-does-not-wait-for-a-blocked-step` (its recorded tests, run alone) |
+| `bulk-barrier-on-every-call` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-only-the-first-call-waits` (its recorded tests, run alone) |
+| `bulk-rewrite-at-every-200` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-first-live-200-rewrites-saves-not-requests` (its recorded tests, run alone) |
+| `bulk-rewrite-never` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answer-rows-from-the-guide`, `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-first-live-200-rewrites-saves-not-requests` (its recorded tests, run alone) |
+| `bulk-rewrite-of-a-word-the-base-has` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-rewrite-takes-only-an-added-proven-word` (its recorded tests, run alone) |
+| `bulk-rewrite-of-an-unproven-word` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-rewrite-takes-only-an-added-proven-word` (its recorded tests, run alone) |
+| `bulk-another-database-s-answer-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answer-is-judged-by-the-mark-synced-to-now`, `tags-test-bulk-restored-answer-calls-again` (its recorded tests, run alone) |
+| `bulk-restored-is-unexpected` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answer-rows-from-the-guide`, `tags-test-bulk-answer-rows-from-the-traces`, `tags-test-bulk-restored-answer-calls-again` (its recorded tests, run alone) |
+| `bulk-proxy-s-400-refuses` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answers-that-are-not-techo-s`, `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-words` (its recorded tests, run alone) |
+| `bulk-400-called-again` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-400-refuses-and-nothing-more-is-sent`, `tags-test-bulk-answer-rows-from-the-guide`, `tags-test-bulk-each-command-drains-to-its-end` (its recorded tests, run alone) |
+| `bulk-counts-of-another-route-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answers-that-are-not-techo-s` (its recorded tests, run alone) |
+| `bulk-new-name-folded-at-issue` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-call-sends-the-frozen-names`, `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-first-call-waits-for-a-step-queued-before` (its recorded tests, run alone) |
+| `bulk-503-resets-the-count` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-503-keeps-the-count`, `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-words` (its recorded tests, run alone) |
+| `bulk-no-mark-is-a-restore` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answer-rows-from-the-guide`, `tags-test-bulk-answer-rows-from-the-traces`, `tags-test-bulk-answer-with-no-mark-is-judged-as-before` (its recorded tests, run alone) |
+| `bulk-ended-with-a-carrier-open` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-record-ends-with-carriers-settled-and-the-feed-past` (its recorded tests, run alone) |
+| `bulk-ended-before-the-feed` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-every-event-in-every-state`, `tags-test-bulk-feed-is-past-only-by-a-page-asked-after-the-end`, `tags-test-bulk-record-ends-with-carriers-settled-and-the-feed-past` (its recorded tests, run alone) |
+| `bulk-feed-asked-before-the-end-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-feed-is-past-only-by-a-page-asked-after-the-end`, `tags-test-bulk-record-ends-with-carriers-settled-and-the-feed-past` (its recorded tests, run alone) |
+| `bulk-feed-goal-of-the-last-page` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-feed-is-past-only-by-a-page-asked-after-the-end` (its recorded tests, run alone) |
+| `bulk-one-tag-for-both-names-issued` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-names-not-issued` (its recorded tests, run alone) |
+| `bulk-refused-name-issued` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-names-not-issued` (its recorded tests, run alone) |
+| `bulk-name-json-cannot-hold-issued` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-names-not-issued` (its recorded tests, run alone) |
+| `bulk-answer-taken-while-a-sync-is-due` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answer-is-judged-by-the-mark-synced-to-now` (its recorded tests, run alone) |
+| `bulk-answer-to-another-command-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answer-moves-only-its-own-command` (its recorded tests, run alone) |
+| `bulk-feed-page-of-another-command-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-feed-page-of-another-command-or-database` (its recorded tests, run alone) |
+| `bulk-feed-page-of-another-database-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-feed-page-of-another-command-or-database` (its recorded tests, run alone) |
+| `bulk-feed-place-of-another-database-taken` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-feed-page-of-another-command-or-database` (its recorded tests, run alone) |
+| `bulk-earlier-command-not-waited-for` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-one-command-at-a-time` (its recorded tests, run alone) |
+| `bulk-earlier-command-finished-not-waited-for` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-one-command-at-a-time` (its recorded tests, run alone) |
+| `bulk-work-with-no-id-goes` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-incomplete-work-stops-the-step` (its recorded tests, run alone) |
+| `bulk-work-not-said-eligible-goes` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-incomplete-work-stops-the-step` (its recorded tests, run alone) |
+| `bulk-old-name-not-proven-is-no-carrier` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-old-name-not-proven-may-be-any-word` (its recorded tests, run alone) |
+| `bulk-proxy-s-502-stalls` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answers-that-are-not-techo-s` (its recorded tests, run alone) |
+| `bulk-empty-code-is-techo-s` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-answers-that-are-not-techo-s` (its recorded tests, run alone) |
+| `bulk-cancel-forgets-an-unanswered-call` | `techo-tags.el` | killed | shell-ert: `tags-test-bulk-words` (its recorded tests, run alone) |
