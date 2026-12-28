@@ -2596,12 +2596,12 @@ tag difference goes to review".
 | Class | When | What the shell does now |
 |---|---|---|
 | proven | it is a stored tag the client holds, or ASCII that folds | compares and merges it as stored |
-| refused | it holds a character of the server's lists, is blank, or is too long | sends it as typed; the server's `400` says no (a hold is M4a3) |
+| refused | it holds a character of the server's lists, is blank, or is too long | holds the save, unless the person marks it to go as typed ([M4a3](#a-refused-word-m4a3)) |
 | unproven | anything else, `日本` | sends it as typed |
 
 A word over 256 characters never goes: the pre-check holds its save (M3a1).
 
-`techo-tags-strip-fe0f` offers `❤` for `❤️`. Nothing calls it yet (M4a5).
+`techo-tags-strip-fe0f` offers `❤` for `❤️`; `techo-sync-strip-tag` takes it (M4a3).
 
 **No edit.** `Errands` typed over the stored `errands` sends nothing by itself
 (`techo-sync--same-tags-p`, in `techo-sync-pending-p`). A tags line taken out
@@ -2849,6 +2849,86 @@ an ID given up can still be asked about; after a restore it proves nothing.
   ID's `If-Match` before `latest` was asked is shown by no page. Its lookup and
   its read wait for the node's next change on the server.
 
+## A refused word (M4a3)
+
+A word the server provably refuses holds its node's save, before anything is
+sent, so the prose saved with it is not refused too. The rules are
+[tags.md](tags.md#proven-refused-unproven)'s; the choice is G1's.
+
+**What holds.** The first word of the tags `techo-tags-classify` calls refused:
+blank, over 64 characters once stored (ASCII only), or holding a control
+character, a line separator, a noncharacter, an invisible or a private-use one.
+The guide names the classes; the code points are what the server's build at the
+pin does. A word merely unproven, `日本` or a lone accent, is not held: it goes,
+and the server decides.
+
+**What never holds:** a tag of the node's base, one its file last agreed on, one
+the acknowledgment covers, raw or stored, and a marked word
+(`techo-sync--words-taken`).
+
+**The hold** is the [pre-checks](#pre-checks)' own (`:prechecked`, rule
+`tag-refused`, with the word, the reason and the character). It names the word,
+its unseen characters as `<U+200B>`, and the ways out.
+
+| Way out | What it does |
+|---|---|
+| edit the word, save | the save is judged as any is |
+| `M-x techo-sync-strip-tag` | takes U+FE0F out of the word, in the buffer only; the person saves. Offered only where the rest is a word not refused |
+| `M-x techo-sync-send-tag-as-typed` | marks the word and takes the file as a save; what it may send goes, and the server judges the word |
+
+**The release** is a save. The mark lifts no hold: it asks for the held save to be
+taken again (`techo-sync--retake-p`), in its own event, as if just made and
+whatever the node's shape: a file, a Task or a Contact, none of whose bytes
+changed. Every limit, the parent and the next refused word are judged, the links
+are those the file lists now, and a hold that stays is told. Nothing goes that a
+fresh save of the same file would not send. A file that cannot be taken then (gone,
+or unreadable) is held till its next save, or the command again.
+
+With the word marked already, a `400` answered, the command says so and names
+`M-x techo-sync-retry`.
+
+**The mark** is `:tag-marks` on the node's record, a list of words.
+
+- It is honoured by the one judgement every send passes
+  (`techo-sync--limit-passed`): at a save, a freeze, a merge's write, the
+  hand-off from the create, and a base that moves; and by a resolve. So it
+  stands at a retry, after a `400` or a `412`, and after a restart.
+- It goes in the commit whose latest save no longer holds the word
+  (`techo-sync--marks-kept`): a save, a feed write, a merge, an undo, a resolve,
+  the metadata write. A spec reads the source: each function that puts `:save`
+  calls it, or is named with why not. Typed again, the word is held again.
+
+**A save is held whole.** The upload's table takes a save field by field, and the
+hold was judged again after each: body and tags changed in one save, the hold
+went at the first and came back only at the freeze, and a link in that save was
+taken. The hold of the whole save is now put back after its events, for every
+limit.
+
+**With the other rules**
+
+- *The metadata write:* a held or a refused save is pending, so its tags line is
+  not touched. Once the server has stored a marked word otherwise, the line is
+  written as stored, as for any tag, and the mark goes with the word.
+- *The merge by name:* a refused word counts as unproven there, as before. Marked,
+  it merges and goes; rule 5's review stands.
+- *A write already out* when the held save is made may have landed: its own
+  request goes again, under its own ID, till it is answered. Nothing newer or
+  older is sent.
+
+**Limits**
+
+- Sent as typed, a file changed on disk outside Emacs goes as it is on disk, not as
+  it was when it was held. A buffer's unsaved edits do not go.
+- The mark is one node's. A Note re-keyed has a new node, and its word is held
+  again.
+- A tag the lists refuse that the server stored on another node only is held here
+  till M4a4 asks for the account's tags. The person can send it as typed.
+- A refused word in a create queued by an earlier build is not judged again: it
+  goes, and the server's `400` says no, as before.
+- A lone accent is in the guide's table of refusals and is not held: the client
+  does not judge what comes first once a word is stored
+  ([tags.md](tags.md#proven-refused-unproven)).
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -2862,6 +2942,7 @@ size checked is the size sent.
 | body, 1,048,576 | bytes of UTF-8 | held |
 | request, 2,097,152 | bytes of the JSON as sent | held |
 | props, 4,096 | as Techo stores them, which a client cannot compute | not judged here: the server's `413` `props_too_large` refuses the save, and the words name the limit |
+| a tag the server provably refuses | [its characters](#a-refused-word-m4a3) (M4a3) | held; a mark sends it |
 | tags, a tag, U+0000, an ID not version 7 | as before | the save is not taken, or the file not enrolled |
 
 - **The hold** (`:prechecked` on the record: rule, limit, size, the

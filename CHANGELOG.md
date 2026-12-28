@@ -35,6 +35,12 @@ Note round trip against a disposable server (`make check-e2e`).
   each one taken off goes. The Note goes to review only when Techo
   cannot tell if a word of yours is a tag the server took off, or when
   there would be more than 50 tags; it says which.
+- A tag Techo cannot take, such as one with a tab or an invisible
+  character in it, no longer gets your whole save refused. The save is
+  kept in the file and not sent, and you are told which tag and which
+  character. Change the tag and save. Or `M-x techo-sync-strip-tag`
+  turns an emoji's `❤️` into the `❤` Techo takes; you save. Or `M-x
+  techo-sync-send-tag-as-typed` sends it anyway, and Techo decides.
 - Typing `Errands` over the stored tag `errands` sends nothing.
 - Once a node is at rest, its `TECHO_TAGS` line is rewritten the way
   Techo stores the tags (`Work` becomes `work`). A list that differs

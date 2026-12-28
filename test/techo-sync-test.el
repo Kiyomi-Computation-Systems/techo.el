@@ -17091,7 +17091,7 @@ And the projection's own two, which no save reaches: 51 tags, a tag of
                                  (list :tags (make-vector 51 "t"))
                                  (list :tags (make-vector 50 "t"))
                                  (list :tags (vector (make-string 257 ?t)))
-                                 (list :tags (vector (make-string 256 ?t)))))
+                                 (list :tags (vector (make-string 256 ?ß)))))
                    '(nul nul title-too-long nil body-too-large nil body-too-large id-not-v7
                          tags-too-many nil tag-too-long nil)))))
 
@@ -17702,14 +17702,14 @@ It differs from the refused request, so the refusal no longer holds the
 Note: the new save goes, its props and the refused tag with it."
   (techo-sync-test-session
     (techo-sync-test-created)
-    (techo-sync-test-save (techo-sync-test-text nil nil "[\"\"]"))
+    (techo-sync-test-save (techo-sync-test-text nil nil "[\"\\u0301\"]"))
     (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
     (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
     (techo-sync-test-save (string-replace ":END:" ":TECHO_AT: 2026-12-01\n:END:"
-                                          (techo-sync-test-text nil nil "[\"\"]")))
+                                          (techo-sync-test-text nil nil "[\"\\u0301\"]")))
     (should (equal (techo-sync-test-body (techo-sync-test-request))
                    '((title . "Shopping") (body . "* apples\n") (content_type . "text/org")
-                     (tags . [""]) (props (at . "2026-12-01")))))))
+                     (tags . ["\u0301"]) (props (at . "2026-12-01")))))))
 
 (ert-deftest techo-sync-test-a-puts-props-are-judged-on-its-frozen-base ()
   "A PUT's props are judged on the node its attempt was frozen on, every copy.
@@ -19695,11 +19695,11 @@ Of KIND, a Project by default; FIELDS, an alist, change it."
                                 fields)))
 
 (defun techo-sync-test-project-refused ()
-  "Save p.org, a new Project with an empty tag; the server refuses its create 400.
-An empty tag is the server's to refuse (the guide, \"Tags\"), so the
+  "Save p.org, a new Project tagged with a lone accent; its create is refused 400.
+That word is the server's to refuse (the guide, \"Tags\"), so the
 create is sent; a top-level create is never refused `invalid_parent'."
   (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n"
-                                        ":TECHO_CONTENT_TYPE: text/org\n:TECHO_TAGS: [\"\"]\n"
+                                        ":TECHO_CONTENT_TYPE: text/org\n:TECHO_TAGS: [\"\\u0301\"]\n"
                                         (techo-sync-test-project-text))
                         "p.org")
   (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request")))))
@@ -44707,6 +44707,567 @@ same mark takes nothing back: the edit goes."
             (techo-sync-poll)
             (answered (techo-sync-test-items (techo-sync-test-untrash-item 6 3)))
             (should (= 1 (- (techo-sync-test-writes-sent) sent)))))))))
+
+;;;; A refused word (slice M4a3)
+
+(defconst techo-sync-test-tab "[\"a\\tb\"]"
+  "A TECHO_TAGS value of one word the guide refuses: it holds a tab.")
+
+(defun techo-sync-test-tagged (tags &optional body)
+  "Return n.org's text with TAGS, a JSON array's text, and BODY."
+  (techo-sync-test-text nil body tags))
+
+(defun techo-sync-test-sent-tags (request)
+  "Return the tags and the body REQUEST, a write, sends."
+  (let ((sent (techo-sync-test-body request)))
+    (list (alist-get 'tags sent) (alist-get 'body sent))))
+
+(ert-deftest techo-sync-test-precheck-names-a-refused-word ()
+  "A word the server provably refuses is a rule passed; one it stored is not.
+Nor one taken already, or merely unproven.  A create is judged alike."
+  (let ((value (techo-sync-test-value :tags ["ok" "a\tb"]))
+        (rule '(:rule tag-refused :word "a\tb" :reason control :char 9)))
+    (should (equal (techo-sync-precheck value nil) rule))
+    (should (equal (techo-sync-precheck value (techo-sync-test-value :tags ["ok"])) rule))
+    (should-not (techo-sync-precheck value (techo-sync-test-value :tags ["a\tb"])))
+    (should-not (techo-sync-precheck value nil nil '("a\tb")))
+    (should-not (techo-sync-precheck (techo-sync-test-value :tags ["日本" "\u0301"]) nil))))
+
+(ert-deftest techo-sync-test-the-words-the-server-took-are-refused-no-more ()
+  "Its file's agreed tags, those acknowledged, raw and stored, and those marked."
+  (should (equal (techo-sync--words-taken
+                  (list :agreed '(:tags ["a"]) :tag-ack '(["R"] . ["r"])
+                        :tag-marks '("m")))
+                 '("a" "R" "r" "m")))
+  (should-not (techo-sync--words-taken '(:agreed (:tags :keep)))))
+
+(ert-deftest techo-sync-test-a-refused-word-holds-its-save ()
+  "A save with a word the server provably refuses is kept, not sent, and says why.
+The word, the character and its class, and the ways out; `techo-sync-behind'
+says them again.  The word edited, the latest text goes, once."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* mine\n"))
+    (techo-sync-push)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list techo-sync-test-wire (techo-sync-precheck-hold record)
+                           (plist-get (plist-get record :save) :body))
+                     (list nil (list :rule 'tag-refused :word "a\tb" :reason 'control :char 9
+                                     :hash (plist-get record :hash))
+                           "* mine\n"))))
+    (let ((why "a<U\\+0009>b.*U\\+0009, a control character.*(tag-refused).*\
+techo-sync-send-tag-as-typed"))
+      (techo-sync-test-told-once why)
+      (should (techo-sync-test-said why (techo-sync-behind "n.org"))))
+    (should-not (techo-sync-test-said "strip" (techo-sync-behind "n.org")))
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-save (techo-sync-test-tagged "[\"ab\"]" "* mine, more\n"))
+      (should (equal (mapcar #'techo-sync-test-sent-tags (techo-sync-test-puts-since sent))
+                     '((["ab"] "* mine, more\n")))))))
+
+(ert-deftest techo-sync-test-a-stopped-note-keeps-the-hold-of-its-last-save ()
+  "A save of a stopped Note, its body, a link and a refused word, is held whole.
+Its link is not taken, and a resume sends none of it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync--stop techo-sync-test-id "stopped by hand")
+    (techo-sync-test-save (techo-sync-test-related
+                           (techo-sync-test-tagged techo-sync-test-tab "* mine\n")))
+    (should (equal (list (techo-sync-test-hold-rule) (plist-get (techo-sync-test-record) :links))
+                   '(tag-refused nil)))
+    (setq techo-sync-log nil)
+    (techo-sync-resume "n.org")
+    (should (equal (list (plist-get (techo-sync-test-record) :stopped) techo-sync-test-wire)
+                   '(nil nil)))
+    (techo-sync-test-told-once "saved here but not sent.*(tag-refused)")))
+
+(ert-deftest techo-sync-test-a-new-note-with-a-refused-word-is-not-created ()
+  "A first save with a refused word makes no create; sent as typed, it does, once."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab))
+    (techo-sync-push)
+    (should-not techo-sync-test-sent)
+    (techo-sync-send-tag-as-typed "n.org")
+    (should (equal (mapcar #'techo-sync-test-sent-tags techo-sync-test-sent)
+                   '((["a\tb"] "* apples\n"))))))
+
+(ert-deftest techo-sync-test-no-older-save-goes-in-place-of-a-refused-word ()
+  "Two saves not yet sent, the later one with a refused word: neither goes.
+Sent as typed, the later goes, once; the older never."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync--key nil)
+    (techo-sync-test-save (techo-sync-test-text nil "* first\n"))
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* second\n"))
+    (techo-sync-test-key-again)
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-push)
+      (should (equal (list techo-sync-test-wire (techo-sync-test-bytes "n.org"))
+                     (list nil (techo-sync-test-tagged techo-sync-test-tab "* second\n"))))
+      (techo-sync-send-tag-as-typed "n.org")
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 2
+                                                        '((body . "* second\n") (tags . ["a\tb"])))))
+      (techo-sync-push)
+      (should (equal (mapcar #'techo-sync-test-sent-tags (techo-sync-test-puts-since sent))
+                     '((["a\tb"] "* second\n")))))))
+
+(ert-deftest techo-sync-test-a-lost-write-is-not-repeated-under-a-held-word ()
+  "A write out, then a save with a refused word: its lost answer sends nothing new.
+The write out is settled by its own request, sent again under its own
+ID, which lands once.  Then nothing goes till the word is sent as
+typed, and the later text goes, once."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* first\n"))
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* second\n"))
+    (let ((first (techo-sync-test-reply (techo-sync-test-answer nil))))
+      (techo-sync-push)
+      ;; The write out may have landed: it is asked again, the same request.
+      (should (equal (list (length techo-sync-test-wire)
+                           (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id")
+                           (techo-sync-test-sent-tags (techo-sync-test-request)))
+                     (list 1 (techo-sync-test-header first "Techo-Request-Id") '(nil "* first\n"))))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 2
+                                                        '((body . "* first\n")))))
+      (techo-sync-push)
+      (should-not techo-sync-test-wire)
+      (techo-sync-send-tag-as-typed "n.org")
+      (should (equal (mapcar (lambda (e) (techo-sync-test-sent-tags (car e))) techo-sync-test-wire)
+                     '((["a\tb"] "* second\n")))))))
+
+(ert-deftest techo-sync-test-a-marked-word-is-the-servers-to-judge ()
+  "Sent as typed, refused 400, sent again by a retry and with each later save.
+A restart between keeps the mark.  Another refused word is held still."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab))
+    (techo-sync-send-tag-as-typed "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+    (techo-sync-retry "n.org")
+    (should (equal (techo-sync-test-sent-tags (techo-sync-test-reply
+                                               (techo-sync-test-echoed
+                                                400 '((code . "invalid_request")))))
+                   '(["a\tb"] "* apples\n")))
+    (techo-sync--restarted)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* more\n"))
+    (should (equal (techo-sync-test-sent-tags (techo-sync-test-reply
+                                               (techo-sync-test-echoed
+                                                400 '((code . "invalid_request")))))
+                   '(["a\tb"] "* more\n")))
+    (techo-sync-test-save (techo-sync-test-tagged "[\"a\\tb\",\"\"]" "* more\n"))
+    (should-not techo-sync-test-wire)
+    (should (equal (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :word) ""))
+    (techo-sync-send-tag-as-typed "n.org")
+    (should (equal (techo-sync-test-sent-tags (techo-sync-test-request))
+                   '(["a\tb" ""] "* more\n")))))
+
+(ert-deftest techo-sync-test-a-mark-goes-with-its-word ()
+  "The word taken out in a save, then typed again: it is held again.
+The mark goes in the commit of the save without it, sent or not."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab))
+    (techo-sync-send-tag-as-typed "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (should (equal (plist-get (techo-sync-test-record) :tag-marks) '("a\tb")))
+    (techo-sync-test-save (techo-sync-test-text nil "* out\n"))
+    (should-not (plist-get (techo-sync-test-record) :tag-marks))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 2 '((body . "* out\n")))))
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* out\n"))
+    (should (equal (list techo-sync-test-wire (techo-sync-test-hold-rule)) '(nil tag-refused)))))
+
+(ert-deftest techo-sync-test-a-mark-made-before-the-create-lands-is-kept ()
+  "Marked while the create is out, the word goes with the first replace."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab))
+    (techo-sync-send-tag-as-typed "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+    (should (equal (mapcar (lambda (e) (techo-sync-test-sent-tags (car e))) techo-sync-test-wire)
+                   '((["a\tb"] "* apples\n"))))))
+
+(ert-deftest techo-sync-test-a-stored-tag-is-never-refused ()
+  "A tag the server stored goes back to it, though the lists refuse it.
+Another device's, written here by the feed, under an edit of the body."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2 "tags"
+                                                  '((tags . ["a\tb"]) (snapshot . 1)))))
+    (should (string-search techo-sync-test-tab (techo-sync-test-bytes "n.org")))
+    (techo-sync-test-save (string-replace "* apples" "* mine" (techo-sync-test-bytes "n.org")))
+    (should (equal (techo-sync-test-sent-tags (techo-sync-test-request))
+                   '(["a\tb"] "* mine\n")))))
+
+(ert-deftest techo-sync-test-a-marked-word-merges-by-name ()
+  "A marked word meets a 412: their tag and their line join it, and it goes.
+The merge is not held for the word: the mark stands at its freeze."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab techo-sync-test-fruit))
+    (techo-sync-send-tag-as-typed "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (let ((theirs (string-replace "* limes" "* LIMES" techo-sync-test-fruit)))
+      (techo-sync-test-head-read 2 `((tags . ["home"]) (body . ,theirs)))
+      (should (equal (list (techo-sync-test-hold-rule)
+                           (techo-sync-test-sent-tags (techo-sync-test-request)))
+                     (list nil (list ["a\tb" "home"] theirs)))))))
+
+(ert-deftest techo-sync-test-a-refused-word-in-a-review-has-its-way-out ()
+  "In review, keeping a file with a refused word is refused, and says how.
+Sent as typed, the review stays, nothing goes; the resolve then sends it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text "Mine"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n") (title . "Theirs")))
+    (techo-sync-test-save (techo-sync-test-text "Mine" nil techo-sync-test-tab))
+    (setq techo-sync-log nil)
+    (techo-sync-resolve "n.org")
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-told-once "cannot be resolved.*(tag-refused).*techo-sync-send-tag-as-typed")
+    (techo-sync-send-tag-as-typed "n.org")
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-record) :state))
+                   '(nil review)))
+    (techo-sync-resolve "n.org")
+    (should (equal (techo-sync-test-sent-tags (techo-sync-test-request))
+                   '(["a\tb"] "* apples\n")))))
+
+(ert-deftest techo-sync-test-no-metadata-write-touches-a-refused-word ()
+  "A tags line with a refused word, held or refused by the server, stays as typed.
+`Work', typed beside it, is not written as stored till the save goes."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"work\"]")
+    (let ((text (techo-sync-test-errands "[\"Work\",\"a\\tb\"]")))
+      (techo-sync-test-save text)
+      (techo-sync-test-metadata-polled)
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-hold-rule))
+                     (list text 'tag-refused)))
+      (techo-sync-send-tag-as-typed "n.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+      (techo-sync-test-metadata-polled)
+      (should (equal (list (techo-sync-test-bytes "n.org")
+                           (plist-get (techo-sync-test-record) :tag-marks))
+                     (list text '("a\tb")))))))
+
+(ert-deftest techo-sync-test-a-marked-words-links-go-with-it ()
+  "A link line in a save held for a refused word is asked for once it is released."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-related
+                           (techo-sync-test-tagged techo-sync-test-tab "* mine\n")))
+    (should-not (plist-get (techo-sync-test-record) :links))
+    (techo-sync-send-tag-as-typed "n.org")
+    (should (plist-get (techo-sync-test-record) :links))))
+
+(ert-deftest techo-sync-test-a-strip-changes-the-buffer-alone ()
+  "U+FE0F goes from the refused word, in the buffer, and nothing is saved or sent.
+The rest of the buffer, an edit not saved among it, stays.  Saved, it goes."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((text (techo-sync-test-tagged "[\"Work\",\"\u2764\uFE0F\"]")))
+      (techo-sync-test-save text)
+      (should (techo-sync-test-said "techo-sync-strip-tag" (techo-sync-behind "n.org")))
+      (techo-sync-test-visiting buffer
+        (with-current-buffer buffer
+          (goto-char (point-max))
+          (insert "* unsaved\n")
+          (techo-sync-strip-tag "n.org")
+          (should (equal (list (buffer-string) (buffer-modified-p) (techo-sync-test-bytes "n.org")
+                               techo-sync-test-wire)
+                         (list (concat (techo-sync-test-tagged "[\"Work\",\"\u2764\"]")
+                                       "* unsaved\n")
+                               t text nil)))
+          (techo-sync-test-save (buffer-string))
+          (should (equal (techo-sync-test-sent-tags (techo-sync-test-request))
+                         '(["Work" "\u2764"] "* apples\n* unsaved\n"))))))))
+
+(ert-deftest techo-sync-test-a-strip-that-mends-nothing-changes-nothing ()
+  "A tab is not stripped, nor a word the server stored; the buffer stays as it was.
+A word sent as typed still is: the server may have refused it."
+  (dolist (case '((tab "[\"a\\tb\"]" nil) (stored "[\"\u2764\uFE0F\"]" nil)
+                  (marked "[\"\u2764\uFE0F\"]" t)))
+    (pcase-let ((`(,name ,tags ,strips) case))
+      (techo-sync-test-session
+        (when (eq name 'stored)
+          ;; The word this one refuses, a later server might take.
+          (cl-letf (((symbol-function 'techo-tags-refused-word) #'ignore))
+            (techo-sync-test-created-with "* apples\n" tags)))
+        (when (eq name 'marked) (techo-sync-test-created))
+        (techo-sync-test-save (techo-sync-test-tagged tags))
+        (when (eq name 'marked) (techo-sync-send-tag-as-typed "n.org"))
+        (techo-sync-test-visiting buffer
+          (with-current-buffer buffer
+            (setq techo-sync-log nil)
+            (techo-sync-strip-tag "n.org")
+            (should (equal (list name (buffer-modified-p) (techo-sync-test-told "no refused tag")
+                                 (equal (buffer-string) (techo-sync-test-tagged tags)))
+                           (list name strips (if strips 0 1) (not strips))))))))))
+
+(ert-deftest techo-sync-test-a-task-takes-both-ways-out ()
+  "A Task's refused word is stripped in its own drawer, or sent as typed."
+  (techo-sync-test-session
+    (techo-sync-test-milk-at "TODO")
+    (let ((id (concat techo-sync-test-task-a "\n:TECHO_KIND: task\n:TECHO_TAGS: ")))
+      (techo-sync-test-milk-edited (concat id "[]") (concat id "[\"\u2764\uFE0F\"]"))
+      (should (eq (plist-get (techo-sync-precheck-hold (techo-sync-record techo-sync-test-task-a))
+                             :rule)
+                  'tag-refused))
+      (let ((text (techo-sync-test-bytes "t.org")) (sent (length techo-sync-test-sent))
+            (buffer (find-file-noselect "t.org")))
+        (unwind-protect
+            (with-current-buffer buffer
+              (goto-char (point-min))
+              (search-forward "Two litres")
+              (techo-sync-strip-tag "t.org" (point))
+              (should (equal (buffer-string) (string-replace "\uFE0F" "" text)))
+              (set-buffer-modified-p nil)
+              (techo-sync-send-tag-as-typed "t.org" (point)))
+          (with-current-buffer buffer (set-buffer-modified-p nil))
+          (kill-buffer buffer))
+        (should (equal (mapcar (lambda (r) (car (techo-sync-test-sent-tags r)))
+                               (techo-sync-test-puts-since sent))
+                       '(["\u2764\uFE0F"])))))))
+
+(defconst techo-sync-test-milk-tags
+  (concat techo-sync-test-task-a "\n:TECHO_KIND: task\n:TECHO_TAGS: ")
+  "Milk's drawer in t.org up to the value of its tags line.")
+
+(defun techo-sync-test-related-line ()
+  "Return a drawer's line relating its node to the link target."
+  (format ":TECHO_RELATED: [\"%s\"]\n" techo-sync-test-link-target))
+
+(defun techo-sync-test-milk-retagged (tags &rest edits)
+  "Save t.org with TAGS, a JSON array's text, in place of Milk's none, and EDITS."
+  (apply #'techo-sync-test-milk-edited (concat techo-sync-test-milk-tags "[]")
+         (concat techo-sync-test-milk-tags tags) edits))
+
+(defun techo-sync-test-sent-as-typed (file heading)
+  "Run `techo-sync-send-tag-as-typed' at HEADING, a text of FILE."
+  (let ((position (with-temp-buffer
+                    (insert (techo-sync-test-bytes file))
+                    (goto-char (point-min))
+                    (search-forward heading)
+                    (point))))
+    (let ((buffer (find-file-noselect file)))
+      (unwind-protect (with-current-buffer buffer (techo-sync-send-tag-as-typed file position))
+        (kill-buffer buffer)))))
+
+(defun techo-sync-test-milk-tabbed ()
+  "Return Milk at revision 2, its refused word stored, as the server sends it."
+  (techo-sync-test-node techo-sync-test-task-a 2
+                        '((kind . "task") (title . "Milk") (body . "Two litres.\n")
+                          (props . ((status . "TODO"))) (tags . ["a\tb"]))))
+
+(defun techo-sync-test-link-requests ()
+  "Return the method of each request sent for a link."
+  (cl-loop for request in techo-sync-test-sent
+           when (string-search "/links/" (plist-get request :url))
+           collect (plist-get request :method)))
+
+(ert-deftest techo-sync-test-a-tasks-links-go-with-its-marked-word ()
+  "A link line in a Task's save held for a refused word goes once it is released."
+  (techo-sync-test-session
+    (techo-sync-test-milk-at "TODO")
+    (techo-sync-test-milk-retagged techo-sync-test-tab ":END:\nTwo"
+                                   (concat (techo-sync-test-related-line) ":END:\nTwo"))
+    (should-not (techo-sync-test-milk-says :links))
+    (techo-sync-test-sent-as-typed "t.org" "Milk")
+    (should (equal (techo-sync-test-milk-says :links)
+                   (list :related (list techo-sync-test-link-target))))
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 200 (techo-sync-test-milk-tabbed)))
+    (techo-sync-push)
+    (should (equal (techo-sync-test-link-requests) '("PUT")))))
+
+(ert-deftest techo-sync-test-a-link-taken-out-is-not-made-by-a-marked-word ()
+  "A Task's link saved, then taken out in the save that types a refused word.
+Sent as typed, no link is made that the file does not list."
+  (techo-sync-test-session
+    (techo-sync-test-milk-at "TODO")
+    (setq techo-sync--key nil)
+    (techo-sync-test-milk-edited ":END:\nTwo" (concat (techo-sync-test-related-line) ":END:\nTwo"))
+    (should (techo-sync-test-milk-says :links))
+    (techo-sync-test-milk-retagged techo-sync-test-tab (techo-sync-test-related-line) "")
+    (techo-sync-test-key-again)
+    (techo-sync-test-sent-as-typed "t.org" "Milk")
+    (should-not (plist-get (techo-sync-test-milk-says :links) :related))
+    (dotimes (_ 3)
+      (when techo-sync-test-wire
+        (techo-sync-test-reply
+         (if (string-search "/links/" (plist-get (techo-sync-test-request) :url))
+             (techo-sync-test-link-answer 204)
+           (techo-sync-test-echoed 200 (techo-sync-test-milk-tabbed)))))
+      (techo-sync-push))
+    (should-not (member "PUT" (techo-sync-test-link-requests)))))
+
+(ert-deftest techo-sync-test-a-hold-that-stays-is-told-at-a-release ()
+  "A Task held for a word and for more: the word marked, the rest is said.
+Another refused word, or a title past its limit.  Nothing goes."
+  (dolist (case '(("[\"a\\tb\",\"c\\td\"]" "" tag-refused "c<U\\+0009>d")
+                  ("[\"a\\tb\"]" "m" title-too-long "characters, more than")))
+    (pcase-let ((`(,tags ,more ,rule ,why) case))
+      (techo-sync-test-session
+        (techo-sync-test-milk-at "TODO")
+        (techo-sync-test-milk-retagged
+         tags "* TODO Milk\n" (concat "* TODO Milk" (apply #'concat (make-list 1001 more)) "\n"))
+        (setq techo-sync-log nil)
+        (let ((sent (length techo-sync-test-sent)))
+          (techo-sync-test-sent-as-typed "t.org" "Milk")
+          (techo-sync-push)
+          (should (equal (list (plist-get (techo-sync-precheck-hold (techo-sync-test-milk-says))
+                                          :rule)
+                               (length techo-sync-test-sent) (techo-sync-test-told why))
+                         (list rule sent 1))))))))
+
+(ert-deftest techo-sync-test-a-marked-word-makes-no-task-under-a-refused-parent ()
+  "A new Task with a refused word, under a Journal, which holds none.
+Sent as typed, its create is held for its parent, and does not go."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "j.org" techo-sync-test-other-parent "journal")
+    (techo-sync-test-task-file)
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-save
+       (string-replace ":TECHO_TAGS: []" (concat ":TECHO_TAGS: " techo-sync-test-tab)
+                       (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                             :parent techo-sync-test-other-parent))
+       "t.org")
+      (techo-sync-test-sent-as-typed "t.org" "Milk")
+      (techo-sync-push)
+      (should (equal (list (plist-get (techo-sync-precheck-hold (techo-sync-test-milk-says)) :rule)
+                           (length techo-sync-test-sent))
+                     (list 'parent-kind sent))))))
+
+(ert-deftest techo-sync-test-a-contacts-held-save-is-taken-again-whole ()
+  "A Contact's save with a link and two refused words, each sent as typed in turn.
+The second holds it, and is said; then all of it goes, its link too."
+  (techo-sync-test-session
+    (techo-sync-test-maya-made)
+    (let ((sent (length techo-sync-test-sent))
+          (says (lambda (key) (plist-get (techo-sync-record techo-sync-test-task-b) key))))
+      (techo-sync-test-save
+       (string-replace ":TECHO_TAGS: []\n"
+                       (concat ":TECHO_TAGS: [\"a\\tb\",\"c\\td\"]\n" (techo-sync-test-related-line))
+                       (techo-sync-test-bytes "c.org"))
+       "c.org")
+      (setq techo-sync-log nil)
+      (techo-sync-test-sent-as-typed "c.org" "TECHO_TAGS")
+      (should (equal (list (length techo-sync-test-sent) (techo-sync-test-told "c<U\\+0009>d")
+                           (funcall says :links))
+                     (list sent 1 nil)))
+      (techo-sync-test-sent-as-typed "c.org" "TECHO_TAGS")
+      (should (equal (list (mapcar (lambda (r) (car (techo-sync-test-sent-tags r)))
+                                   (techo-sync-test-puts-since sent))
+                           (funcall says :links))
+                     (list '(["a\tb" "c\td"])
+                           (list :related (list techo-sync-test-link-target))))))))
+
+(ert-deftest techo-sync-test-a-release-not-taken-yet-is-no-release ()
+  "The word marked while its file cannot be read: the save is held still.
+A base that moves lifts nothing.  The file back, not a byte of it
+changed, its next save is taken whole, or the command run again."
+  (dolist (way '(save command))
+    (techo-sync-test-session
+      (techo-sync-test-milk-at "TODO")
+      (techo-sync-test-milk-retagged techo-sync-test-tab)
+      (let ((sent (length techo-sync-test-sent)))
+        (rename-file "t.org" "away.org")
+        (techo-sync--mark-word techo-sync-test-task-a "a\tb")
+        (techo-sync-push)
+        (should (equal (list way (length techo-sync-test-sent)
+                             (plist-get (techo-sync-precheck-hold
+                                         (techo-sync--held-again (techo-sync-test-milk-says)))
+                                        :rule))
+                       (list way sent 'tag-refused)))
+        (rename-file "away.org" "t.org")
+        (if (eq way 'save) (techo-sync-saved "t.org")
+          (techo-sync-test-sent-as-typed "t.org" "Milk"))
+        (techo-sync-push)
+        (should (equal (cons way (mapcar (lambda (r) (car (techo-sync-test-sent-tags r)))
+                                         (techo-sync-test-puts-since sent)))
+                       (list way ["a\tb"])))))))
+
+(ert-deftest techo-sync-test-a-word-marked-already-is-said-to-be ()
+  "Refused by the server, sent as typed again: it is marked, and a retry sends it.
+Only a save with no such word is said to have none."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab))
+    (techo-sync-send-tag-as-typed "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (setq techo-sync-log nil)
+    (techo-sync-send-tag-as-typed "n.org")
+    (should (equal (list (techo-sync-test-told "a<U\\+0009>b.*techo-sync-retry")
+                         (techo-sync-test-told "no tag that") techo-sync-test-wire)
+                   '(1 0 nil)))
+    (techo-sync-retry "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (techo-sync-test-save (techo-sync-test-tagged "[\"ok\"]"))
+    (techo-sync-send-tag-as-typed "n.org")
+    (should (= 1 (techo-sync-test-told "no tag that")))))
+
+(ert-deftest techo-sync-test-a-tag-of-the-base-alone-is-never-refused ()
+  "A tag the server's version holds goes, though no file here agreed on it.
+The base alone says so: the agreement, the acknowledgement and the
+marks are without it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((record (copy-sequence (techo-sync-test-record))))
+      (techo-store-put-record
+       techo-sync--store techo-sync-test-id
+       (plist-put record :base (plist-put (copy-sequence (plist-get record :base))
+                                          :tags ["a\tb"]))))
+    (should-not (techo-sync--words-taken (techo-sync-test-record)))
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* mine\n"))
+    (should (equal (techo-sync-test-sent-tags (techo-sync-test-request))
+                   '(["a\tb"] "* mine\n")))))
+
+(ert-deftest techo-sync-test-every-latest-save-drops-the-marks-it-must ()
+  "Each function that makes a save the latest drops the marks of words it lacks.
+Read off the source, and no more than this: a defun with a literal
+`plist-put' of `:save' names `techo-sync--marks-kept' somewhere in it,
+or is named here with why it need not.  Not seen: whether that call is
+on the same record; the table's own effect, a `put' in
+`techo-sync-apply-effects'; and a record made whole by `list', at both
+hand-offs and an attach."
+  (let ((exempt '(;; A probe or words, never stored.
+                  techo-sync--parent-held techo-sync--apply-refusal-stands-p
+                  techo-sync--saved-heading techo-sync--unmanage-heading
+                  techo-sync--keep-meets-status techo-sync--apply-merge techo-sync--undone-words
+                  ;; The merge before its write; `techo-sync--merged' keeps the marks.
+                  techo-sync--applied
+                  ;; `techo-sync--prechecked' judged that save, in the same event.
+                  techo-sync--save-events techo-sync--save-field techo-sync--review-save
+                  ;; A new node's Task, which has no mark yet.
+                  techo-sync--arrival-dropped))
+        (found nil))
+    (with-temp-buffer
+      (insert-file-contents (expand-file-name "../techo-sync.el" techo-sync-test-directory))
+      (goto-char (point-min))
+      (condition-case nil
+          (while t
+            (let ((form (read (current-buffer))) (puts nil))
+              (when (eq (car-safe form) 'defun)
+                (cl-labels ((walk (x)
+                              (when (consp x)
+                                (when (and (eq (car x) 'plist-put) (memq :save (list (nth 1 x) (nth 2 x))))
+                                  (setq puts t))
+                                (walk (car x)) (walk (cdr x)))))
+                  (walk (cddr form)))
+                (when puts (push (cons (nth 1 form)
+                                       (and (memq 'techo-sync--marks-kept (flatten-tree form)) t))
+                                 found)))))
+        (end-of-file nil)))
+    (should (assq 'techo-sync-resolved found))
+    (should (equal (cl-loop for (name . keeps) in found
+                            unless (or keeps (memq name exempt)) collect name)
+                   nil))))
 
 (provide 'techo-sync-test)
 

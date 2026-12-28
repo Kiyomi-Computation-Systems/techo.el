@@ -162,7 +162,9 @@
 ;; file kept and the person told.  A save past one is taken and kept,
 ;; held (`techo-sync-precheck-hold'): the person is told, once a save,
 ;; `techo-sync-behind' says so, and nothing of the Note is sent till a
-;; save within the limit; nothing older goes in its place.  A dispatch
+;; save within the limit; nothing older goes in its place.  A tag the
+;; server provably refuses holds it too, till it is changed or sent as
+;; typed (`techo-sync-send-tag-as-typed', slice M4a3).  A dispatch
 ;; that would freeze a save, a merge's among them, judges it again
 ;; first.  The request is built once (`techo-sync-request-object'), so
 ;; the size checked is the size sent.  A replace sends the Note's
@@ -1498,17 +1500,20 @@ server's `413' `props_too_large' names it (`techo-sync--after-step').")
 (defconst techo-sync-tag-most techo-tags-typed-most
   "The most code points a tag may hold, as sent.")
 
-(defun techo-sync-precheck (value base &optional ack)
+(defun techo-sync-precheck (value base &optional ack taken)
   "Return the first limit of the server's the Note VALUE passes, or nil.
 BASE is the node a replace of VALUE goes on top of, nil for a create;
 ACK the props acknowledgment a Contact's replace is judged by, so the
-request measured is the one sent (slice M3d8).
+request measured is the one sent (slice M3d8).  TAKEN is a list of
+words no tag rule refuses (`techo-sync--words-taken'); BASE's tags are
+none either, for Techo takes a tag it stored (slice M4a3).
 A limit passed is (:rule RULE :limit N :size M), M the size VALUE
 has, past N; or (:rule RULE) for a rule with no size.  The rules, in
 the order they are judged: `id-not-v7', `nul' (U+0000 in the title or
 body), `tags-too-many' and `tag-too-long' (code points, as sent), the
 four a save never meets, for the file's decoding or its projection
-refuses them first; then
+refuses them first; `tag-refused', a word the server provably refuses,
+as `techo-tags-refused-word' gives it (slice M4a3); then
 `title-too-long' (`techo-sync-title-most' code points),
 `body-too-large' (`techo-sync-body-most' bytes of UTF-8) and
 `request-too-large' (`techo-sync-request-most' bytes of the JSON sent,
@@ -1532,11 +1537,59 @@ prototype's `techo-body-precheck'.  Pure."
             ((and (vectorp tags)
                   (past 'tag-too-long techo-sync-tag-most
                         (apply #'max 0 (mapcar #'length tags)))))
+            ((let ((refused (techo-tags-refused-word
+                             tags (append (plist-get base :tags) taken nil))))
+               (and refused (append (list :rule 'tag-refused) refused))))
             ((past 'title-too-long techo-sync-title-most (length title)))
             ((past 'body-too-large techo-sync-body-most
                    (string-bytes (encode-coding-string body 'utf-8 t))))
             ((past 'request-too-large techo-sync-request-most
                    (string-bytes (json-serialize object))))))))
+
+;;;; A refused word, and the mark to send it (slice M4a3)
+
+;; A word the server provably refuses (`techo-tags-refused-word') holds
+;; its node's save, as a limit does: nothing of it is sent, so its prose
+;; is not refused with it.  The lists never decide alone (tags.md, G1).
+;; Out of the hold: the word edited; stripped, where that helps
+;; (`techo-sync-strip-tag'); or sent as typed, the server to judge
+;; (`techo-sync-send-tag-as-typed').
+;;
+;; The last is a mark on that word of that node: `:tag-marks' on its
+;; record, a list of words.  It stands at every judgement of the node's
+;; save, across a restart too, and goes in the commit whose latest save
+;; no longer holds the word (`techo-sync--marks-kept'), wherever that
+;; save came from.
+
+(defun techo-sync--words-taken (record)
+  "Return the words no list refuses in RECORD's tags, besides its base's.
+Those its file last agreed on; the words the server took as typed, and
+what it stored them as (`:tag-ack'); and the words marked to be sent
+as typed (`:tag-marks').  Pure; slice M4a3."
+  (let ((ack (plist-get record :tag-ack)) (agreed (plist-get (plist-get record :agreed) :tags)))
+    (append (and (vectorp agreed) agreed)
+            (car ack) (cdr ack)
+            (plist-get record :tag-marks) nil)))
+
+(defun techo-sync--marks-kept (record &optional value)
+  "Return RECORD, `:tag-marks' cut to the words VALUE's tags still hold.
+VALUE is the save it takes, or nil for its latest save, `:save'.  Every
+function that makes a save the latest one calls this in the same
+commit.  Pure; slice M4a3."
+  (let* ((marks (plist-get record :tag-marks))
+         (kept (techo-tags-marks-kept marks (plist-get (or value (plist-get record :save)) :tags))))
+    (if (equal kept marks) record (plist-put (copy-sequence record) :tag-marks kept))))
+
+(defun techo-sync--limit-passed (record value)
+  "Return the limit RECORD's save VALUE passes as it would be sent now, or nil.
+`techo-sync-precheck' on the base it goes on top of
+\(`techo-sync--save-base'), with RECORD's acknowledgments and marks."
+  (techo-sync-precheck value (techo-sync--save-base record) (plist-get record :props-ack)
+                       (techo-sync--words-taken record)))
+
+(defun techo-sync--tag-rule-p (held)
+  "Return non-nil when HELD, a save's hold, is for a refused word (slice M4a3)."
+  (eq (plist-get held :rule) 'tag-refused))
 
 ;;;; A parent judged at the command (slice M3b3)
 
@@ -1708,6 +1761,14 @@ its TECHO_CONTENT_TYPE %s again, for a block is never sent as Org" (plist-get he
         ((techo-sync--body-rule-p held)
          "nothing of it is sent, its title and tags neither, till its body and its \
 TECHO_CONTENT_TYPE are the server's again: M-x techo-sync-revert-body puts them back")
+        ;; A refused word (slice M4a3).
+        ((techo-sync--tag-rule-p held)
+         (format "nothing of it is sent till that tag is changed or taken out, and saved.  %s\
+M-x techo-sync-send-tag-as-typed sends it as it is, for the server to judge"
+                 (let ((stripped (techo-tags-strip-fe0f (plist-get held :word))))
+                   (if stripped
+                       (format "M-x techo-sync-strip-tag makes it \"%s\" in the buffer; " stripped)
+                     ""))))
         (t "no save of it is sent till one is within that limit")))
 
 (defun techo-sync--limit-words (held)
@@ -1728,6 +1789,8 @@ server's %d" name size most))
       ('body-too-large (format "its body is %d bytes, more than the server's %d" size most))
       ('request-too-large (format "its request is %d bytes, more than the server's %d" size most))
       ('tags-too-many (format "it has %d tags, more than the server's %d" size most))
+      ('tag-refused (concat (techo-tags-refused-words held) ", which Techo refuses in a tag \
+(tag-refused)"))
       ('tag-too-long (format "a tag of it is %d characters, more than the server's %d" size most))
       ('id-not-v7 "its ID is not a version 7 UUID")
       ('nul "its title or body holds the character U+0000")
@@ -1813,8 +1876,10 @@ which are judged when they would be sent (`techo-sync--freeze-held')."
 A save judged as a create, or on a base a step has since moved, may
 be within every limit as it would now be sent: the hold goes.  Or its
 size is another: the hold says so.  RECORD with no hold standing is
-returned as it is, and so is one for its parent (slice M3b3).  Pure."
+returned as it is, and so is one for its parent (slice M3b3), and one
+whose save is to be taken again (`techo-sync--retake-p').  Pure."
   (if (or (not (techo-sync-precheck-hold record))
+          (techo-sync--retake-p record)
           ;; A parent is judged at a save only: an untrash or a create
           ;; answered sends nothing by itself (the owner's decision O2).
           (techo-sync--parent-rule-p (techo-sync-precheck-hold record))
@@ -1823,10 +1888,17 @@ returned as it is, and so is one for its parent (slice M3b3).  Pure."
           (techo-sync--body-rule-p (techo-sync-precheck-hold record))
           (techo-sync--contact-rule-p (techo-sync-precheck-hold record)))
       record
-    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record)
-                                     (plist-get record :props-ack))))
+    (let ((held (techo-sync--limit-passed record (plist-get record :save))))
       (plist-put record :prechecked
                  (and held (append held (list :hash (plist-get record :hash))))))))
+
+(defun techo-sync--retake-p (record)
+  "Return non-nil when RECORD's held save is to be taken again, whole.
+A word of it was marked to go as typed (`techo-sync--mark-word'): its
+hold stands till the file is next taken as a save, though not a byte
+of it changed, and that save's own judgement is put in its place
+\(`techo-sync--prechecked', slice M4a3).  Pure."
+  (plist-get (techo-sync-precheck-hold record) :retake))
 
 (defun techo-sync--save-base (record)
   "Return the base of a write of RECORD's latest save: nil for a create."
@@ -1838,12 +1910,13 @@ VALUE past a limit (`techo-sync-precheck', on the record's base) holds
 it: `:prechecked', with the record's `:hash', and the person is told,
 once for each save; else no hold.  So does a parent its create cannot
 be made under, refused at the command (`techo-sync--parent-held',
-slice M3b3): judged at each save, never by itself.  RECORD is not
-changed."
-  (let ((held (or (techo-sync--body-held record value)
-                  (techo-sync-precheck value (techo-sync--save-base record)
-                                       (plist-get record :props-ack))
-                  (techo-sync--parent-held record value))))
+slice M3b3): judged at each save, never by itself.  A mark whose word
+VALUE no longer holds goes first (`techo-sync--marks-kept', slice
+M4a3).  RECORD is not changed."
+  (let* ((record (techo-sync--marks-kept record value))
+         (held (or (techo-sync--body-held record value)
+                   (techo-sync--limit-passed record value)
+                   (techo-sync--parent-held record value))))
     (when held (techo-sync--log 'refused "%s" (techo-sync--held-words record held)))
     (plist-put (copy-sequence record) :prechecked
                (and held (append held (list :hash (plist-get record :hash)))))))
@@ -1858,8 +1931,7 @@ sent.  Return non-nil when held.  A create's freeze, from `queued', is
 not judged again: a create depends on no base, and every save of it
 was judged as it was taken (slice M3a1, round 2)."
   (when (and (eq event 'dispatch) (eq (plist-get record :state) 'idle))
-    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record)
-                                     (plist-get record :props-ack))))
+    (let ((held (techo-sync--limit-passed record (plist-get record :save))))
       (when held
         (techo-store-put-record techo-sync--store id
                                 (plist-put record :prechecked
@@ -4299,7 +4371,7 @@ the Note and save again"
     :source :archiving :archiving-from :old-copy :life
     :rekey-of :rekeyed :kept-local
     :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack
-    :lines-out :lines-held)
+    :lines-out :lines-held :tag-marks)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
 `techo-sync--hand-off-decided'): what the feed left waiting past the
@@ -7369,6 +7441,7 @@ is told.  In the event open."
          techo-sync--store id
          (thread-first (techo-sync--unheld (techo-sync--review-ended record))
                        (plist-put :save value)
+                       (techo-sync--marks-kept)
                        (plist-put :hash hash)
                        (plist-put :outcome nil)
                        (plist-put :may-have-landed nil)
@@ -7657,6 +7730,7 @@ is told.  In the event open."
          techo-sync--store id
          (thread-first (techo-sync--unheld (techo-sync--review-ended record))
                        (plist-put :save value)
+                       (techo-sync--marks-kept)
                        (plist-put :hash hash)
                        (plist-put :outcome nil)
                        (plist-put :may-have-landed nil)
@@ -11615,7 +11689,9 @@ missing before is back, and its hold ends (`:missing').  A Task whose
 bytes and context are as its record last took them is not projected
 again (slice M3c4's cost), and a hold for its context ends; one whose
 bytes are, its file's context not, is judged by that alone
-\(`techo-sync--context-changed').  A Task whose bytes are its own write
+\(`techo-sync--context-changed').  One whose held save is to be taken
+again is projected, its bytes changed or not (`techo-sync--retake-p',
+slice M4a3).  A Task whose bytes are its own write
 not acknowledged yet is left to that write's recovery, its context as
 it was (`techo-sync--own-bytes-pending-p'); one edited on top of such a
 write, under a context it reads otherwise by, is taken from no
@@ -11749,14 +11825,17 @@ decides it" (techo-sync--name record)))
             ;; Its bytes and their context as last taken: nothing to do but
             ;; end a hold for a context that is back.
             ((and record (equal (plist-get record :hash) (plist-get node :hash))
-                  (equal (plist-get record :context) (plist-get facts :context)))
+                  (equal (plist-get record :context) (plist-get facts :context))
+                  ;; A hold released: its save is taken whole, below.
+                  (not (techo-sync--retake-p record)))
              (when (plist-get record :held-context)
                (techo-store-put-record techo-sync--store id
                                        (plist-put (copy-sequence record) :held-context nil))
                (techo-sync--log 'user "%s reads as it did again; syncing again"
                                 (techo-sync--name record))))
             ;; Its bytes as taken, its file's context not (the review's 7).
-            ((and record (equal (plist-get record :hash) (plist-get node :hash)))
+            ((and record (equal (plist-get record :hash) (plist-get node :hash))
+                  (not (equal (plist-get record :context) (plist-get facts :context))))
              (techo-sync--context-changed read record now))
             (t (techo-sync--saved-heading truename read node record now gone)))
       ;; Org's copy, older perhaps than the server's version.
@@ -12183,6 +12262,10 @@ tags another way is the agreed copy too, judged where it is put
                      (plist-put record :merge nil)
                    record))
          (record (techo-sync--prechecked record value))
+         ;; The hold of VALUE whole.  Each event writes a part of it, and the
+         ;; parts are judged on the way (`techo-sync--held-again'): the one
+         ;; that passes the limit may not be written yet (slice M4a3).
+         (hold (plist-get record :prechecked))
          (events
           (if (eq (plist-get record :machine) 'create)
               (unless (techo-sync--holds value old) '(save))
@@ -12200,7 +12283,8 @@ tags another way is the agreed copy too, judged where it is put
                              collect event)))))
     (cond
      ((plist-get record :stopped)
-      (techo-sync--put-settled id (techo-sync--stopped-save record value events))
+      (techo-sync--put-settled id (plist-put (techo-sync--stopped-save record value events)
+                                             :prechecked hold))
       ;; Its links with it: they go once it is resumed (slice M3d4).
       (techo-sync--links-saved id value)
       (techo-sync--log 'user "%s is stopped; the save was not sent"
@@ -12219,6 +12303,7 @@ tags another way is the agreed copy too, judged where it is put
                 (setq stop (plist-get taken :stop))
               (setq record (plist-get taken :record)))))
         (if stop (techo-sync--stop id stop)
+          (setq record (plist-put record :prechecked hold))
           ;; The person's save releases an edit held for the trash (M3a4).
           (setq record (techo-sync--released record))
           (techo-sync--put-settled id record)
@@ -12872,6 +12957,7 @@ open."
             (hash (techo-sync--node-hash record text)))
         (setq after (thread-first (copy-sequence after)
                                   (plist-put :save value)
+                                  (techo-sync--marks-kept)
                                   (plist-put :hash hash)
                                   (techo-sync--with-context text)))
         (unless (techo-sync-pending-p after)
@@ -15398,6 +15484,8 @@ there, %s to send it as a new Task" (file-name-nondirectory (plist-get record :f
                    ('conflict "Keep one of the two and save")
                    ((or 'stopped 'stalled 'waiting) "M-x techo-sync-resume at its heading")
                    ('review "M-x techo-sync-resolve at its heading")
+                   ((and 'held (guard (techo-sync--tag-rule-p (techo-sync-precheck-hold task))))
+                    "Change that tag and save it, or M-x techo-sync-send-tag-as-typed at its heading")
                    ('held "Bring the Task within the limit and save it")
                    ('refused "Change the Task and save it, or M-x techo-sync-retry at its heading")
                    (_ "It goes once that create is answered"))
@@ -18902,6 +18990,7 @@ new node's (`techo-sync--check-base').  Pure."
                                                 record (plist-get agreed :text))))
                   (techo-sync--unheld)
                   (plist-put :save (plist-get (techo-sync--node-project record text) :value))
+                  (techo-sync--marks-kept)
                   (plist-put :hash (techo-sync--node-hash record text))
                   (techo-sync--with-context text)
                   (techo-sync-behind-settled))))
@@ -18958,7 +19047,8 @@ Pure."
                       (techo-sync--agreed-for node text record)))
          (limit (and node (not theirs) (plist-get projected :value)
                      (techo-sync-precheck (plist-get projected :value) node
-                                          (plist-get record :props-ack)))))
+                                          (plist-get record :props-ack)
+                                          (techo-sync--words-taken record)))))
     (cond ((null review)
            (format "%s is not in review: there is nothing to resolve" name))
           ((eq (plist-get review :kind) 'identity)
@@ -19037,6 +19127,9 @@ land.  Resolve once it is answered; M-x techo-sync-resume sends a stalled one ag
           ((and (not theirs) (techo-sync--keep-body-held record text (plist-get projected :value)))
            (techo-sync--keep-body-words
             record (techo-sync--keep-body-held record text (plist-get projected :value))))
+          ((techo-sync--tag-rule-p limit)
+           (format "%s cannot be resolved keeping the file: %s; change that tag and save, or M-x \
+techo-sync-send-tag-as-typed, then resolve" name (techo-sync--limit-words limit)))
           (limit
            (format "%s cannot be resolved keeping the file: %s; bring it within that limit and \
 save, then resolve" name (techo-sync--limit-words limit)))
@@ -21564,6 +21657,7 @@ transaction."
                                ;; intent: a recovery can come after another mark.
                                (plist-put :base-mark (plist-get intent :mark))
                                (plist-put :save value)
+                               (techo-sync--marks-kept)
                                (plist-put :agreed (if kept (techo-sync--with-status value node)
                                                     value))
                                (plist-put :blocked nil)
@@ -21780,7 +21874,7 @@ line, once."
                                                            (plist-get merge :merged)))
                                                (plist-put (copy-sequence merge) :merged value)
                                              merge))
-                         (plist-put :save value) (plist-put :hash hash)
+                         (plist-put :save value) (techo-sync--marks-kept) (plist-put :hash hash)
                          (plist-put :agreed value) (plist-put :agreed-hash hash)
                          (plist-put :blocked nil)
                          (techo-sync--with-context text)))))))))
@@ -22088,6 +22182,7 @@ base.  Pure."
                                                         (plist-get earlier :merged)))))
     (thread-first record
                   (plist-put :save value)
+                  (techo-sync--marks-kept)
                   (plist-put :hash hash)
                   (plist-put :intent nil)
                   (plist-put :apply-held nil)
@@ -22128,18 +22223,18 @@ cleared: the file holds the merge, the record does not."
                          (techo-sync--merged (plist-get taken :record) record intent value hash)
                          text))
                 ;; Judged as it is written (M3a1): a merge past a limit is held.
-                (limit (techo-sync-precheck value (techo-sync--save-base merged)
-                                            (plist-get merged :props-ack))))
+                (limit (techo-sync--limit-passed merged value)))
            (techo-sync--commit id (plist-put taken :record
                                              (plist-put merged :prechecked
                                                         (and limit (append limit (list :hash hash))))))
            (if limit
                (techo-sync--log 'user "%s: the server's revision %s is merged into the file, \
-but not sent: %s.  No save of it is sent till one is within that limit; M-x \
-techo-sync-undo-merge puts back what the file held before the merge"
+but not sent: %s.  %s; M-x techo-sync-undo-merge puts back what the file held before the merge"
                                 (techo-sync--name record)
                                 (plist-get (plist-get intent :node) :revision)
-                                (techo-sync--limit-words limit))
+                                (techo-sync--limit-words limit)
+                                (let ((tail (techo-sync--hold-tail limit)))
+                                  (concat (upcase (substring tail 0 1)) (substring tail 1))))
              (techo-sync--log 'user "%s: the server's revision %s is merged into the file, \
 %s; M-x techo-sync-undo-merge puts back what the file held before the merge"
                               (techo-sync--name record)
@@ -22443,6 +22538,7 @@ whose review went meanwhile is told the undo is taken."
      techo-sync--store id
      (thread-first record
                    (plist-put :save value)
+                   (techo-sync--marks-kept)
                    (plist-put :hash hash)
                    (plist-put :merge nil)
                    (plist-put :intent nil)
@@ -22452,6 +22548,127 @@ whose review went meanwhile is told the undo is taken."
                          (plist-get (plist-get record :review) :words))
       (techo-sync--log 'user "%s holds again what it held before the merge"
                        (techo-sync--name record)))))
+
+;;;; The ways out of a refused word (slice M4a3)
+
+;;;###autoload
+(defun techo-sync-send-tag-as-typed (file &optional position)
+  "Send FILE's tag that Techo refuses as it is typed, for the server to judge.
+The first such word of its node's latest save, the one that holds it
+\(`techo-sync-precheck-hold'), is marked, and stays so while that node's
+tags hold it (`techo-sync--mark-word').  With each marked already, the
+person is told so, and what sends the save again.  In a Task file it
+takes the node at POSITION, point when interactive
+\(`techo-sync--node-at').  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file")) (point)))
+  (techo-sync--command-now
+   (lambda ()
+     (techo-sync--open)
+     (let* ((record (techo-sync--node-at file))
+            (tags (plist-get (plist-get record :save) :tags))
+            (refused (and record (techo-sync--refused-word record tags)))
+            (marked (car (techo-tags-marks-kept (plist-get record :tag-marks) tags))))
+       (cond
+        (refused (techo-sync--mark-word (plist-get record :id) (plist-get refused :word)))
+        ;; Marked while its file could not be taken: taken now.
+        ((and marked (techo-sync--retake-p record))
+         (techo-sync--mark-word (plist-get record :id) marked))
+        (marked
+         (techo-sync--log 'user "%s: its tag \"%s\" is marked already, to be sent as typed; if the \
+server refused it, M-x techo-sync-retry sends it again" (techo-sync--name record)
+                          (techo-tags-shown marked)))
+        (t (techo-sync--log 'user "%s has no tag that Techo refuses in its latest save"
+                            (if record (techo-sync--name record)
+                              (file-name-nondirectory file)))))))
+   position))
+
+(defun techo-sync--refused-word (record tags)
+  "Return the first of TAGS, RECORD's node's, that the server refuses, or nil.
+As `techo-tags-refused-word' gives it: none that the server stored or
+took, or that is marked (`techo-sync--words-taken').  Pure."
+  (techo-tags-refused-word tags (append (plist-get (plist-get record :base) :tags)
+                                        (techo-sync--words-taken record) nil)))
+
+(defun techo-sync--mark-word (id word)
+  "Mark WORD, a tag of node ID's latest save, to be sent as typed, and send it.
+In one event: the mark, and the file taken as a save, as it is now
+\(`techo-sync-saved').  The mark lifts no hold: it asks for the held
+save to be taken again (`techo-sync--retake-p'), whatever the node's
+shape, and that judges it whole, as one just made: every limit, its
+parent, the next refused word, and its links as the file lists them.
+So nothing goes that a fresh save would not send, and a hold that
+stays is told.  A file that cannot be taken now is held till it is."
+  (techo-sync--event
+   (lambda ()
+     (let* ((record (copy-sequence (techo-sync-record id))) (file (plist-get record :file))
+            (hold (techo-sync-precheck-hold record)))
+       (techo-sync--log 'user "%s: its tag \"%s\" is sent as typed while it is one of its tags, \
+and the server judges it" (techo-sync--name record) (techo-tags-shown word))
+       (when hold
+         (setq record (plist-put record :prechecked
+                                 (plist-put (copy-sequence hold) :retake t))))
+       (techo-store-put-record
+        techo-sync--store id
+        (plist-put record :tag-marks
+                   (techo-tags-marked (plist-get record :tag-marks) word
+                                      (plist-get (plist-get record :save) :tags))))
+       ;; Not one deleted, or gone to its local trash: nothing of it is there.
+       (when (and (file-readable-p file) (not (plist-get record :trash)))
+         (techo-sync-saved file)))))
+  (techo-sync--pump))
+
+;;;###autoload
+(defun techo-sync-strip-tag (file &optional position)
+  "Take U+FE0F out of the tag of FILE that Techo refuses for it, in the buffer.
+The current buffer, visiting FILE, as it is now, saved or not: the
+first refused word of its node's tags that is a tag without that
+character (`techo-tags-strip-fe0f'): the one an emoji picker adds.
+Only the tags line changes, and nothing is saved or sent: the person
+saves.  In a Task file it takes the node at POSITION, point when
+interactive (`techo-sync--node-at').  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file")) (point)))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let* ((record (techo-sync--node-at file))
+            (name (if record (techo-sync--name record) (file-name-nondirectory file)))
+            (text (save-restriction
+                    (widen) (buffer-substring-no-properties (point-min) (point-max))))
+            (new (and record (techo-sync--stripped record text))))
+       (cond
+        ((null record) (techo-sync--log 'user "%s is not synced: no tag of it was changed" name))
+        ((plist-get new :refused)
+         (techo-sync--log 'user "%s: its tag was not changed (%s)" name
+                          (techo-sync--refusal-words new)))
+        ((null new) (techo-sync--log 'user "%s has no refused tag that taking U+FE0F out mends"
+                                     name))
+        (t (techo-sync--change-buffer text (plist-get new :text))
+           (techo-sync--log 'user "%s: its tag \"%s\" is \"%s\" in the buffer now: save it, and \
+it is sent" name (techo-tags-shown (plist-get new :old)) (plist-get new :new))))))
+   position))
+
+(defun techo-sync--stripped (record text)
+  "Return TEXT, RECORD's file's, with its first refused word that can be stripped.
+\(:text NEW :old WORD :new STRIPPED), only its tags line changed; nil
+when no word can be; or a refusal, as `techo-sync--node-with-lines'
+gives it.  A word marked to go as typed can be, for the server may have
+refused it since; one the server took is never changed.  Pure."
+  (let* ((projected (techo-sync--node-project record text))
+         (tags (plist-get (plist-get projected :value) :tags))
+         (unmarked (plist-put (copy-sequence record) :tag-marks nil))
+         (old (and (vectorp tags)
+                   (seq-find (lambda (word) (and (techo-sync--refused-word unmarked (vector word))
+                                                 (techo-tags-strip-fe0f word)))
+                             tags)))
+         (new (and old (techo-tags-strip-fe0f old))))
+    (cond ((plist-get projected :refused) projected)
+          (old (append (techo-sync--node-with-lines
+                        record text '(:tags) (list :tags (techo-tags-replaced tags old new)))
+                       (list :old old :new new))))))
 
 ;;;; Putting back a body that is not Org (slice M3d2)
 

@@ -243,6 +243,48 @@ nor does a word with no U+FE0F."
       (should-error (funcall judge bad) :type 'wrong-type-argument)))
   (should (equal (techo-tags-classify (string-to-unibyte "Work") nil) '(proven . "work"))))
 
+;;;; A node's refused word, and its mark (slice M4a3)
+
+(ert-deftest techo-tags-test-the-first-refused-word-is-named ()
+  "The first word of a node's tags the lists refuse, with its character and class.
+Not one merely unproven, a lone accent among them; not a word taken
+already, by the server or for the person's mark; and no word of a file
+with no tags line."
+  (dolist (case '((["work" "a\u200Bb" "a\tb"] nil (:word "a\u200Bb" :reason invisible :char #x200b))
+                  (["work" "a\u200Bb" "a\tb"] ("a\u200Bb") (:word "a\tb" :reason control :char 9))
+                  (["work" "a\u200Bb" "a\tb"] ("a\tb" "a\u200Bb") nil)
+                  (["" "work"] nil (:word "" :reason blank))
+                  (["\u0301" "日本" "\u0378"] nil nil)
+                  (:keep nil nil) ([] nil nil)))
+    (should (equal (list case (techo-tags-refused-word (nth 0 case) (nth 1 case)))
+                   (list case (nth 2 case)))))
+  (should (equal (techo-tags-refused-word (vector (make-string 65 ?a)) nil)
+                 (list :word (make-string 65 ?a) :reason 'stored-too-long))))
+
+(ert-deftest techo-tags-test-a-mark-lives-as-long-as-its-word ()
+  "A mark is made on a word the tags hold, once, and goes when the word leaves.
+A file with no tags line holds no word.  A word back later has none."
+  (let ((marks (techo-tags-marked nil "a\tb" ["a\tb" "work"])))
+    (should (equal marks '("a\tb")))
+    (should (equal (techo-tags-marked marks "a\tb" ["a\tb"]) '("a\tb")))
+    (should-not (techo-tags-marked nil "a\tb" ["work"]))
+    (should-not (techo-tags-marked nil "a\tb" :keep))
+    (should (equal (techo-tags-marks-kept marks ["work" "a\tb" "new"]) '("a\tb")))
+    (dolist (gone '(["work"] [] :keep ["A\tb"]))
+      (should-not (techo-tags-marks-kept marks gone)))))
+
+(ert-deftest techo-tags-test-a-word-is-replaced-in-place-once ()
+  "A word stripped takes its place in the list, and is not listed twice."
+  (should (equal (techo-tags-replaced ["b" "\u2764\uFE0F" "a"] "\u2764\uFE0F" "\u2764")
+                 ["b" "\u2764" "a"]))
+  (should (equal (techo-tags-replaced ["\u2764" "\u2764\uFE0F" "a"] "\u2764\uFE0F" "\u2764")
+                 ["\u2764" "a"])))
+
+(ert-deftest techo-tags-test-what-cannot-be-seen-is-shown ()
+  "A refused character of a word is shown by its code point, any other as it is."
+  (should (equal (mapcar #'techo-tags-shown (list "a\u200Bb" "a\tb" "日本" ""))
+                 '("a<U+200B>b" "a<U+0009>b" "日本" ""))))
+
 ;;;; Stored forms
 
 (ert-deftest techo-tags-test-stored-is-the-form-as-far-as-proven ()
