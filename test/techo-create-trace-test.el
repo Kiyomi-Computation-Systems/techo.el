@@ -534,11 +534,16 @@ stops."
 (defun techo-create-trace-test-value (key record)
   "Return the value of KEY in RECORD, to compare.
 A refusal's value only: the request ID the shell keeps with it is its
-own.  A result as far as the shell reads one: a 401 (`unauthorized'),
+own.  So are the tags it keeps of a create given up, for a tag's rename
+\(slice M4a7).  A result as far as the shell reads one: a 401 (`unauthorized'),
 a review not ours (`identity'), or some other (t)."
   (let ((value (plist-get record key)))
     (pcase key
       (:refused (plist-get value :value))
+      (:given-up (mapcar (lambda (given)
+                           (cl-loop for (name held) on given by #'cddr
+                                    unless (eq name :tags) append (list name held)))
+                         value))
       (:result (if (memq value '(nil unauthorized identity)) value t))
       (_ value))))
 

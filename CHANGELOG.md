@@ -54,6 +54,12 @@ Note round trip against a disposable server (`make check-e2e`).
   one undo. A tag Techo cannot take is explained, and you choose what to
   do with it. A node with no `TECHO_TAGS` line whose last save is still on
   its way is refused: sync it first. On any other heading the keys are Org's, as before.
+- `M-x techo-tags-rename` and `M-x techo-tags-remove` change a tag
+  across your whole account, on notes not held in Emacs too. You are
+  asked once. It works offline, and edits saved before it go first.
+  `M-x techo-tags-resume` goes on after a stop; `M-x techo-tags-cancel`
+  stops one, and does not undo. A rename is refused while an unsent
+  save adds the old name: let the save sync first.
 - Typing `Errands` over the stored tag `errands` sends nothing.
 - Once a node is at rest, its `TECHO_TAGS` line is rewritten the way
   Techo stores the tags (`Work` becomes `work`). A list that differs

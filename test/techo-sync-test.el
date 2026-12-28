@@ -46585,6 +46585,658 @@ the UI makes of the empty answer is no matter: it is empty."
                               (cadr (should-error (techo-set-tags) :type 'user-error))))
       (should-not (buffer-modified-p)))))
 
+;;;; A tag renamed or removed across the account (slice M4a7)
+
+(defvar techo-sync-test-questions nil
+  "What the person was asked by `techo-sync-test-saying', newest first.")
+
+(defmacro techo-sync-test-saying (answer &rest body)
+  "Run BODY with every yes-or-no question answered ANSWER, kept as asked."
+  (declare (indent 1) (debug t))
+  `(let ((techo-sync-test-questions nil))
+     (cl-letf (((symbol-function 'y-or-n-p)
+                (lambda (question) (push question techo-sync-test-questions) ,answer)))
+       ,@body)))
+
+(defun techo-sync-test-commands (&rest keys)
+  "Return the values of KEYS of each command's record, in the order issued."
+  (mapcar (lambda (record) (mapcar (lambda (key) (plist-get record key)) keys))
+          (techo-sync-field :tag-commands)))
+
+(defun techo-sync-test-rename (&optional from to)
+  "Rename the tag FROM, `old', to TO, `new', the person agreeing."
+  (techo-sync-test-saying t (techo-tags-rename (or from "old") (or to "new"))))
+
+(defun techo-sync-test-call-p (request)
+  "Return non-nil when REQUEST is a call of a tag's rename or removal."
+  (string-match-p "/v1/tags/\\(?:rename\\|remove\\)\\'" (plist-get request :url)))
+
+(defun techo-sync-test-calls ()
+  "Return the number of a tag command's requests the fake took."
+  (seq-count #'techo-sync-test-call-p techo-sync-test-sent))
+
+(defun techo-sync-test-called (answer)
+  "Answer the oldest request, a tag command's call, with ANSWER; return the call."
+  (let ((call (techo-sync-test-reply answer)))
+    (should (techo-sync-test-call-p call))
+    call))
+
+(defun techo-sync-test-counted (left &optional mark kind)
+  "Return a 200 to a call that changed one node, LEFT left, showing MARK.
+KIND is `renamed' by default, or `removed'."
+  (techo-sync-test-marked (or mark techo-sync-test-m0)
+                          (techo-sync-test-answer 200 `((,(or kind 'renamed) . 1) (left . ,left)))))
+
+(defun techo-sync-test-refusal (status code &optional mark)
+  "Return a refusal of STATUS and CODE, showing MARK when it is given."
+  (let ((answer (techo-sync-test-answer status `((code . ,code)))))
+    (if mark (techo-sync-test-marked mark answer) answer)))
+
+(defun techo-sync-test-end-page (seq)
+  "Return the feed's end at SEQ, no item before it, showing the mark synced to."
+  (techo-sync-test-marked techo-sync-test-m0 (techo-sync-test-empty-page seq)))
+
+(ert-deftest techo-sync-test-tag-command-asks-once-and-is-kept-before-its-call ()
+  "One question: the tag, its count when known, and every node.
+No, and nothing is.  Yes, and its record is committed, as calling, when
+the call goes: a POST of the names as typed, with the mark synced to, no
+`If-Match' and no request ID."
+  (techo-sync-test-session
+    (dolist (known '(nil t))
+      (when known
+        (techo-store-set-field techo-sync--store :account-tags '(("old" . 12) ("busy" . 1000))))
+      (techo-sync-test-saying nil
+        (should-not (techo-tags-rename "old" "New"))
+        (should (equal (length techo-sync-test-questions) 1))
+        (should (string-match-p "\"old\" to \"New\".*every node" (car techo-sync-test-questions)))
+        (should (eq known (and (string-match-p "12" (car techo-sync-test-questions)) t)))
+        (techo-tags-remove "busy")
+        (should (eq known (and (string-match-p "1000 or more" (car techo-sync-test-questions)) t)))))
+    (should-not (techo-sync-field :tag-commands))
+    (should-not techo-sync-test-sent)
+    (let* ((kept nil)
+           (techo-http-transport
+            (lambda (request callback)
+              (push (cons (techo-store-in-transaction-p techo-sync--store)
+                          (techo-sync-test-commands :phase))
+                    kept)
+              (techo-sync-test-transport request callback))))
+      (techo-sync-test-rename "old" "New")
+      (should (equal kept '((nil (calling))))))
+    (let ((call (techo-sync-test-called (techo-sync-test-counted 1))))
+      (should (equal (list (plist-get call :method) (plist-get call :url) (techo-sync-test-body call)
+                           (techo-sync-test-header call "Techo-Mark")
+                           (techo-sync-test-header call "Techo-Request-Id")
+                           (techo-sync-test-header call "If-Match"))
+                     (list "POST" "http://techo.test/v1/tags/rename" '((from . "old") (to . "New"))
+                           techo-sync-test-m0 nil nil))))))
+
+(ert-deftest techo-sync-test-tag-command-not-committed-sends-nothing ()
+  "An event cut after it took the call, before the commit, puts none on the wire."
+  (techo-sync-test-session
+    (let ((techo-sync--key nil)) (techo-sync-test-rename))
+    (should-error (techo-sync--event (lambda () (techo-sync--pump-1) (error "Cut"))))
+    (should-not techo-sync-test-sent)
+    (should (equal (techo-sync-test-commands :phase :sends) '((waiting 0))))
+    (techo-sync--pump)
+    (should (= (techo-sync-test-calls) 1))))
+
+(ert-deftest techo-sync-test-tag-command-seq-is-the-queue-s-own ()
+  "Each command takes its place in the queue, and none is given twice.
+Not after one ended, nor after a restart."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (setq techo-sync--key nil)
+    (techo-store-set-field techo-sync--store :queue-seq 7)
+    (should (equal (list (techo-sync-test-rename) (techo-sync-test-rename "a" "b")) '(7 8)))
+    (techo-sync-test-saying t (cl-letf (((symbol-function 'completing-read)
+                                         (lambda (_ named &rest _) (car (cadr named)))))
+                                (should (= (techo-tags-cancel) 8))))
+    (techo-sync-test-reopened)
+    (should (equal (techo-sync-test-commands :seq :from) '((7 "old"))))
+    (should (equal (techo-sync-test-rename "c" "d") 9))
+    (should (equal (techo-sync-field :queue-seq) 10))))
+
+(ert-deftest techo-sync-test-tag-command-is-issued-offline ()
+  "Signed out it is asked and kept, said to wait for a login, and goes after it."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (should (techo-sync-test-rename "日本" "new"))
+    (should (= (techo-sync-test-told "once you log in") 1))
+    (should-not techo-sync-test-sent)
+    (techo-sync-test-key-again)
+    (techo-sync--pump)
+    (should (equal (techo-sync-test-body (techo-sync-test-called (techo-sync-test-counted 1)))
+                   '((from . "日本") (to . "new"))))))
+
+(ert-deftest techo-sync-test-rename-is-refused-while-a-save-adds-its-old-name ()
+  "Until M4a8, a save here that adds the old name stops a rename.
+Before it is asked, and after, when the save came while it was asked.
+A tag the node had already is none, nor does it stop a removal."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[\"fruit\"]")
+    (setq techo-sync--key nil)
+    (techo-sync-test-saying (progn (techo-sync-test-save (techo-sync-test-tagged "[\"fruit\",\"Old\"]"))
+                                   t)
+      (should-not (techo-tags-rename "old" "new"))
+      (should (= (length techo-sync-test-questions) 1))
+      (should-not (techo-tags-rename "old" "new"))
+      (should (= (length techo-sync-test-questions) 1)))
+    (should (= (techo-sync-test-told "\"old\".* is added by a save.*n.org") 2))
+    (should-not (techo-sync-field :tag-commands))
+    (should (techo-sync-test-rename "fruit" "food"))
+    (should (techo-sync-test-saying t (techo-tags-remove "old")))))
+
+(ert-deftest techo-sync-test-tag-command-names-are-asked-first ()
+  "Online, names not proven are asked before the question: one tag is not issued.
+No answer, and it is issued without.  Names proven here are not asked."
+  (techo-sync-test-session
+    (let ((techo-sync-test-script (list (lambda (_) (techo-sync-test-forms "a" "a")))))
+      (techo-sync-test-saying t
+        (should-not (techo-tags-rename "ａ" "Ａ"))
+        (should-not techo-sync-test-questions)))
+    (should (equal (mapcar (lambda (r) (plist-get r :url)) techo-sync-test-sent)
+                   (list techo-sync-test-ask-url)))
+    (should (= (techo-sync-test-told "are one tag") 1))
+    (should-not (techo-sync-field :tag-commands))
+    ;; Kept: not asked again.
+    (should-not (techo-sync-test-rename "ａ" "Ａ"))
+    (should (= (length techo-sync-test-sent) 1))
+    (let ((techo-sync-test-script (list (lambda (_) (techo-sync-test-answer 404)))))
+      (should (techo-sync-test-rename "ｂ" "c")))
+    (should (= (techo-sync-test-calls) 1))
+    (should-not (techo-sync-feed-stop))))
+
+(ert-deftest techo-sync-test-tag-command-new-name-refused-is-the-persons-choice ()
+  "A new name Techo refuses is mended, sent as typed, or not issued."
+  (let ((heart (string #x2764 #xfe0f)))
+    (pcase-dolist (`(,way ,to) `((strip ,(string #x2764)) (typed ,heart) (leave nil)))
+      (techo-sync-test-session
+        (setq techo-sync--key nil)
+        (cl-letf (((symbol-function 'techo-sync--read-refused) (lambda (&rest _) way)))
+          (techo-sync-test-rename "old" heart))
+        (should (equal (list way (techo-sync-test-commands :to))
+                       (list way (and to (list (list to))))))))))
+
+(ert-deftest techo-sync-test-tag-command-waits-for-a-step-queued-before ()
+  "An edit made before the command, waiting out a backoff, holds the first call.
+It goes and is answered, and the call follows.  A step that cannot move
+holds none: one refused.  Nor does an edit made after the command."
+  (cl-flet ((backoff (until)
+              (techo-store-put-record techo-sync--store techo-sync-test-id
+                                      (plist-put (techo-sync-test-record) :retry-at until))))
+    (dolist (before '(t nil))
+      (techo-sync-test-session
+        (techo-sync-test-created)
+        (setq techo-sync--key nil)
+        (unless before (techo-sync-test-rename))
+        (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+        (when before (techo-sync-test-rename))
+        (backoff (+ 1000 (float-time)))
+        (techo-sync-test-key-again)
+        (techo-sync--pump)
+        (should (equal (list before (techo-sync-test-calls)) (list before (if before 0 1))))
+        (when before
+          (should-not techo-sync-test-wire)
+          (should-not (techo-sync-busy-p))
+          (should (equal (techo-sync-test-commands :phase :sends) '((waiting 0))))
+          (backoff nil)
+          (techo-sync--pump)
+          (should (equal (plist-get (techo-sync-test-reply
+                                     (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                                  techo-sync-test-id 2)))
+                                    :method)
+                         "PUT"))
+          (should (= (techo-sync-test-calls) 1))))))
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (should (equal (techo-sync--tag-work techo-sync-test-id 5)
+                   (list :id techo-sync-test-id :seq 4 :state 'idle :eligible nil)))
+    (techo-sync-test-rename)
+    (should (= (techo-sync-test-calls) 1))))
+
+(ert-deftest techo-sync-test-tag-command-answers ()
+  "What each answer does, from the transport to the record and the wire.
+\(ANSWER PHASE WHY TOLD NEXT): NEXT is what goes next by itself: `call'
+again, the feed's `page', or nothing.  None stops the feed."
+  (pcase-dolist
+      (`(,name ,answer ,phase ,why ,told ,next)
+       `((some-left ,(techo-sync-test-counted 7) calling nil 0 call)
+         (none-left ,(techo-sync-test-counted 0) finished nil 1 page)
+         (refused ,(techo-sync-test-refusal 400 "invalid_request") nil nil 1 nil)
+         (no-route ,(techo-sync-test-refusal 404 "not_found" techo-sync-test-m0) stalled no-route 1 nil)
+         (unauthorized ,(techo-sync-test-refusal 401 "unauthorized") stalled unauthorized 1 nil)
+         (not-techo ,(techo-sync-test-answer 403) stalled unexpected 1 nil)
+         (busy ,(techo-sync-test-refusal 429 "rate_limited") calling nil 0 call)
+         (failing ,(techo-sync-test-refusal 500 "internal") calling nil 0 call)
+         (proxy ,(techo-sync-test-answer 502) calling nil 0 call)
+         (unread ,(techo-sync-test-answer 200) calling nil 0 call)
+         (lost (:error timeout) calling nil 0 call)))
+    (techo-sync-test-session
+      (techo-sync-test-rename)
+      (setq techo-sync-log nil)
+      (techo-sync-test-called answer)
+      ;; A backoff of no time, whose timer has not run.
+      (techo-sync--pump)
+      (should (equal (list name (car (techo-sync-test-commands :phase :why))
+                           (techo-sync-test-told "Renaming the tag")
+                           (mapcar (lambda (url) (if (string-search "/v1/changes" url) 'page 'call))
+                                   (techo-sync-test-urls)))
+                     (list name (and phase (list phase why)) told (and next (list next)))))
+      (should-not (techo-sync-feed-stop))
+      (should (= (techo-sync-test-calls) (if (eq next 'call) 2 1))))))
+
+(ert-deftest techo-sync-test-tag-command-backs-off ()
+  "An answer that is no count, with no client-wide wait on, waits a backoff.
+Longer each time, by a timer; till then nothing is due."
+  (techo-sync-test-session
+    (let ((techo-sync-backoff 1000))
+      (techo-sync-test-rename)
+      (techo-sync-test-called (techo-sync-test-answer 502))
+      (techo-sync--pump)
+      (should-not techo-sync-test-wire)
+      (should-not (techo-sync-busy-p))
+      (should (> (caar (techo-sync-test-commands :retry-at)) (+ 50 (float-time))))
+      ;; Opened again, it waits no more.
+      (techo-sync--restarted)
+      (techo-sync--pump)
+      (should (= (techo-sync-test-calls) 2)))))
+
+(ert-deftest techo-sync-test-tag-command-spends-nothing-in-the-client-s-wait ()
+  "While the server fails no call goes and none is counted; the probe tries it."
+  (techo-sync-test-down
+    (techo-sync-test-rename)
+    (techo-sync-test-called (techo-sync-test-refusal 503 "unavailable"))
+    (dotimes (_ 5) (techo-sync--pump))
+    (should-not techo-sync-test-wire)
+    (should (equal (techo-sync-test-commands :phase :sends) '((ready 1))))
+    (techo-sync-test-wait-out)
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+    (techo-sync-test-read-mark techo-sync-test-m0)
+    (should (equal (techo-sync-test-commands :phase :sends) '((calling 2))))))
+
+(ert-deftest techo-sync-test-tag-command-after-a-restore-goes-with-the-new-mark ()
+  "A 412 `restored' brings the sync, and no call till it is done; then its mark.
+So does a 200 of another database: it is no count.  And a 412 that
+shows no mark, a proxy's work."
+  (dolist (answer (list (techo-sync-test-refusal 412 "restored" techo-sync-test-m1)
+                        (techo-sync-test-counted 0 techo-sync-test-m1)
+                        (techo-sync-test-refusal 412 "restored")))
+    (techo-sync-test-session
+      (techo-sync-test-rename)
+      (techo-sync-test-called answer)
+      (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+      (should (equal (techo-sync-test-commands :phase :taken) '((ready nil))))
+      (techo-sync-test-read-mark techo-sync-test-m1)
+      (should (= (length techo-sync-test-wire) 1))
+      (should (equal (techo-sync-test-header (techo-sync-test-called
+                                              (techo-sync-test-counted 1 techo-sync-test-m1))
+                                             "Techo-Mark")
+                     techo-sync-test-m1)))))
+
+(ert-deftest techo-sync-test-tag-command-cancelled-sends-nothing-more ()
+  "Cancelled with its call out, its record goes, and so does what the answer says.
+Whatever the answer is, no call follows it, nor after a restart.  The
+person is told a call may still change nodes."
+  (dolist (answer (list (techo-sync-test-counted 7) (techo-sync-test-counted 0)
+                        (techo-sync-test-refusal 503 "unavailable") '(:error timeout)))
+    (techo-sync-test-session
+      (techo-sync-test-rename)
+      (should (techo-tags-cancel))
+      (should (= (techo-sync-test-told "already sent may still change") 1))
+      (should-not (techo-sync-field :tag-commands))
+      (techo-sync-test-called answer)
+      (techo-sync--pump)
+      (techo-sync--restarted)
+      (techo-sync--pump)
+      (should (= (techo-sync-test-calls) 1))
+      (should-not (techo-sync-field :tag-commands))
+      (should-not (techo-tags-cancel))
+      (should (= (techo-sync-test-told "No tag is being") 1)))))
+
+(ert-deftest techo-sync-test-tag-command-late-answer-is-not-the-next-command-s ()
+  "The answer to a cancelled command's call ends nothing of the one after it."
+  (techo-sync-test-session
+    (techo-sync-test-rename)
+    (techo-tags-cancel)
+    (techo-sync-test-rename "a" "b")
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (should (equal (techo-sync-test-commands :from :phase :taken) '(("a" calling nil))))
+    (should (equal (alist-get 'from (techo-sync-test-body (techo-sync-test-request))) "a"))))
+
+(ert-deftest techo-sync-test-tag-command-call-out-at-a-kill-goes-again ()
+  "The store opened again, a call that was out is made again, counted.
+One stopped stays so till it is resumed.  The names are as typed."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-rename "old" "New")
+    (should (equal (techo-sync-test-commands :phase :sends) '((calling 1))))
+    (techo-sync-test-reopened)
+    (should (equal (techo-sync-test-commands :phase :sends :unanswered) '((ready 1 t))))
+    (techo-sync-test-key-again)
+    (techo-sync--pump)
+    (should (equal (techo-sync-test-body
+                    (techo-sync-test-called (techo-sync-test-refusal 404 "not_found")))
+                   '((from . "old") (to . "New"))))
+    (techo-sync-test-reopened)
+    (techo-sync-test-key-again)
+    (techo-sync--pump)
+    (should-not techo-sync-test-wire)
+    (should (techo-tags-resume))
+    (should (= (techo-sync-test-calls) 1))
+    ;; Under way, there is nothing to resume: where it stands is said.
+    (should-not (techo-tags-resume))
+    (should (= (techo-sync-test-told "under way") 2))))
+
+(ert-deftest techo-sync-test-tag-command-left-calling-calls-again ()
+  "An error while its answer is taken leaves it to call again; the feed goes on."
+  (techo-sync-test-session
+    (techo-sync-test-rename)
+    (cl-letf (((symbol-function 'techo-tags-bulk-answer) (lambda (&rest _) (error "Broken"))))
+      (techo-sync-test-called (techo-sync-test-counted 0)))
+    (should (= (techo-sync-test-told "Broken") 1))
+    (should-not (techo-sync-feed-stop))
+    (techo-sync--pump)
+    (should (equal (techo-sync-test-commands :phase :sends) '((calling 2))))))
+
+(ert-deftest techo-sync-test-tag-command-ends-once-the-feed-is-past-it ()
+  "Finished, it asks for a poll, and is dropped by a page asked after that.
+A page out before the end proves nothing.  The one after it waits till
+then, and goes by itself."
+  (techo-sync-test-session
+    (techo-sync-poll)
+    (techo-sync-test-rename)
+    (techo-sync-test-rename "a" "b")
+    ;; The page asked before: applied, and the first command calls.
+    (techo-sync-test-reply (techo-sync-test-end-page 0))
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (should (equal (techo-sync-test-commands :phase :fed) '((finished nil) (waiting nil))))
+    (should (string-search "/v1/changes?" (car (techo-sync-test-urls))))
+    (techo-sync-test-reply (techo-sync-test-end-page 0))
+    (should (equal (techo-sync-test-commands :from :phase) '(("a" calling))))
+    (should (equal (alist-get 'from (techo-sync-test-body (techo-sync-test-request))) "a"))))
+
+(ert-deftest techo-sync-test-tag-command-page-asked-before-its-end-does-not-end-it ()
+  "The page being applied was asked for before the command finished: it stays."
+  (techo-sync-test-session
+    (techo-sync-test-rename)
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (setq techo-sync--commands-asked nil)
+    (techo-sync-test-reply (techo-sync-test-end-page 0))
+    (should (equal (techo-sync-test-commands :phase :fed) '((finished nil))))))
+
+(defun techo-sync-test-old-given-up ()
+  "Leave a PUT with the tag `old' given up, its landing unknown.
+Its first copy got no answer, the next a 400; then the tag is out of the
+latest save, which is not sent: it is held for its title."
+  (techo-sync-test-created-with "* apples\n" "[]")
+  (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]"))
+  (techo-sync-test-reply '(:error timeout))
+  (techo-sync--pump)
+  (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+  (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?a) nil "[]")))
+
+(ert-deftest techo-sync-test-tag-command-watches-a-write-that-may-bring-the-name-back ()
+  "A write with the old name, given up, its landing unknown, keeps it from its end.
+Its fate known, one call more goes, and the command ends after it."
+  (techo-sync-test-session
+    (techo-sync-test-old-given-up)
+    (let ((rid (plist-get (car (plist-get (techo-sync-test-record) :given-up)) :rid)))
+      (should rid)
+      (techo-sync-test-rename)
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (should (equal (techo-sync-test-commands :phase :carriers) `((finished (,rid)))))
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should (equal (techo-sync-test-commands :phase :fed) '((finished t))))
+      (techo-sync-test-save (techo-sync-test-tagged "[]" "* pears\n"))
+      (techo-sync-test-reply
+       (techo-sync-test-marked techo-sync-test-m0
+                               (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                            techo-sync-test-id 2 '((body . "* pears\n"))))))
+      (should (equal (techo-sync-test-commands :phase :sends) '((calling 2))))
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should-not (techo-sync-field :tag-commands)))))
+
+(ert-deftest techo-sync-test-tag-requests-are-those-not-settled ()
+  "A create or a PUT frozen, and one given up, with the tags each sends.
+One that landed, or never will, is none; one kept by an earlier build
+with no tags may carry any."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-tagged "[\"a\"]"))
+    (should (equal (mapcar #'cadr (techo-sync--tag-requests)) '(["a"])))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (should (equal (mapcar #'cadr (techo-sync--tag-requests)) '(["a"])))
+    (let* ((record (techo-sync-test-record)) (rid (plist-get (car (plist-get record :given-up)) :rid)))
+      (cl-flet ((given (entry &optional outcome)
+                  (techo-store-put-record
+                   techo-sync--store techo-sync-test-id
+                   (thread-first (copy-sequence record) (plist-put :given-up (list entry))
+                                 (plist-put :frozen nil) (plist-put :outcome outcome)))
+                  (techo-sync--tag-requests-for '(:from "old"))))
+        (should (equal (given (list :rid rid :landed nil)) `((,rid ["old"]))))
+        (should (equal (given (list :rid rid :landed nil :tags :keep)) `((,rid :keep))))
+        (should-not (given (list :rid rid :landed 1 :tags ["a"])))
+        (should-not (given (list :rid rid :landed nil :tags ["a"]) (cons rid 'never)))))))
+
+;; The fix round of M4a7's review: what holds the first call.
+
+(defun techo-sync-test-remove (&optional tag)
+  "Remove TAG, `old', from every node, the person agreeing."
+  (techo-sync-test-saying t (techo-tags-remove (or tag "old"))))
+
+(ert-deftest techo-sync-test-tag-command-waits-for-a-note-to-settle ()
+  "An edit made before the command, its base in doubt after a restore, goes first.
+An edit that adds the name, before a removal, and one that takes it
+off, before a rename: the page out shows another database, and no call
+goes before the note is read and its edit is sent.  The person is told
+what it waits for, and with no poll timer, to poll."
+  (pcase-dolist (`(,base ,save ,command) '(("[]" "[\"old\"]" techo-sync-test-remove)
+                                           ("[\"old\"]" "[]" techo-sync-test-rename)))
+    (techo-sync-test-session
+      (cl-flet ((m1 (answer) (techo-sync-test-marked techo-sync-test-m1 answer))
+                (node (revision tags)
+                  (techo-sync-test-node techo-sync-test-id revision
+                                        `((tags . ,(json-parse-string tags))))))
+        (techo-sync-test-created-with "* apples\n" base)
+        (techo-sync-poll)
+        (techo-sync-test-save (techo-sync-test-tagged save))
+        (funcall command)
+        (techo-sync-test-reply (m1 (techo-sync-test-feed-page)))
+        (techo-sync-test-read-mark techo-sync-test-m1)
+        (techo-sync-test-feed-starts-again techo-sync-test-m1)
+        (should (plist-get (techo-sync-test-record) :settle))
+        (techo-sync--pump)
+        (should (equal (list save (techo-sync-test-calls) (techo-sync-busy-p)) (list save 0 nil)))
+        (should (= (techo-sync-test-told "waits for n.org: .*read again.*Polling is off") 1))
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (techo-sync-test-reply (m1 (techo-sync-test-answer 200 (node 1 base))))
+        (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                       (json-parse-string save)))
+        (should (= (techo-sync-test-calls) 0))
+        (techo-sync-test-reply (m1 (techo-sync-test-echoed 200 (node 2 save))))
+        (should (= (techo-sync-test-calls) 1))))))
+
+(ert-deftest techo-sync-test-tag-command-waits-for-a-merge-its-file-holds ()
+  "A merge that waits for its file, open in a buffer, goes before the command."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[]")
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n" nil "[\"old\"]")
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (let ((this-command 'self-insert-command))
+              (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n\
+* limes\n")))
+              (should (eq (plist-get (techo-sync-test-record) :state) 'merging))
+              (techo-sync-test-remove)
+              (should-not techo-sync-test-wire)
+              (should (= (techo-sync-test-told "waits for n.org: .*in the middle of a command") 1)))
+            (techo-sync-push)
+            (let ((put (techo-sync-test-request)))
+              (should (equal (list (plist-get put :method)
+                                   (alist-get 'tags (techo-sync-test-body put)))
+                             '("PUT" ["old"])))
+              (should (= (techo-sync-test-calls) 0))
+              (techo-sync-test-reply
+               (techo-sync-test-echoed
+                200 (techo-sync-test-node techo-sync-test-id 3
+                                          `((body . ,(alist-get 'body (techo-sync-test-body put)))
+                                            (tags . ["old"])))))
+              (should (= (techo-sync-test-calls) 1))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-tag-command-holds-unless-only-the-person-ends-it ()
+  "Which holds hold the first call: each but those only the person ends.
+One named by nobody here holds it too."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (setq techo-sync--key nil)
+    (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]"))
+    (let ((rest (techo-sync-test-record)))
+      (pcase-dolist
+          (`(,reason ,holds . ,changes)
+           `((moving t) (moving t :retry-at ,(+ 1000 (float-time))) (moving t :in-flight 3)
+             (moving t :stopped "Why" :in-flight 3) (moving t :owed put)
+             (settle t :settle t) (settle t :settle t :review (:words "Why"))
+             (stopped nil :settle t :stopped "Why")
+             (intent t :intent (:lines t)) (intent t :intent (:lines t) :stopped "Why")
+             (conflict t :conflict "/n/o.org") (missing t :missing t)
+             (promotion t :promotion (:value (:title "a") :capture "/n/t.org"))
+             (props-held t :review (:reason props-held)) (merge t :state merging)
+             (merge t :state merging :behind (:revision 4 :why "Why"))
+             (facts t :waiting (:event dispatch :facts nil :why "Why"))
+             (moving t :waiting (:event dispatch :facts (of-before) :why "Why"))
+             (behind t :state fetching :machine odd :behind (:revision 4 :why "Why"))
+             (stopped nil :stopped "Why") (stopped nil :stopped "Why" :owed put)
+             (stopped nil :state handoff)
+             (limit nil :prechecked (:rule title :hash ,(plist-get rest :hash)))
+             (context nil :held-context t)
+             (review nil :review (:words "Why")) (review nil :review (:reason prose))
+             (review nil :state review) (refused nil :state refused) (stalled nil :state stalled)
+             (dead nil :state dead) (rekeyed nil :rekeyed "x")
+             (held nil :base ,(plist-put (copy-sequence (plist-get rest :base)) :state "trashed"))))
+        (let ((record (copy-sequence rest))
+              ;; A wait on facts still the same, but for the one that says `of-before'.
+              (tried (lambda (record)
+                       (equal (plist-get (plist-get record :waiting) :facts) '(of-before)))))
+          (cl-loop for (key value) on changes by #'cddr do (setq record (plist-put record key value)))
+          (cl-letf (((symbol-function 'techo-sync--tried-again) tried))
+            (should (equal (list changes (techo-sync--tag-wait-reason record))
+                           (list changes reason))))
+          (cl-letf (((symbol-function 'techo-sync-record) (lambda (_) record))
+                    ((symbol-function 'techo-sync--tried-again) tried))
+            (should (equal (list changes (and (plist-get (techo-sync--tag-work techo-sync-test-id 5)
+                                                         :eligible)
+                                              t))
+                           (list changes holds)))
+            ;; Each has words, a string, for the person.
+            (should (stringp (car (techo-sync--tag-wait-why record))))))))
+    (cl-letf (((symbol-function 'techo-sync--tag-wait-reason) (lambda (_) 'a-later-slice-s)))
+      (should (plist-get (techo-sync--tag-work techo-sync-test-id 5) :eligible)))))
+
+(ert-deftest techo-sync-test-tag-command-s-end-keeps-what-the-poll-found-to-read ()
+  "A command that finishes before a poll's reads drops none of them."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((buffer (techo-sync-test-edited "n.org")))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2)))
+      (should (techo-sync-test-behind))
+      (techo-sync-test-kill buffer))
+    (let ((techo-sync--key nil)) (techo-sync-test-rename))
+    (techo-sync-poll)
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))
+
+(ert-deftest techo-sync-test-rename-is-refused-while-a-save-may-add-its-old-name ()
+  "A word not proven to be another tag stops a rename, as it makes a carrier."
+  (pcase-dolist (`(,from ,word) '(("old" "Ｏｌｄ") ("é" "É") ("old" "OLD") ("old" "old")))
+    (techo-sync-test-session
+      (techo-sync-test-created-with "* apples\n" "[]")
+      (setq techo-sync--key nil)
+      (techo-sync-test-save (techo-sync-test-tagged (format "[\"%s\"]" word)))
+      (should (equal (list word (techo-sync-test-rename from "new")) (list word nil)))
+      (should (= (techo-sync-test-told "may be it, is added by a save.*n.org") 1))
+      (should-not (techo-sync-field :tag-commands)))))
+
+(ert-deftest techo-sync-test-tag-command-error-stops-no-pump ()
+  "An error in any code of the commands stops neither a note nor the feed.
+Nor the store's opening.  It is told once."
+  (dolist (broken '(techo-sync--tag-requests techo-tags-bulk-step techo-sync--tag-work
+                                             techo-tags-bulk-words))
+    (techo-sync-test-session
+      (techo-sync-test-old-given-up)
+      (techo-sync-test-rename)
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should (car (techo-sync-test-commands :carriers)))
+      (let ((techo-sync--key nil)) (techo-sync-test-rename "a" "b"))
+      (setq techo-sync-log nil)
+      (cl-letf (((symbol-function broken) (lambda (&rest _) (error "Broken"))))
+        (techo-sync--pump)
+        (techo-sync-busy-p)
+        (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+        (should (equal (list broken (plist-get (techo-sync-test-reply
+                                                (techo-sync-test-echoed 201 (techo-sync-test-other-node)))
+                                               :method))
+                       (list broken "PUT")))
+        (when (eq broken 'techo-sync--tag-requests)
+          (should (= (techo-sync-test-told "Broken") 1)))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-end-page 0))
+        (should-not (techo-sync-feed-stop))
+        (techo-sync--restarted))
+      (should (= (length (techo-sync-field :tag-commands)) 2)))))
+
+(ert-deftest techo-sync-test-tag-command-prompt-outlives-no-store ()
+  "What was typed for one store changes nothing in the next, or once it ended."
+  (cl-flet ((another ()
+              (techo-sync-reset)
+              (techo-sync--open)
+              (techo-sync-test-rename "a" "b")
+              (techo-sync-test-rename "c" "d")))
+    (pcase-dolist (`(,meanwhile ,left ,told)
+                   `((,#'another 2 "session ended meanwhile")
+                     (,(lambda () (techo-sync--event
+                                   (lambda () (techo-sync--tag-command-put 2 nil))))
+                      1 "ended already")))
+      (techo-sync-test-session
+        (setq techo-sync--key nil)
+        (techo-sync-test-rename)
+        (techo-sync-test-rename "e" "f")
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (_ named &rest _) (funcall meanwhile) (car (cadr named)))))
+          (should-not (techo-tags-cancel)))
+        (should (equal (list told (length (techo-sync-field :tag-commands))) (list told left)))
+        (should (= (techo-sync-test-told told) 1))))
+    (techo-sync-test-session
+      (cl-letf (((symbol-function 'techo-sync--read-tag-name)
+                 (lambda (_) (another) "old")))
+        (should-not (techo-sync-test-saying t (techo-tags-remove))))
+      (should (= (length (techo-sync-field :tag-commands)) 2))
+      (should (= (techo-sync-test-told "session ended meanwhile") 1)))))
+
+(ert-deftest techo-sync-test-tag-command-watches-a-stalled-write ()
+  "A PUT whose replies were lost, stalled, may have landed late: it is watched."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]"))
+    (let ((tries 0))
+      (while (and techo-sync-test-wire (< (cl-incf tries) 50))
+        (techo-sync-test-reply '(:error timeout))
+        (techo-sync--pump)))
+    (let ((rid (plist-get (plist-get (techo-sync-test-record) :attempt) :rid)))
+      (should rid)
+      (should (eq (plist-get (techo-sync-test-record) :state) 'stalled))
+      (techo-sync-test-remove)
+      (techo-sync-test-called (techo-sync-test-counted 0 nil 'removed))
+      (should (equal (techo-sync-test-commands :phase :carriers) `((finished (,rid)))))
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should (techo-sync-field :tag-commands)))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

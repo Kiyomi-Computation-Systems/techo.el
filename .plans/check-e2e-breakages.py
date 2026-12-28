@@ -29,6 +29,7 @@ PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 SERVER = Path(os.environ.get('TECHO_SERVER', ROOT.parent / 'techo')).resolve()
 SYNC, HTTP, MACHINE, STORE = 'techo-sync.el', 'techo-http.el', 'techo-machine.el', 'techo-store.el'
+TAGS = 'techo-tags.el'
 FILES = ('techo-machine.el', 'techo-queue.el', 'techo-store.el', HTTP, 'techo-note.el', 'techo-tags.el', SYNC, 'test/techo-e2e.el',
          'test/check-e2e.py',
          '.plans/server_pin.py', '.plans/check-incoming-http.py')
@@ -85,6 +86,13 @@ BREAKAGES = (
      "       ((not (equal (plist-get head :state) (plist-get base :state)))\n"
      "        (list :fact 'merge-changes :merged (techo-sync--node-value head) :hunks nil))\n"
      "       ((null body) '(:fact merge-conflict :reason content-type))\n"),
+    # M4a7: a tag on every node: two names of one tag, the rename there and in the file, a cancel, the removal.
+    (SYNC, 'tag-names-not-asked', '    (when (and words (techo-sync--session-key) (null techo-sync--down))', '    (when (and nil words)'),
+    (TAGS, 'tag-renamed-the-wrong-way', '`((from . ,from) (to . ,(plist-get record :to)))',
+     '`((from . ,(plist-get record :to)) (to . ,from))'),
+    (SYNC, 'tag-renamed-and-no-poll', "('(poll finished) (techo-sync--feed-want-also))", "('(poll finished) nil)"),
+    (SYNC, 'tag-cancel-that-changes-nothing', "(techo-sync--tag-command-step record 'cancel)", "(ignore record)"),
+    (TAGS, 'tag-removed-by-another-route', '(list :path "/v1/tags/remove"', '(list :path "/v1/tags/removed"'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

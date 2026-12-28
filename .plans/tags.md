@@ -8,8 +8,9 @@ M4a3 the hold of a refused word, its mark and its strip
 ([one-note.md](one-note.md#a-refused-word-m4a3)); since M4a4 the ask for a word's
 stored form and the account's tags ([one-note.md](one-note.md#asking-the-server-m4a4));
 since M4a5 the tag editor and its keys ([one-note.md](one-note.md#the-tag-editor-m4a5));
-since M4a6 [the bulk command's pure core](#the-core-in-elisp-m4a6), which nothing
-calls yet; the rest is M4a7 and M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
+since M4a6 [the bulk command's pure core](#the-core-in-elisp-m4a6), and since M4a7
+[its commands and its calls](#the-command-in-the-shell-m4a7); the rewrite of the saves
+here is M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
 probes](org-tag-boundary.md) are checked; full Unicode normalization parity
@@ -611,10 +612,12 @@ watching a carrier, `b` to `a` done after it, and the carrier's landing would ha
 first one's sweep undo the second. An earlier command that waits on a carrier never
 learnt is cancelled by the person, and the words say so.
 
+**While a sync is due** `dispatch` holds, and has to be told whether one is (`:syncing`,
+since M4a7): the call would go with a mark the server refuses, and be counted.
+
 **The shell's duties** (M4a7), which the core cannot see to:
 
-- no `dispatch` while a sync is due, nor while the client-wide wait is on: each would
-  spend the budget;
+- no `dispatch` while the client-wide wait is on: time offline would spend the budget;
 - `:latest` and `:through` of a `feed` event come from one database;
 - `:seq` is the step counter's, moved on at each issue, so no two commands share one.
 
@@ -681,6 +684,117 @@ shapes are the guide's: no exported trace holds a tag command. A `404` `not_foun
 requests ([request-traces](request-traces)). `every-event-in-every-state` holds the model's safety
 checks (`check`) over every record that three calls reach. The mutants are `bulk-` in
 [check-shell-mutations.py](check-shell-mutations.py).
+
+### The command in the shell (M4a7)
+
+[techo-sync.el](../techo-sync.el), "A tag renamed or removed across the account". The
+core decides; the shell gives it facts, keeps its record and does its effects.
+
+| Command | Does |
+|---|---|
+| `techo-tags-rename`, `techo-tags-remove` | ask once (T8), then issue; offline too |
+| `techo-tags-resume` | has a stopped one go on; with none stopped, says where each stands |
+| `techo-tags-cancel` | ends one: nothing more is sent; asks which when there are several |
+
+**The record** is one entry of the store's field `:tag-commands`, oldest first. Its
+`:seq` is taken from `:queue-seq` in the event that keeps it. The shell adds two keys:
+`:before`, the nodes with a step not yet answered at the issue, and `:retry-at`, a
+backoff. It goes on `(ended)`, and once a refusal or a cancel is told, in that commit.
+
+**Issuing.** Online, names not proven here are asked first (`/v1/tags/normalise`).
+Signed out, while the server fails, or with no answer, the command is issued without:
+the server refuses one tag for both names. A new name Techo refuses is mended, sent as
+typed or dropped, as in the editor. The command is judged before the question and again
+in the event that keeps it.
+
+**Until M4a8 a rename is refused while a save here adds what may be the old name,** and the
+words name the nodes: the save would bring the name back. A word may be it unless the two
+are proven to be two tags, as for a carrier (`techo-tags-bulk-added-p`): offline, `Ｏｌｄ`
+stops a rename of `old`. So does any new word while the old name itself is not proven. The `(rewrite)` effect does nothing yet but
+a line in the log. **M4a8 gives it its body**, and takes this refusal out.
+
+**A call** goes from the pump, on a free wire, after every node's request that may go
+(`techo-sync--tag-commands-turn`). So never in the client-wide wait. Its record is
+committed as calling before it is sent. It carries the mark of the last sync.
+
+| Fact given | Is |
+|---|---|
+| `:work` | each node of `:before` with a step left, its `:seq` the one before the command's: a note's step holds no place in the queue. `:eligible`, so it holds the first call, unless only the person ends what keeps it (below) |
+| `:requests` | each create or replace frozen, or given up, not known to have landed or never to land, with the tags it sends (`techo-sync--tag-requests`). A move, a Task command, a lifecycle step and a link send none |
+| `settled` | in the pump, each watched request no longer among those; to every command |
+| `feed` | at a page's end, for the commands finished when that page was asked for |
+
+| Effect | Does |
+|---|---|
+| `(wait)` | nothing while the client-wide wait runs; else the command's own backoff |
+| `(poll restored)` | the sync due goes by the pump; with none due, a backoff |
+| `(poll finished)` | the feed is wanted too; nothing else of its state changes (`techo-sync--feed-want-also`) |
+
+**What holds the first call.** A node of `:before` holds it until its step is answered or
+given up, unless it waits for what only the person ends. Those are a named list,
+`techo-sync--tag-person-only`; every other reason holds, one not known here too. Nothing
+is timed. `techo-sync--tag-wait-reason` names the first that applies, in this order.
+
+| Reason | Is | Holds |
+|---|---|---|
+| `purged`, `rekeyed`, `kept` | the person chose: it never sends | no |
+| `moving` | out, owed or due; a backoff counts as over; a wait whose facts changed | yes |
+| `intent` | a write into its file not acknowledged, any kind (`:lines`, `:arrival`) | yes: a poll decides it |
+| `conflict` | its ID in two files | yes: a poll sees when it is in one again |
+| `missing` | its heading gone from its file | yes: a poll looks in the archive |
+| `promotion` | a promotion open | yes: a poll carries it on |
+| `stopped` | stopped, or handed off | no: a resume |
+| `settle` | its base in doubt after a restore | yes: a poll reads it, and may end what is below |
+| `offered` | deleted for good, the re-key's choice due | no: the choice |
+| `limit` | its save past a limit, or with a refused word | no: a save, or "send as typed" |
+| `context` | it reads otherwise for its file's settings | no: a save |
+| `props-held` | that review alone | yes: a later version of the server's ends it |
+| `review` | any other review | no: a resolve |
+| `facts` | `:waiting`: no row took its event | yes: tried again as its facts change |
+| `merge` | a merge due, or waiting for its file | yes: tried at every pump |
+| `refused`, `stalled`, `dead` | the state of its request | no: a save, a retry, a resume or a login |
+| `held` | its base in the server's trash | no: an untrash, a save or a resume |
+| `orphaned` | its parent lost | no: another parent |
+| `waiting` | its parent, or a promoted Task, not created yet | yes |
+| `behind` | a newer version to be read first | yes: a poll reads it |
+| `unknown` | anything else | yes |
+
+The client-wide wait and a sync that is due hold every call. While the command waits for
+such a node the person is told which, and why; with no poll timer, to poll. It is told at
+the issue, once when it changes, and by `techo-tags-resume`. `techo-tags-cancel` ends it.
+
+**An answer** goes through the client's sync first, then to its command if it is still
+there, in one event. An error in it leaves the command calling with nothing out: the next
+turn takes that as a restart, and it calls again. The feed goes on. After a kill each
+record takes `restart`. No error in a command's code stops the pump, the feed or the
+store's opening (`techo-sync--tag-guarded`): it is told once, and the rest goes on.
+
+**After a prompt** nothing read before it is trusted: the store has to be the one it was
+asked for (`techo-sync--tag-store-gone`), and the record is read again in the event that
+changes it. `techo-tags-resume` asks nothing.
+
+**Limits**
+
+- A node that waits for the person does not hold the command. Resumed, saved or resolved
+  after the call, it sends its edit, which can bring the name back. So can one held for the
+  server's trash that another device took out of it: it goes once the feed shows that.
+- A node in two files, or a heading gone, with an edit not sent, holds the command till the
+  person mends it: a poll may find it mended already, so it is not taken as theirs alone.
+- A re-key not finished at the issue makes a new node, which the command never noted.
+- A save made after the issue that adds the old name is not held, nor is one that adds a
+  tag being removed: it can bring the name back until M4a8.
+- A node of `:before` saved again before it comes to rest holds the first call longer.
+- A watched request another write replaced, or whose node was forgotten, is taken as
+  landed: one call more. A forgotten one that lands after that call keeps the old name.
+- A request whose fate is never learnt keeps its command, and those after it, waiting:
+  cancel it, as the words say. So does a proxy that strips the mark from the feed's
+  pages, which then prove nothing.
+- A finished command is not made again when the server is restored to a backup older than
+  it.
+- A login does not resume a command a `401` stopped: `techo-tags-resume` does.
+
+**Checked** by `techo-sync-test-tag-command-*`, each answer through the transport, by the
+round trip (`techo-e2e-bulk-tags`), and by the mutants `tag-` under M4a7.
 
 ## Product choices
 

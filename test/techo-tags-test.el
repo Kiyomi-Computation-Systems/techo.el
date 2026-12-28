@@ -785,7 +785,20 @@ Names that may be one tag, unproven, go: the server judges them."
                    '((call :command 5 :token 1 :method "POST" :path "/v1/tags/rename"
                            :object ((from . "old") (to . "New")) :mark last-sync))))
     ;; What is queued has to be said: absent is not none.
-    (should-error (techo-tags-bulk-step record 'dispatch '(:earlier nil)) :type 'techo-tags-bulk-error)))
+    (should-error (techo-tags-bulk-step record 'dispatch '(:earlier nil :syncing nil))
+                  :type 'techo-tags-bulk-error)))
+
+(ert-deftest techo-tags-test-bulk-no-call-while-a-sync-is-due ()
+  "No call goes, the first or a later one, while a sync is due.
+Nor when that is not said.  It would go with a mark the server refuses, and be counted."
+  (let ((waiting (techo-tags-test-bulk-issue)))
+    (dolist (record (list waiting (techo-tags-test-bulk-go waiting 'dispatch '(left 1))))
+      (let ((step (techo-tags-test-bulk-take record '(dispatch :syncing t))))
+        (should (eq (plist-get step :record) record))
+        (should-not (plist-get step :effects)))
+      (should (= (length (techo-tags-test-bulk-calls record 'dispatch)) 1))
+      (should-error (techo-tags-bulk-step record 'dispatch '(:work nil :earlier nil))
+                    :type 'techo-tags-bulk-error))))
 
 (ert-deftest techo-tags-test-bulk-only-the-first-call-waits ()
   "Once the loop started, a step that can move holds no call."
@@ -837,7 +850,7 @@ cancelled, it holds nothing, and the shell has to say which."
         (let ((step (techo-tags-test-bulk-take record (list 'dispatch :earlier finished))))
           (should (eq (plist-get step :record) record))
           (should-not (plist-get step :effects)))
-        (should-error (techo-tags-bulk-step record 'dispatch '(:work nil))
+        (should-error (techo-tags-bulk-step record 'dispatch '(:work nil :syncing nil))
                       :type 'techo-tags-bulk-error))
       (dolist (one (list first (techo-tags-test-bulk-go first 'dispatch) finished
                          (techo-tags-test-bulk-go first 'dispatch '(status 404 "not_found"))))
@@ -848,7 +861,14 @@ cancelled, it holds nothing, and the shell has to say which."
       ;; What the held one waits for, and the way out.
       (let ((words (techo-tags-bulk-words second nil finished)))
         (should (string-match-p "an earlier command.*\"a\" to \"b\".*cancel that one" words))
-        (should-not (string-match-p "the edits made before it" words))))))
+        (should-not (string-match-p "the edits made before it" words)))
+      ;; Its sweep under way, it waits for no edit to be known, though it watches one.
+      (let ((sweeping (techo-tags-test-bulk-go
+                       first 'dispatch '(left 0 nil (("x1" ["a"]) ("x2" ["a"])))
+                       (techo-tags-test-bulk-landed "x1" ["a"]))))
+        (should (equal (techo-tags-test-bulk-see sweeping :phase :carriers) '(ready ("x2"))))
+        (should-not (string-match-p "to learn if" (techo-tags-bulk-words second nil sweeping)))
+        (should (string-match-p "to learn if" (techo-tags-bulk-words second nil finished)))))))
 
 ;;; The loop
 
@@ -1004,6 +1024,17 @@ the person's new word, and goes as typed."
       (should (equal (list tags (and (techo-tags-bulk-carrier-p record tags known forms) t))
                      (list tags want))))))
 
+(ert-deftest techo-tags-test-bulk-what-a-save-adds ()
+  "A save adds the old name by a word that may be it and that its base lacks."
+  (let ((record (techo-tags-test-bulk-issue)) (wide (string #xff2f #xff4c #xff44)))
+    (pcase-dolist (`(,tags ,base ,forms ,want)
+                   `((["old"] nil nil t) (["OLD"] ["a"] nil t) (["old"] ["old"] nil nil)
+                     (["Old" "a"] ["old"] nil nil) ([,wide] ["a"] nil t) ([,wide] ["old"] nil t)
+                     ([,wide] ["old"] ((,wide . "old")) nil) ([,wide] nil ((,wide . "x")) nil)
+                     (["a"] nil nil nil) ([] nil nil nil) (nil nil nil nil)))
+      (should (equal (list tags base (and (techo-tags-bulk-added-p record tags base nil forms) t))
+                     (list tags base want))))))
+
 (ert-deftest techo-tags-test-bulk-carrier-that-did-not-apply-owes-nothing ()
   "A watched carrier refused for good is settled, and brings no call."
   (let ((record (techo-tags-test-bulk-go
@@ -1058,6 +1089,21 @@ the person's new word, and goes as typed."
                                              'resume 'dispatch '(left 0))
                     :phase :sends)
                    '(finished 1)))))
+
+(ert-deftest techo-tags-test-bulk-carrier-landing-while-the-sweep-is-stalled ()
+  "The second of two carriers lands on a stalled sweep: only a resume calls.
+x1's landing owed the sweep, whose 401 stopped it; x2 is still watched."
+  (let ((stalled (techo-tags-test-bulk-go
+                  (techo-tags-test-bulk-issue) 'dispatch
+                  '(left 0 nil (("x1" ["old"]) ("x2" ["old"])))
+                  (techo-tags-test-bulk-landed "x1" ["old"]) 'dispatch
+                  '(status 401 "unauthorized"))))
+    (should (equal (techo-tags-test-bulk-see stalled :phase :why :carriers)
+                   '(stalled unauthorized ("x2"))))
+    (let ((record (techo-tags-test-bulk-go stalled (techo-tags-test-bulk-landed "x2" ["old"]))))
+      (should (equal (techo-tags-test-bulk-see record :phase :why) '(stalled unauthorized)))
+      (should-not (techo-tags-test-bulk-calls record 'dispatch))
+      (should (= (length (techo-tags-test-bulk-calls record 'resume 'dispatch)) 1)))))
 
 (ert-deftest techo-tags-test-bulk-second-landing-changes-nothing ()
   "One sweep is owed for any number of carriers: the record is the same one."

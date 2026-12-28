@@ -168,8 +168,9 @@ close-out under **Close-outs**, newest first.
   what waits once the feed starts again. M4a3 (2026-12-28): a
   refused word. M4a4 (2026-12-28): asking the server.
   M4a5 (2026-12-28): the editor and `C-c C-q`. M4a6
-  (2026-12-28): the bulk command, pure. **Next:** M4a7, the
-  bulk command in the shell.
+  (2026-12-28): the bulk command, pure. M4a7 (2026-12-28): the bulk
+  command in the shell. **Next:** M4a8, the rewrite and the
+  record's end.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -301,6 +302,73 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a7: the bulk command in the shell (2026-12-28)
+
+- **`techo-tags-rename`, `techo-tags-remove`,
+  `techo-tags-resume` and `techo-tags-cancel`**
+  ([tags.md](tags.md), "The command in the shell (M4a7)";
+  `docs/tags.md`, new). The record is in the store's field
+  `:tag-commands`, with no schema change; one command at a
+  time, a later one queues, and a place in the queue is
+  never used twice. The record and its call commit together,
+  and the send follows the commit. A call carries the last
+  sync's mark, no `If-Match` and no request ID.
+- **The core changed twice:** `dispatch` requires `:syncing`
+  and holds on it, so no call goes while a sync is due; and
+  "waits to learn if an edit was saved" is said only of a
+  finished command. The test M4a6 owed, a carrier landing
+  while stalled, is in.
+- **Each answer goes through the transport in a test:** a
+  `200` with and without nodes left, `400`, `401`, `404`,
+  a `412` `restored`, `429`, a `5xx` and a lost reply.
+- **Round trip:** a rename over one node held here and two
+  not, two names of one tag, a cancel after a `503`, a
+  removal behind a save. Five breakages more: thirty-four.
+- **A given-up create keeps its tags** on its entry, so a
+  carrier is known; an entry of an older store, with none,
+  counts as one. The model has no such field, and the create
+  trace's comparison leaves it out.
+- **Review, one fix round, a bounded re-check.** Found
+  (probed):
+  - A call overtook an edit made before it, when the node was
+    only paused: the feed starting again, or a merge waiting
+    for its file. The removal finished and the edit's write
+    put the tag back. Now a node noted at the issue holds the
+    first call unless its state is one only a person ends,
+    and those are a named list
+    (`techo-sync--tag-person-only`); a state nobody named
+    holds.
+  - A finished command threw away the poll's list of notes
+    to read.
+  - The rename's guard passed a word not proven to be the old
+    name (`Ｏｌｄ` for `old`).
+  - An error while watched requests were settled stopped the
+    pump.
+  - A cancel did not check the store after its prompt.
+- **Until M4a8** a rename is refused, with words, while an
+  unsent save adds the old name or a word that may be it.
+  `(rewrite)` has no body yet.
+- **Limits, in tags.md:**
+  - A node that waits for the person does not hold the
+    command; saved or resolved after the call, its edit can
+    bring the name back. So does an edit held for the
+    server's trash, when another device untrashes the node.
+  - A save made after the issue that adds a tag being removed
+    brings it back; a removal is not refused for one.
+  - Offline, a save adding any word not proven another tag
+    refuses a rename; with the old name unproven, any new
+    word does.
+  - A create waiting on a parent that is refused or in the
+    trash holds the command till someone acts on the parent,
+    and the words do not name the parent.
+  - A request whose fate is never learnt keeps its command,
+    and those behind it, waiting till cancelled.
+  - No kill trip crosses a tag command yet: M4a8's.
+- **For M4a's contract list:** "Once a later rename or
+  removal has been answered, an earlier copy whose answer was
+  lost does not run any more", or its opposite, said plainly.
+- **The gate, each part exit 0, 62 minutes:** `make check-slice` 2,516 s (2,317 tests; shell 1,916 of 1,920 killed, store 75 of 75, queue 428 of 429); round trip 172 s, 879 checks; 0k and trash one in two 945 s; tags trip 109 s. Two minutes over the hour: each of the 15 new mutants ran the whole suite once, before its tests were recorded, and the lead had not run that step first. Run again with them recorded, `make check-slice` took 1,490 s, which makes the gate 45 minutes.
 
 ### M4 slice M4a6: the bulk command, pure (2026-12-28)
 

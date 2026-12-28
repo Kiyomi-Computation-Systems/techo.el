@@ -512,8 +512,9 @@ heading inside a node is that node's prose.  Pure."
 ;;              tags show for `:from', nil when not known; :typed,
 ;;              the person sends a refused `:to' as typed.  RECORD is nil
 ;;   dispatch   :work, as `techo-tags-bulk-barrier' takes it: a chance
-;;              to send; and :earlier, the command that goes before this
-;;              one, `techo-tags-bulk-earlier''s, or nil
+;;              to send; :earlier, the command that goes before this
+;;              one, `techo-tags-bulk-earlier''s, or nil; and :syncing,
+;;              non-nil while a sync is due, when no call goes
 ;;   answer     :command and :token, the call's; :answer,
 ;;              `techo-tags-bulk-answer''s, a timeout too; :synced, the
 ;;              mark the client is synced to NOW, not when the call went;
@@ -532,8 +533,6 @@ heading inside a node is that node's prose.  Pure."
 ;;
 ;; The shell's duties, which the core cannot see to:
 ;;
-;; - No `dispatch' while a sync is due: the call would go with a mark the
-;;   server refuses, and be counted.
 ;; - No `dispatch' while the client-wide wait is on: time offline would
 ;;   spend the budget.
 ;; - `:latest' and `:through' are of one database.  After a restore the
@@ -620,6 +619,22 @@ KNOWN are stored tags, FORMS (RAW . STORED), which prove words.  Pure."
          (seq-some (lambda (word) (techo-tags-bulk--may-be-p word (plist-get record :from) proof))
                    tags))))
 
+(defun techo-tags-bulk-added-p (record tags base &optional known forms)
+  "Return non-nil when TAGS, a save's, add what may be RECORD's old name.
+As `techo-tags-bulk-carrier-p' judges a word.  One that BASE, the node's
+stored tags or nil for a create, is proven to have is not added.  KNOWN
+and FORMS prove words.  Pure."
+  (let ((proof (techo-tags-bulk--proof known forms)))
+    (techo-tags-bulk-carrier-p
+     record
+     (and (vectorp tags)
+          (vconcat (seq-remove (lambda (word)
+                                 (seq-some (lambda (stored)
+                                             (techo-tags--stored-alike-p word stored proof))
+                                           base))
+                               tags)))
+     known forms)))
+
 (defun techo-tags-bulk-rewritten (record tags base &optional known forms)
   "Return TAGS, a save's raw words, with RECORD's old name replaced, or nil.
 The new name, as typed, goes in its place, or nothing for a removal.
@@ -645,11 +660,12 @@ frozen.  Pure."
 WORK has one entry for each node with steps not yet answered: (:id ID
 :seq SEQ :state STATE :eligible BOOL), SEQ the place in the queue of
 its first such step, STATE as the queue's table names it, and
-`:eligible', read for `idle' alone, whether a step of it may go now.  A
-node holds the call when that step was queued before the command and it
-can still move: a request or a recovery's read is out, or it may send.
-One refused, in review, stalled, or waiting on another node holds
-nothing.  An entry without a field read here stops the step.  Pure."
+`:eligible', read for `idle' alone, whether a step of it may go with
+nothing the person does.  A node holds the call when that step was
+queued before the command and it can still move: a request or a
+recovery's read is out, or it is eligible.  One refused, in review or
+stalled holds nothing.  An entry without a field read here stops the
+step.  Pure."
   (cl-loop for node in work
            for id = (or (techo-tags-bulk--given node :id)
                         (signal 'techo-tags-bulk-error (list 'not-given :id)))
@@ -747,11 +763,12 @@ Pure."
 
 (defun techo-tags-bulk--dispatch (record data)
   "Take a chance to send RECORD's next call, DATA the event's.
-Each waits for the command before it, `:earlier'; only the first for
-the work queued before it.  Pure."
+Each waits for the command before it, `:earlier', and for a sync that is
+due; only the first for the work queued before it.  Pure."
   (let ((phase (plist-get record :phase)))
     (cond
      ((or (not (memq phase '(waiting ready)))
+          (techo-tags-bulk--given data :syncing)
           (techo-tags-bulk--given data :earlier)
           (and (eq phase 'waiting)
                (techo-tags-bulk-barrier record (techo-tags-bulk--given data :work))))
@@ -927,7 +944,7 @@ at the head of this section.  Pure."
 And the way out, where EARLIER may never end by itself.  Pure."
   (format "waiting for an earlier command to end (%s)%s" (techo-tags-bulk--name-words earlier)
           (cond ((eq (plist-get earlier :phase) 'stalled) ", which is stopped: resume or cancel that one")
-                ((plist-get earlier :carriers)
+                ((and (eq (plist-get earlier :phase) 'finished) (plist-get earlier :carriers))
                  ", which waits to learn if an edit sent before it was saved: cancel that one to \
 go on without knowing")
                 (t ""))))

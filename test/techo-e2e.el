@@ -149,6 +149,11 @@
 ;; revokes it, and the next save's 401 drops it; a logout revokes it; each
 ;; edit kept meanwhile goes once after a login (`techo-e2e-keys').
 ;;
+;; A tag on every node (slice M4a7): renamed on bulk.org, held here, and
+;; on two nodes that are not; removed from them, after a save made before
+;; it; and a rename the server fails, cancelled, that is sent no more
+;; (`techo-e2e-bulk-tags').
+;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
 ;; with the timer on and no call to `techo-sync-poll': an edit of the
@@ -1054,6 +1059,120 @@ asked for, hold both.  The Note is then forgotten."
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)))
+
+;;;; A tag renamed and removed on every node (slice M4a7)
+
+(defun techo-e2e-command (question function &rest args)
+  "Call FUNCTION, a tag command, with ARGS, agreeing to what it asks.
+Check that it asks once, matching QUESTION, or nothing when that is nil.
+Return its value."
+  (let ((asked nil))
+    (prog1 (cl-letf (((symbol-function 'y-or-n-p) (lambda (words) (push words asked) t)))
+             (apply function args))
+      (techo-e2e-check "bulk: the command asks what it should"
+        (if question (and (= (length asked) 1) (string-match-p question (car asked))) (null asked))
+        asked question))))
+
+(defun techo-e2e-bulk-tags ()
+  "Check a tag renamed, then removed, on every node, and a rename cancelled.
+bulk.org is held here; two nodes of the other device's are not.  All
+three have the tag `bulkold', and each a tag of its own that stays.  The
+new name is one whose stored form is asked first; each call carries the
+mark synced to, no request ID and no `If-Match'; the file takes the new
+name by the poll the command asks for, and nothing else is written.  Two
+names of one tag are asked about and not issued.  The removal goes after
+the save made before it.  The cancelled rename met a 503: it is sent no
+more.  The Note is then forgotten."
+  (let* ((body (concat "* one " techo-e2e-scripts "\n")) (head "#+title: Bulk\n") (new "新しい")
+         (id (techo-e2e-new-note "bulk.org" (concat head body)))
+         (file (techo-e2e-file "bulk.org"))
+         (others (mapcar (lambda (n) (techo-sync-uuid (+ n (truncate (* 1000 (float-time))))))
+                         '(1 2)))
+         (tags (lambda () (mapcar (lambda (one) (append (alist-get 'tags (techo-e2e-node one)) nil))
+                                  (cons id others))))
+         (mark nil) (sent nil))
+    (dolist (other others)
+      (techo-e2e-check "bulk: the other device makes a node"
+        (eql (plist-get (techo-e2e-other "PUT" (concat "/v1/nodes/" other)
+                                         '((kind . "note") (title . "Elsewhere") (body . "x\n")
+                                           (content_type . "text/org") (tags . ["bulkold" "stay"]))
+                                         '(("If-None-Match" . "*")))
+                        :status)
+             201)))
+    (techo-e2e-edit id "Bulk" body nil ["bulkold" "mine"])
+    (techo-e2e-poll)
+    (techo-sync-refresh-tags)
+    (techo-e2e-wait)
+    ;; Two names of one tag: asked about, and not issued.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-command nil #'techo-tags-rename "ｂulkold" "bulkold")
+    (techo-e2e-wait)
+    (techo-e2e-check "bulk: two names of one tag are not issued"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/tags/normalise" 200)))
+           (null (techo-sync-field :tag-commands)))
+      (techo-e2e-since mark) (techo-sync-field :tag-commands))
+    ;; The rename.
+    (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+    (techo-e2e-command "\"bulkold\" to .*every node.*(3, when last read)"
+                       #'techo-tags-rename "bulkold" new)
+    (techo-e2e-wait)
+    (techo-e2e-check "bulk: renamed on the nodes held here and not, their other tags kept"
+      (equal (mapcar (lambda (all) (sort all #'string<)) (funcall tags))
+             (list (list "mine" new) (list "stay" new) (list "stay" new)))
+      (funcall tags) (techo-e2e-since mark))
+    (techo-e2e-check "bulk: one ask, one call, and reads alone after them"
+      (and (equal (seq-take (techo-e2e-since mark) 2)
+                  '(("POST" "/v1/tags/normalise" 200) ("POST" "/v1/tags/rename" 200)))
+           (cl-every (lambda (one) (equal (car one) "GET")) (nthcdr 2 (techo-e2e-since mark))))
+      (techo-e2e-since mark))
+    (let ((call (seq-find (lambda (one) (equal (nth 2 one) "/v1/tags/rename"))
+                          (seq-take techo-e2e-sent (- (length techo-e2e-sent) sent)))))
+      (techo-e2e-check "bulk: the call carries the mark synced to, no request ID, no If-Match"
+        (equal (list (nth 3 call) (nth 5 call) (nth 7 call)) (list (techo-e2e-sync :synced) nil nil))
+        call))
+    (techo-e2e-check "bulk: the file took the new name by the poll, and the command is over"
+      (and (string-search new (techo-e2e-bytes file))
+           (not (string-search "bulkold" (techo-e2e-bytes file)))
+           (string-suffix-p (concat head body) (techo-e2e-bytes file))
+           (null (techo-sync-field :tag-commands)))
+      (techo-e2e-bytes file) (techo-sync-field :tag-commands))
+    ;; A rename the server fails, cancelled.
+    (techo-e2e-control "fail" '((prefix . "/v1/tags/rename") (count . 1) (status . 503)
+                                (retry_after . 1)))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-command "every node" #'techo-tags-rename new "bulkagain")
+    (with-timeout (30 (signal 'techo-e2e-failed (list "bulk" 'never-failed)))
+      (while (not (techo-sync-down)) (accept-process-output nil 0.02)))
+    (techo-e2e-command nil #'techo-tags-cancel)
+    (techo-e2e-poll)
+    (techo-e2e-check "bulk: cancelled, the rename is not sent again"
+      (and (equal (seq-filter (lambda (one) (equal (car one) "POST")) (techo-e2e-since mark))
+                  '(("POST" "/v1/tags/rename" 503)))
+           (null (techo-sync-field :tag-commands))
+           (cl-every (lambda (all) (member new all)) (funcall tags)))
+      (techo-e2e-since mark) (funcall tags) (techo-sync-field :tag-commands))
+    ;; The removal, behind a save.
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-max))
+      (insert "* two\n")
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-command "every node" #'techo-tags-remove new)
+    (techo-e2e-wait)
+    (techo-e2e-check "bulk: the save goes, then the removal"
+      (equal (seq-remove (lambda (one) (equal (car one) "GET")) (techo-e2e-since mark))
+             '(("PUT" "/v1/nodes/ID" 200) ("POST" "/v1/tags/remove" 200)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "bulk: removed from every node, in the file too, the save kept"
+      (and (equal (funcall tags) '(("mine") ("stay") ("stay")))
+           (not (string-search new (techo-e2e-bytes file)))
+           (string-suffix-p (concat head body "* two\n") (techo-e2e-bytes file))
+           (equal (alist-get 'body (techo-e2e-node id)) (concat body "* two\n"))
+           (null (techo-sync-field :tag-commands)))
+      (funcall tags) (techo-e2e-bytes file) (techo-sync-field :tag-commands))
+    (techo-sync-forget file)
+    (techo-e2e-poll)))
 
 (defun techo-e2e-merge-tags ()
   "Check a tag added here offline and another added there: both are kept.
@@ -6756,6 +6875,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-merge-tags)
     ;; Slice M4a4: one added here, one taken off there.
     (techo-e2e-merge-tag-taken-off)
+    ;; Slice M4a7: a tag renamed and removed on every node.
+    (techo-e2e-bulk-tags)
     ;; Slice M4a2: the metadata write.
     (techo-e2e-metadata)
     (techo-e2e-given-up)

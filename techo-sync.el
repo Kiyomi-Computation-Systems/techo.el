@@ -256,6 +256,12 @@
 ;; in the buffers of enrolled files, gives it Org's tags keys on a
 ;; managed heading and above a Note's first one.
 ;;
+;; A tag renamed or removed across the account (slice M4a7).
+;; `techo-tags-rename' and `techo-tags-remove' ask once and keep a
+;; command in the store; the pump sends its calls, one at a time, after
+;; the nodes' own requests, until the server says none is left.  What it
+;; does next is the core's to say, `techo-tags-bulk-step'.
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -611,6 +617,10 @@ for the first; the tags read so far, (TAG . COUNT) each; and whether
 the person asked for it.  In memory only: what it read is kept once its
 last page is in.")
 
+(defvar techo-sync--commands-asked nil
+  "The tag commands finished when the feed's page now taken was asked for.
+\(SEQ . FINISHES) each (`techo-sync--tag-commands-fed', slice M4a7).")
+
 (defvar techo-sync--fetched-again nil
   "Non-nil while the Task appended is one the person asked for by its ID.
 For its words alone (`techo-sync--arrived-words', slice M3e9).")
@@ -648,7 +658,8 @@ restores asked for go from memory; the save hook goes.  The logs stay."
           techo-sync--lines-armed nil
           techo-sync--restoring nil techo-sync--arrivals-told nil
           ;; What was asked of tags, and not kept (slice M4a4).
-          techo-sync--tags-unasked nil techo-sync--tags-null nil techo-sync--tags-read nil)
+          techo-sync--tags-unasked nil techo-sync--tags-null nil techo-sync--tags-read nil
+          techo-sync--commands-asked nil)
     ;; Org's tags keys are Org's again (slice M4a5).
     (techo-sync--modes-settle)
     (unwind-protect
@@ -925,6 +936,8 @@ ended" (techo-sync--name record))
                (techo-sync--move-answer id nil '(:error restart) (plist-get record :in-flight))
              (techo-sync--note-answer id nil nil '(:error restart)
                                       (plist-get record :in-flight))))))
+     ;; The renames and removals of tags (slice M4a7).
+     (techo-sync--tag-commands-restarted)
      (when (techo-store-field techo-sync--store :enrolled)
        (add-hook 'after-save-hook #'techo-sync--after-save)))))
 
@@ -3599,9 +3612,13 @@ signals."
                                      :landed nil)
                                ;; A create keeps the parent it sent: a copy
                                ;; of revision 1 shows none (slice M3b3).
+                               ;; And its tags: it may carry a renamed one
+                               ;; (`techo-sync--tag-requests', slice M4a7).
                                (and (eq (plist-get record :machine) 'create)
                                     (list :parent (plist-get (plist-get record :frozen)
-                                                             :parent))))))))
+                                                             :parent)
+                                          :tags (plist-get (plist-get record :frozen)
+                                                           :tags))))))))
           ((and (techo-sync--first-landed given-up) settles
                 (memq event '(head not-so-far found fault recover resume)))
            ;; The give-up rule settled on a given-up write known landed.
@@ -8626,14 +8643,18 @@ its head is read.  Reads the store."
                      (techo-tags-unproven tags (plist-get base :tags) (plist-get record :tag-ack)
                                           (techo-sync--tags-learnt tags))))))
 
+(defun techo-sync--tags-ask-request (words)
+  "Return the request that asks what WORDS, one batch, are stored as."
+  (techo-http-make-request "POST" (techo-sync--url "/v1/tags/normalise") nil
+                           (techo-tags-ask-object words)))
+
 (defun techo-sync--tags-ask (id words)
   "Ask the server what WORDS, of node ID's save, are stored as: one request.
 As many of them as one holds (`techo-tags-batches'); the rest go after
 its answer.  It is `command's kind, so a failure starts no client-wide
 wait: the head's read goes next, and says whether the server fails."
   (let ((batch (car (techo-tags-batches words))))
-    (techo-sync--send (techo-http-make-request "POST" (techo-sync--url "/v1/tags/normalise") nil
-                                               (techo-tags-ask-object batch))
+    (techo-sync--send (techo-sync--tags-ask-request batch)
                       (format "ask tags of %s" (techo-sync--name (techo-sync-record id)))
                       (lambda (answer _token) (techo-sync--tags-answered id batch answer))
                       nil nil nil 'command)))
@@ -8646,25 +8667,31 @@ whole, a 200 with an entry for each word (`techo-tags-answered'): the
 stored forms are kept in one commit, the nulls in memory.  Anything
 else, an error here among them, is no answer: nothing is kept, and the
 node's head is read without it."
+  (condition-case problem
+      (unless (techo-sync--tags-answer-kept words answer)
+        (techo-sync--tags-ask-failed id (or (plist-get answer :status)
+                                            (plist-get answer :error))))
+    (techo-sync-not-open (signal (car problem) (cdr problem)))
+    (error (techo-sync--tags-ask-failed id (error-message-string problem)))))
+
+(defun techo-sync--tags-answer-kept (words answer)
+  "Keep the stored forms of WORDS that ANSWER has; return non-nil if it does.
+As `techo-sync--tags-answered' has it: whole, or not at all."
   (let ((answered (and (eql (plist-get answer :status) 200)
                        (techo-tags-answered
                         words (alist-get 'stored (techo-sync--json answer))))))
-    (condition-case problem
-        (if (null answered)
-            (techo-sync--tags-ask-failed id (or (plist-get answer :status)
-                                                (plist-get answer :error)))
-          (when (seq-some #'cdr answered)
-            (techo-sync--event
-             (lambda ()
-               (techo-store-set-field
-                techo-sync--store :tag-forms
-                (techo-tags-forms-kept (techo-store-field techo-sync--store :tag-forms)
-                                       answered)))))
-          (pcase-dolist (`(,word . ,form) answered)
-            (unless form (cl-pushnew word techo-sync--tags-null :test #'equal)))
-          (techo-sync--held-words-told))
-      (techo-sync-not-open (signal (car problem) (cdr problem)))
-      (error (techo-sync--tags-ask-failed id (error-message-string problem))))))
+    (when answered
+      (when (seq-some #'cdr answered)
+        (techo-sync--event
+         (lambda ()
+           (techo-store-set-field
+            techo-sync--store :tag-forms
+            (techo-tags-forms-kept (techo-store-field techo-sync--store :tag-forms)
+                                   answered)))))
+      (pcase-dolist (`(,word . ,form) answered)
+        (unless form (cl-pushnew word techo-sync--tags-null :test #'equal)))
+      (techo-sync--held-words-told)
+      t)))
 
 (defun techo-sync--tags-ask-failed (id why)
   "Note that the ask about node ID's tags failed, WHY: its head is read next."
@@ -9109,11 +9136,12 @@ whose turn sends nothing, because its step stopped or stalled
 it or made it wait, leaves the wire to the next: each Note takes one
 turn, until a request is out.  A waiting Note whose facts changed
 takes the event it waits on again first, then its turn, if it is due
-one.  The feed's is a behind Note's read, or a page
-\(`techo-sync--feed-ask').  After it a page of the account's tags, being
-read (`techo-sync--send-tags-read', slice M4a4), so that no Note waits
-for more than the page out.  Last, with nothing else to send, a page of
-the replay (`techo-sync--replay-due-p', slice M3d5)."
+one.  A call of a tag's rename or removal goes after the Notes'
+\(`techo-sync--tag-commands-turn', slice M4a7).  The feed's is a behind
+Note's read, or a page (`techo-sync--feed-ask').  After it a page of the
+account's tags, being read (`techo-sync--send-tags-read', slice M4a4),
+so that no Note waits for more than the page out.  Last, with nothing
+else to send, a page of the replay (`techo-sync--replay-due-p', slice M3d5)."
   (let ((taken nil) (id nil))
     (techo-sync--send-restore)
     (techo-sync--send-attach)
@@ -9131,6 +9159,8 @@ the replay (`techo-sync--replay-due-p', slice M3d5)."
         (error (techo-sync--stop
                 id (format "an error in the shell: %s" (error-message-string problem))
                 :in-flight nil))))
+    ;; After what the nodes may send: a tag's rename or removal (slice M4a7).
+    (techo-sync--tag-commands-turn)
     (when (and (not techo-sync--out)
                (plist-get techo-sync--feed :wanted)
                (not (plist-get techo-sync--feed :stop))
@@ -9570,7 +9600,8 @@ Work owed or due while the client-wide wait holds it back counts too:
 it goes once the probe is answered.  So does a restore's read the
 person asked for (`techo-sync--restoring', slice M2d2), or an
 attach's (`techo-sync--attaching', slice M3e9), or the account's tags
-being read (`techo-sync--tags-read', slice M4a4).  A stalled sync
+being read (`techo-sync--tags-read', slice M4a4), or a call of a tag's
+rename or removal due (`techo-sync--tag-command-due-p').  A stalled sync
 waits for the person, and the work behind it with it.  So does a link
 step due (`techo-sync--link-due', slice M3d4); a link held, moot,
 waiting or stalled does not.  So does a page of the replay that may
@@ -9586,6 +9617,7 @@ store is opened."
                (or techo-sync--restoring
                    techo-sync--attaching
                    techo-sync--tags-read
+                   (cl-some #'techo-sync--tag-command-due-p (techo-sync--tag-commands))
                    (cl-some (lambda (id)
                               (let ((record (techo-sync-record id)))
                                 (or (techo-sync--due-p record)
@@ -20003,6 +20035,20 @@ goes no further: the next tick polls again."
                                              (error-message-string problem)
                                              (techo-sync--again-words))))))))
 
+(defun techo-sync--feed-want ()
+  "Have the pump ask for the feed's next page; during one, once more after it.
+A stopped feed starts again from the same cursor."
+  (if (plist-get techo-sync--feed :page)
+      (setq techo-sync--feed (plist-put techo-sync--feed :again t))
+    (setq techo-sync--feed (list :wanted t :fresh (plist-get techo-sync--feed :fresh)))))
+
+(defun techo-sync--feed-want-also ()
+  "Have the pump ask for a page too, all else of the feed's state kept.
+What a poll found to read first is still read (`:catch-up'), and a feed
+stopped stays so till a poll.  For what is no poll (slice M4a7)."
+  (setq techo-sync--feed (plist-put (copy-sequence techo-sync--feed)
+                                    (if (plist-get techo-sync--feed :page) :again :wanted) t)))
+
 (defun techo-sync--poll ()
   "Ask the feed what changed, the store open first; see `techo-sync-poll'.
 The worker's writes not acknowledged are decided before the page is
@@ -20027,9 +20073,7 @@ of it went unanswered goes again (slice M3d5)."
   ;; An M-x poll is a command: an open file takes its lines after it.
   (when (techo-sync--busy-p) (techo-sync--lines-soon))
   (techo-sync--owed-moves)
-  (if (plist-get techo-sync--feed :page)
-      (setq techo-sync--feed (plist-put techo-sync--feed :again t))
-    (setq techo-sync--feed (list :wanted t :fresh (plist-get techo-sync--feed :fresh))))
+  (techo-sync--feed-want)
   (when (plist-get techo-sync--replay :held) (setq techo-sync--replay nil))
   ;; A heading our purge deleted loses its TECHO_KIND line (slice M3e4).
   (dolist (id (techo-store-ids techo-sync--store)) (techo-sync--unmanage-owed id))
@@ -20307,7 +20351,12 @@ on up, and the feed is not stopped, since the session was closed."
                      (error-message-string problem))))))
 
 (defun techo-sync--send-page ()
-  "Ask for the page after the stored cursor."
+  "Ask for the page after the stored cursor.
+Noting which tag commands had finished by then (slice M4a7)."
+  (setq techo-sync--commands-asked
+        (cl-loop for record in (techo-sync--tag-commands)
+                 when (eq (plist-get record :phase) 'finished)
+                 collect (cons (plist-get record :seq) (plist-get record :finishes))))
   (techo-sync--send (techo-sync-page-request (techo-sync-field :cursor)
                                              techo-sync-page-limit)
                     "page"
@@ -23219,6 +23268,14 @@ The keys go before every mode's and the minibuffer's own."
 Empty ends the editor, as return on the untouched prompt does.
 CANDIDATES, (TAG . COUNT) each, and TAGS are offered; any other word is
 taken too, one with a space among them."
+  (techo-sync--read-tag-word (format "%s [%s] add or take out a tag (empty: done): " name
+                                     (mapconcat #'techo-tags-shown tags ", "))
+                             tags candidates))
+
+(defun techo-sync--read-tag-word (prompt tags candidates)
+  "Ask with PROMPT for a tag; return what was typed, \"\" for nothing.
+TAGS, a node's, and CANDIDATES are offered, as `techo-sync--read-tag'
+has them; any other word is taken too."
   (let* ((offered (seq-uniq (append tags (mapcar #'car candidates)) #'equal))
          (techo-sync--tag-prompt-ended nil)
          (note (lambda (tag)
@@ -23229,8 +23286,7 @@ taken too, one with a space among them."
                          (t (format "  %d" count)))))))
     (let ((typed (minibuffer-with-setup-hook (:append #'techo-sync--tag-prompt-setup)
                    (completing-read
-                    (format "%s [%s] add or take out a tag (empty: done): " name
-                            (mapconcat #'techo-tags-shown tags ", "))
+                    prompt
                     (lambda (string predicate action)
                       (if (eq action 'metadata) `(metadata (annotation-function . ,note))
                         (complete-with-action action offered string predicate)))
@@ -23413,6 +23469,636 @@ As a session opens or ends, and as a file is enrolled or forgotten."
     (when (or (buffer-file-name (or (buffer-base-buffer buffer) buffer))
               (buffer-local-value 'techo-mode buffer))
       (techo-sync--mode-settle buffer))))
+
+;;;; A tag renamed or removed across the account, in the shell (slice M4a7)
+
+;; What a command does next is the core's to say, `techo-tags-bulk-step'
+;; (slice M4a6): the shell gives it the facts, keeps its record and does
+;; what it answers.  The records are one field of the store,
+;; `:tag-commands', in the order they were issued; a command's `:seq',
+;; its name, is taken from `:queue-seq', as a step's is.  To the core's
+;; keys the shell adds two of its own: `:before', the nodes that had a
+;; step not yet answered when it was issued, and `:retry-at', a backoff.
+;;
+;; A call goes from the pump alone (`techo-sync--tag-commands-turn'), so
+;; never while the client-wide wait is on, or a sync is due, and after
+;; every node's request that may go.  Its record is kept as calling in
+;; the event that sends it, and an event sends once it is committed.
+
+(defun techo-sync--tag-commands ()
+  "Return the records of the commands not ended, in the order issued.
+Reads the store."
+  (techo-store-field techo-sync--store :tag-commands))
+
+(defun techo-sync--tag-command (seq)
+  "Return the record of the command SEQ, or nil, from the store."
+  (seq-find (lambda (record) (eql (plist-get record :seq) seq)) (techo-sync--tag-commands)))
+
+(defun techo-sync--tag-command-put (seq record)
+  "Keep RECORD as the command SEQ's, a new one last; RECORD nil drops it.
+In the event open.  Nothing is written when nothing changed."
+  (let* ((before (techo-sync--tag-commands))
+         (after (if (and record (not (techo-sync--tag-command seq)))
+                    (append before (list record))
+                  (delq nil (mapcar (lambda (one) (if (eql (plist-get one :seq) seq) record one))
+                                    before)))))
+    (unless (equal before after)
+      (techo-store-set-field techo-sync--store :tag-commands after))))
+
+(defun techo-sync--tag-proof ()
+  "Return what proves a word for the core: (:known STORED... :forms FORMS).
+The account's tags as last read, and the stored forms the server gave.
+Reads the store."
+  (list :known (mapcar #'car (techo-store-field techo-sync--store :account-tags))
+        :forms (techo-store-field techo-sync--store :tag-forms)))
+
+(defun techo-sync--tag-problem (cause problem)
+  "Tell the person of PROBLEM, an error in a tag command's code, once for CAUSE."
+  (techo-sync--say-once (cons 'tag-command cause) 'user
+                        (format "The rename or removal of a tag: an error in the shell: %s"
+                                (error-message-string problem))))
+
+(defmacro techo-sync--tag-guarded (cause &rest body)
+  "Run BODY, code of the tag commands; return its value, nil after an error.
+The error is told once for CAUSE.  It stops nothing else: not the pump,
+the feed or the store's opening, which all run such code."
+  (declare (indent 1) (debug t))
+  `(condition-case problem (progn ,@body)
+     (error (techo-sync--tag-problem ,cause problem) nil)))
+
+;;; What waits before a command, and what may carry its old name
+
+(defun techo-sync--step-left-p (id)
+  "Return non-nil while node ID has a step not yet answered.
+As the queue sees it (`techo-sync--queue-view'): one queued, out, read
+about, or stopped short.  A link's is none: it carries no tag."
+  (let ((record (techo-sync-record id)))
+    (and record
+         (or (plist-get record :owed)
+             (let ((view (techo-sync--queue-view record)))
+               (or (plist-get view :queue)
+                   (not (memq (plist-get view :state) '(nil none idle)))))))))
+
+(defconst techo-sync--tag-person-only
+  '(purged rekeyed kept offered stopped limit context review refused stalled dead held orphaned)
+  "The reasons a node's step waits that only the person ends.
+As `techo-sync--tag-wait-reason' names them.  A step held for one of
+these, made before a tag's rename or removal, does not hold its first
+call; one held for any other reason does, a reason not known here too.
+The plan, tags.md, says why for each.")
+
+(defun techo-sync--tag-wait-reason (record)
+  "Return why RECORD's node, with a step left, has not sent it; a symbol.
+`moving' when it is out, or the pump would send it, its backoff over.
+What may take the node's file again, or settle its base, comes before
+what that could end: a review ends at the read of a node to settle.
+`unknown' when nothing here explains it.  Reads the store."
+  (let* ((record (plist-put (copy-sequence record) :retry-at nil))
+         (chosen (techo-sync--rekey-held record))
+         (state (plist-get (techo-sync--queue-view record) :state)))
+    (cond ((memq chosen '(purged rekeyed kept)) chosen)
+          ((or (plist-get record :in-flight) (techo-sync--owes-p record)
+               (techo-sync--due-p record) (techo-sync--tried-again record))
+           'moving)
+          ((plist-get record :intent) 'intent)
+          ((plist-get record :conflict) 'conflict)
+          ((plist-get record :missing) 'missing)
+          ((plist-get record :promotion) 'promotion)
+          ((plist-get record :stopped) 'stopped)
+          ((plist-get record :settle) 'settle)
+          (chosen)
+          ((techo-sync-precheck-hold record) 'limit)
+          ((plist-get record :held-context) 'context)
+          ((plist-get record :review)
+           ;; A later version of the server's may end this one by itself.
+           (if (eq (plist-get (techo-sync-review-of record) :kind) 'props-held) 'props-held
+             'review))
+          ((plist-get record :waiting) 'facts)
+          ;; To the queue it is a review, but every pump tries it.
+          ((eq (plist-get record :state) 'merging) 'merge)
+          ((memq state '(review refused stalled dead stopped)) state)
+          ((techo-sync-held record))
+          ((plist-get record :behind) 'behind)
+          (t 'unknown))))
+
+(defun techo-sync--tag-work (id seq)
+  "Return node ID's entry in the work before the command SEQ.
+As `techo-tags-bulk-barrier' takes it.  A note's step holds no place in
+the queue, so ID, noted when SEQ was issued, is said to be the one
+before it.  It may still move, so it holds the call, unless what keeps
+it is on the list of what only the person ends
+\(`techo-sync--tag-person-only')."
+  (list :id id :seq (1- seq) :state 'idle
+        :eligible (not (memq (techo-sync--tag-wait-reason (techo-sync-record id))
+                             techo-sync--tag-person-only))))
+
+(defun techo-sync--tag-wait-why (record)
+  "Return why a command waits for RECORD's node, in words: (WORDS . POLL).
+POLL is non-nil when a poll is what ends it, or tries it again."
+  (pcase (techo-sync--tag-wait-reason record)
+    ('moving '("its edit is sent first"))
+    ('settle '("the server's version of it is to be read again first, at a poll" . t))
+    ('intent (cons (techo-sync--intent-words record) t))
+    ('conflict '("its ID is in two files; a poll sees when it is in one" . t))
+    ('missing '("its heading is gone from its file; a poll looks for it in the archive" . t))
+    ('promotion (cons (techo-sync--promotion-words record) t))
+    ('props-held '("it is in review: M-x techo-sync-resolve ends it, or a later version at a poll" . t))
+    ('merge (cons (or (plist-get record :apply-held) "the server's version is merged into it first")
+                  t))
+    ('facts (list (format "%s; M-x techo-sync-resume in it tries it now"
+                          (plist-get (plist-get record :waiting) :why))))
+    ('waiting '("its edit goes once another node it needs is on the server"))
+    ('behind (cons (or (plist-get (plist-get record :behind) :why)
+                       "a newer version of it is to be read first")
+                   t))
+    (_ '("it has an edit not sent yet" . t))))
+
+(defun techo-sync--tag-command-words (record)
+  "Return where RECORD, a command's, stands, and what it waits for, in words.
+The first node that holds its first call is named, and why.  With no
+poll timer, the person is told to poll where a poll is waited for."
+  (let* ((earlier (techo-tags-bulk-earlier record (techo-sync--tag-commands)))
+         (words (techo-tags-bulk-words record nil earlier))
+         (held (and (null earlier) (eq (plist-get record :phase) 'waiting)
+                    (techo-tags-bulk-barrier
+                     record (plist-get (techo-sync--tag-command-chance record) :work)))))
+    (if (null held) words
+      (let* ((node (techo-sync-record held)) (why (techo-sync--tag-wait-why node)))
+        (format "%s; it waits for %s: %s%s" words (techo-sync--name node) (car why)
+                (if (and (cdr why) (null (techo-sync--poll-seconds)))
+                    ".  Polling is off: M-x techo-sync-poll does it"
+                  ""))))))
+
+(defun techo-sync--tag-requests ()
+  "Return every request of ours not settled that sends a node's tags.
+Each (RID TAGS), TAGS raw words, `:keep' for none sent, or `unknown'
+where an earlier Techo.el kept only its ID: the request frozen, and each
+one given up (the give-up rule).  Settled is one known to have landed,
+or that never will.  A move, a Task command, a lifecycle step and a link
+send no tags.  Reads the store."
+  (let ((requests nil))
+    (dolist (id (techo-store-ids techo-sync--store) (nreverse requests))
+      (let* ((record (techo-sync-record id)) (attempt (plist-get record :attempt))
+             (settled (car (plist-get record :outcome))))
+        (cl-flet ((add (rid tags)
+                    (unless (or (null rid) (equal rid settled) (assoc rid requests))
+                      (push (list rid tags) requests))))
+          (if (eq (plist-get record :machine) 'upload)
+              (add (plist-get attempt :rid) (plist-get (plist-get attempt :value) :tags))
+            (when (plist-get record :frozen)
+              (add (plist-get record :rid) (plist-get (plist-get record :frozen) :tags))))
+          (dolist (given (seq-filter #'techo-sync--unsettled-p (plist-get record :given-up)))
+            (let* ((rid (plist-get given :rid))
+                   (kept (seq-find (lambda (kept) (equal (plist-get kept :rid) rid))
+                                   (plist-get record :kept))))
+              (add rid (cond ((plist-member given :tags) (plist-get given :tags))
+                             (kept (plist-get (plist-get kept :value) :tags))
+                             (t 'unknown))))))))))
+
+(defun techo-sync--tag-requests-for (command)
+  "Return `techo-sync--tag-requests' as COMMAND's answer takes them.
+One whose tags are not known may carry its old name."
+  (mapcar (pcase-lambda (`(,rid ,tags))
+            (list rid (if (eq tags 'unknown) (vector (plist-get command :from)) tags)))
+          (techo-sync--tag-requests)))
+
+(defun techo-sync--tag-commands-settle ()
+  "Tell every command of each request one watches whose fate is known now.
+In the event open.  It is settled once it is no longer among those not
+settled (`techo-sync--tag-requests').  Known never to land, it did not
+apply; else it is said to have, though it may be a write another
+replaced, or a node's forgotten: that costs one call more, which changes
+nothing where no node has the old name."
+  (when-let* ((watched (seq-uniq (seq-mapcat (lambda (record) (plist-get record :carriers))
+                                             (techo-sync--tag-commands)))))
+    (let ((open (techo-sync--tag-requests)) (proof (techo-sync--tag-proof)))
+      (dolist (rid watched)
+        (unless (assoc rid open)
+          (let ((applied (not (seq-some (lambda (id)
+                                          (equal (plist-get (techo-sync-record id) :outcome)
+                                                 (cons rid 'never)))
+                                        (techo-store-ids techo-sync--store)))))
+            (dolist (record (techo-sync--tag-commands))
+              (techo-sync--tag-command-step
+               record 'settled (append (list :rid rid :applied applied
+                                             :tags (vector (plist-get record :from)))
+                                       proof)))))))))
+
+;;; The step and its effects
+
+(defun techo-sync--tag-command-step (record event &optional data)
+  "Take EVENT, with DATA, on RECORD, a command's; keep the record; do the effects.
+In the event open, so the record commits before a call goes.  Return
+the effects."
+  (let* ((step (techo-tags-bulk-step record event data)) (next (plist-get step :record))
+         (effects (plist-get step :effects)))
+    (techo-sync--tag-command-put (plist-get record :seq) next)
+    (dolist (effect effects effects)
+      (techo-sync--tag-command-effect next effect))))
+
+(defun techo-sync--tag-command-effect (record effect)
+  "Do EFFECT, one the core gave with RECORD, already kept.  In the event open."
+  (let ((seq (plist-get record :seq)))
+    (pcase-exhaustive effect
+      (`(call . ,call) (techo-sync--tag-command-send record call))
+      ;; The saves held here that add the old name: slice M4a8 rewrites them.
+      ('(rewrite) (techo-sync--log 'step "%s: the server takes it; the saves here are left as they \
+are" (techo-tags-bulk-words record)))
+      ('(wait) (unless (plist-get techo-sync--down :until) (techo-sync--tag-command-later record)))
+      ;; The sync that is due goes first, by the pump.  With none due, an old answer say, a
+      ;; backoff, so that no server is asked over and over.
+      ('(poll restored) (unless (plist-get (techo-store-sync techo-sync--store) :suspect)
+                          (techo-sync--tag-command-later record)))
+      ('(poll finished) (techo-sync--feed-want-also))
+      (`(tell . ,_)
+       (techo-sync--log 'user "%s" (techo-tags-bulk-words record effect))
+       ;; Told, it is over: nothing of it is sent again.
+       (when (memq (plist-get record :phase) '(refused cancelled))
+         (techo-sync--tag-command-put seq nil)))
+      ('(ended)
+       (techo-sync--log 'step "%s: over, and forgotten" (techo-tags-bulk-words record))
+       (techo-sync--tag-command-put seq nil)))))
+
+(defun techo-sync--tag-command-later (record)
+  "Have the next call of RECORD, a command's, wait for a backoff; pump then."
+  (let ((delay (techo-sync--backoff-delay (or (plist-get record :sends) 1))))
+    (techo-sync--tag-command-put
+     (plist-get record :seq)
+     (plist-put (copy-sequence record) :retry-at (+ (float-time) delay)))
+    (run-at-time delay nil #'techo-sync--pump-timer)))
+
+(defun techo-sync--tag-command-send (record call)
+  "Send CALL, the core's, for RECORD, a command's, with the mark of the last sync.
+No `If-Match' and no request ID: the guide refuses both here."
+  (let ((mark (plist-get (techo-store-sync techo-sync--store) :synced))
+        (kind (plist-get record :kind)))
+    (techo-sync--send
+     (techo-http-with-mark
+      (techo-http-make-request (plist-get call :method) (techo-sync--url (plist-get call :path))
+                               nil (plist-get call :object))
+      mark)
+     (if (eq kind 'remove) "remove a tag" "rename a tag")
+     (lambda (answer _token) (techo-sync--tag-command-answered call kind mark answer)))))
+
+(defun techo-sync--tag-command-answered (call kind mark answer)
+  "Take ANSWER to CALL, of a command of KIND, sent with MARK; one event.
+Through the client's sync first, as any answer; then to the command, if
+it is not over, with the sync as it is now.  An error in it leaves the
+command calling with nothing out, so that it calls again after a
+backoff (`techo-sync--tag-command-turn'); the feed goes on."
+  (condition-case problem
+      (techo-sync--event
+       (lambda ()
+         (let ((shown (techo-http-mark answer)))
+           (when (plist-get answer :status)
+             (techo-sync--sync-answer
+              answer (and (null shown) (techo-http-restored-p answer)
+                          (equal mark (plist-get (techo-store-sync techo-sync--store) :synced)))))
+           (when-let* ((record (techo-sync--tag-command (plist-get call :command)))
+                       (sync (techo-store-sync techo-sync--store)))
+             (techo-sync--tag-command-step
+              record 'answer
+              (append (list :command (plist-get call :command) :token (plist-get call :token)
+                            :answer (techo-tags-bulk-answer kind (plist-get answer :status)
+                                                            (techo-sync--json answer) shown)
+                            :synced (plist-get sync :synced)
+                            :syncing (and (plist-get sync :suspect) t)
+                            :requests (techo-sync--tag-requests-for record))
+                      (techo-sync--tag-proof)))))))
+    (techo-sync-not-open (signal (car problem) (cdr problem)))
+    (error (techo-sync--log 'user "A tag's %s: an error in the shell, so it calls again: %s"
+                            (if (eq kind 'remove) "removal" "renaming")
+                            (error-message-string problem)))))
+
+;;; A command's turn on the wire
+
+(defun techo-sync--tag-command-chance (record)
+  "Return the data of a chance to send RECORD's next call, a `dispatch''s."
+  (let ((sync (techo-store-sync techo-sync--store)))
+    (list :syncing (and (or (plist-get sync :suspect) (null (plist-get sync :synced))) t)
+          :earlier (techo-tags-bulk-earlier record (techo-sync--tag-commands))
+          :work (mapcar (lambda (id) (techo-sync--tag-work id (plist-get record :seq)))
+                        (seq-filter #'techo-sync--step-left-p (plist-get record :before))))))
+
+(defun techo-sync--tag-command-waits-p (record)
+  "Return non-nil while RECORD, a command's, waits out a backoff."
+  (> (or (plist-get record :retry-at) 0) (float-time)))
+
+(defun techo-sync--tag-command-due-p (record)
+  "Return non-nil when RECORD, a command's, has something to do on a free wire.
+The core says, asked and not taken: a dispatch would call, or stop it.
+One left calling with nothing out is called again."
+  (techo-sync--tag-guarded (plist-get record :seq)
+    (and (not (techo-sync--tag-command-waits-p record))
+         (or (eq (plist-get record :phase) 'calling)
+             (and (plist-get (techo-tags-bulk-step record 'dispatch
+                                                   (techo-sync--tag-command-chance record))
+                             :effects)
+                  t)))))
+
+(defun techo-sync--tag-command-turn (record)
+  "Take the turn of RECORD, a command's, on a free wire.  In the pump's event.
+A node noted before it that came to rest is waited for no more, however
+it is saved again.  One calling with nothing out lost its answer here,
+to an error say: the core takes it as after a restart."
+  (if (eq (plist-get record :phase) 'calling)
+      (progn (techo-sync--tag-command-step record 'restart)
+             (techo-sync--tag-command-later (techo-sync--tag-command (plist-get record :seq))))
+    (let ((record (if (plist-get record :before)
+                      (plist-put (copy-sequence record) :before
+                                 (seq-filter #'techo-sync--step-left-p (plist-get record :before)))
+                    record)))
+      (techo-sync--tag-command-step record 'dispatch (techo-sync--tag-command-chance record))
+      (techo-sync--tag-command-wait-told (plist-get record :seq)))))
+
+(defun techo-sync--tag-command-wait-told (seq)
+  "Tell the person once what the command SEQ waits for, if it is no plain send.
+An edit that is sent first by itself needs no words."
+  (when-let* ((record (techo-sync--tag-command seq))
+              ((eq (plist-get record :phase) 'waiting))
+              ((not (techo-tags-bulk-earlier record (techo-sync--tag-commands))))
+              (held (techo-tags-bulk-barrier
+                     record (plist-get (techo-sync--tag-command-chance record) :work)))
+              ((not (eq (techo-sync--tag-wait-reason (techo-sync-record held)) 'moving))))
+    (techo-sync--say-once (cons 'tag-wait seq) 'user (techo-sync--tag-command-words record))))
+
+(defun techo-sync--tag-commands-turn ()
+  "Send the next call of the first command that may, on a free wire.
+From the pump alone (`techo-sync--pump-work').  An error is told, and
+the command it came in waits: it stops nothing else."
+  (unless techo-sync--out
+    (techo-sync--tag-guarded 'settle (techo-sync--tag-commands-settle))
+    (techo-sync--tag-guarded 'turn
+      (dolist (seq (mapcar (lambda (record) (plist-get record :seq)) (techo-sync--tag-commands)))
+        (let ((record (techo-sync--tag-command seq)))
+          (unless (or techo-sync--out (null record) (techo-sync--tag-command-waits-p record))
+            (condition-case problem
+                (techo-sync--tag-command-turn record)
+              (error
+               (techo-sync--tag-problem seq problem)
+               (techo-sync--tag-command-later record)))))))))
+
+(defun techo-sync--tag-commands-restarted ()
+  "Take the restart of the store on every command.  In the event open.
+No timer of the earlier session runs, so no backoff does either.  An
+error in one keeps neither the store nor another command from it."
+  (dolist (record (techo-sync--tag-commands))
+    (techo-sync--tag-guarded (plist-get record :seq)
+      (techo-sync--tag-command-step (plist-put (copy-sequence record) :retry-at nil) 'restart))))
+
+(defun techo-sync--tag-commands-fed (page mark)
+  "Take on each command finished when PAGE was asked for that it was applied.
+MARK is the one it showed.  In the event that keeps its place, once that
+is kept (`techo-sync--page-done'), so its end and the feed's place are
+of one database.  Started again, the feed has no place till a page with
+items: an empty one is at its own end."
+  (let* ((latest (alist-get 'seq (alist-get 'latest page)))
+         (through (or (techo-sync-field :seq) (and (techo-sync-caught-up-p page) latest)))
+         (sync (techo-store-sync techo-sync--store)))
+    (when (and (natnump latest) (natnump through))
+      (pcase-dolist (`(,seq . ,finishes) techo-sync--commands-asked)
+        (when-let* ((record (techo-sync--tag-command seq)))
+          (techo-sync--tag-command-step
+           record 'feed (list :command seq :asked finishes :latest latest :through through
+                              :mark mark :synced (plist-get sync :synced)
+                              :syncing (and (plist-get sync :suspect) t))))))))
+
+;;; Issuing one
+
+(defun techo-sync--tag-count (name)
+  "Return how many nodes carry the tag NAME, as the account's tags last said.
+Nil when it is not known; 1000 means 1,000 or more.  Reads the store."
+  (let* ((proof (techo-sync--tag-proof))
+         (stored (techo-tags-classify name (plist-get proof :known) (plist-get proof :forms))))
+    (and (eq (car stored) 'proven)
+         (cdr (assoc (cdr stored) (techo-store-field techo-sync--store :account-tags))))))
+
+(defun techo-sync--tag-adders (record)
+  "Return the records of nodes with a new tag that may be RECORD's old name.
+RECORD is a rename's.  Such a save would put the name back after the
+rename.  Not a node that sends nothing any more.  Reads the store."
+  (let ((proof (techo-sync--tag-proof)))
+    (seq-filter (lambda (node)
+                  (and (not (techo-sync--chosen-p node))
+                       (techo-tags-bulk-added-p record (plist-get (plist-get node :save) :tags)
+                                                (plist-get (plist-get node :base) :tags)
+                                                (plist-get proof :known) (plist-get proof :forms))))
+                (mapcar #'techo-sync-record (techo-store-ids techo-sync--store)))))
+
+(defun techo-sync--tag-command-judged (kind from to typed)
+  "Judge a command of KIND from FROM to TO, issued now; keep and send nothing.
+TYPED non-nil sends a refused TO as typed.  Return (:record RECORD), or
+\(:why WORDS :refused REFUSED) when there is none, REFUSED TO's refusal,
+if that is why.  Besides the core's reasons, a rename is not issued
+while a save here adds what may be its old name: until slice M4a8
+rewrites such a save, it would bring the name back."
+  (let* ((seq (or (techo-sync-field :queue-seq) 1))
+         (step (techo-tags-bulk-step nil 'issue
+                                     (append (list :kind kind :from from :to to :seq seq :typed typed
+                                                   :count (techo-sync--tag-count from))
+                                             (techo-sync--tag-proof))))
+         (record (plist-get step :record)) (tell (assq 'tell (plist-get step :effects)))
+         (adders (and record (eq kind 'rename) (techo-sync--tag-adders record))))
+    (cond (adders
+           (list :why (format "The tag \"%s\", or a word that may be it, is added by a save not agreed \
+with the server yet, of %s: sync it, or take the tag out there, then rename; nothing was sent"
+                              (techo-tags-shown from) (mapconcat #'techo-sync--name adders ", "))))
+          (record (list :record (plist-put record :before
+                                           (seq-filter #'techo-sync--step-left-p
+                                                       (techo-store-ids techo-sync--store)))))
+          (t (list :why (techo-tags-bulk-words nil tell)
+                   :refused (plist-get (cddr tell) :refused))))))
+
+(defun techo-sync--tag-names-asked (names)
+  "Ask the server what NAMES, a command's, are stored as, when it can be asked.
+Only those not proven here.  So two names of one tag are not issued.
+Signed out, the server failing, or no answer: the command is issued
+without it, and the server refuses such a call.  Waits for the answer,
+so never in an event."
+  (let* ((tags (vconcat names))
+         (words (seq-filter #'techo-tags-askable-p
+                            (techo-tags-unproven tags nil nil (techo-sync--tags-learnt tags)))))
+    (when (and words (techo-sync--session-key) (null techo-sync--down))
+      (let ((answer (techo-sync--ask (techo-sync--tags-ask-request words) "ask a command's tags")))
+        (unless (techo-sync--tags-answer-kept words answer)
+          (techo-sync--log 'step "the server did not say what a command's tags are stored as (%s)"
+                           (or (plist-get answer :status) (plist-get answer :error))))
+        (techo-sync--pump)))))
+
+(defun techo-sync--tag-command-question (record)
+  "Ask the person whether RECORD, a command not issued yet, is to go (T8)."
+  (let ((count (techo-sync--tag-count (plist-get record :from)))
+        (from (techo-tags-shown (plist-get record :from))))
+    (y-or-n-p (format "%s on every node of the account that has it, here or not%s? "
+                      (if (eq (plist-get record :kind) 'remove)
+                          (format "Remove the tag \"%s\"" from)
+                        (format "Rename the tag \"%s\" to \"%s\"" from
+                                (techo-tags-shown (plist-get record :to))))
+                      (cond ((null count) "")
+                            ((>= count 1000) " (1000 or more, when last read)")
+                            (t (format " (%d, when last read)" count)))))))
+
+(defun techo-sync--tag-command-kept (kind from to typed)
+  "Issue the command of KIND from FROM to TO, judged again; TYPED as there.
+In one event its record is kept and its place in the queue is taken, so
+no other command, nor a step, has it.  Return its seq, or nil when it is
+not issued, the person told why."
+  (let ((judged (techo-sync--event
+                 (lambda ()
+                   (let* ((judged (techo-sync--tag-command-judged kind from to typed))
+                          (record (plist-get judged :record)) (seq (plist-get record :seq)))
+                     (when record
+                       (techo-store-set-field techo-sync--store :queue-seq (1+ seq))
+                       (techo-sync--tag-command-put seq record))
+                     judged)))))
+    (if-let* ((record (plist-get judged :record)))
+        (progn (techo-sync--log 'user "%s%s"
+                                (let ((words (techo-sync--tag-command-words record)))
+                                  ;; Told: the pump says it again only once it differs.
+                                  (setf (alist-get (cons 'tag-wait (plist-get record :seq))
+                                                   techo-sync--said nil nil #'equal)
+                                        words))
+                                (if (techo-sync--session-key) "" "; it goes once you log in"))
+               (plist-get record :seq))
+      (techo-sync--log 'user "%s" (plist-get judged :why))
+      nil)))
+
+(defun techo-sync--tag-store-gone (store)
+  "Return non-nil when STORE is no longer the session's; tell the person.
+Read before a prompt, or a wait, and asked after it: what was typed was
+typed for STORE's account, and a command's seq names one there alone."
+  (unless (eq store techo-sync--store)
+    (techo-sync--log 'user "The session ended meanwhile: nothing was sent")
+    t))
+
+(defun techo-sync--tag-command-issue (store kind from to)
+  "Issue a command of KIND from FROM to TO, if the person agrees.
+STORE is the one open before they were asked anything.  TO is nil for a
+removal.  A TO that Techo refuses is mended or sent as typed, as they
+choose.  Return its seq, or nil when none is issued."
+  (let ((typed nil) (judged nil) (choosing t))
+    (when (eq store techo-sync--store)
+      (techo-sync--tag-names-asked (delq nil (list from to))))
+    (while choosing
+      (setq judged (and (eq store techo-sync--store)
+                        (techo-sync--tag-command-judged kind from to typed))
+            choosing nil)
+      (when-let* ((refused (plist-get judged :refused))
+                  (offer (techo-tags-refused-offer to nil))
+                  (way (techo-sync--read-refused "The new name" refused offer)))
+        (pcase way
+          ('strip (setq to (cdr (assq 'strip offer)) choosing t))
+          ('typed (setq typed t choosing t)))))
+    (cond ((techo-sync--tag-store-gone store) nil)
+          ((null (plist-get judged :record))
+           (techo-sync--log 'user "%s" (plist-get judged :why))
+           nil)
+          ((not (techo-sync--tag-command-question (plist-get judged :record))) nil)
+          ((techo-sync--tag-store-gone store) nil)
+          (t (prog1 (techo-sync--tag-command-kept kind from to typed)
+               (techo-sync--pump))))))
+
+(defun techo-sync--read-tag-name (prompt)
+  "Ask with PROMPT for a tag of the account; return it, or nil for none."
+  (when techo-sync--key
+    (techo-sync--tags-refresh)
+    (techo-sync--pump))
+  (let ((typed (techo-sync--read-tag-word prompt [] (techo-sync-tag-candidates))))
+    (unless (string-empty-p typed) typed)))
+
+;;;###autoload
+(defun techo-tags-rename (&optional from to)
+  "Rename the tag FROM to TO on every node of the account.
+You are asked once, with how many nodes have it as last read.  Nodes
+not held here change too.  It works offline: it goes once the edits
+made before it are sent, and goes on by itself, some hundreds of nodes
+at a time, until none is left.  `techo-tags-cancel' ends it, and
+`techo-tags-resume' has it go on when it stopped.  Return its number,
+or nil; when no store opens, why (`techo-sync--command')."
+  (interactive)
+  (techo-sync--command-now
+   (lambda ()
+     (techo-sync--open)
+     (when-let* ((store techo-sync--store)
+                 (from (or from (techo-sync--read-tag-name "Rename the tag (empty: none): ")))
+                 (to (or to (techo-sync--read-tag-name
+                             (format "Rename \"%s\" to (empty: do not): " (techo-tags-shown from))))))
+       (techo-sync--tag-command-issue store 'rename from to)))))
+
+;;;###autoload
+(defun techo-tags-remove (&optional tag)
+  "Take TAG off every node of the account.
+As `techo-tags-rename' does it: asked once, offline too, and ended by
+`techo-tags-cancel'.  Return its number, or nil; when no store opens,
+why (`techo-sync--command')."
+  (interactive)
+  (techo-sync--command-now
+   (lambda ()
+     (techo-sync--open)
+     (when-let* ((store techo-sync--store)
+                 (tag (or tag (techo-sync--read-tag-name "Remove the tag (empty: none): "))))
+       (techo-sync--tag-command-issue store 'remove tag nil)))))
+
+(defun techo-sync--tag-commands-words ()
+  "Return where each command stands, in words, or that there is none."
+  (let ((records (techo-sync--tag-commands)))
+    (if (null records) "No tag is being renamed or removed"
+      (mapconcat #'techo-sync--tag-command-words records ".  "))))
+
+;;;###autoload
+(defun techo-tags-resume ()
+  "Have the rename or removal of a tag that stopped go on.
+With none stopped, say where each stands.  Return its number, or nil;
+when no store opens, why (`techo-sync--command')."
+  (interactive)
+  (techo-sync--command-now
+   (lambda ()
+     (techo-sync--open)
+     (let ((record (seq-find (lambda (record) (eq (plist-get record :phase) 'stalled))
+                             (techo-sync--tag-commands))))
+       (if (null record)
+           (progn (techo-sync--log 'user "%s" (techo-sync--tag-commands-words)) nil)
+         (techo-sync--event (lambda () (techo-sync--tag-command-step record 'resume)))
+         (techo-sync--log 'user "%s%s"
+                          (techo-tags-bulk-words
+                           (techo-sync--tag-command (plist-get record :seq)))
+                          (if (techo-sync--session-key) "" "; it goes once you log in"))
+         (techo-sync--pump)
+         (plist-get record :seq))))))
+
+(defun techo-sync--read-tag-command (records)
+  "Return the one of RECORDS, the commands, the person means; one alone is it."
+  (if (null (cdr records)) (car records)
+    (let ((named (mapcar (lambda (record)
+                           (cons (format "%d. %s" (plist-get record :seq)
+                                         (techo-tags-bulk-words record)) record))
+                         records)))
+      (cdr (assoc (completing-read "Cancel: " named nil t) named)))))
+
+;;;###autoload
+(defun techo-tags-cancel ()
+  "End a rename or removal of a tag: nothing more of it is sent.
+What it changed stays changed, and a call already sent may still change
+nodes.  With more than one you are asked which.  Return its number, or
+nil; when no store opens, why (`techo-sync--command')."
+  (interactive)
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let* ((store techo-sync--store)
+            (seq (plist-get (techo-sync--read-tag-command (techo-sync--tag-commands)) :seq)))
+       (cond ((null seq) (techo-sync--log 'user "%s" (techo-sync--tag-commands-words)) nil)
+             ((techo-sync--tag-store-gone store) nil)
+             ;; As it is after the prompt, in the event that ends it.
+             ((techo-sync--event
+               (lambda ()
+                 (when-let* ((record (techo-sync--tag-command seq)))
+                   (techo-sync--tag-command-step record 'cancel)
+                   t)))
+              ;; The next one may go now.
+              (techo-sync--pump)
+              seq)
+             (t (techo-sync--log 'user "It has ended already") nil))))))
 
 ;;;; Putting back a body that is not Org (slice M3d2)
 
@@ -24455,6 +25141,9 @@ M3b5)."
       (techo-store-set-field techo-sync--store :cursor (car position)))
     (unless (equal (cdr position) (techo-sync-field :seq))
       (techo-store-set-field techo-sync--store :seq (cdr position)))
+    ;; What the page proves of a tag's rename or removal (slice M4a7).
+    (techo-sync--tag-guarded 'feed
+      (techo-sync--tag-commands-fed page (plist-get techo-sync--feed :mark)))
     (setq techo-sync--feed
           (list :wanted (or (not (techo-sync-caught-up-p page))
                             (plist-get techo-sync--feed :again))
