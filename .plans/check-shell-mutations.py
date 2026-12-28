@@ -2996,11 +2996,45 @@ MUTANTS = (
     # M3d2: re-pointed; an Org file's write sends text/org, whatever its base's type.
     (SYNC, 'put-content-type-of-the-base', '      (cons (plist-get value :body) "text/org"))))',
      '      (cons (plist-get value :body) (or (plist-get base :content-type) "text/org")))))'),
+    # M4a3: a refused word, and the mark that sends it.
+    (SYNC, 'refused-word-not-held', "               (and refused (append (list :rule 'tag-refused) refused))))\n",
+     "               (and nil refused (append (list :rule 'tag-refused) refused))))\n"),
+    (SYNC, 'stored-tag-refused', '                             tags (append (plist-get base :tags) taken nil))))\n',
+     '                             tags (append taken nil))))\n'),
+    (SYNC, 'mark-ignored-at-a-resend',
+     '    (let ((held (techo-sync--limit-passed record (plist-get record :save))))\n      (when held',
+     '    (let ((held (techo-sync--limit-passed (techo-sync--without-key record :tag-marks)\n'
+     '                                          (plist-get record :save))))\n      (when held'),
+    (SYNC, 'mark-ignored-by-a-merge', '                (limit (techo-sync--limit-passed merged value)))',
+     '                (limit (techo-sync--limit-passed (techo-sync--without-key merged :tag-marks) value)))'),
+    (SYNC, 'mark-outlives-its-word', '    (if (equal kept marks) record (plist-put (copy-sequence record) :tag-marks kept))))',
+     '    (if (or t (equal kept marks)) record (plist-put (copy-sequence record) :tag-marks kept))))'),
+    (SYNC, 'mark-dropped-at-the-hand-off', '    :lines-out :lines-held :tag-marks)\n', '    :lines-out :lines-held)\n'),
+    (SYNC, 'older-save-sent-in-place-of-a-refused-word',
+     '         (hold (plist-get record :prechecked))\n         (events\n',
+     '         (hold (plist-get record :prechecked))\n'
+     '         (value (if (techo-sync--tag-rule-p hold) old value))\n'
+     '         (hold (if (techo-sync--tag-rule-p hold) nil hold))\n'
+     '         (record (plist-put record :prechecked hold))\n         (events\n'),
+    (SYNC, 'hold-of-a-part-of-the-save', '          (setq record (plist-put record :prechecked hold))\n', ''),
+    (SYNC, 'stopped-hold-of-a-part-of-the-save',
+     '      (techo-sync--put-settled id (plist-put (techo-sync--stopped-save record value events)\n'
+     '                                             :prechecked hold))\n',
+     '      (techo-sync--put-settled id (techo-sync--stopped-save record value events))\n'),
+    (SYNC, 'release-takes-no-save', '         (techo-sync-saved file)))))\n  (techo-sync--pump))',
+     '         nil))))\n  (techo-sync--pump))'),
+    (SYNC, 'release-judges-no-heading',
+     "                  ;; A hold released: its save is taken whole, below.\n"
+     '                  (not (techo-sync--retake-p record)))\n',
+     '                  )\n'),
+    (SYNC, 'stored-tag-stripped', '(and (techo-sync--refused-word unmarked (vector word))\n',
+     '(and (techo-tags-refused-word (vector word) nil)\n'),
+    (TAGS, 'unproven-word-held', "           when (eq class 'refused)\n", "           when (memq class '(refused unproven))\n"),
     (SYNC, 'hold-ignored', '       (not (techo-sync-precheck-hold record))\n', ''),
-    (SYNC, 'hold-not-kept-by-a-save', '         (record (techo-sync--prechecked record value))\n         (events\n',
-     '         (events\n'),
-    (SYNC, 'older-save-sent-under-a-held-one', '         (record (techo-sync--prechecked record value))\n         (events\n',
-     '         (value (if (techo-sync-precheck value (techo-sync--save-base record)) old value))\n         (events\n'),
+    (SYNC, 'hold-not-kept-by-a-save', '         (record (techo-sync--prechecked record value))\n',
+     ''),
+    (SYNC, 'older-save-sent-under-a-held-one', '         (hold (plist-get record :prechecked))\n         (events\n',
+     '         (hold (plist-get record :prechecked))\n         (value (if hold old value)) (hold nil)\n         (record (plist-put record :prechecked nil))\n         (events\n'),
     (SYNC, 'hold-not-kept-at-a-capture',
      '              (techo-sync--prechecked\n               (techo-sync--lines-noted\n                (list :id id :file truename',
      '              (prog1\n               (techo-sync--lines-noted\n                (list :id id :file truename'),
@@ -3061,18 +3095,19 @@ MUTANTS = (
     # one; a hold judged again at the hand-off and where a step moves the base; the save and the freeze
     # judged on the base, not as a create; a removal of `at' made on a copy; no answer freezing a save;
     # a merge past a limit said as such; a review's ways out by its version; a hold said with the rest.
-    (SYNC, 'stopped-save-not-kept', '      (techo-sync--put-settled id (techo-sync--stopped-save record value events))\n',
-     '      (techo-sync--put-settled id record)\n'),
+    # M4a3: re-pointed; the save's own hold is put back on it.
+    (SYNC, 'stopped-save-not-kept', '(plist-put (techo-sync--stopped-save record value events)\n',
+     '(plist-put record\n'),
     (SYNC, 'stopped-save-unkept-without-a-row', '    (or stepped (techo-sync--review-save record value))))', '    (or stepped record)))'),
     (SYNC, 'hold-not-judged-again-at-the-hand-off', '     ;; Judged as a create, a hold is judged again as the replace it is now.\n     (techo-sync--held-again\n      (append\n', '     ;; Judged as a create, a hold is judged again as the replace it is now.\n     (progn\n      (append\n'),
     (SYNC, 'hold-not-judged-again-when-the-base-moves', '    (setq record (techo-sync--held-again record))\n', ''),
     # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'save-judged-on-no-base',
-     '(techo-sync-precheck value (techo-sync--save-base record)\n                                       (plist-get record :props-ack))',
-     '(techo-sync-precheck value nil)'),
+     '                   (techo-sync--limit-passed record value)\n',
+     '                   (techo-sync-precheck value nil)\n'),
     # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'freeze-judged-on-no-base',
-     '    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record)\n                                     (plist-get record :props-ack))))\n      (when held',
+     '    (let ((held (techo-sync--limit-passed record (plist-get record :save))))\n      (when held',
      '    (let ((held (techo-sync-precheck (plist-get record :save) nil)))\n      (when held'),
     (SYNC, 'note-props-removal-changes-the-base', "            (assq-delete-all 'at (copy-alist base-props)))", "            (assq-delete-all 'at base-props))"),
     # Since M3b1 an answer's set-attempt recovers the kept request; only a dispatch or a retry, each
@@ -3088,7 +3123,7 @@ MUTANTS = (
     (SYNC, 'merge-held-said-as-sent', "           (if limit\n               (techo-sync--log 'user", "           (if nil\n               (techo-sync--log 'user"),
     # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'merge-not-judged-as-it-is-written',
-     '                (limit (techo-sync-precheck value (techo-sync--save-base merged)\n                                            (plist-get merged :props-ack))))',
+     '                (limit (techo-sync--limit-passed merged value)))',
      '                (limit nil))'),
     # M3b4b: re-pointed; the ways out are told with the Note's move to make.
     # M3c7's second review: re-pointed; a held request's review says what keeping its file sends.
@@ -3787,8 +3822,10 @@ MUTANTS = (
      "      (cond ((member v was) (list k))", "      (cond ((member v was) (list v))"),
     (SYNC, 'rebase-step-dropped-after-a-kept-write',
      "                               (plist-put :save value)\n"
+     "                               (techo-sync--marks-kept)\n"
      "                               (plist-put :agreed (if kept",
      "                               (plist-put :save (if kept (techo-sync--with-status value node) value))\n"
+     "                               (techo-sync--marks-kept)\n"
      "                               (plist-put :agreed (if kept"),
     (SYNC, 'rebase-third-status-written', "            (t 'third)))))", "            (t nil)))))"),
     # M3c6's second review: re-pointed; the wait is a predicate of its own.  And no command while a
@@ -4087,8 +4124,8 @@ MUTANTS = (
     # A save that edits a block, or its type line, is held: never sent, and never agreed, so the
     # feed never writes over it; the hold is judged at a save only, so no step drops it.
     (SYNC, 'feed-writes-over-an-edited-block',
-     '  (let ((held (or (techo-sync--body-held record value)\n',
-     '  (let ((held (or nil\n'),
+     '         (held (or (techo-sync--body-held record value)\n',
+     '         (held (or nil\n'),
     # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'held-node-s-tag-change-sent',
      '          (techo-sync--body-rule-p (techo-sync-precheck-hold record))\n          (techo-sync--contact-rule-p',

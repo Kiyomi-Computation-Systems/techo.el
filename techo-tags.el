@@ -27,6 +27,9 @@
 ;;   folds to, or it is blank or too long (`techo-tags-refusal');
 ;; - unproven: anything else, `日本' among them.  The server judges it.
 ;;
+;; A refused word holds its node's save, unless the person marks it to
+;; be sent as typed (`techo-tags-refused-word', slice M4a3).
+;;
 ;; `techo-tags-merge' merges a node's tags by name after both sides
 ;; changed them, and asks for a person only where an unproven word
 ;; could decide the result, or where the result is over the server's
@@ -155,6 +158,69 @@ Pure."
   (when (seq-contains-p raw #xfe0f #'eq)
     (let ((stripped (string-replace "\uFE0F" "" raw)))
       (unless (eq (car (techo-tags-classify stripped nil)) 'refused) stripped))))
+
+;;;; A node's refused word, and its mark (slice M4a3)
+
+;; The lists never decide alone (tags.md, G1): a word they refuse holds
+;; its node's save, and the person may send it as typed all the same.
+;; That is a mark on that word of that node, kept in its record: a list
+;; of words, `techo-tags-marked', which each save cuts down to the words
+;; the tags still hold, `techo-tags-marks-kept'.
+
+(defun techo-tags-refused-word (tags taken)
+  "Return the first of TAGS the server provably refuses, or nil.
+TAGS is a vector of raw words, or `:keep' for a file with no tags
+line, which holds none.  TAKEN is a list of words the lists do not
+judge: tags the server stored, words it took as typed, and those the
+person marked to send as typed.  A word merely unproven is not
+refused: the server judges it.  (:word WORD :reason REASON), and
+`:char' for a character, as `techo-tags-refusal' names them.  Pure."
+  (cl-loop for word across (if (vectorp tags) tags [])
+           for (class . why) = (techo-tags-classify word taken)
+           when (eq class 'refused)
+           return (append (list :word word :reason (plist-get why :reason))
+                          (and (plist-get why :char) (list :char (plist-get why :char))))))
+
+(defun techo-tags-marks-kept (sent tags)
+  "Return those of SENT, words marked to go as typed, that TAGS still hold.
+TAGS as `techo-tags-refused-word' takes them.  A mark goes with its
+word: typed again later, the word is judged again.  Pure."
+  (and (vectorp tags) (seq-filter (lambda (word) (seq-contains-p tags word #'equal)) sent)))
+
+(defun techo-tags-marked (sent word tags)
+  "Return SENT, words marked to go as typed, with WORD too, if TAGS hold it.
+Pure."
+  (techo-tags-marks-kept (if (member word sent) sent (append sent (list word))) tags))
+
+(defun techo-tags-replaced (tags old new)
+  "Return TAGS, a vector, with NEW in the place of the word OLD, listed once.
+Every other word stays as typed, in its place.  Pure."
+  (vconcat (seq-uniq (mapcar (lambda (word) (if (equal word old) new word)) tags) #'equal)))
+
+(defun techo-tags-shown (word)
+  "Return WORD with each character the lists refuse as its code point: <U+200B>.
+Most of them cannot be seen.  Pure."
+  (mapconcat (lambda (char)
+               (if (techo-tags-refused-char char) (format "<U+%04X>" char) (string char)))
+             word ""))
+
+(defun techo-tags-refused-words (refused)
+  "Return why REFUSED, as `techo-tags-refused-word' gives it, is, in words.
+The word, and the character and its class, or what else it is.  Pure."
+  (let ((reason (plist-get refused :reason)) (char (plist-get refused :char)))
+    (format "its tag \"%s\" %s" (techo-tags-shown (plist-get refused :word))
+            (pcase reason
+              ('blank "is empty, or only spaces")
+              ('too-long (format "is more than %d characters" techo-tags-typed-most))
+              ('stored-too-long (format "is more than %d characters once stored"
+                                        techo-tags-stored-most))
+              (_ (format "holds U+%04X, %s" char
+                         (pcase reason
+                           ('control "a control character")
+                           ('line-break "a line or paragraph separator")
+                           ('noncharacter "which is no character")
+                           ('invisible "an invisible character")
+                           ('private-use "a private-use character"))))))))
 
 ;;;; A node's tags, and the merge
 

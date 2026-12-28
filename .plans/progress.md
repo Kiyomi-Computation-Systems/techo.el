@@ -165,8 +165,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-27): the metadata write, and the `tags` kill trip.
   The server pin is `4e3b902` since 2026-12-27. M4a2b
   (2026-12-27): the give-up rule from rest. M4a2c (2026-12-27):
-  what waits once the feed starts again. **Next:** M4a3, a
-  refused word.
+  what waits once the feed starts again. M4a3 (2026-12-28): a
+  refused word. **Next:** M4a4, asking the server.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -298,6 +298,75 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a3: a refused word (2026-12-28)
+
+- **A tag word the guide lists as a `400` holds the save
+  before anything is sent** (T6; [tags.md](tags.md),
+  [one-note.md](one-note.md)): blank, too long once stored
+  (ASCII only), a control character, a line break, a
+  noncharacter, an invisible character, a private-use
+  character. The hold names the word, the character and its
+  class, on the existing `:prechecked` hold. The guide names
+  the classes; their code points are what this build does.
+- **Never held:** a tag of the base, of the file's agreement,
+  an acknowledged word, a marked word, and a word only
+  unproven (a lone U+0301 goes, and the server decides).
+- **The ways out:** edit the word; `M-x techo-sync-strip-tag`
+  (the buffer only); `M-x techo-sync-send-tag-as-typed`, a
+  durable mark on that word of that node (`:tag-marks`), gone
+  in the commit whose latest save lacks the word. The editor's
+  prompts are M4a5's.
+- **A release takes the held save again whole,** whatever the
+  node's shape: the mark flags the hold (`:retake`) and the
+  file is taken as a save, so limits, the parent and the next
+  refused word are judged, links are compared with the file,
+  and a hold that remains is told.
+- **An older bug fixed on the way:** a save's hold was judged
+  again after each field and dropped at the first, so a link
+  of a held save was already taken. The whole save's hold now
+  stands after its events.
+- **The fixture is a lone U+0301.** Not held, so each use
+  still meets its `400` on the wire. A new phase,
+  `techo-e2e-refused-word`: held, sent as typed and refused,
+  stripped and accepted.
+- **Review, one fix round, a bounded re-check.** Found
+  (probed): on a Task or Contact heading the release did not
+  take the save again, so a link the file no longer listed
+  was sent, a link of the held save was never sent, a new
+  Task was created under a Journal, and a second hold was not
+  told. Fixed by the rule above, with tests watched failing.
+  No title, body or tag text was at risk.
+- **Open (probed, older than this slice):** a hold lifted
+  because the base moved, or at a create's hand-off
+  (`techo-sync--held-again`), takes no save. On a Task or
+  Contact a link of the held save is then never sent, with no
+  word, or a link taken out is sent. Reached on the base code
+  with a size-limit hold; by a tag only when the server has
+  stored a word these lists refuse. The rule wanted: a hold
+  is lifted only by taking the held save whole.
+- **Limits:** when the file cannot be read, or a Task file's
+  context changed on disk, the command says the tag is sent
+  while the save waits for its next save or the command
+  again; a file changed outside Emacs goes as it is on disk,
+  and unsaved buffer edits do not go; a re-keyed Note's word
+  is held again; a listed word the server stored only on
+  another node is held until M4a4; a create queued by an
+  older build is not judged again; a write already out when
+  the held save is made goes again under its own request ID;
+  the source-reading test of the mark's drop sees only
+  literal `plist-put` sites.
+- **For M4a's contract list:** the code points of the refused
+  classes, or that the classes are exactly those
+  ([tags.md](tags.md), question 2). The client is safe
+  without it: the mark always gets a word out.
+- **The gate, each part exit 0, 54 minutes:** `make check-slice`
+  1,577 s (2,161 tests; shell 1,820 of 1,824, store 75 of 75,
+  queue 428 of 429); the round trip by url 166 s, 853 checks
+  against Techo `4e3b902`; the 0k and trash kill trips at one
+  point in two 922 s (68, 81); the `tags` trip whole 103 s
+  (21); the merge trip at one point in three 472 s (44), its
+  first run on the new fixture.
 
 ### M4 slice M4a2c: what waits, once the feed starts again (2026-12-27)
 

@@ -3,8 +3,9 @@
 Status: **accepted** by the owner on 2026-11-28. The server contract is
 implemented. In production since M4a1 (2026-12-27): the property, tags
 as sets, the acknowledgment, the feed's `tags` items, the classifier, the
-preview and rules 1 to 5 ([one-note.md](one-note.md#the-tag-core-m4a1));
-the rest is M4a2 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
+preview and rules 1 to 5 ([one-note.md](one-note.md#the-tag-core-m4a1)); since
+M4a3 the hold of a refused word, its mark and its strip
+([one-note.md](one-note.md#a-refused-word-m4a3)); the rest is M4a4 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
 probes](org-tag-boundary.md) are checked; full Unicode normalization parity
@@ -277,6 +278,8 @@ would block a tag the server takes, so the lists never decide alone (G1):
   durable mark on that word of that node. While the word stays in the
   node's tags, freezes and resends skip the lists for it, and rules 1 to 5
   below treat it as unproven. The mark goes when the word leaves the tags.
+  In production since M4a3: `M-x techo-sync-send-tag-as-typed`, the mark
+  `:tag-marks` on the node's record. The tag editor's half is M4a5's.
 - A word equal to a stored tag is proven before the lists are asked:
   whatever a server stored, Emacs takes again.
 
@@ -294,7 +297,8 @@ the file behind the person. Nothing else is stripped: U+FE0E, a joiner
 word refused, as the guide says they cannot be tags. A keycap, `#️⃣` to `#⃣`,
 is offered; the guide warns some screens draw it as `#`. Every U+FE0F
 goes, not only the first. A refused word in the file offers the strip
-as a command beside "send anyway". The tag editor is where `C-c C-q` goes in
+as a command beside "send anyway" (`M-x techo-sync-strip-tag`, M4a3: the
+buffer only, the person saves). The tag editor is where `C-c C-q` goes in
 a managed node ([body-contract.md](body-contract.md), F7).
 
 ## When a tag difference goes to review

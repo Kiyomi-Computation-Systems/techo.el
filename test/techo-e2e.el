@@ -357,12 +357,14 @@ The buffer is killed after the save is sent."
     (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil temp nil 'silent))
     (rename-file temp file t)))
 
-(defconst techo-e2e-refused-tags "[\"\"]"
+(defconst techo-e2e-refused-tags "[\"\\u0301\"]"
   "A TECHO_TAGS value the server refuses with a 400, and the client sends.
-An empty tag (the guide, \"Tags\"): the client judges no tag's
-characters, which is M4a's, so the save goes and is refused.  Before
-slice M3a1 a title past 1,000 characters did that; now the client
-holds such a save back, and never sends it.")
+A combining mark alone, U+0301, as a JSON escape: the guide, \"Tags\",
+lists it as refused.  The client cannot prove a combining mark comes
+first once the word is stored (tags.md, \"Proven, refused, unproven\"),
+so it holds nothing back: the save goes, and is refused.  An empty tag
+did that before slice M4a3; the client holds one now, and sends it only
+as the person asks (`techo-e2e-refused-word').")
 
 (defun techo-e2e-set-property (key value)
   "Make the drawer at the top of the current buffer hold KEY as VALUE.
@@ -1126,7 +1128,7 @@ written.  The Note is then forgotten."
 (defun techo-e2e-given-up ()
   "Check the give-up rule after a final 412.
 A request given up is looked up first.
-A save the server refuses (400), an empty tag
+A save the server refuses (400), for its tag
 \(`techo-e2e-refused-tags'), gives its request up.  The other device
 changes another line; the person takes the tag out and changes a line
 of their own, and that save's PUT meets a 412.  The
@@ -2958,9 +2960,52 @@ forgotten."
 archived Note\\'"))))
     (techo-sync-forget file)))
 
+(defun techo-e2e-refused-word ()
+  "A word the client proves refused is held, and its ways out (slice M4a3).
+rw.org's tag is a heart as an emoji picker makes it, U+2764 and U+FE0F:
+saved with a line, nothing goes.  Sent as typed, the server refuses it,
+a 400: the client's list is right.  Stripped, the buffer alone changes;
+saved, the tag and the line land.  Then rw.org is forgotten."
+  (let* ((id (techo-e2e-new-note "rw.org" (techo-e2e-plain-text "Refused word")))
+         (file (techo-e2e-file "rw.org")) (mark (techo-e2e-mark)))
+    (with-current-buffer (find-file-noselect file)
+      (techo-e2e-set-property "TECHO_TAGS" "[\"\u2764\uFE0F\"]")
+      (goto-char (point-max))
+      (insert "* with the word\n")
+      (save-buffer)
+      (techo-e2e-wait)
+      (techo-e2e-check "refused word: the save is held for it, and nothing is sent"
+        (and (null (techo-e2e-since mark))
+             (eq (plist-get (techo-sync-precheck-hold (techo-sync-record id)) :rule) 'tag-refused))
+        (techo-e2e-since mark) (techo-sync-record id))
+      (techo-sync-send-tag-as-typed file)
+      (techo-e2e-wait)
+      (techo-e2e-check "refused word: sent as typed, the server refuses it, 400"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 400)))
+             (eq (plist-get (techo-sync-record id) :state) 'refused))
+        (techo-e2e-since mark) (techo-sync-record id))
+      (let ((bytes (techo-e2e-bytes file)))
+        (techo-sync-strip-tag file)
+        (techo-e2e-check "refused word: stripped in the buffer, the file as it was"
+          (and (buffer-modified-p) (equal (techo-e2e-bytes file) bytes)
+               (string-search ":TECHO_TAGS: [\"\u2764\"]\n" (buffer-string)))
+          (buffer-string)))
+      (setq mark (techo-e2e-mark))
+      (save-buffer)
+      (techo-e2e-wait)
+      (kill-buffer))
+    (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
+      (techo-e2e-check "refused word: saved, the tag and the line land, and no mark stays"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'tags node) ["\u2764"])
+             (string-suffix-p "* with the word\n" (alist-get 'body node))
+             (null (plist-get record :tag-marks)) (null (plist-get record :given-up)))
+        (techo-e2e-since mark) node record))
+    (techo-sync-forget file)))
+
 (defun techo-e2e-retry-and-cancel ()
   "A refused save sent again; a create that never left taken back (slice M3a4).
-rt.org's save of an empty tag is refused (400); `techo-sync-retry'
+rt.org's save of a lone accent for a tag is refused (400); `techo-sync-retry'
 sends the same save again, its body the same bytes, with a new request
 ID, and the server refuses it again; the person takes the tag out,
 adds a line and saves, and it lands.  c.org's first save is past the
@@ -6641,6 +6686,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-trash-held)
     (techo-e2e-held-at-the-proxy)
     (techo-e2e-archived)
+    (techo-e2e-refused-word)
     (techo-e2e-retry-and-cancel)
     (techo-e2e-read-back)
     (techo-e2e-identity)
@@ -8662,7 +8708,7 @@ the file, then to the server, `If-Match' the head's revision.  A move's
 changes line 6; the person files km.org under kmp.org, a Project made
 here; the move meets a 412, the head is read, line 6 merged into the
 file, and the move goes again on the head's revision.  A merge
-after a request given up: the person's empty tag is refused (400),
+after a request given up: the person's refused tag (400),
 its request given up; the other device changes line 8; the person
 takes the tag out and changes line 3: a 412, the head read, the
 given-up request looked up (`unknown_request'), the merge.  A merge
@@ -8727,14 +8773,14 @@ holds what was typed, and never types it again.  Then a restore
                                                             '(6 . "SIX, theirs"))
                                 '("tag-empty"))
     ;; A merge after a request given up.  The refused save is made once;
-    ;; till the person takes the empty tag out, the file keeps it.
+    ;; till the person takes that tag out, the file keeps it.
     (let ((marker (techo-e2e-kills-merge-marker "tag-empty"))
           (line (concat ":TECHO_TAGS: " techo-e2e-refused-tags "\n")))
       (cond ((not (file-exists-p marker))
              (techo-e2e-kills-merge-save
               marker (lambda () (techo-e2e-set-property "TECHO_TAGS" techo-e2e-refused-tags))))
             ((not (file-exists-p (techo-e2e-kills-merge-marker "mine-3")))
-             (techo-e2e-check "kills: the client lost the person's empty tag"
+             (techo-e2e-check "kills: the client lost the person's refused tag"
                (string-search line (techo-e2e-bytes file))
                (techo-e2e-bytes file)))))
     (techo-e2e-kills-wait)

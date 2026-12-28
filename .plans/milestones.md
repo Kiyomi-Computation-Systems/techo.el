@@ -897,7 +897,10 @@ for tags, IDs, moves and reviews.
     from before the feed started again is compared with nothing
     after it. Open: a `PUT` freed by an untrash, out at a restore,
     is sent again to the trashed node.
-  - M4a3: a refused word. M4a4: asking the
+  - M4a3, done 2026-12-28: a refused word holds the save, with
+    three ways out. Open: a hold lifted by a moved base takes no
+    save.
+  - M4a4: asking the
     server. M4a5: the editor and `C-c C-q`. M4a6: the bulk command,
     pure. M4a7: the bulk command in the shell. M4a8: the rewrite, and
     the record's end. M4a9: the exit.
