@@ -903,7 +903,9 @@ for tags, IDs, moves and reviews.
   - M4a4, done 2026-12-28: the server is asked for a stored form
     after a `412` with an unproven word; `GET /v1/tags` is read on
     request. A refused word's hold ends only by a person's act.
-  - M4a5: the editor and `C-c C-q`. M4a6: the bulk command,
+  - M4a5, done 2026-12-28: `techo-set-tags` and `techo-mode`;
+    `C-c C-q` is Techo's on a node's own tags and Org's elsewhere.
+  - M4a6: the bulk command,
     pure. M4a7: the bulk command in the shell. M4a8: the rewrite, and
     the record's end. M4a9: the exit.
 

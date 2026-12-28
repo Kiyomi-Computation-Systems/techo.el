@@ -45843,6 +45843,748 @@ A Note's create answered with it; a Task's base, not a byte of it changed."
                            (techo-sync-test-told "tags.*not read"))
                      (list next nil '(("old" . 1)) 1))))))
 
+;;;; The tag editor and `techo-mode' (slice M4a5)
+
+(defvar techo-sync-test-answers nil
+  "What the person types for each tag asked, in order.
+Then the empty answer.
+Each a string, or a function called in the prompt, which returns one.")
+
+(defvar techo-sync-test-choices nil
+  "What the person chooses for each refused word, in order.")
+
+(defvar techo-sync-test-asked nil
+  "What was asked, newest first.
+`org' for Org's own tags command; (tags TAGS CANDIDATES) for a tag;
+\(refused REFUSED OFFER) for a refused word.")
+
+(defun techo-sync-test-note-file ()
+  "Hold n.org enrolled in the store, as `techo-sync-enrol' does."
+  (unless (techo-sync--enrolled-p (file-truename "n.org"))
+    (techo-store-set-field techo-sync--store :enrolled
+                           (cons (file-truename "n.org") (techo-sync-field :enrolled)))))
+
+(defmacro techo-sync-test-editing (file answers choices &rest body)
+  "Run BODY in a buffer visiting FILE, answered by ANSWERS and CHOICES.
+Org's own tags command only says it ran.  n.org is enrolled.  The buffer
+is killed after, saved or not."
+  (declare (indent 3) (debug t))
+  `(let ((techo-sync-test-answers ,answers) (techo-sync-test-choices ,choices)
+         (techo-sync-test-asked nil)
+         (buffer (progn (when (equal ,file "n.org") (techo-sync-test-note-file))
+                        (find-file-noselect ,file))))
+     (cl-letf (((symbol-function 'techo-sync--read-tag)
+                (lambda (_name tags candidates)
+                  (push (list 'tags tags candidates) techo-sync-test-asked)
+                  (let ((answer (or (pop techo-sync-test-answers) "")))
+                    (if (functionp answer) (funcall answer) answer))))
+               ((symbol-function 'techo-sync--read-refused)
+                (lambda (_name refused offer)
+                  (push (list 'refused refused offer) techo-sync-test-asked)
+                  (or (pop techo-sync-test-choices) (ert-fail "asked with no choice left"))))
+               ((symbol-function 'org-set-tags-command)
+                (lambda (&optional _arg) (interactive "P") (push 'org techo-sync-test-asked))))
+       (unwind-protect (with-current-buffer buffer ,@body)
+         (when (buffer-live-p buffer)
+           (with-current-buffer buffer (set-buffer-modified-p nil))
+           (kill-buffer buffer))))))
+
+(defun techo-sync-test-asked-of (kind)
+  "Return what was asked of KIND, `tags' or `refused', oldest first."
+  (seq-filter (lambda (asked) (eq (car-safe asked) kind)) (reverse techo-sync-test-asked)))
+
+(defun techo-sync-test-go (needle)
+  "Put point at the first NEEDLE of the whole buffer; keep the narrowing."
+  (goto-char (save-excursion
+               (save-restriction
+                 (widen) (goto-char (point-min)) (search-forward needle) (match-beginning 0)))))
+
+(defun techo-sync-test-tagged-last (tags)
+  "Return n.org's text, its new TECHO_TAGS line, of TAGS, last in the drawer."
+  (string-replace ":END:" (concat ":TECHO_TAGS: " tags "\n:END:") (techo-sync-test-text)))
+
+(defun techo-sync-test-whole ()
+  "Return the current buffer's whole text."
+  (save-restriction (widen) (buffer-substring-no-properties (point-min) (point-max))))
+
+(defun techo-sync-test-key (key)
+  "Run what KEY is bound to here; return who set tags: `techo', `org' or nil."
+  (setq techo-sync-test-asked nil)
+  ;; Where neither sets tags, Org may do anything of its own, or refuse.
+  (cl-letf (((symbol-function 'org-property-action) (lambda () (interactive))))
+    (ignore-error user-error (call-interactively (key-binding (kbd key)))))
+  (cond ((memq 'org techo-sync-test-asked) 'org) (techo-sync-test-asked 'techo)))
+
+(defconst techo-sync-test-inner-heading
+  "** Shops\n:PROPERTIES:\n:TECHO_TAGS: [\"inner\"]\n:END:\nOpen late.\n"
+  "A heading inside a node, with a tags line that is the node's prose.")
+
+(defconst techo-sync-test-maya "019ae000-0000-7000-8000-00000000000c"
+  "Maya's ID beside a Task file, whose Bread has the one she has elsewhere.")
+
+(defun techo-sync-test-editor-files ()
+  "Make t.org, c.org and n.org, a Task, a Contact and a Note file, synced here.
+Milk and the Note each hold a heading with a tags line of its own."
+  (techo-sync-test-tasks-created)
+  (techo-sync-test-save
+   (techo-sync-test-two-tasks
+    (techo-sync-test-task techo-sync-test-task-a "Milk"
+                          :body (concat "Two litres.\n" techo-sync-test-inner-heading)))
+   "t.org")
+  (techo-sync-test-contact-file)
+  (techo-sync-test-save (string-replace techo-sync-test-task-b techo-sync-test-maya
+                                        (techo-sync-test-people))
+                        "c.org")
+  (techo-sync-test-save (techo-sync-test-text
+                         nil (concat "Prose.\n" techo-sync-test-inner-heading) "[]")))
+
+(defconst techo-sync-test-editor-keys
+  '(("t.org" "#+title: Errands" org nil)
+    ("t.org" "* TODO Milk" techo techo)
+    ("t.org" "TODO Milk" techo techo)
+    ("t.org" ":TECHO_TAGS: []" techo techo)
+    ("t.org" ":TECHO_KIND: task" techo nil)
+    ("t.org" "Two litres." techo nil)
+    ("t.org" "** Shops" org org)
+    ("t.org" ":TECHO_TAGS: [\"inner\"]" org nil)
+    ("t.org" "* Notes" org org)
+    ("t.org" "plain text" org nil)
+    ("c.org" "#+title: People" org nil)
+    ("c.org" "* Maya Chen" techo techo)
+    ("c.org" ":TECHO_TAGS: []" techo techo)
+    ("n.org" ":TECHO_KIND: note" techo nil)
+    ("n.org" ":TECHO_TAGS: []" techo techo)
+    ("n.org" "Prose." techo nil)
+    ("n.org" "** Shops" org org)
+    ("n.org" ":TECHO_TAGS: [\"inner\"]" org nil)
+    ("n.org" "Open late." org nil))
+  "T5: (FILE PLACE WHO WHO), who sets tags at PLACE.
+By `org-set-tags-command''s key, then by `org-ctrl-c-ctrl-c''s.")
+
+(ert-deftest techo-sync-test-the-tag-keys-go-to-techo-or-to-org ()
+  "T5: each key at each place of a Task's, a Contact's and a Note's file.
+Alike when the buffer is narrowed to the line, its heading out of sight."
+  (techo-sync-test-session
+    (techo-sync-test-editor-files)
+    (pcase-dolist (`(,file ,place ,set ,do) techo-sync-test-editor-keys)
+      (dolist (narrowed '(nil t))
+        (techo-sync-test-editing file nil nil
+          (techo-sync-test-go place)
+          (when narrowed (narrow-to-region (pos-bol) (pos-bol 2)))
+          (let ((text (techo-sync-test-whole)) (at (point)))
+            (should (equal (list file place narrowed (techo-sync-test-key "C-c C-q"))
+                           (list file place narrowed set)))
+            (goto-char at)
+            (unless narrowed
+              (should (equal (list file place 'ctrl-c-ctrl-c (techo-sync-test-key "C-c C-c"))
+                             (list file place 'ctrl-c-ctrl-c do))))
+            (should (equal (techo-sync-test-whole) text))))))))
+
+(ert-deftest techo-sync-test-a-prefix-argument-realigns-orgs-tags ()
+  "With a prefix argument both keys are Org's own, on a Task too."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-editing "t.org" nil nil
+      (techo-sync-test-go "* TODO Milk")
+      (let ((current-prefix-arg '(4)))
+        (should (eq (techo-sync-test-key "C-c C-q") 'org))
+        (should (eq (techo-sync-test-key "C-c C-c") 'org))))))
+
+(ert-deftest techo-sync-test-techo-set-tags-works-anywhere-inside-a-node ()
+  "`M-x techo-set-tags' edits the node's own line, from a heading inside it too."
+  (techo-sync-test-session
+    (techo-sync-test-editor-files)
+    (pcase-dolist (`(,file ,place) '(("t.org" "Open late.") ("n.org" "Open late.")
+                                     ("c.org" ":TECHO_CONTACT:")))
+      (techo-sync-test-editing file '("new") nil
+        (let ((text (techo-sync-test-whole)))
+          (techo-sync-test-go place)
+          (techo-set-tags)
+          (should (equal (list file (techo-sync-test-whole))
+                         (list file (replace-regexp-in-string
+                                     (if (equal file "t.org")
+                                         "\\(Milk\n\\(?:.*\n\\)\\{3\\}:TECHO_TAGS: \\)\\[\\]"
+                                       "\\(:TECHO_TAGS: \\)\\[\\]")
+                                     "\\1[\"new\"]" text t)))))))))
+
+(ert-deftest techo-sync-test-techo-set-tags-refuses-where-no-node-is ()
+  "Outside every node of a Task file, or in a file not synced, nothing is asked."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (techo-sync-test-text) "other.org")
+    (pcase-dolist (`(,file ,place) '(("t.org" "plain text") ("other.org" "apples")))
+      (techo-sync-test-editing file '("new") nil
+        (techo-sync-test-go place)
+        (should-error (techo-set-tags) :type 'user-error)
+        (should-not techo-sync-test-asked)
+        (should-not (buffer-modified-p))))))
+
+(ert-deftest techo-sync-test-the-editor-changes-the-buffer-alone ()
+  "A tag added and one taken out, one at a time, till an empty answer.
+The rest of the buffer, unsaved edits too, stays; the file, the record
+and the wire are as they were.  The save sends the tags, once."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[\"fruit\",\"old\"]")
+    (techo-sync-test-editing "n.org" '("日本" "old") nil
+      (goto-char (point-max))
+      (insert "* unsaved\n")
+      (goto-char (point-min))
+      (let ((sent (length techo-sync-test-sent)) (record (techo-sync-test-record))
+            (bytes (techo-sync-test-bytes "n.org")))
+        (techo-set-tags)
+        (should (equal (mapcar #'cadr (techo-sync-test-asked-of 'tags))
+                       '(["fruit" "old"] ["fruit" "old" "日本"] ["fruit" "日本"])))
+        (should (equal (buffer-string)
+                       (concat (techo-sync-test-tagged "[\"fruit\",\"日本\"]") "* unsaved\n")))
+        (should (buffer-modified-p))
+        (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-record)
+                             (techo-sync-test-puts-since sent))
+                       (list bytes record nil)))
+        ;; The read of the account's tags is all the editor asked for.
+        (should (equal (techo-sync-test-urls) '("http://techo.test/v1/tags?limit=100")))
+        (techo-sync-test-save (buffer-string))
+        (techo-sync-test-reply (techo-sync-test-tags-page nil))
+        (should (equal (mapcar #'techo-sync-test-sent-tags (techo-sync-test-puts-since sent))
+                       '((["fruit" "日本"] "* apples\n* unsaved\n"))))))))
+
+(ert-deftest techo-sync-test-the-editor-works-offline ()
+  "With no key nothing is asked of the network; the tags held here are offered."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[\"fruit\"]")
+    (setq techo-sync--key nil)
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-editing "n.org" '("new") nil
+        (techo-set-tags)
+        (should (equal (car (techo-sync-test-asked-of 'tags)) '(tags ["fruit"] (("fruit")))))
+        (should (equal (buffer-string) (techo-sync-test-tagged "[\"fruit\",\"new\"]")))
+        (should-not techo-sync--tags-read)
+        (should (= sent (length techo-sync-test-sent)))))))
+
+(ert-deftest techo-sync-test-a-node-with-no-tags-line-starts-from-the-servers ()
+  "No TECHO_TAGS line keeps the server's tags: the editor's line holds them too.
+Else the tag added would take every other one off the server.  All
+taken out, the line is empty, which clears them."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[\"fruit\"]")
+    (techo-sync-test-editing "n.org" '("new" "new" "fruit") nil
+      (erase-buffer)
+      (insert (techo-sync-test-text))
+      (let ((seen nil))
+        (add-hook 'after-change-functions
+                  (lambda (&rest _) (push (buffer-string) seen)) nil t)
+        (techo-set-tags)
+        (should (member (techo-sync-test-tagged-last "[\"fruit\",\"new\"]") seen)))
+      (should (equal (buffer-string)
+                     (techo-sync-test-tagged-last "[]"))))))
+
+(ert-deftest techo-sync-test-the-editor-in-a-narrowed-buffer ()
+  "Narrowed anywhere, the node point is in is edited, that line alone.
+Its line may be out of sight.  The narrowing and point stay."
+  (techo-sync-test-session
+    (techo-sync-test-editor-files)
+    (pcase-dolist (`(,file ,from ,to ,edited)
+                   `(("t.org" "* TODO Milk" "* Notes" ,techo-sync-test-task-a)
+                     ("t.org" "Two litres." "** Shops" ,techo-sync-test-task-a)
+                     ("t.org" "Open late." "* Notes" ,techo-sync-test-task-a)
+                     ("t.org" "* TODO Bread" nil ,techo-sync-test-task-b)
+                     ("c.org" "* Maya Chen" nil ,techo-sync-test-maya)
+                     ("n.org" "** Shops" nil ,techo-sync-test-id)
+                     ("n.org" "Open late." nil ,techo-sync-test-id)))
+      (techo-sync-test-editing file '("new") nil
+        (let* ((text (techo-sync-test-whole))
+               (at (string-search ":TECHO_TAGS: []" text (string-search edited text)))
+               (want (concat (substring text 0 at) ":TECHO_TAGS: [\"new\"]"
+                             (substring text (+ at (length ":TECHO_TAGS: []")))))
+               (start (progn (techo-sync-test-go from) (point)))
+               (end (if to (progn (techo-sync-test-go to) (point)) (point-max))))
+          (narrow-to-region start end)
+          (goto-char start)
+          (let ((after (buffer-substring-no-properties (point) (min (point-max) (+ (point) 9)))))
+            (techo-set-tags)
+            (should (equal (list file from (buffer-narrowed-p) (point)
+                                 (buffer-substring-no-properties
+                                  (point) (min (point-max) (+ (point) 9))))
+                           (list file from t (point-min) after))))
+          (should (equal (list file from (techo-sync-test-whole)) (list file from want))))))))
+
+(ert-deftest techo-sync-test-the-editor-in-an-indirect-buffer ()
+  "In Org's indirect buffer of a subtree, the key and the edit are the file's."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-editing "t.org" '("new") nil
+      (techo-sync-test-go "* TODO Bread")
+      (let ((indirect (make-indirect-buffer (current-buffer) "techo-sync-test-indirect" t)))
+        (unwind-protect
+            (with-current-buffer indirect
+              (org-narrow-to-subtree)
+              (should (eq (techo-sync-test-key "C-c C-q") 'techo)))
+          (kill-buffer indirect)))
+      (should (string-suffix-p ":TECHO_TAGS: [\"new\"]\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                               (buffer-string))))))
+
+(ert-deftest techo-sync-test-the-editor-in-a-read-only-buffer ()
+  "A read-only buffer is a user error before anything is asked, from either key."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-editing "t.org" '("new") nil
+      (let ((text (buffer-string)))
+        (techo-sync-test-go "* TODO Milk")
+        (setq buffer-read-only t)
+        (dolist (key '("C-c C-q" "C-c C-c"))
+          (should (string-match-p "read-only"
+                                  (cadr (should-error (call-interactively (key-binding (kbd key)))
+                                                      :type 'user-error)))))
+        (should (equal (list techo-sync-test-asked (buffer-string) (buffer-modified-p))
+                       (list nil text nil)))))))
+
+(ert-deftest techo-sync-test-each-tag-changed-is-one-undo ()
+  "One undo takes back one tag changed, the last; the person's typing before stays."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[\"fruit\"]")
+    (techo-sync-test-editing "n.org" '("new" "fruit") nil
+      (buffer-enable-undo)
+      (goto-char (point-max))
+      (insert "* typed\n")
+      (techo-set-tags)
+      (let ((with (lambda (tags) (concat (techo-sync-test-tagged tags) "* typed\n"))))
+        (should (equal (buffer-string) (funcall with "[\"new\"]")))
+        (setq last-command nil)
+        (undo)
+        (should (equal (buffer-string) (funcall with "[\"fruit\",\"new\"]")))
+        (setq last-command 'undo)
+        (undo-more 1)
+        (should (equal (buffer-string) (funcall with "[\"fruit\"]")))))))
+
+(ert-deftest techo-sync-test-tags-changed-under-the-prompt-are-asked-again ()
+  "Tags changed while the person chose: nothing is done on the old list.
+The tag chosen to be taken out is not put back in, and a tag that came
+meanwhile stays.  Text typed elsewhere meanwhile is no matter."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[\"fruit\"]")
+    (techo-sync-test-editing "n.org"
+        (list (lambda ()
+                (save-excursion
+                  (goto-char (point-min))
+                  (search-forward "[\"fruit\"]")
+                  (replace-match "[\"theirs\"]" t t))
+                "fruit")
+              (lambda () (save-excursion (goto-char (point-max)) (insert "* more\n")) "mine"))
+        nil
+      (techo-set-tags)
+      (should (equal (mapcar #'cadr (techo-sync-test-asked-of 'tags))
+                     '(["fruit"] ["theirs"] ["theirs" "mine"])))
+      (should (equal (buffer-string)
+                     (concat (techo-sync-test-tagged "[\"theirs\",\"mine\"]") "* more\n"))))))
+
+(ert-deftest techo-sync-test-a-tags-line-that-does-not-read-is-left ()
+  "A tags line that is no list of tags is the person's to mend: nothing is written."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-editing "n.org" '("new") nil
+      (erase-buffer)
+      (insert (techo-sync-test-tagged "work, home"))
+      (should (string-match-p "tags-invalid"
+                              (cadr (should-error (techo-set-tags) :type 'user-error))))
+      (should (equal (list techo-sync-test-asked (buffer-string))
+                     (list nil (techo-sync-test-tagged "work, home")))))))
+
+(ert-deftest techo-sync-test-the-editor-adds-no-tag-past-the-limit ()
+  "A 51st tag is not added, and the person is told the limit; one out, it is."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((fifty (mapcar (lambda (n) (format "t%02d" n)) (number-sequence 1 50))))
+      (techo-sync-test-editing "n.org" '("new" "t01" "new") nil
+        (erase-buffer)
+        (insert (techo-sync-test-tagged (json-serialize (vconcat fifty))))
+        (setq techo-sync-log nil)
+        (techo-set-tags)
+        (should (= 1 (techo-sync-test-told "50 tags")))
+        (should (equal (buffer-string)
+                       (techo-sync-test-tagged
+                        (json-serialize (vconcat (cdr fifty) '("new"))))))))))
+
+(defconst techo-sync-test-heart "\u2764\uFE0F"
+  "A heart as an emoji picker makes it, which the guide refuses as a tag.")
+
+(ert-deftest techo-sync-test-a-refused-word-is-explained-in-the-editor ()
+  "Typed, it is asked about, with why, and only what is chosen is done.
+Left, the buffer is as it was; stripped or kept as typed, on that
+answer alone.  The strip is offered only where it mends the word."
+  (pcase-dolist (`(,word ,choice ,reason ,offer ,tags)
+                 `((,techo-sync-test-heart leave (invisible #xfe0f) (strip typed leave) nil)
+                   (,techo-sync-test-heart strip (invisible #xfe0f) (strip typed leave) "[\"\u2764\"]")
+                   (,techo-sync-test-heart typed (invisible #xfe0f) (strip typed leave)
+                                           ,(format "[\"%s\"]" techo-sync-test-heart))
+                   ("a\tb" leave (control 9) (typed leave) nil)
+                   ("a\tb" typed (control 9) (typed leave) "[\"a\\tb\"]")
+                   (" " leave (blank nil) (typed leave) nil)))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-editing "n.org" (list word) (list choice)
+        (let ((sent (length techo-sync-test-sent)) (record (techo-sync-test-record)))
+          (techo-set-tags)
+          (pcase-let ((`((refused ,refused ,offered)) (techo-sync-test-asked-of 'refused)))
+            (should (equal (list (plist-get refused :word) (plist-get refused :reason)
+                                 (plist-get refused :char) (mapcar #'car offered))
+                           (list word (car reason) (cadr reason) offer))))
+          (should (equal (list word choice (buffer-string) (buffer-modified-p))
+                         (list word choice
+                               (if tags (techo-sync-test-tagged-last tags) (techo-sync-test-text))
+                               (and tags t))))
+          (should (equal (list (techo-sync-test-puts-since sent) (techo-sync-test-record))
+                         (list nil record))))))))
+
+(ert-deftest techo-sync-test-a-word-kept-as-typed-is-held-by-its-save ()
+  "Kept as typed before a save holds it, a word has no mark yet.
+The save's hold explains.
+Then the editor asks of it first, and its \"as typed\" marks it and sends it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync--key nil)
+    (techo-sync-test-editing "n.org" '("a\tb") '(typed typed)
+      (techo-set-tags)
+      (should-not (plist-get (techo-sync-test-record) :tag-marks))
+      (techo-sync-test-save (buffer-string))
+      (set-buffer-modified-p nil)
+      (revert-buffer t t)
+      (should (eq (techo-sync-test-hold-rule) 'tag-refused))
+      (techo-sync-test-key-again)
+      (setq techo-sync-test-asked nil)
+      (let ((sent (length techo-sync-test-sent)) (text (buffer-string)))
+        (techo-set-tags)
+        (should (equal (mapcar #'car (reverse techo-sync-test-asked)) '(refused tags)))
+        (should (equal (mapcar #'car (nth 2 (car (techo-sync-test-asked-of 'refused))))
+                       '(typed drop leave)))
+        (should (equal (plist-get (techo-sync-test-record) :tag-marks) '("a\tb")))
+        (should (equal (list (buffer-string) (buffer-modified-p)) (list text nil)))
+        (techo-sync-test-reply (techo-sync-test-tags-page nil))
+        (should (equal (mapcar (lambda (put) (car (techo-sync-test-sent-tags put)))
+                               (techo-sync-test-puts-since sent))
+                       '(["a\tb"])))))))
+
+(ert-deftest techo-sync-test-a-refused-word-of-the-node-is-asked-of-first ()
+  "Dropped, stripped or left, by the answer alone; each asked of once."
+  (pcase-dolist (`(,choices ,want)
+                 '(((leave leave) "[\"ok\",\"a\\tb\",\"\u2764\uFE0F\"]")
+                   ((drop leave) "[\"ok\",\"\u2764\uFE0F\"]")
+                   ((leave strip) "[\"ok\",\"a\\tb\",\"\u2764\"]")
+                   ((drop strip) "[\"ok\",\"\u2764\"]")))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-editing "n.org" nil choices
+        (erase-buffer)
+        (insert (techo-sync-test-tagged "[\"ok\",\"a\\tb\",\"\u2764\uFE0F\"]"))
+        (techo-set-tags)
+        (should (equal (list choices (buffer-string) (length (techo-sync-test-asked-of 'refused)))
+                       (list choices (techo-sync-test-tagged want) 2)))))))
+
+(ert-deftest techo-sync-test-a-word-stored-is-not-refused-in-the-editor ()
+  "A word the account's tags show is added as any other (slice M4a4)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-set-field techo-sync--store :account-tags `((,techo-sync-test-heart . 1)))
+    (techo-sync-test-editing "n.org" (list techo-sync-test-heart) nil
+      (techo-set-tags)
+      (should-not (techo-sync-test-asked-of 'refused))
+      (should (equal (buffer-string)
+                     (techo-sync-test-tagged-last (format "[\"%s\"]" techo-sync-test-heart)))))))
+
+(ert-deftest techo-sync-test-techo-mode-is-on-in-enrolled-files-alone ()
+  "On when an enrolled file is visited, and after Org mode starts again there.
+Off in any other Org file, whose keys stay Org's; off once the file is
+forgotten, or the session ends."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text) "other.org")
+    (techo-sync-test-editing "other.org" nil nil
+      (should-not techo-mode)
+      (should (eq (key-binding (kbd "C-c C-q")) 'org-set-tags-command))
+      (should-not (local-variable-p 'org-ctrl-c-ctrl-c-hook))
+      (dolist (key '("C-c C-q" "C-c C-c"))
+        (techo-sync-test-go "* apples")
+        (should (eq (techo-sync-test-key key) 'org))))
+    (techo-sync-test-editing "n.org" nil nil
+      (should techo-mode)
+      (should (eq (key-binding (kbd "C-c C-q")) 'techo-set-tags-command))
+      (org-mode)
+      (should techo-mode)
+      (techo-sync-forget "n.org")
+      (should-not techo-mode)
+      (should (eq (key-binding (kbd "C-c C-q")) 'org-set-tags-command))
+      (techo-sync-enrol)
+      (should techo-mode)
+      (with-current-buffer (find-file-noselect "k.org")
+        (unwind-protect
+            (progn (insert "* Ana\n")
+                   (should-not techo-mode)
+                   (techo-sync-enrol "contacts")
+                   (should techo-mode)
+                   (goto-char (point-min))
+                   (techo-sync-forget "k.org" nil (point))
+                   (should-not techo-mode))
+          (set-buffer-modified-p nil)
+          (kill-buffer)))
+      (techo-sync-reset)
+      (should-not techo-mode)
+      (should-not (memq #'techo-sync--tags-ctrl-c-ctrl-c org-ctrl-c-ctrl-c-hook)))))
+
+(ert-deftest techo-sync-test-the-tag-prompt-takes-any-word ()
+  "Its candidates are hints: a word with a space is typed, and empty ends it.
+The word comes back with no text properties."
+  (let ((asked nil))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt table predicate require &rest _)
+                 (setq asked (list (all-completions "" table predicate) require))
+                 (propertize "Work Space" 'face 'bold))))
+      (should (equal-including-properties
+               (techo-sync--read-tag "n.org" ["b"] '(("a" . 2) ("b"))) "Work Space"))
+      (should (equal asked '(("b" "a") nil))))))
+
+(ert-deftest techo-sync-test-the-refused-prompt-answers-what-was-offered ()
+  "It names the word and its character, and each key is one thing offered."
+  (dolist (case '((?s strip) (?k typed) (?d drop) (?n leave)))
+    (let ((prompt nil))
+      (cl-letf (((symbol-function 'read-multiple-choice)
+                 (lambda (text choices &rest _) (setq prompt text) (assq (car case) choices))))
+        (should (eq (techo-sync--read-refused
+                     "n.org" (techo-tags-refused-word (vector techo-sync-test-heart) nil)
+                     (techo-tags-refused-offer techo-sync-test-heart t))
+                    (cadr case)))
+        (should (string-match-p "<U\\+FE0F>.*invisible" prompt))))))
+
+(defun techo-sync-test-fruit-moved (order)
+  "Make Milk of t.org, tagged fruit on the server, move to u.org by ORDER.
+Both are Task files; t.org is saved without her when ORDER is
+`cut-saved'.  Return her subtree with no tags line, for u.org."
+  (techo-sync-test-task-file)
+  (let ((milk (string-replace "TECHO_TAGS: []" "TECHO_TAGS: [\"fruit\"]"
+                              (techo-sync-test-task techo-sync-test-task-a "Milk"))))
+    (techo-sync-test-save (techo-sync-test-two-tasks milk "") "t.org")
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 201 (techo-sync-test-node
+                                  techo-sync-test-task-a 1
+                                  '((kind . "task") (title . "Milk") (body . "")
+                                    (props . ((status . "TODO"))) (tags . ["fruit"])))))
+    (techo-sync-test-task-file "u.org")
+    (write-region "#+title: U\n" nil "u.org" nil 'silent)
+    (when (eq order 'cut-saved)
+      (techo-sync-test-save (techo-sync-test-two-tasks "" "") "t.org"))
+    (string-replace ":TECHO_TAGS: [\"fruit\"]\n" "" milk)))
+
+(defun techo-sync-test-tags-pages-answered ()
+  "Answer each read of the account's tags that is first on the wire: none."
+  (while (and techo-sync-test-wire
+              (string-search "/v1/tags" (plist-get (caar techo-sync-test-wire) :url)))
+    (techo-sync-test-reply (techo-sync-test-tags-page nil))))
+
+(ert-deftest techo-sync-test-a-task-moved-here-starts-from-its-own-base ()
+  "A Task pasted from another Task file, its tags line gone, keeps its tags.
+Its record names the old file still, whose save came first or not.
+The save sends the server's tag with the one added."
+  (dolist (order '(cut-saved unsaved))
+    (techo-sync-test-session
+      (let ((milk (techo-sync-test-fruit-moved order)))
+        (techo-sync-test-editing "u.org" '("new") nil
+          (goto-char (point-max))
+          (insert milk)
+          (techo-set-tags)
+          (should (equal (list order (cadar (techo-sync-test-asked-of 'tags)))
+                         (list order ["fruit"])))
+          (let ((sent (length techo-sync-test-sent)))
+            (techo-sync-test-save (buffer-string) "u.org")
+            (when (eq order 'unsaved)
+              (techo-sync-test-save (techo-sync-test-two-tasks "" "") "t.org"))
+            (techo-sync-test-tags-pages-answered)
+            (let ((puts (techo-sync-test-puts-since sent)))
+              (should puts)
+              (dolist (put puts)
+                (should (equal (list order (car (techo-sync-test-sent-tags put)))
+                               (list order ["fruit" "new"])))))))))))
+
+(ert-deftest techo-sync-test-a-note-renamed-starts-from-its-own-base ()
+  "A Note renamed to another enrolled file, with no tags line, keeps its tags."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[\"fruit\"]")
+    (techo-store-set-field techo-sync--store :enrolled
+                           (list (file-truename "m.org") (file-truename "n.org")))
+    (delete-file "n.org")
+    (write-region (techo-sync-test-text) nil "m.org" nil 'silent)
+    (techo-sync-test-editing "m.org" '("new") nil
+      (techo-set-tags)
+      (let ((sent (length techo-sync-test-sent)))
+        (techo-sync-test-save (buffer-string) "m.org")
+        (techo-sync-test-tags-pages-answered)
+        (should (equal (mapcar (lambda (put) (car (techo-sync-test-sent-tags put)))
+                               (techo-sync-test-puts-since sent))
+                       '(["fruit" "new"])))))))
+
+(ert-deftest techo-sync-test-the-editor-declines-when-the-servers-tags-are-not-known ()
+  "With no tags line, and a write out or waiting that says other tags.
+A create out, an edit out, one not sent yet, and a Note forgotten and
+enrolled again, whose create is out: nothing is asked, nothing changed.
+A line there is the person's list, whatever is out."
+  (pcase-dolist (`(,name ,why)
+                 '((create "on its way") (edit "on its way") (waiting "not sent yet")
+                   (again "on its way")))
+    (techo-sync-test-session
+      (if (eq name 'create) (techo-sync-test-save (techo-sync-test-tagged "[\"a\",\"b\"]"))
+        (techo-sync-test-created-with "* apples\n" "[\"fruit\"]"))
+      (pcase name
+        ('edit (techo-sync-test-save (techo-sync-test-tagged "[\"fruit\",\"x\"]")))
+        ('waiting (setq techo-sync--key nil)
+                  (techo-sync-test-save (techo-sync-test-tagged "[\"fruit\",\"x\"]")))
+        ('again (techo-sync-test-note-file)
+                (techo-sync-forget "n.org")
+                (techo-sync-test-editing "n.org" nil nil (techo-sync-enrol))
+                (should techo-sync-test-wire)))
+      (techo-sync-test-editing "n.org" '("new") nil
+        (erase-buffer)
+        (insert (techo-sync-test-text))
+        (let ((problem (should-error (techo-set-tags) :type 'user-error)))
+          (should (string-match-p why (cadr problem))))
+        (should (equal (list name techo-sync-test-asked (buffer-string))
+                       (list name nil (techo-sync-test-text))))
+        (erase-buffer)
+        (insert (techo-sync-test-tagged "[\"fruit\"]"))
+        (techo-set-tags)
+        (should (equal (buffer-string) (techo-sync-test-tagged "[\"fruit\",\"new\"]")))))))
+
+(ert-deftest techo-sync-test-a-node-never-sent-starts-with-no-tags ()
+  "No record anywhere, or a create that never left with none: the list is empty.
+A Task forgotten and enrolled again has no record till its save.  That
+save is a create the server refuses, and the review sends nothing."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (dolist (saved '(nil t))
+      (when saved (techo-sync-test-save (techo-sync-test-text)))
+      (write-region (techo-sync-test-text) nil "n.org" nil 'silent)
+      (techo-sync-test-editing "n.org" '("new") nil
+        (techo-set-tags)
+        (should (equal (list saved (buffer-string))
+                       (list saved (techo-sync-test-tagged-last "[\"new\"]")))))))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-at-task "Milk" (lambda (at) (techo-sync-forget "t.org" nil at)))
+    (techo-sync-test-editing "t.org" '("new") nil
+      (goto-char (point-min))
+      (search-forward ":TECHO_TAGS: []\n")
+      (replace-match "")
+      (techo-sync-test-go "* TODO Milk")
+      (techo-sync-enrol nil (point))
+      (techo-set-tags)
+      (should (equal (cadar (techo-sync-test-asked-of 'tags)) []))
+      (techo-sync-test-tags-pages-answered)
+      (let ((sent (length techo-sync-test-sent)))
+        (techo-sync-test-save (buffer-string) "t.org")
+        (techo-sync-test-reply
+         (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+        (should (eq (plist-get (plist-get (techo-sync-test-milk-says) :review) :reason) 'identity))
+        (should (= 1 (length (techo-sync-test-puts-since sent))))))))
+
+(ert-deftest techo-sync-test-as-typed-sends-nothing-over-unsaved-changes ()
+  "A held word kept as typed is marked at once only when the buffer is the file.
+With an edit not saved, or the file changed on disk, the save would be
+of a text the person does not see: nothing goes, and the word stays.
+Nor is it marked when the file holds it and no save took that yet."
+  (dolist (state '(saved unsaved disk untaken))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (if (eq state 'untaken)
+          (write-region (techo-sync-test-tagged techo-sync-test-tab "* secret\n") nil "n.org" nil
+                        'silent)
+        (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* secret\n")))
+      (techo-sync-test-editing "n.org" nil '(typed)
+        (pcase state
+          ('unsaved (goto-char (point-max)) (insert "* more\n"))
+          ('disk (write-region (techo-sync-test-tagged techo-sync-test-tab "* other\n")
+                               nil "n.org" nil 'silent)
+                 (set-file-times "n.org" (time-add nil 60))))
+        (setq techo-sync-log nil)
+        (let ((sent (length techo-sync-test-sent)) (text (buffer-string)))
+          (techo-set-tags)
+          (techo-sync-test-tags-pages-answered)
+          (should (equal (list state (length (techo-sync-test-puts-since sent))
+                               (plist-get (techo-sync-test-record) :tag-marks) (buffer-string)
+                               (techo-sync-test-told "stays as typed"))
+                         (if (eq state 'saved) (list state 1 '("a\tb") text 0)
+                           (list state 0 nil text 1)))))))))
+
+(ert-deftest techo-sync-test-the-editor-promises-a-send-only-when-one-follows ()
+  "Its last words say the save is held while a refused word not marked is left."
+  (pcase-dolist (`(,answers ,choices ,sent ,held)
+                 '((("ok") nil 1 0) (("a\tb") (typed) 0 1) (("ok" "a\tb") (typed) 0 1)
+                   (("a\tb" "a\tb" "ok") (typed) 1 0) (("ok" "a\tb") (leave) 1 0)))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-editing "n.org" answers choices
+        (setq techo-sync-log nil)
+        (techo-set-tags)
+        (should (equal (list answers choices (techo-sync-test-told "they are sent")
+                             (techo-sync-test-told "changed in the buffer.*held.*a<U\\+0009>b"))
+                       (list answers choices sent held)))))))
+
+(ert-deftest techo-sync-test-the-editor-edits-the-task-narrowed-to-not-the-first ()
+  "Narrowed to Bread, point well inside, Bread's line changes, not Milk's."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-editing "t.org" '("new") nil
+      (techo-sync-test-go "* TODO Bread")
+      (org-narrow-to-subtree)
+      (goto-char (1- (point-max)))
+      (techo-set-tags)
+      (should (equal (mapcar (lambda (node)
+                               (plist-get (plist-get (techo-note-heading-project
+                                                      (techo-sync-test-whole)
+                                                      (plist-get node :start) (plist-get node :end))
+                                                     :value)
+                                          :tags))
+                             (techo-note-file-nodes (techo-sync-test-whole)))
+                     '([] ["new"]))))))
+
+(ert-deftest techo-sync-test-return-on-the-untouched-prompt-is-the-editors ()
+  "With nothing typed the key is the editor's, over the completion UI's own.
+With something typed it is the UI's.  A space and `?' are typed.  What
+the UI makes of the empty answer is no matter: it is empty."
+  (with-temp-buffer
+    (use-local-map (define-keymap "RET" 'ui-return "<return>" 'ui-return "SPC" 'ui-space "?" 'ui-help))
+    (techo-sync--tag-prompt-setup)
+    (dolist (key '("RET" "<return>"))
+      (should (eq (key-binding (kbd key)) 'techo-sync--tag-prompt-done)))
+    (dolist (key '("SPC" "?")) (should (eq (key-binding (kbd key)) 'self-insert-command)))
+    (insert "w")
+    (dolist (key '("RET" "<return>")) (should (eq (key-binding (kbd key)) 'ui-return))))
+  (cl-letf (((symbol-function 'exit-minibuffer) #'ignore)
+            ((symbol-function 'completing-read)
+             (lambda (&rest _) (techo-sync--tag-prompt-done) "fruit")))
+    (should (equal (techo-sync--read-tag "n.org" ["fruit"] nil) ""))))
+
+(ert-deftest techo-sync-test-techo-mode-follows-the-file-a-buffer-visits ()
+  "Off once its buffer visits a file not enrolled; on in an indirect one."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-editing "n.org" nil nil
+      (should techo-mode)
+      (set-visited-file-name (expand-file-name "copy.org") t)
+      (should-not techo-mode))
+    (with-current-buffer (find-file-noselect "k.org")
+      (insert "* Ana\n")
+      (let ((indirect (make-indirect-buffer (current-buffer) "techo-sync-test-indirect" t)))
+        (unwind-protect
+            (progn (techo-sync-enrol "contacts")
+                   (should (buffer-local-value 'techo-mode indirect)))
+          (kill-buffer indirect)
+          (set-buffer-modified-p nil)
+          (kill-buffer))))))
+
+(ert-deftest techo-sync-test-a-session-ended-under-the-prompt-is-said ()
+  "The store closed while a tag was typed: the words say so, not that to enrol."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-editing "n.org" (list (lambda () (techo-sync-reset) "new")) nil
+      (should (string-match-p "session ended"
+                              (cadr (should-error (techo-set-tags) :type 'user-error))))
+      (should-not (buffer-modified-p)))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

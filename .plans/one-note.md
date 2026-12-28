@@ -2964,8 +2964,8 @@ each word. It shows no `Techo-Mark`, so it skips the client's sync.
 A failed ask starts no client-wide wait and spends none of the node's budget. It is
 not made again for that node till its head is read.
 
-**The account's tags.** `M-x techo-sync-refresh-tags` (the editor and the bulk
-command will call `techo-sync--tags-refresh`) reads `GET /v1/tags`, every page, in
+**The account's tags.** `M-x techo-sync-refresh-tags` (the editor calls
+`techo-sync--tags-refresh`, and the bulk command will) reads `GET /v1/tags`, every page, in
 the pump, after any Note owed or due a request and after the feed's page. Each
 `next` must be after the one before, by code point ("Your tags, in order"): else a
 faulty server could keep the read going for ever, and the read ends. The last page
@@ -3014,6 +3014,76 @@ and marks nothing.
   is usually refused with a `400`, handled as today. At worst it folds to the name
   another device took off, and that one tag comes back. The sentence wanted in the
   guide: "A stored tag or form holds for any Techo, an earlier one too."
+
+## The tag editor (M4a5)
+
+`M-x techo-set-tags` adds or takes out one tag at a time until an empty answer. It
+changes the node's `TECHO_TAGS` line in the buffer, as the person's own edit (A1):
+no save, no store write, no write to the server. The save sends it.
+
+- **A tag the node has goes out, any other comes in.** `Work` is `work` where the
+  stored form is proven (`techo-tags-toggled`).
+- **With no `TECHO_TAGS` line** the editor starts from the server's tags, which such a
+  node keeps. A line made from the typed tag alone would take the rest off the
+  server. So it starts only from what is known (`techo-sync--tags-not-known`): the
+  base of the record that holds the node's ID, whatever file that record names (a
+  Task pasted from another file, a renamed Note). A node with no record, or whose
+  create never left and named no tags, starts from none. While a write is out or
+  owed, a save with other tags waits, or a review or a settle is open, it
+  **declines**, says why, and changes nothing.
+- **Offered:** `techo-sync-tag-candidates`. Signed in, the editor also asks for the
+  account's tags again (`techo-sync--tags-refresh`) and waits for nothing. Offline
+  it asks nothing.
+- **The line** is written by the metadata write's own writer
+  (`techo-sync--node-with-lines`), into the whole buffer by
+  `techo-sync--change-buffer`, which refuses a text that changed.
+- **After each prompt** the buffer is read again and the node found by its ID. If its
+  tags changed meanwhile, nothing is done and the person chooses again.
+- **One undo** for each tag changed.
+- **Return on the empty prompt ends it,** whatever completion UI is on
+  (`techo-sync--tag-prompt-setup`): `fido-mode`'s own return would take its first
+  candidate, a tag the node has.
+- **The last message** promises a send only when no refused word that is not marked is
+  left. Else it says the save will be held, and for which word.
+- **A read-only buffer,** a node that does not read (a tags line that is no list), or
+  a place in no node: a user error, before anything is asked.
+
+**The keys** (T5). `techo-mode`, buffer-local, is on in the Org buffers of enrolled
+files while a session is open, beside M3d2's read-only
+(`techo-sync--protect-visited`), and settled as a file is enrolled or forgotten. It
+remaps `org-set-tags-command`; `C-c C-c` calls that command by name, so it goes
+through `org-ctrl-c-ctrl-c-hook`. The whole buffer is judged, narrowed or not.
+
+| Point | `C-c C-q` | `C-c C-c` |
+|---|---|---|
+| a Note, a Project or a Journal, before its first heading | Techo | Techo on the `TECHO_TAGS` line, else Org |
+| a heading in one, and under it | Org | Org |
+| a Task's or a Contact's own heading line | Techo | Techo where Org would set tags |
+| under it, before any heading inside it | Techo | Techo on its `TECHO_TAGS` line, else Org |
+| a heading inside a Task or a Contact, and under it | Org | Org |
+| an unmanaged heading, or above the first in a Task or Contact file | Org | Org |
+| anywhere, with a prefix argument | Org (it realigns) | Org |
+
+**A refused word** (T6) is explained: the word, the character, its class. One the node
+has is asked of first, each once.
+
+| Offered | When | What it does |
+|---|---|---|
+| use it without U+FE0F | that mends it | the stripped word, in the buffer |
+| keep it as typed | it is at most 256 characters | the word stays in the buffer. If the node's latest save holds it and the buffer is the file, it is marked and that save goes ([M4a3](#a-refused-word-m4a3)) |
+| take it out | the node has it | it goes from the buffer |
+| change nothing | always | nothing |
+
+**Limits**
+
+- A word kept as typed before any save holds it is not marked: a mark goes with its
+  word. Nor is one in a buffer with unsaved changes, or whose file changed on disk:
+  the mark takes the file as a save, a text the buffer does not show. Its save is held and says so; "as typed" again, in the editor or by
+  `M-x techo-sync-send-tag-as-typed`, sends it.
+- Org's speed key `:` and Lisp call `org-set-tags-command` by name, not by a key: they
+  set Org's tags.
+- A node whose text does not read, a Contact's broken block among them, is mended
+  before its tags can be set here.
 
 ## Pre-checks
 
@@ -3346,7 +3416,7 @@ decide each Note's step; around them:
   step (M3b4).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
-  Org, props in an upload (M3a to M3d, M4b), the tag editor (M4a).
+  Org, props in an upload (M3a to M3d, M4b).
 - **Live buffers** (0i): built. An open, unmodified buffer takes the
   server's version (M2b1), and recovery reads the buffers (M2c1); each
   0i case's production twin is listed in

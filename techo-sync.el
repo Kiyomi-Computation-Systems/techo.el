@@ -251,6 +251,11 @@
 ;; head is read, and the merge reviews as it did.  The account's own
 ;; tags are read when asked for (`techo-sync-refresh-tags').
 ;;
+;; The tag editor (slice M4a5).  `techo-set-tags' edits the TECHO_TAGS
+;; line of the node around point, in the buffer alone; `techo-mode', on
+;; in the buffers of enrolled files, gives it Org's tags keys on a
+;; managed heading and above a Note's first one.
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -644,6 +649,8 @@ restores asked for go from memory; the save hook goes.  The logs stay."
           techo-sync--restoring nil techo-sync--arrivals-told nil
           ;; What was asked of tags, and not kept (slice M4a4).
           techo-sync--tags-unasked nil techo-sync--tags-null nil techo-sync--tags-read nil)
+    ;; Org's tags keys are Org's again (slice M4a5).
+    (techo-sync--modes-settle)
     (unwind-protect
         (when store (techo-store-close store))
       (when lock (techo-store-lock-release lock)))))
@@ -758,6 +765,7 @@ for Org's export copy of one (`techo-sync--export-unprotected')."
                (add-hook 'org-archive-hook #'techo-sync--archived)
                (advice-add 'org-archive-subtree :around #'techo-sync--org-archive)
                (techo-sync--protect-all)
+               (techo-sync--modes-settle)
                (setq done t)
                store)
       ;; A lock lost meanwhile closed them already.
@@ -11292,6 +11300,7 @@ was not enrolled" (file-name-nondirectory file) what)))
            (techo-store-set-field techo-sync--store :contact-files
                                   (cons truename (techo-sync-field :contact-files))))))
       (add-hook 'after-save-hook #'techo-sync--after-save)
+      (techo-sync--modes-settle)
       (cond (quiet)
             (contacts
              (techo-sync--log 'user "%s is enrolled as a Contact file: M-x techo-sync-enrol on a \
@@ -11440,6 +11449,7 @@ is not enrolled, so nothing is ever sent from it"
         (save-excursion
           (goto-char (1+ at))
           (insert (substring new at (+ at (- (length new) (length text))))))))
+    (techo-sync--modes-settle)
     (add-hook 'after-save-hook #'techo-sync--after-save)
     (if (or (buffer-modified-p)
             ;; A file node's one record: never a Task file's here.
@@ -11531,9 +11541,12 @@ For hooks: a visit, a revert or a save never fails for it."
 
 (defun techo-sync--protect-visited ()
   "Protect the current buffer, just visited, reverted or put in Org mode.
+And settle its `techo-mode' (slice M4a5).
 For `find-file-hook', `after-revert-hook' and `org-mode-hook' while a
 session is open."
-  (techo-sync--protect-quietly (current-buffer)))
+  (techo-sync--protect-quietly (current-buffer))
+  ;; Its keys (slice M4a5).
+  (techo-sync--mode-settle (current-buffer)))
 
 (defun techo-sync--export-unprotected (_backend)
   "Take Techo's read-only off the copy of a buffer Org exports.
@@ -12820,6 +12833,7 @@ the file with point in none of them; a Task whose heading is gone from it is off
                                   (remove (file-truename file) (techo-sync-field :enrolled)))
            (unless (techo-sync-field :enrolled)
              (remove-hook 'after-save-hook #'techo-sync--after-save))
+           (techo-sync--modes-settle)
            (techo-sync--log 'user "%s is no longer a %s file: nothing of it is synced" name
                             what))))))))
 
@@ -13473,7 +13487,8 @@ arm is no Task file's (slice M3c4's review)."
         ((or record enrolled)
          (techo-sync--log 'user "%s is no longer synced"
                           (if record (techo-sync--name record) (file-name-nondirectory file))))
-        (t (techo-sync--log 'user "%s was not synced" (file-name-nondirectory file)))))
+        (t (techo-sync--log 'user "%s was not synced" (file-name-nondirectory file))))
+  (techo-sync--modes-settle))
 
 ;;;###autoload
 (defun techo-sync-resume (file &optional position)
@@ -14055,6 +14070,7 @@ Nothing when it is enrolled already.  In the event open."
       (techo-store-set-field techo-sync--store field
                              (cons truename (remove truename (techo-sync-field field)))))
     (add-hook 'after-save-hook #'techo-sync--after-save)
+    (techo-sync--modes-settle)
     (techo-sync--log 'step "%s is an archive file: its saves are taken"
                      (file-name-nondirectory truename))))
 
@@ -22992,6 +23008,411 @@ refused it since; one the server took is never changed."
           (old (append (techo-sync--node-with-lines
                         record text '(:tags) (list :tags (techo-tags-replaced tags old new)))
                        (list :old old :new new))))))
+
+;;;; The tag editor and `techo-mode' (slice M4a5)
+
+;; `techo-set-tags' edits the TECHO_TAGS line of the node around point,
+;; in the buffer alone, as the person's own edit (A1): nothing is saved,
+;; stored or sent, and the save sends it.  The text and the tags are
+;; read again after each prompt, by the node's ID and never by a kept
+;; offset, for a buffer may change while a minibuffer is open; the line
+;; is written as the metadata write writes it
+;; (`techo-sync--node-with-lines', `techo-sync--change-buffer').
+;;
+;; `techo-mode' is on in the buffers of enrolled files while a session
+;; is open (`techo-sync--mode-settle'), beside the read-only of slice
+;; M3d2.  In it Org's tags key is Techo's where decision T5 says
+;; (`techo-tags-key-command'), and Org's own everywhere else.
+
+(defun techo-sync--tags-file ()
+  "Return the truename of the current buffer's file when it is enrolled, or nil.
+An indirect buffer's file is its base buffer's.  Nil with no session
+open: none is opened.  Reads the store."
+  (let* ((base (or (buffer-base-buffer) (current-buffer))) (name (buffer-file-name base))
+         (true (buffer-local-value 'buffer-file-truename base))
+         (truename (and techo-sync--store name true (not (file-remote-p name))
+                        (expand-file-name true))))
+    (and truename (techo-sync--enrolled-p truename) truename)))
+
+(defun techo-sync--tags-key-p ()
+  "Return non-nil when Org's tags key at point is for a Techo node's tags.
+By `techo-tags-key-command', on the whole buffer, whatever its
+narrowing.  Reads the store."
+  (when-let* ((file (techo-sync--tags-file)))
+    (save-restriction
+      (widen)
+      (let ((heading (techo-sync--heading-line-at (point))) (tasks (techo-sync--task-file-p file)))
+        (eq 'techo (techo-tags-key-command
+                    (if tasks 'headings 'file) (and heading (1- heading))
+                    (and tasks heading
+                         (plist-get (techo-sync--managed-at
+                                     (buffer-substring-no-properties (point-min) (point-max))
+                                     (point))
+                                    :start))))))))
+
+(defun techo-sync--tags-not-known (record)
+  "Return why the server's tags for RECORD's node are not known here, or nil.
+RECORD is the one that holds the node's ID, whatever file it names, or
+nil: a node with no record was never sent from here, and has none.
+Nor has one whose create never left, naming none.  Else they are its
+base's, while nothing of it is out, owed or asked about, and no save
+waits that says other tags.  Pure."
+  (let ((tags (plist-get (plist-get record :base) :tags))
+        (saved (plist-get (plist-get record :save) :tags)))
+    (cond
+     ((null record) nil)
+     ((techo-sync--rekey-held record) "it is synced under this ID no more")
+     ((and (eq (plist-get record :machine) 'create) (techo-sync-never-left-p record))
+      (unless (member saved '(nil :keep []))
+        "its latest save has tags, and is not sent yet: sync it first"))
+     ((or (plist-get record :in-flight) (plist-get record :owed) (plist-get record :given-up)
+          (not (eq (plist-get record :machine) 'upload)) (not (eq (plist-get record :state) 'idle)))
+      "its last save is on its way, or its answer is not settled: sync it first")
+     ((or (plist-get record :settle) (plist-get record :review))
+      "its version on the server is to be settled first: M-x techo-sync-behind says how")
+     ((not (vectorp tags)) "it was not read from the server yet: sync it first")
+     ((not (or (memq saved '(nil :keep)) (techo-sync--same-tags-p saved tags)))
+      "its latest save changes its tags, and is not sent yet: sync it first"))))
+
+(defun techo-sync--tags-node (&optional id)
+  "Return the node whose tags the editor edits, as the current buffer has it now.
+The one around point, or ID's.  (:buffer BUFFER :text TEXT :record
+RECORD :id ID :name NAME :tags TAGS): TEXT the buffer's whole text;
+RECORD what its text is read by, its record in this file, or for a
+node not saved here what names it, nil for a file's; HOLDER, `:holder',
+the record that holds its ID, whatever file that one names, as a node
+moved here is saved on; TAGS its raw words, a vector.  With no
+TECHO_TAGS line they are the server's, which such a node keeps: a line
+made from fewer would take the rest off there.  So they are never
+guessed (`techo-sync--tags-not-known').  A user error, nothing changed,
+when they are not known, no node is there, or it does not read as one.
+Reads the store."
+  (let* ((file (or (techo-sync--tags-file)
+                   (user-error (if techo-sync--store "Techo: %s is not synced: enrol it first, with \
+M-x techo-sync-enrol" "Techo: %s: the session ended, and no more of its tags was changed")
+                               (buffer-name))))
+         (text (save-restriction
+                 (widen) (buffer-substring-no-properties (point-min) (point-max))))
+         (records (techo-sync--records-of-file file))
+         (record
+          (if (not (techo-sync--task-file-p file)) (car records)
+            (let ((at (or id (plist-get (or (techo-sync--managed-at text (point))
+                                            (user-error "Techo: point is in no synced heading of \
+%s: put it in one, or enrol this one with M-x techo-sync-enrol" (file-name-nondirectory file)))
+                                        :id))))
+              (or (seq-find (lambda (record) (equal (plist-get record :id) at)) records)
+                  (list :shape 'heading :file file :id at)))))
+         (read (techo-sync--node-project record text)) (value (plist-get read :value))
+         (tags (plist-get value :tags))
+         (holder (and value (techo-sync-record (plist-get value :id))))
+         (name (techo-sync--name (append (list :save value :file file) record))))
+    (when (plist-get read :refused)
+      (user-error "Techo: %s does not read as a node, so its tags were not changed: %s"
+                  (file-name-nondirectory file) (techo-sync--refusal-words read)))
+    (unless (member id (list nil (plist-get value :id)))
+      (user-error "Techo: %s holds another node now: no more of its tags was changed"
+                  (file-name-nondirectory file)))
+    (unless (vectorp tags)
+      (when-let* ((why (techo-sync--tags-not-known holder)))
+        (user-error "Techo: %s has no TECHO_TAGS line, and its tags on the server are not known \
+here: %s.  Nothing was changed" name why))
+      (setq tags (vconcat (plist-get (plist-get holder :base) :tags))))
+    (list :buffer (current-buffer) :file file :text text :record record :holder holder
+          :id (plist-get value :id) :name name :tags tags)))
+
+(defun techo-sync--tags-again (node)
+  "Return NODE, a `techo-sync--tags-node', read again from its buffer.
+For after a prompt.  A user error when its buffer is gone."
+  (unless (buffer-live-p (plist-get node :buffer))
+    (user-error "Techo: the buffer of %s was killed: no more of its tags was changed"
+                (plist-get node :name)))
+  (with-current-buffer (plist-get node :buffer) (techo-sync--tags-node (plist-get node :id))))
+
+(defun techo-sync--tags-writable ()
+  "Signal a user error when the current buffer is read-only."
+  (when (and buffer-read-only (not inhibit-read-only))
+    (user-error "Techo: %s is read-only: its tags were not changed" (buffer-name))))
+
+(defun techo-sync--tags-put (node tags)
+  "Make TAGS, a vector, the tags of NODE, just read, in its buffer.
+Its TECHO_TAGS line alone changes, one undo of its own.  A user error,
+nothing changed, when the node would not read back with them."
+  (let ((new (techo-sync--node-with-lines (plist-get node :record) (plist-get node :text)
+                                          '(:tags) (list :tags tags))))
+    (when (plist-get new :refused)
+      (user-error "Techo: the tags of %s were not changed: %s" (plist-get node :name)
+                  (techo-sync--refusal-words new)))
+    (with-current-buffer (plist-get node :buffer)
+      (techo-sync--tags-writable)
+      (undo-boundary)
+      (techo-sync--change-buffer (plist-get node :text) (plist-get new :text))
+      (undo-boundary))))
+
+(defun techo-sync--tags-add (node word)
+  "Add WORD to the tags of NODE, just read, unless one there is the same tag.
+Not past the most a node may carry: the person is told."
+  (let ((new (techo-tags-toggled (plist-get node :tags) word (techo-sync--tag-forms))))
+    (cond ((plist-get new :out))
+          ((> (length (plist-get new :tags)) techo-tags-most)
+           (techo-sync--log 'user "%s: \"%s\" was not added: it has %d tags already, the most \
+Techo takes; take one out first" (plist-get node :name) (techo-tags-shown word)
+                            (length (plist-get node :tags))))
+          (t (techo-sync--tags-put node (plist-get new :tags))))))
+
+(defun techo-sync--tag-forms ()
+  "Return the stored forms the server gave: (RAW . STORED)..., from the store."
+  (techo-sync-field :tag-forms))
+
+(defun techo-sync--tags-as-typed (node word)
+  "Have WORD, a refused tag now in NODE's buffer, sent as typed.
+Marked at once when the node's latest save holds it, which that hold
+is for (`techo-sync--mark-word'), and the buffer is the file: the mark
+takes the file as a save, and with an edit not saved that would send a
+text the person has changed since.  A word no save holds yet cannot be
+marked, for a mark goes with its word.  Otherwise it stays in the
+buffer, and the person is told of the hold its save meets."
+  (let ((record (plist-get node :holder)))
+    (if (and (with-current-buffer (plist-get node :buffer)
+               (and (not (buffer-modified-p))
+                    (verify-visited-file-modtime (or (buffer-base-buffer) (current-buffer)))))
+             (equal (plist-get record :file) (plist-get node :file))
+             (seq-contains-p (let ((tags (plist-get (plist-get record :save) :tags)))
+                               (and (vectorp tags) tags))
+                             word #'equal)
+             (techo-sync--refused-word record (vector word)))
+        (techo-sync--command-now
+         (lambda () (techo-sync--mark-word (plist-get node :id) word)))
+      (techo-sync--log 'user "%s: \"%s\" stays as typed.  Its save will be held; set its tags \
+again then, or M-x techo-sync-send-tag-as-typed, to send it so"
+                       (plist-get node :name) (techo-tags-shown word)))))
+
+(defvar techo-sync-tag-history nil
+  "The tags typed at the editor's prompt, newest first.")
+
+(defvar techo-sync--tag-prompt-ended nil
+  "Non-nil once the person ended the editor's prompt with nothing typed.")
+
+(defun techo-sync--tag-prompt-done ()
+  "End the editor: leave its prompt, where nothing is typed, with no tag."
+  (interactive)
+  (setq techo-sync--tag-prompt-ended t)
+  (exit-minibuffer))
+
+(defun techo-sync--tag-prompt-setup ()
+  "Give the current minibuffer, the editor's prompt, its own keys.
+With nothing typed, return ends the editor, whatever completion UI is
+on: `fido-mode' and others would take their first candidate, and a tag
+the node has would go.  With something typed it is the UI's.  A space
+and `?', which completion takes, are typed, for a tag may hold them.
+The keys go before every mode's and the minibuffer's own."
+  (let ((done '(menu-item "" techo-sync--tag-prompt-done
+                          :filter (lambda (command)
+                                    (and (string-empty-p (minibuffer-contents-no-properties))
+                                         command)))))
+    (setq-local emulation-mode-map-alists
+                (cons (list (cons t (define-keymap "RET" done "<return>" done
+                                      "SPC" #'self-insert-command "?" #'self-insert-command)))
+                      emulation-mode-map-alists))))
+
+(defun techo-sync--read-tag (name tags candidates)
+  "Ask for a tag of node NAME, whose tags are TAGS; return what was typed.
+Empty ends the editor, as return on the untouched prompt does.
+CANDIDATES, (TAG . COUNT) each, and TAGS are offered; any other word is
+taken too, one with a space among them."
+  (let* ((offered (seq-uniq (append tags (mapcar #'car candidates)) #'equal))
+         (techo-sync--tag-prompt-ended nil)
+         (note (lambda (tag)
+                 (let ((count (cdr (assoc tag candidates))))
+                   (cond ((seq-contains-p tags tag #'equal) "  on it: takes it out")
+                         ((null count) "")
+                         ((>= count 1000) "  1000 or more")
+                         (t (format "  %d" count)))))))
+    (let ((typed (minibuffer-with-setup-hook (:append #'techo-sync--tag-prompt-setup)
+                   (completing-read
+                    (format "%s [%s] add or take out a tag (empty: done): " name
+                            (mapconcat #'techo-tags-shown tags ", "))
+                    (lambda (string predicate action)
+                      (if (eq action 'metadata) `(metadata (annotation-function . ,note))
+                        (complete-with-action action offered string predicate)))
+                    nil nil nil 'techo-sync-tag-history ""))))
+      (if techo-sync--tag-prompt-ended "" (substring-no-properties typed)))))
+
+(defun techo-sync--read-refused (name refused offer)
+  "Ask what to do with REFUSED, a tag of node NAME that Techo refuses.
+As `techo-tags-refused-word' gives it.  Return one way of OFFER
+\(`techo-tags-refused-offer'): `strip', `typed', `drop' or `leave'."
+  (let ((stripped (cdr (assq 'strip offer))))
+    (pcase (car (read-multiple-choice
+                 (format "%s: %s, which Techo refuses in a tag.%s" name
+                         (techo-tags-refused-words refused)
+                         (if stripped (format "  Without U+FE0F it is \"%s\"." stripped) ""))
+                 (mapcar (lambda (way)
+                           (pcase-exhaustive (car way)
+                             ('strip (list ?s (format "use \"%s\"" stripped)))
+                             ('typed (list ?k "keep as typed, for the server to judge"))
+                             ('drop (list ?d "take it out"))
+                             ('leave (list ?n "change nothing"))))
+                         offer)))
+      (?s 'strip) (?k 'typed) (?d 'drop) (_ 'leave))))
+
+(defun techo-sync--tags-refused (node refused held)
+  "Ask about REFUSED, a tag Techo refuses, and do in NODE's buffer what is chosen.
+HELD non-nil says NODE has the word already; else the person typed it
+now.  Nothing changes but by the way chosen, on the tags as they are
+once it is.  Return that way."
+  (let* ((word (plist-get refused :word)) (offer (techo-tags-refused-offer word held))
+         (way (techo-sync--read-refused (plist-get node :name) refused offer))
+         (now (techo-sync--tags-again node)) (tags (plist-get now :tags)))
+    (pcase way
+      ((and 'strip (guard (assq 'strip offer)))
+       (let ((stripped (cdr (assq 'strip offer))))
+         (if held (techo-sync--tags-put now (techo-tags-replaced tags word stripped))
+           (techo-sync--tags-add now stripped))))
+      ('drop (techo-sync--tags-put now (vconcat (remove word (append tags nil)))))
+      ('typed (unless held (techo-sync--tags-add now word))
+              (when (or held (seq-contains-p (plist-get (techo-sync--tags-again now) :tags)
+                                             word #'equal))
+                (techo-sync--tags-as-typed now word))))
+    way))
+
+(defun techo-sync--tags-chosen (node word)
+  "Take WORD, typed at the editor's prompt, out of NODE's tags, or add it.
+Return WORD when it was kept as typed though Techo refuses it.  When
+NODE's tags changed while the person chose, nothing is done and they
+are told: a tag chosen to go out might come in."
+  (let* ((now (techo-sync--tags-again node)) (tags (plist-get now :tags))
+         (new (techo-tags-toggled tags word (techo-sync--tag-forms)))
+         (refused (techo-sync--refused-word (plist-get now :holder) (vector word))))
+    (cond ((not (equal tags (plist-get node :tags)))
+           (techo-sync--log 'user "%s: its tags changed meanwhile, and nothing was done: choose \
+again" (plist-get now :name))
+           nil)
+          ((plist-get new :out) (techo-sync--tags-put now (plist-get new :tags)) nil)
+          (refused (and (eq (techo-sync--tags-refused now refused nil) 'typed) word))
+          ((not (techo-tags-askable-p word))
+           (techo-sync--log 'user "%s: \"%s\" was not added: it holds a byte that is no character"
+                            (plist-get now :name) word)
+           nil)
+          (t (techo-sync--tags-add now word) nil))))
+
+(defun techo-sync--tags-edit (node)
+  "Ask for one tag of NODE after another, each done as it is chosen.
+First each word NODE has that Techo refuses, once.  An empty answer
+ends it."
+  (let ((left nil) (more t) (before (plist-get node :tags)))
+    (while more
+      (let* ((tags (plist-get node :tags))
+             (refused (techo-sync--refused-word
+                       (plist-get node :holder)
+                       (vconcat (seq-remove (lambda (tag) (member tag left)) tags)))))
+        (if refused
+            (progn (techo-sync--tags-refused node refused t)
+                   (push (plist-get refused :word) left))
+          (let ((word (techo-sync--read-tag (plist-get node :name) tags
+                                            (techo-sync-tag-candidates))))
+            (if (string-empty-p word) (setq more nil)
+              (when-let* ((kept (techo-sync--tags-chosen node word))) (push kept left)))))
+        (when more (setq node (techo-sync--tags-again node)))))
+    (unless (equal before (plist-get node :tags))
+      (let ((refused (techo-sync--refused-word (plist-get node :holder) (plist-get node :tags))))
+        (if refused
+            (techo-sync--log 'user "%s: its tags are changed in the buffer.  Its save will be held \
+for \"%s\": once it is saved, set its tags again to send that as typed" (plist-get node :name)
+                             (techo-tags-shown (plist-get refused :word)))
+          (techo-sync--log 'user "%s: its tags are changed in the buffer: save it, and they are sent"
+                           (plist-get node :name)))))))
+
+;;;###autoload
+(defun techo-set-tags ()
+  "Add or take out tags of the Techo node around point, one at a time.
+Type a tag to add it, or one the node has to take it out; an empty
+answer ends it.  The account's tags, as last read, and those of the
+nodes held here are offered, and any other word is taken.  For a word
+Techo refuses you are told why, and choose.
+
+Only the node's TECHO_TAGS line changes, in the buffer: save it to
+send the tags.  Each tag changed is one undo.  It works offline, and
+wherever point is inside the node, in a narrowed buffer too.  When no
+store opens, return why (`techo-sync--command')."
+  (interactive)
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let ((node (techo-sync--tags-node)))
+       (techo-sync--tags-writable)
+       ;; Offered at a later prompt, or the next time: never waited for.
+       (when techo-sync--key
+         (techo-sync--tags-refresh)
+         (techo-sync--pump))
+       (techo-sync--tags-edit node)))))
+
+(defun techo-set-tags-command (&optional arg)
+  "Set the tags of the Techo node whose heading point is under, or Org's tags.
+In `techo-mode' this is Org's tags key.  In a Task's or a Contact's own
+heading, and before the first heading of a Note, a Project or a
+Journal, it is `techo-set-tags'.  Anywhere else, and with a prefix ARG,
+it is `org-set-tags-command' as ever."
+  (interactive "P")
+  (if (and (null arg) (techo-sync--tags-key-p)) (techo-set-tags)
+    (call-interactively #'org-set-tags-command)))
+
+(defun techo-sync--tags-ctrl-c-ctrl-c ()
+  "Set a Techo node's tags where \\[org-ctrl-c-ctrl-c] means that; return non-nil if so.
+For `org-ctrl-c-ctrl-c-hook' in `techo-mode': Org runs its own tags
+command from there by name, past any key.  On a heading line where Org
+would set tags, and on a node's own TECHO_TAGS line, if the tags there
+are Techo's (`techo-sync--tags-key-p').  Else nil, and Org goes on."
+  (when (and (null current-prefix-arg)
+             (if (org-at-heading-p)
+                 ;; What Org acts on in a heading before its tags.
+                 (not (org-element-lineage
+                       (org-element-context)
+                       '(footnote-reference inline-babel-call inline-src-block radio-target
+                                            statistics-cookie timestamp)
+                       t))
+               (and (save-excursion
+                      (let ((case-fold-search t))
+                        (forward-line 0) (looking-at-p "[ \t]*:TECHO_TAGS:")))
+                    (eq (org-element-type (org-element-at-point)) 'node-property)))
+             (techo-sync--tags-key-p))
+    (techo-set-tags)
+    t))
+
+(defvar-keymap techo-mode-map
+  :doc "The keys of `techo-mode': Org's tags key, where it is Techo's."
+  "<remap> <org-set-tags-command>" #'techo-set-tags-command)
+
+(define-minor-mode techo-mode
+  "Minor mode of the Org buffers of files synced with Techo.
+Org's keys for a heading's tags set a Techo node's tags where point is
+in one's own heading, or in a Note before its first heading
+\(`techo-set-tags-command').  It is on in enrolled files while a session
+is open."
+  :lighter " Techo" :keymap techo-mode-map :interactive (org-mode)
+  (if techo-mode
+      (progn (add-hook 'org-ctrl-c-ctrl-c-hook #'techo-sync--tags-ctrl-c-ctrl-c nil t)
+             (add-hook 'after-set-visited-file-name-hook #'techo-sync--modes-settle nil t))
+    (remove-hook 'org-ctrl-c-ctrl-c-hook #'techo-sync--tags-ctrl-c-ctrl-c t)
+    (remove-hook 'after-set-visited-file-name-hook #'techo-sync--modes-settle t)))
+
+(defun techo-sync--mode-settle (buffer)
+  "Turn `techo-mode' on in BUFFER when it is Org's, of an enrolled file; else off.
+A failure is logged, never signalled: a visit never fails for it."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (condition-case problem
+          (let ((on (and (derived-mode-p 'org-mode) (techo-sync--tags-file) t)))
+            (unless (eq on (and techo-mode t)) (techo-mode (if on 1 -1))))
+        (error (techo-sync--log 'step "%s: techo-mode was not settled: %s" (buffer-name buffer)
+                                (error-message-string problem)))))))
+
+(defun techo-sync--modes-settle ()
+  "Settle `techo-mode' in every buffer that visits a file, or has it on.
+As a session opens or ends, and as a file is enrolled or forgotten."
+  (dolist (buffer (buffer-list))
+    (when (or (buffer-file-name (or (buffer-base-buffer buffer) buffer))
+              (buffer-local-value 'techo-mode buffer))
+      (techo-sync--mode-settle buffer))))
 
 ;;;; Putting back a body that is not Org (slice M3d2)
 

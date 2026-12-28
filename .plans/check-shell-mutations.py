@@ -5208,6 +5208,21 @@ MUTANTS = (
      '         ;; Its first text'),
     (SYNC, 'enrol-in-an-archive-file-with-no-record', '         (new (and record (equal (plist-get record :file) truename)\n                   (plist-get record :base) (not (plist-get record :rekeyed))\n',
      '         (new (and heading\n'),
+    # M4a5: the tag editor.  A narrowed buffer's node, the server's tags kept by a node with no line, whatever file
+    # its record names, and never guessed; a list that changed under the prompt; the strip on a yes alone; and
+    # nothing sent of a text the buffer does not show.
+    (SYNC, 'editor-counts-from-the-narrowing', '(techo-sync--managed-at text (point))\n                                            (user-error',
+     '(techo-sync--managed-at text (- (point) (point-min) -1))\n                                            (user-error'),
+    (SYNC, 'editor-strips-unasked', "      ((and 'strip (guard (assq 'strip offer)))\n", "      ((guard (assq 'strip offer))\n"),
+    (SYNC, 'editor-drops-the-server-s-tags', '         (holder (and value (techo-sync-record (plist-get value :id))))\n',
+     '         (holder record)\n'),
+    (SYNC, 'editor-guesses-while-a-write-is-out', "     ((or (plist-get record :in-flight) (plist-get record :owed) (plist-get record :given-up)\n          (not (eq (plist-get record :machine) 'upload))",
+     "     ((and nil\n          (not (eq (plist-get record :machine) 'upload))"),
+    (SYNC, 'editor-guesses-while-its-tags-wait', "     ((not (or (memq saved '(nil :keep)) (techo-sync--same-tags-p saved tags)))\n", '     (nil\n'),
+    (SYNC, 'editor-sends-under-unsaved-changes', '               (and (not (buffer-modified-p))\n                    (verify-visited', '               (and t\n                    (verify-visited'),
+    (SYNC, 'editor-takes-an-old-list', '    (cond ((not (equal tags (plist-get node :tags)))\n', '    (cond (nil\n'),
+    (SYNC, 'editor-sends-over-a-changed-file', "                    (verify-visited-file-modtime (or (buffer-base-buffer) (current-buffer)))))\n             (equal (plist-get record :file) (plist-get node :file))",
+     "                    t))\n             (equal (plist-get record :file) (plist-get node :file))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

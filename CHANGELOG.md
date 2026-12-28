@@ -46,6 +46,14 @@ Note round trip against a disposable server (`make check-e2e`).
   character. Change the tag and save. Or `M-x techo-sync-strip-tag`
   turns an emoji's `❤️` into the `❤` Techo takes; you save. Or `M-x
   techo-sync-send-tag-as-typed` sends it anyway, and Techo decides.
+- `C-c C-q` or `C-c C-c` on a Task or a Contact heading, `C-c C-q`
+  above a Note's first heading, and `M-x techo-set-tags` anywhere in
+  one, set its Techo tags. Type a tag to add it, or one it has to take
+  it out; an empty answer ends it. Your account's tags are offered, and
+  it works offline. Only the buffer changes: save to send. Each tag is
+  one undo. A tag Techo cannot take is explained, and you choose what to
+  do with it. A node with no `TECHO_TAGS` line whose last save is still on
+  its way is refused: sync it first. On any other heading the keys are Org's, as before.
 - Typing `Errands` over the stored tag `errands` sends nothing.
 - Once a node is at rest, its `TECHO_TAGS` line is rewritten the way
   Techo stores the tags (`Work` becomes `work`). A list that differs

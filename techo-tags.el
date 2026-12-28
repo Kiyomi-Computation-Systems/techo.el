@@ -40,6 +40,10 @@
 ;; or not at all (`techo-tags-answered'), and a stored form it gave
 ;; proves its word from then on (`techo-tags-forms-kept').
 ;;
+;; The tag editor's decisions are here too (slice M4a5): a chosen tag
+;; goes in or out (`techo-tags-toggled'), what is offered for a refused
+;; word, and whose tags Org's key sets at a place.
+;;
 ;; The classifier is from the prototype `.plans/tag-normalize.el'; the
 ;; merge is the tag half of the model's `reconcile'
 ;; (`.plans/tag_model.py').  Both sides of the port, and where it
@@ -413,6 +417,54 @@ a tag only a node here shows.  A hint: any tag may be typed.  Pure."
         (puthash tag t seen)
         (push (list tag) tags)))
     (sort tags (lambda (a b) (string< (car a) (car b))))))
+
+;;;; The tag editor's decisions (slice M4a5)
+
+(defun techo-tags--stored-alike-p (a b forms)
+  "Return non-nil when A and B, raw words, are one tag, as far as is proven.
+The same word, or two whose stored forms are known and equal.  FORMS
+as `techo-tags-classify' takes them.  Pure."
+  (or (equal a b)
+      ;; A stored form is stored as itself.
+      (let* ((stored (mapcar #'cdr forms))
+             (x (techo-tags-classify a stored forms)) (y (techo-tags-classify b stored forms)))
+        (and (eq (car x) 'proven) (eq (car y) 'proven) (equal (cdr x) (cdr y))))))
+
+(defun techo-tags-toggled (tags word &optional forms)
+  "Return TAGS, a vector of raw words, with WORD, one a person chose, out or in.
+\(:tags NEW :out WORDS) when TAGS hold it, WORDS each that is the same
+tag: `Work' is `work'.  Else (:tags NEW :in WORD), WORD last.  Every
+other word stays as typed, in its place.  FORMS, an alist (RAW .
+STORED), proves more words.  Pure."
+  (let ((out (seq-filter (lambda (tag) (techo-tags--stored-alike-p tag word forms)) tags)))
+    (if out
+        (list :tags (vconcat (seq-remove (lambda (tag) (member tag out)) tags)) :out out)
+      (list :tags (vconcat tags (list word)) :in word))))
+
+(defun techo-tags-refused-offer (word held)
+  "Return what a person is offered for WORD, one Techo refuses: a list of ways.
+\(strip . STRIPPED), WORD without U+FE0F, only where that mends it;
+\(typed), keep it as typed, unless no file's line may hold it, for it
+is too long; (drop), take it out, only when HELD, the node has it; and
+\(leave), change nothing.  Pure."
+  (let ((stripped (techo-tags-strip-fe0f word)))
+    `(,@(and stripped (list (cons 'strip stripped)))
+      ,@(and (<= (length word) techo-tags-typed-most) '((typed)))
+      ,@(and held '((drop)))
+      (leave))))
+
+(defun techo-tags-key-command (shape heading node)
+  "Return whose tags the tags key is for at a place, `techo' or `org' (T5).
+SHAPE is its file's: `file', one node, `headings', a node for each
+managed heading, or nil, not synced.  HEADING is where the innermost
+heading around the place starts, nil before the first; NODE where the
+innermost managed one does, nil outside every one.  Techo's are a
+file's before its first heading, and a managed heading's own; a
+heading inside a node is that node's prose.  Pure."
+  (pcase shape
+    ('file (if heading 'org 'techo))
+    ('headings (if (and heading (eql heading node)) 'techo 'org))
+    (_ 'org)))
 
 (provide 'techo-tags)
 

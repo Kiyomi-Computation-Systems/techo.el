@@ -4092,7 +4092,8 @@ reads it, and the sibling is untouched on the server and agreed here.
 `closed' as its CLOSED: time here.  5 to 8, into a heading
 \(`techo-e2e-into-tasks'); 9 to 12, Task commands
 \(`techo-e2e-task-commands'); 13 to 15, a Task command's 412
-\(`techo-e2e-command-met').  Then each Task is forgotten at its
+\(`techo-e2e-command-met'); 16, a tag set by Org's tags key
+\(`techo-e2e-task-tagged').  Then each Task is forgotten at its
 heading."
   (let* ((title (concat "Milk " techo-e2e-scripts))
          (file (techo-e2e-write "tasks.org"
@@ -4163,6 +4164,8 @@ heading."
     (setq ids (append ids (list (techo-e2e-task-commands file))))
     ;; 13 to 15, a Task command's 412 (slice M3c7).
     (setq ids (append ids (techo-e2e-command-met file)))
+    ;; 16, a tag set by Org's key (slice M4a5).
+    (techo-e2e-task-tagged file title (nth 0 ids))
     ;; The Tasks forgotten, each at its heading: nothing is sent.
     (setq mark (techo-e2e-mark))
     (with-current-buffer (find-file-noselect file)
@@ -4177,6 +4180,40 @@ heading."
       (and (null (techo-e2e-since mark)) (null (techo-e2e-task-ids file))
            (cl-notany #'techo-sync-record ids))
       (techo-e2e-since mark) (techo-e2e-bytes file))))
+
+;;;; The tag editor (slice M4a5)
+
+(defun techo-e2e-task-tagged (file title id)
+  "Set a tag on Task ID, titled TITLE in FILE, by Org's tags key.
+The key is run as `techo-mode' binds it, on the Task's heading, the
+buffer narrowed to it.  Nothing but the read of the account's tags goes
+till the save; then one PUT, with the tag."
+  (let ((mark (techo-e2e-mark)) (answers (list "Set By Key")) (tags nil)
+        (before (alist-get 'tags (techo-e2e-node id))))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward title)
+      (org-narrow-to-subtree)
+      (cl-letf (((symbol-function 'techo-sync--read-tag)
+                 (lambda (&rest _) (or (pop answers) ""))))
+        (call-interactively (key-binding (kbd "C-c C-q"))))
+      (techo-e2e-wait)
+      (setq tags (seq-remove (lambda (sent) (equal (cadr sent) "/v1/tags")) (techo-e2e-since mark)))
+      (techo-e2e-check "tasks: a tag set by its key is in the buffer, and nothing is written"
+        (and techo-mode (buffer-modified-p) (null tags))
+        tags (buffer-string))
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node id)))
+      (techo-e2e-check "tasks: saved, one PUT carries the tag, and the Task is agreed"
+        (and (equal (seq-remove (lambda (sent) (equal (cadr sent) "/v1/tags"))
+                                (techo-e2e-since mark))
+                    '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (append (alist-get 'tags node) nil)
+                    (sort (append before '("set-by-key")) #'string<))
+             (techo-e2e-task-agreed-p file id))
+        (techo-e2e-since mark) node (techo-sync-record id)))))
 
 ;;;; Into a heading (slice M3c5)
 
