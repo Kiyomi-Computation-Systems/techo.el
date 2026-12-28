@@ -244,6 +244,13 @@
 ;; in the trash says which folder, that only that one counts, and what
 ;; to do (`techo-sync-refusal-words').
 ;;
+;; Asking the server about tags (slice M4a4).  After a final 412 to a
+;; save with a word whose stored form the client cannot tell, that word
+;; is asked before the head is read (`techo-sync--tags-ask'), so the
+;; merge by name can settle it.  An ask that fails changes nothing: the
+;; head is read, and the merge reviews as it did.  The account's own
+;; tags are read when asked for (`techo-sync-refresh-tags').
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -582,6 +589,23 @@ FILE is the truename of the file that holds the heading, or nil for one
 missing here (`techo-sync-attach', slice M3e9).  In memory only, as
 `techo-sync--restoring' is: nothing is stored before the answer.")
 
+(defvar techo-sync--tags-unasked nil
+  "The IDs of the nodes whose ask about their tags failed (slice M4a4).
+Their head is read without it, and an ID goes once that read is
+answered (`techo-sync--tags-to-ask').  In memory only.")
+
+(defvar techo-sync--tags-null nil
+  "The words the server said it would refuse as tags, this session.
+A null holds only for now (the guide), so it is in no store: the next
+session asks again (slice M4a4).")
+
+(defvar techo-sync--tags-read nil
+  "The read of the account's tags under way, or nil (slice M4a4).
+\(:after TAG :tags TAGS :told T): the tag the next page is after, nil
+for the first; the tags read so far, (TAG . COUNT) each; and whether
+the person asked for it.  In memory only: what it read is kept once its
+last page is in.")
+
 (defvar techo-sync--fetched-again nil
   "Non-nil while the Task appended is one the person asked for by its ID.
 For its words alone (`techo-sync--arrived-words', slice M3e9).")
@@ -617,7 +641,9 @@ restores asked for go from memory; the save hook goes.  The logs stay."
           techo-sync--said nil techo-sync--pending nil
           techo-sync--pending-timer nil techo-sync--moves-tried nil
           techo-sync--lines-armed nil
-          techo-sync--restoring nil techo-sync--arrivals-told nil)
+          techo-sync--restoring nil techo-sync--arrivals-told nil
+          ;; What was asked of tags, and not kept (slice M4a4).
+          techo-sync--tags-unasked nil techo-sync--tags-null nil techo-sync--tags-read nil)
     (unwind-protect
         (when store (techo-store-close store))
       (when lock (techo-store-lock-release lock)))))
@@ -703,7 +729,9 @@ took."
 A store an earlier session left takes its restart first
 \(`techo-sync--restarted'), then the worker's writes it left are
 decided (`techo-sync--recover-intents') and their temporary files
-removed (`techo-sync--remove-leftovers'), outside any transaction.  If
+removed (`techo-sync--remove-leftovers'), outside any transaction, and
+the person told of a held word found stored
+\(`techo-sync--held-words-told').  If
 that fails, the store is closed again and the lock let go.  Then each
 body that is not Org is kept read-only in the buffers of the enrolled
 files, and in each one visited, reverted or put in Org mode again
@@ -715,6 +743,8 @@ for Org's export copy of one (`techo-sync--export-unprotected')."
         (progn (techo-sync--restarted)
                (techo-sync--recover-intents)
                (techo-sync--remove-leftovers)
+               ;; A held word found stored, not told yet (slice M4a4).
+               (techo-sync--held-words-told)
                ;; A line owed before the session (slice M4a2).
                (techo-sync--lines-soon)
                (add-hook 'find-file-hook #'techo-sync--protect-visited)
@@ -1580,12 +1610,34 @@ commit.  Pure; slice M4a3."
          (kept (techo-tags-marks-kept marks (plist-get (or value (plist-get record :save)) :tags))))
     (if (equal kept marks) record (plist-put (copy-sequence record) :tag-marks kept))))
 
+(defun techo-sync--tags-learnt (tags)
+  "Return the stored form the server showed of words of TAGS: (RAW . STORED)...
+TAGS is a save's: raw words, or `:keep'.  A stored form it gave when
+asked (`:tag-forms'), or a tag of the account as last read
+\(`:account-tags', slice M4a4).  Both prove the word taken, however old:
+the guide lets a client keep a stored form for as long as it likes,
+and says a stored tag sent again is stored as it is, and that a later
+Techo never refuses it.  That a word is not there proves nothing.
+Reads the store, and only when TAGS hold a word not proven without it."
+  (let ((words (and techo-sync--store (techo-tags-unproven tags nil))))
+    (and words
+         (techo-tags-learnt words (techo-store-field techo-sync--store :tag-forms)
+                            (techo-store-field techo-sync--store :account-tags)))))
+
+(defun techo-sync--words-accepted (record value)
+  "Return the words no list refuses in VALUE, a save of RECORD's node.
+Those its record proves (`techo-sync--words-taken'), and those the
+server showed it stores (`techo-sync--tags-learnt', slice M4a4)."
+  (append (techo-sync--words-taken record)
+          (mapcar #'car (techo-sync--tags-learnt (plist-get value :tags)))))
+
 (defun techo-sync--limit-passed (record value)
   "Return the limit RECORD's save VALUE passes as it would be sent now, or nil.
 `techo-sync-precheck' on the base it goes on top of
-\(`techo-sync--save-base'), with RECORD's acknowledgments and marks."
+\(`techo-sync--save-base'), with RECORD's acknowledgments and marks, and
+the words the server showed it stores (`techo-sync--words-accepted')."
   (techo-sync-precheck value (techo-sync--save-base record) (plist-get record :props-ack)
-                       (techo-sync--words-taken record)))
+                       (techo-sync--words-accepted record value)))
 
 (defun techo-sync--tag-rule-p (held)
   "Return non-nil when HELD, a save's hold, is for a refused word (slice M4a3)."
@@ -1877,8 +1929,11 @@ A save judged as a create, or on a base a step has since moved, may
 be within every limit as it would now be sent: the hold goes.  Or its
 size is another: the hold says so.  RECORD with no hold standing is
 returned as it is, and so is one for its parent (slice M3b3), and one
-whose save is to be taken again (`techo-sync--retake-p').  Pure."
+whose save is to be taken again, as a refused word's is once the base
+or an answer shows it stored (`techo-sync--retake-p').  Reads the store."
   (if (or (not (techo-sync-precheck-hold record))
+          ;; A refused word's, refused no more, ends by the person's act alone:
+          ;; a save, or `techo-sync-send-tag-as-typed' (slice M4a4).
           (techo-sync--retake-p record)
           ;; A parent is judged at a save only: an untrash or a create
           ;; answered sends nothing by itself (the owner's decision O2).
@@ -1894,11 +1949,24 @@ whose save is to be taken again (`techo-sync--retake-p').  Pure."
 
 (defun techo-sync--retake-p (record)
   "Return non-nil when RECORD's held save is to be taken again, whole.
-A word of it was marked to go as typed (`techo-sync--mark-word'): its
-hold stands till the file is next taken as a save, though not a byte
-of it changed, and that save's own judgement is put in its place
-\(`techo-sync--prechecked', slice M4a3).  Pure."
-  (plist-get (techo-sync-precheck-hold record) :retake))
+A word of it was marked to go as typed (`techo-sync--mark-word'), or
+the word it is held for is refused no more
+\(`techo-sync--held-word-proven-p'): its hold stands till the file is
+next taken as a save, though not a byte of it changed, and that save's
+own judgement is put in its place (`techo-sync--prechecked', slice
+M4a3).  Reads the store."
+  (let ((hold (techo-sync-precheck-hold record)))
+    (or (plist-get hold :retake) (techo-sync--held-word-proven-p record))))
+
+(defun techo-sync--held-word-proven-p (record)
+  "Return non-nil when RECORD's save is held for a word refused no more.
+The server was seen to take it, or its node's version holds it now, or
+it is marked (`techo-sync--refused-word').  Worked out each time, and
+marked nowhere, so a kill after the word was learnt leaves nothing to
+mend (slice M4a4).  Reads the store."
+  (let ((hold (techo-sync-precheck-hold record)))
+    (and (techo-sync--tag-rule-p hold)
+         (not (techo-sync--refused-word record (vector (plist-get hold :word)))))))
 
 (defun techo-sync--save-base (record)
   "Return the base of a write of RECORD's latest save: nil for a create."
@@ -2215,17 +2283,18 @@ takes the other; the same change on both sides is taken once."
   (cond ((equal local base) (list remote))
         ((or (equal remote base) (equal local remote)) (list local))))
 
-(defun techo-sync--merge-tags (base local remote ack)
+(defun techo-sync--merge-tags (base local remote ack &optional forms)
   "Return the tags merged by name, as `techo-tags-merge' does (slice M4a1).
 \(:tags TAGS), or (:review REASON ...) for a person to decide: a word
 whose stored form is not known, the server having taken a tag off, or
 more tags than it takes.  BASE and REMOTE are stored tags, LOCAL the
 save's raw ones, or `:keep' when the file has none: then the server
-keeps its own, and so does the merge.  ACK is the tag acknowledgment.
+keeps its own, and so does the merge.  ACK is the tag acknowledgment,
+FORMS the words whose stored form the server showed (slice M4a4).
 A merge that is LOCAL's own words, each as stored already, is LOCAL as
 typed: its line is not rewritten for its order alone.  A word typed
 another way is written as stored.  Pure."
-  (let* ((merge (techo-tags-merge base local remote ack)) (tags (plist-get merge :tags)))
+  (let* ((merge (techo-tags-merge base local remote ack nil forms)) (tags (plist-get merge :tags)))
     (if (and (vectorp tags) (techo-sync--same-raw tags local)) (list :tags local) merge)))
 
 (defun techo-sync--merge-props (base local remote ack)
@@ -2248,7 +2317,8 @@ is taken once, with no hunks; else the lines merge."
     (if one (list :merged (car one) :hunks nil)
       (techo-note-merge-body base local remote))))
 
-(defun techo-sync-decide (base save head ack &optional expected parents statuses props-ack)
+(defun techo-sync-decide (base save head ack
+                                &optional expected parents statuses props-ack forms)
   "Return Decide's judgement of the latest SAVE against HEAD, a 412's node read.
 BASE is the node to merge from: the one the request was made from,
 its revision the one expected, or a write of ours found landed and
@@ -2258,7 +2328,9 @@ acknowledgment (slice M3d8).  PARENTS, when given, count
 as BASE's parent for the parent field, the person having chosen in a
 review `parent' (slice M3b4b, `techo-sync--rebased-parent'); STATUSES
 as BASE's status, the person having chosen in a review `status'
-\(slice M3c7, `techo-sync--rebased-status').  The
+\(slice M3c7, `techo-sync--rebased-status').  FORMS is what the server
+showed it stores words of SAVE's tags as, (RAW . STORED) each (slice
+M4a4, `techo-sync--tags-learnt').  The
 upload table's exclusive
 facts of a decision, as the models' `decide', with what goes with
 each, as a plist (`techo-sync-head-past-p' the first):
@@ -2349,7 +2421,7 @@ change on both sides to two others, which is for a person to decide
                                            (plist-get head :body))))
            (type (if foreign (plist-get head :content-type) (plist-get save :content-type)))
            (tags (techo-sync--merge-tags (plist-get base :tags) (plist-get save :tags)
-                                         (plist-get head :tags) ack))
+                                         (plist-get head :tags) ack forms))
            (title (techo-sync--merge-scalar (plist-get base :title) (plist-get save :title)
                                             (plist-get head :title)))
            (at (techo-sync--merge-scalar (techo-sync--at base) (techo-sync--at save)
@@ -2814,7 +2886,8 @@ after a restore is never merged (the owner's decision 3, 2026-12-15):
 whatever its head, its judgement is a review,
 `(:fact merge-conflict :restored t)'.
 CONTEXT's `:decision', when it has one, is the judgement already
-made."
+made.  Reads the store for what the server showed of the save's tags
+\(`techo-sync--tags-learnt', slice M4a4)."
   (or (plist-get context :decision)
       (let ((head (pcase event
                     ('head (techo-sync--answer-node
@@ -2824,7 +2897,8 @@ made."
         (if (eq (plist-get record :machine) 'create)
             (and (consp head) (memq event '(head apply))
                  (plist-get record :frozen) (plist-get record :outcome)
-                 (techo-sync--create-decide record head))
+                 (techo-sync--create-decide
+                  record head (techo-sync--tags-learnt (plist-get (plist-get record :save) :tags))))
         (and (consp head) (eq (plist-get record :machine) 'upload) (plist-get record :base)
              ;; Settle judges the head only once no given-up ID is left
              ;; to ask: none still is, after a lookup's `unknown_request'.
@@ -2839,7 +2913,10 @@ made."
                                   (plist-get (plist-get record :attempt) :parents)
                                   (plist-get (plist-get record :attempt) :statuses)
                                   ;; A Contact's props acknowledgment (slice M3d8).
-                                  (plist-get record :props-ack))))))))
+                                  (plist-get record :props-ack)
+                                  ;; The words the server was asked about (slice M4a4).
+                                  (techo-sync--tags-learnt
+                                   (plist-get (plist-get record :save) :tags)))))))))
 
 (defun techo-sync--old-copy-p (record)
   "Return non-nil when RECORD's latest save is an older copy than its base.
@@ -2887,7 +2964,7 @@ the same\": so each is judged with KIND's defaults filled in."
                                                  (symbol-name (car y))))))))
     (equal (meant a) (meant b))))
 
-(defun techo-sync--create-decide (record head)
+(defun techo-sync--create-decide (record head &optional forms)
   "Return Decide's judgement of HEAD for the create RECORD known to have landed.
 A create of ours made the node (its outcome), and revision 1, read back,
 is the true base (`:base'): the create model's `decide' (slice M3b1).
@@ -2909,6 +2986,7 @@ As `techo-sync-decide' gives one, first found:
 HEAD archived or trashed is decided as any other, as the queue's rebase
 takes a state no step of the Note sets (slice M3a4): the create
 model hands it off, the shell does not (the trace test's `rebase').
+FORMS as `techo-sync-decide' takes them (slice M4a4).
 Nil while revision 1 is not read back.  Pure."
   (let ((frozen (plist-get record :frozen)) (base (plist-get record :base)))
     (cond ((and (not (equal (plist-get head :parent) (plist-get frozen :parent)))
@@ -2926,7 +3004,7 @@ Nil while revision 1 is not read back.  Pure."
                                                  (plist-get frozen :props)))))
            '(:fact meta-changed :reason fields))
           (base (techo-sync-decide base (plist-get record :save) head (plist-get record :tag-ack)
-                                   0 nil nil (plist-get record :props-ack))))))
+                                   0 nil nil (plist-get record :props-ack) forms)))))
 
 (defun techo-sync--expected (record)
   "Return the revision a head must be past for RECORD's Decide to judge it.
@@ -4260,13 +4338,18 @@ Pure."
 Not one its re-key's choice holds (`techo-sync--owed-held-p', slice
 M3e2): every write of a node offered the choice, and every request of
 one re-keyed or kept here only, stays owed and unsent, a resend of one
-that was out among them."
-  (let* ((record (techo-sync-record id)) (kind (plist-get record :owed)))
+that was out among them.  Before the head read after a final 412, the
+words of its save not proven are asked, a request at a time, the read
+owed meanwhile (`techo-sync--tags-to-ask', slice M4a4)."
+  (let* ((record (techo-sync-record id)) (kind (plist-get record :owed))
+         (words (and (eq kind 'get) (techo-sync--tags-to-ask record))))
     (if (techo-sync--owed-held-p record kind)
         (techo-sync--log 'step "%s: its %s is owed, and not sent: %s" (techo-sync--name record)
                          kind (techo-sync--rekey-hold-words record))
-      (techo-store-put-record techo-sync--store id (plist-put record :owed nil))
-      (techo-sync--send-note id kind))))
+      (if words
+          (techo-sync--tags-ask id words)
+        (techo-store-put-record techo-sync--store id (plist-put record :owed nil))
+        (techo-sync--send-note id kind)))))
 
 (defun techo-sync--unmarked-write (record kind)
   "Return why RECORD's write of KIND may not go, for want of a mark; or nil.
@@ -8499,6 +8582,223 @@ the store."
                                     (techo-sync--parent-name (plist-get edge :target))))
              edges ", "))
 
+;;;; Asking the server about tags (slice M4a4)
+
+;; A word's stored form cannot be worked out here, nor whether it is the
+;; tag another device took off: rule 5 of the merge by name reviews it
+;; (`techo-tags-merge').  The server can say (the guide, "Ask what a tag
+;; would be stored as"), so the save's words not proven are asked after a
+;; final 412, before its head is read, and never before a write.
+;;
+;; Nothing marks a node as asking.  Its head's read stays owed, in the
+;; store, till no word of its save is left to ask, so a kill at any point
+;; asks again, which writes nothing, or finds the form kept.  An answer
+;; is kept in a commit of its own, before that read goes.  Any other
+;; ending notes the node (`techo-sync--tags-unasked') and the read goes.
+;;
+;; A stored form is kept for good, `:tag-forms' among the store's
+;; fields; a null for the session.  The account's tags, `:account-tags',
+;; are read when something asks for them, never by a poll, and may be
+;; old, or lack a tag added while they were read.
+
+(defun techo-sync--tags-to-ask (record)
+  "Return the words to ask about before RECORD's head is read; or nil.
+Those of its latest save with no proven stored form
+\(`techo-tags-unproven'), while it is `checking', after a final 412: the
+head then read is merged from its base by name.  Not after a restore
+\(`:held'), whose decision is a review whatever the words are; nor a
+word the server said no to this session, nor one no request can hold
+\(`techo-tags-askable-p'); nor any once an ask of this node failed, till
+its head is read.  Reads the store."
+  (let ((base (plist-get record :base)) (tags (plist-get (plist-get record :save) :tags)))
+    (and (eq (plist-get record :state) 'checking) base (not (plist-get record :held))
+         (not (member (plist-get record :id) techo-sync--tags-unasked))
+         (seq-filter (lambda (word) (and (not (member word techo-sync--tags-null))
+                                         (techo-tags-askable-p word)))
+                     (techo-tags-unproven tags (plist-get base :tags) (plist-get record :tag-ack)
+                                          (techo-sync--tags-learnt tags))))))
+
+(defun techo-sync--tags-ask (id words)
+  "Ask the server what WORDS, of node ID's save, are stored as: one request.
+As many of them as one holds (`techo-tags-batches'); the rest go after
+its answer.  It is `command's kind, so a failure starts no client-wide
+wait: the head's read goes next, and says whether the server fails."
+  (let ((batch (car (techo-tags-batches words))))
+    (techo-sync--send (techo-http-make-request "POST" (techo-sync--url "/v1/tags/normalise") nil
+                                               (techo-tags-ask-object batch))
+                      (format "ask tags of %s" (techo-sync--name (techo-sync-record id)))
+                      (lambda (answer _token) (techo-sync--tags-answered id batch answer))
+                      nil nil nil 'command)))
+
+(defun techo-sync--tags-answered (id words answer)
+  "Take ANSWER to the ask about WORDS, made for node ID's save.
+The guide shows no restore mark on it, for it is the same whatever the
+database holds: it does not go through the client's sync.  It is taken
+whole, a 200 with an entry for each word (`techo-tags-answered'): the
+stored forms are kept in one commit, the nulls in memory.  Anything
+else, an error here among them, is no answer: nothing is kept, and the
+node's head is read without it."
+  (let ((answered (and (eql (plist-get answer :status) 200)
+                       (techo-tags-answered
+                        words (alist-get 'stored (techo-sync--json answer))))))
+    (condition-case problem
+        (if (null answered)
+            (techo-sync--tags-ask-failed id (or (plist-get answer :status)
+                                                (plist-get answer :error)))
+          (when (seq-some #'cdr answered)
+            (techo-sync--event
+             (lambda ()
+               (techo-store-set-field
+                techo-sync--store :tag-forms
+                (techo-tags-forms-kept (techo-store-field techo-sync--store :tag-forms)
+                                       answered)))))
+          (pcase-dolist (`(,word . ,form) answered)
+            (unless form (cl-pushnew word techo-sync--tags-null :test #'equal)))
+          (techo-sync--held-words-told))
+      (techo-sync-not-open (signal (car problem) (cdr problem)))
+      (error (techo-sync--tags-ask-failed id (error-message-string problem))))))
+
+(defun techo-sync--tags-ask-failed (id why)
+  "Note that the ask about node ID's tags failed, WHY: its head is read next."
+  (cl-pushnew id techo-sync--tags-unasked :test #'equal)
+  (techo-sync--log 'step "%s: the server did not say what its tags are stored as (%s): \
+its version is read without that" id why))
+
+(defun techo-sync--held-words-told ()
+  "Tell the person of each held save whose refused word the server has stored.
+After an answer that may prove one, and when a store opens
+\(`techo-sync--held-word-proven-p').  Told once for each hold, noted on
+it (`:told'), and not of a file that is its node's no more: no save of
+that one would send it.  Nothing is taken, lifted or sent here: the
+hold ends by the person's act alone (`techo-sync--held-again')."
+  (dolist (id (techo-store-ids techo-sync--store))
+    (let* ((record (techo-sync-record id)) (hold (techo-sync-precheck-hold record))
+           (word (plist-get hold :word)))
+      (when (and (techo-sync--held-word-proven-p record) (not (plist-get hold :told))
+                 ;; Marked, it is the server's to judge, stored or not.
+                 (not (member word (plist-get record :tag-marks)))
+                 (not (plist-get record :trash)) (not (techo-sync--rekey-held record)))
+        (techo-sync--event
+         (lambda ()
+           (techo-store-put-record
+            techo-sync--store id
+            (plist-put (copy-sequence record) :prechecked
+                       (plist-put (copy-sequence hold) :told t)))))
+        (techo-sync--log 'user "%s is not sent yet, though Techo has its tag \"%s\" stored: save %s \
+to send it, or M-x techo-sync-send-tag-as-typed"
+                         (techo-sync--name record) (techo-tags-shown word)
+                         (file-name-nondirectory (plist-get record :file)))))))
+
+;;;###autoload
+(defun techo-sync-refresh-tags ()
+  "Read the account's tags from the server again, every page.
+They are offered where a tag is typed (`techo-sync-tag-candidates').
+What was read before stays till the last page is in.  Return non-nil
+when the read is asked.  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive)
+  (techo-sync--command-now
+   (lambda ()
+     (techo-sync--open)
+     (prog1 (techo-sync--tags-refresh t)
+       (techo-sync--pump)))))
+
+(defun techo-sync--tags-refresh (&optional told)
+  "Ask for the read of the account's tags; return non-nil when it is asked.
+The pump sends it, a page at a time.  One under way is not begun
+again.  With TOLD, how it ends is said to the person, else logged.
+Signed out, nothing is asked."
+  (cond ((null (techo-sync--session-key))
+         (techo-sync--log (if told 'user 'step)
+                          "The account's tags were not read: log in first, with \
+M-x techo-sync-login")
+         nil)
+        (techo-sync--tags-read
+         (when told (setq techo-sync--tags-read (plist-put techo-sync--tags-read :told t)))
+         t)
+        (t (setq techo-sync--tags-read (list :after nil :tags nil :told told))
+           t)))
+
+(defun techo-sync-tags-request (after)
+  "Return the read of a page of the account's tags, after the tag AFTER, or first.
+AFTER is percent-encoded whole, as the guide asks: `+' sent as it is
+reads as a space, and `url-build-query-string' leaves one so.  100 a
+page, the most."
+  (techo-http-make-request
+   "GET" (concat (techo-sync--url "/v1/tags") "?limit=100"
+                 (and after (concat "&after=" (url-hexify-string after))))
+   nil nil))
+
+(defun techo-sync--send-tags-read ()
+  "Send the next page's read of the account's tags, when one is due.
+The wire must be free.  It stays due till its answer is taken."
+  (let ((read techo-sync--tags-read))
+    (when (and read (not techo-sync--out))
+      (techo-sync--send (techo-sync-tags-request (plist-get read :after)) "tags"
+                        (lambda (answer _token)
+                          ;; One dropped meanwhile, by a logout, takes no page.
+                          (when (eq read techo-sync--tags-read)
+                            (techo-sync--tags-page-answered read answer)))))))
+
+(defun techo-sync--tags-page-answered (read answer)
+  "Take ANSWER, a page of the account's tags, for READ, the read under way.
+An error in it ends the read, told, and stops nothing else."
+  (setq techo-sync--tags-read nil)
+  (condition-case problem
+      (let ((why (techo-sync--tags-page read answer)))
+        (when why
+          (techo-sync--log (if (plist-get read :told) 'user 'step)
+                           "The account's tags were not read: %s; those read before are kept"
+                           why)))
+    (techo-sync-not-open (signal (car problem) (cdr problem)))
+    (error (techo-sync--log 'user "The account's tags were not read: an error in the shell: %s"
+                            (error-message-string problem)))))
+
+(defun techo-sync--tags-page (read answer)
+  "Take ANSWER for READ; return why the read ends with nothing kept, or nil.
+Through the client's sync first, as any answer about the account's
+tags: one its mark sets aside ends the read.  A page with more after
+it asks the next; the last keeps them all, in one commit, in place of
+those read before.  A page that is not one ends it, and so does one
+whose `next' is not after the one before, by code point: the tags come
+in order (the guide), and such a read might never end."
+  (techo-sync--check-lock)
+  (let* ((sync (techo-store-sync techo-sync--store))
+         (facts (techo-sync-sync-answer-facts sync answer nil))
+         (page (and (eql (plist-get answer :status) 200)
+                    (techo-tags-page (techo-sync--json answer))))
+         (next (plist-get page :next))
+         (tags (append (plist-get read :tags) (plist-get page :tags))))
+    (when (plist-get answer :status) (techo-sync--sync-answer answer nil))
+    (cond ((or (plist-get sync :suspect) (memq 'mark-old facts) (memq 'mark-new facts))
+           "the server's database was restored meanwhile, and Techo syncs with it first")
+          ((null page)
+           (format "the server's answer was no page of tags (%s)"
+                   (or (plist-get answer :status) (plist-get answer :error))))
+          ((and next (plist-get read :after) (not (string< (plist-get read :after) next)))
+           (format "the server gave the page after \"%s\" out of order" next))
+          (next (setq techo-sync--tags-read
+                      (list :after next :tags tags :told (plist-get read :told)))
+                nil)
+          (t (let ((all (cl-delete-duplicates tags :key #'car :test #'equal)))
+               (techo-sync--event
+                (lambda () (techo-store-set-field techo-sync--store :account-tags all)))
+               (techo-sync--log (if (plist-get read :told) 'user 'step)
+                                "The account's tags were read: %d" (length all)))
+             (techo-sync--held-words-told)
+             nil))))
+
+(defun techo-sync-tag-candidates ()
+  "Return the tags to offer a person, sorted: a list (TAG . COUNT).
+The account's as last read, COUNT how many nodes carry each, 1000
+meaning 1,000 or more; and those of the nodes held here, COUNT nil.  A
+hint, which may be old (`techo-sync-refresh-tags'): any tag may be
+typed.  Reads the store, and sends nothing."
+  (techo-tags-candidates
+   (techo-sync-field :account-tags)
+   (mapcar (lambda (id) (plist-get (plist-get (techo-sync-record id) :base) :tags))
+           (techo-store-ids (techo-sync--open)))))
+
 ;;;; The wire
 
 (defun techo-sync--session-key ()
@@ -8529,8 +8829,9 @@ Edits are kept, and the key was not sent to the new address.")))
   "Send REQUEST, logged as LABEL; call HANDLER with the answer and its token.
 KEY overrides the session's key; TOKEN, the callback token, is a new
 one unless given; ID names the Note the request is for.  KIND is
-`command' for a command's request, which neither starts nor ends the
-client-wide wait, `probe' for the probe, nil for any other.  One
+`command' for a command's request, or an ask about tags
+\(`techo-sync--tags-ask'), which neither starts nor ends the client-wide
+wait, `probe' for the probe, nil for any other.  One
 request is on the wire at a time.  Inside an event the request goes on
 the wire once the event commits, never before (`techo-sync--event').  A
 transport that signals is answered (:error not-sent).  Return the
@@ -8795,13 +9096,15 @@ Note due a send, then a page of the feed."
   "Put the next request on the wire: an owed one, a due one, then the feed's.
 First the read of a restore the person asked for, if one waits
 \(`techo-sync--send-restore', slice M2d2); then an attach's
-\(`techo-sync--send-attach', slice M3e9).  A Note whose turn sends
-nothing, because its step stopped or stalled
+\(`techo-sync--send-attach', slice M3e9).  A Note
+whose turn sends nothing, because its step stopped or stalled
 it or made it wait, leaves the wire to the next: each Note takes one
 turn, until a request is out.  A waiting Note whose facts changed
 takes the event it waits on again first, then its turn, if it is due
 one.  The feed's is a behind Note's read, or a page
-\(`techo-sync--feed-ask').  Last, with nothing else to send, a page of
+\(`techo-sync--feed-ask').  After it a page of the account's tags, being
+read (`techo-sync--send-tags-read', slice M4a4), so that no Note waits
+for more than the page out.  Last, with nothing else to send, a page of
 the replay (`techo-sync--replay-due-p', slice M3d5)."
   (let ((taken nil) (id nil))
     (techo-sync--send-restore)
@@ -8825,6 +9128,7 @@ the replay (`techo-sync--replay-due-p', slice M3d5)."
                (not (plist-get techo-sync--feed :stop))
                (not (plist-get techo-sync--feed :page)))
       (techo-sync--feed-ask))
+    (techo-sync--send-tags-read)
     ;; A page of the replay, once nothing else is due (slice M3d5).
     (when (and (not techo-sync--out) (techo-sync--replay-due-p))
       (techo-sync--replay-ask))))
@@ -9257,7 +9561,8 @@ sent, it waits (slice M3e4).  Reads the store."
 Work owed or due while the client-wide wait holds it back counts too:
 it goes once the probe is answered.  So does a restore's read the
 person asked for (`techo-sync--restoring', slice M2d2), or an
-attach's (`techo-sync--attaching', slice M3e9).  A stalled sync
+attach's (`techo-sync--attaching', slice M3e9), or the account's tags
+being read (`techo-sync--tags-read', slice M4a4).  A stalled sync
 waits for the person, and the work behind it with it.  So does a link
 step due (`techo-sync--link-due', slice M3d4); a link held, moot,
 waiting or stalled does not.  So does a page of the replay that may
@@ -9272,6 +9577,7 @@ store is opened."
                  (not (plist-get sync :stalled))
                (or techo-sync--restoring
                    techo-sync--attaching
+                   techo-sync--tags-read
                    (cl-some (lambda (id)
                               (let ((record (techo-sync-record id)))
                                 (or (techo-sync--due-p record)
@@ -9401,6 +9707,9 @@ TOKEN is the request's callback token.  Node ID has a record."
                           ;; the file holds it.
                           (and (memq event '(head not-so-far))
                                (list :text (techo-sync--file-text record))))))
+    ;; Its head read: a later one asks about its tags again (slice M4a4).
+    (when (memq event '(head not-found))
+      (setq techo-sync--tags-unasked (remove id techo-sync--tags-unasked)))
     (when (techo-sync--unechoed-p event answer kind)
       ;; Not part of the machine's facts: only the stall's words read it.
       (setq record (plist-put record :unechoed (1+ (or (plist-get record :unechoed) 0)))))
@@ -17666,6 +17975,7 @@ opens, why \(`techo-sync--command')."
         ;; Nor to answer a restore asked, whose read now never goes (M2d2).
         (techo-sync--restores-dropped "you logged out")
         (techo-sync--attaches-dropped "you logged out")
+        (setq techo-sync--tags-read nil)
         (techo-sync--event
          (lambda ()
            (techo-sync--key-dead)
@@ -19048,7 +19358,8 @@ Pure."
          (limit (and node (not theirs) (plist-get projected :value)
                      (techo-sync-precheck (plist-get projected :value) node
                                           (plist-get record :props-ack)
-                                          (techo-sync--words-taken record)))))
+                                          (techo-sync--words-accepted
+                                           record (plist-get projected :value))))))
     (cond ((null review)
            (format "%s is not in review: there is nothing to resolve" name))
           ((eq (plist-get review :kind) 'identity)
@@ -22569,8 +22880,15 @@ takes the node at POSITION, point when interactive
      (let* ((record (techo-sync--node-at file))
             (tags (plist-get (plist-get record :save) :tags))
             (refused (and record (techo-sync--refused-word record tags)))
-            (marked (car (techo-tags-marks-kept (plist-get record :tag-marks) tags))))
+            (marks (techo-tags-marks-kept (plist-get record :tag-marks) tags))
+            (marked (car marks)))
        (cond
+        ;; Held for a word found stored: this takes the file, as it is now,
+        ;; and marks nothing (slice M4a4).
+        ((and (null refused) (techo-sync--held-word-proven-p record)
+              (not (member (plist-get (techo-sync-precheck-hold record) :word) marks)))
+         (techo-sync--mark-word (plist-get record :id)
+                                (plist-get (techo-sync-precheck-hold record) :word) t))
         (refused (techo-sync--mark-word (plist-get record :id) (plist-get refused :word)))
         ;; Marked while its file could not be taken: taken now.
         ((and marked (techo-sync--retake-p record))
@@ -22587,11 +22905,12 @@ server refused it, M-x techo-sync-retry sends it again" (techo-sync--name record
 (defun techo-sync--refused-word (record tags)
   "Return the first of TAGS, RECORD's node's, that the server refuses, or nil.
 As `techo-tags-refused-word' gives it: none that the server stored or
-took, or that is marked (`techo-sync--words-taken').  Pure."
+took, or that is marked (`techo-sync--words-accepted')."
   (techo-tags-refused-word tags (append (plist-get (plist-get record :base) :tags)
-                                        (techo-sync--words-taken record) nil)))
+                                        (techo-sync--words-accepted record (list :tags tags))
+                                        nil)))
 
-(defun techo-sync--mark-word (id word)
+(defun techo-sync--mark-word (id word &optional stored)
   "Mark WORD, a tag of node ID's latest save, to be sent as typed, and send it.
 In one event: the mark, and the file taken as a save, as it is now
 \(`techo-sync-saved').  The mark lifts no hold: it asks for the held
@@ -22599,21 +22918,25 @@ save to be taken again (`techo-sync--retake-p'), whatever the node's
 shape, and that judges it whole, as one just made: every limit, its
 parent, the next refused word, and its links as the file lists them.
 So nothing goes that a fresh save would not send, and a hold that
-stays is told.  A file that cannot be taken now is held till it is."
+stays is told.  A file that cannot be taken now is held till it is.
+With STORED, the server has WORD stored: it needs no mark, and gets
+none (slice M4a4)."
   (techo-sync--event
    (lambda ()
      (let* ((record (copy-sequence (techo-sync-record id))) (file (plist-get record :file))
             (hold (techo-sync-precheck-hold record)))
-       (techo-sync--log 'user "%s: its tag \"%s\" is sent as typed while it is one of its tags, \
-and the server judges it" (techo-sync--name record) (techo-tags-shown word))
+       (techo-sync--log 'user (if stored "%s: Techo has its tag \"%s\" stored, so its save is taken \
+again, as the file is now"
+                                "%s: its tag \"%s\" is sent as typed while it is one of its tags, \
+and the server judges it") (techo-sync--name record) (techo-tags-shown word))
        (when hold
          (setq record (plist-put record :prechecked
                                  (plist-put (copy-sequence hold) :retake t))))
-       (techo-store-put-record
-        techo-sync--store id
-        (plist-put record :tag-marks
-                   (techo-tags-marked (plist-get record :tag-marks) word
-                                      (plist-get (plist-get record :save) :tags))))
+       (unless stored
+         (setq record (plist-put record :tag-marks
+                                 (techo-tags-marked (plist-get record :tag-marks) word
+                                                    (plist-get (plist-get record :save) :tags)))))
+       (techo-store-put-record techo-sync--store id record)
        ;; Not one deleted, or gone to its local trash: nothing of it is there.
        (when (and (file-readable-p file) (not (plist-get record :trash)))
          (techo-sync-saved file)))))
@@ -22656,7 +22979,7 @@ it is sent" name (techo-tags-shown (plist-get new :old)) (plist-get new :new))))
 \(:text NEW :old WORD :new STRIPPED), only its tags line changed; nil
 when no word can be; or a refusal, as `techo-sync--node-with-lines'
 gives it.  A word marked to go as typed can be, for the server may have
-refused it since; one the server took is never changed.  Pure."
+refused it since; one the server took is never changed."
   (let* ((projected (techo-sync--node-project record text))
          (tags (plist-get (plist-get projected :value) :tags))
          (unmarked (plist-put (copy-sequence record) :tag-marks nil))

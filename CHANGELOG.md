@@ -32,9 +32,14 @@ Note round trip against a disposable server (`make check-e2e`).
   edits holds the merge until it is saved. A Note moved to another
   parent on the server meanwhile stops, saying so.
 - Tags changed on two devices merge by name: each tag added is kept,
-  each one taken off goes. The Note goes to review only when Techo
-  cannot tell if a word of yours is a tag the server took off, or when
-  there would be more than 50 tags; it says which.
+  each one taken off goes. Where the client cannot tell if a word of
+  yours is a tag the server took off, it asks the server. The Note goes
+  to review only when the server does not say, or when there would be
+  more than 50 tags; it says which.
+- `M-x techo-sync-refresh-tags` reads your account's tags from the
+  server. A save with a tag stored there is then not held back as one
+  Techo cannot take. A save held already is not sent by itself: you are
+  told that the tag is stored, and saving the file again sends it.
 - A tag Techo cannot take, such as one with a tab or an invisible
   character in it, no longer gets your whole save refused. The save is
   kept in the file and not sent, and you are told which tag and which

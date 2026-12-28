@@ -1858,7 +1858,7 @@ MUTANTS = (
      '       ((and nil (plist-get body :conflict))\n'),
     # M4a1: tags merge by name (techo-tags.el); what no merge by name settles is a person's.
     (SYNC, 'decide-tags-review-merged', "       ((plist-member tags :review)\n", "       ((and nil (plist-member tags :review))\n"),
-    (SYNC, 'decide-tags-acknowledgment-ignored', '(techo-tags-merge base local remote ack)', '(techo-tags-merge base local remote)'),
+    (SYNC, 'decide-tags-acknowledgment-ignored', '(techo-tags-merge base local remote ack nil forms)', '(techo-tags-merge base local remote nil nil forms)'),
     (SYNC, 'decide-tags-edit-taken-for-a-spelling', '           (equal (techo-tags-stored a nil) (techo-tags-stored b nil)))))',
      '           t)))'),
     # M4a1's review: an unproven word is never folded, and a respelling alone is the agreed copy.
@@ -2996,6 +2996,25 @@ MUTANTS = (
     # M3d2: re-pointed; an Org file's write sends text/org, whatever its base's type.
     (SYNC, 'put-content-type-of-the-base', '      (cons (plist-get value :body) "text/org"))))',
      '      (cons (plist-get value :body) (or (plist-get base :content-type) "text/org")))))'),
+    # M4a4: what the server says a word is stored as, which lets a merge of a person's tags go unasked.
+    (TAGS, 'ask-answers-matched-to-the-wrong-words', '                  words (append stored nil))))', '                  words (reverse (append stored nil)))))'),
+    (TAGS, 'ask-short-answer-taken', '  (and (vectorp stored) (= (length stored) (length words))\n', '  (and (vectorp stored)\n'),
+    (TAGS, 'ask-null-kept-as-a-stored-form', '(cons word (and (stringp form) form))', '(cons word (if (stringp form) form word))'),
+    (TAGS, 'ask-word-proven-by-another-s-form', '(if (member raw known) (cons raw raw) (assoc raw forms))', '(if (member raw known) (cons raw raw) (car forms))'),
+    (TAGS, 'ask-past-the-count', '(>= (length batch) techo-tags-ask-most)', '(> (length batch) techo-tags-ask-most)'),
+    (TAGS, 'ask-past-the-bytes', '(> (+ empty bytes size -1) techo-tags-ask-bytes-most)', '(> (+ empty bytes -1) techo-tags-ask-bytes-most)'),
+    (SYNC, 'ask-failed-answer-taken', "  (let ((answered (and (eql (plist-get answer :status) 200)\n", '  (let ((answered (and t\n'),
+    (SYNC, 'ask-failed-holds-the-head', "         (not (member (plist-get record :id) techo-sync--tags-unasked))\n", ''),
+    (SYNC, 'ask-in-a-refused-word-s-place', '          (mapcar #\'car (techo-sync--tags-learnt (plist-get value :tags)))))',
+     '          (and (techo-sync--tags-learnt (plist-get value :tags)) (append (plist-get value :tags) nil))))'),
+    (SYNC, 'ask-known-words-asked-again', "                                          (techo-sync--tags-learnt tags))))))\n", '                                          nil)))))\n'),
+    (SYNC, 'ask-forgotten-by-a-create-s-merge', '(plist-get record :props-ack) forms)))))', '(plist-get record :props-ack))))))'),
+    (SYNC, 'ask-forgotten-by-a-merge', '(techo-tags-merge base local remote ack nil forms)', '(techo-tags-merge base local remote ack)'),
+    # A held word found stored: the person is told, and only the person's act takes the save.
+    (SYNC, 'found-word-takes-the-save', '                       (plist-put (copy-sequence hold) :told t)))))\n',
+     '                       (plist-put (copy-sequence hold) :told t)))\n           (techo-sync-saved (plist-get record :file))))\n'),
+    (SYNC, 'found-word-hold-lifted-by-a-step', '          (techo-sync--retake-p record)\n          ;; A parent is judged', '          ;; A parent is judged'),
+    (SYNC, 'tags-read-before-a-note', '    (techo-sync--send-attach)\n    (while', '    (techo-sync--send-attach)\n    (techo-sync--send-tags-read)\n    (while'),
     # M4a3: a refused word, and the mark that sends it.
     (SYNC, 'refused-word-not-held', "               (and refused (append (list :rule 'tag-refused) refused))))\n",
      "               (and nil refused (append (list :rule 'tag-refused) refused))))\n"),

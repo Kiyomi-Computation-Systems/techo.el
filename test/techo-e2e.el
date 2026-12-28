@@ -1000,6 +1000,61 @@ then forgotten."
     (techo-sync-poll)
     (techo-e2e-wait)))
 
+(defun techo-e2e-merge-tag-taken-off ()
+  "Check a tag added here offline and another taken off there: one merged PUT.
+Rule 5 of tags.md, where the client cannot tell if `東京' is the tag
+taken off.  The Note holds `fruit' and `old'; offline, `東京' is added
+here; the other device takes `old' off and edits a line.  Back online,
+after the 412 the server is asked once what `東京' is stored as, then the
+head read: `東京' and `fruit' are on the server and in the file, `old' on
+neither, nobody asked (slice M4a4).  The word is one no step before
+asked about: a stored form is kept.  Then the account's tags, read when
+asked for, hold both.  The Note is then forgotten."
+  (let* ((head "#+title: Asked\n")
+         (lines (lambda (two) (concat "* one " techo-e2e-scripts "\n* " two "\n* three\n")))
+         (id (techo-e2e-new-note "asked.org" (concat head (funcall lines "two"))))
+         (file (techo-e2e-file "asked.org")) (mark nil) (theirs nil))
+    (techo-e2e-edit id "Asked" (funcall lines "two") nil ["fruit" "old"])
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-control "fail" '((prefix . "/") (count . 1) (status . 503) (retry_after . 2)))
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (techo-e2e-set-property "TECHO_TAGS" "[\"fruit\",\"old\",\"東京\"]")
+      (save-buffer)
+      (kill-buffer))
+    (with-timeout (30 (signal 'techo-e2e-failed (list "asked" 'never-offline)))
+      (while (not (techo-sync-down)) (accept-process-output nil 0.02)))
+    (setq theirs (techo-e2e-edit id "Asked" (funcall lines "TWO, theirs") nil ["fruit"]))
+    (techo-e2e-check "asked: the other device's edit came while the client was offline"
+      (techo-sync-down)
+      (techo-e2e-since mark))
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node id)) (record (techo-sync-record id))
+          (sent (seq-filter (lambda (r) (member (car r) '("PUT" "POST"))) (techo-e2e-since mark))))
+      (techo-e2e-check "asked: one 412, one ask, one merged PUT, no review"
+        (and (equal sent '(("PUT" "/v1/nodes/ID" 503) ("PUT" "/v1/nodes/ID" 412)
+                           ("POST" "/v1/tags/normalise" 200) ("PUT" "/v1/nodes/ID" 200)))
+             (eq (plist-get record :state) 'idle) (null (plist-get record :review))
+             (not (techo-sync-pending-p record)))
+        (techo-e2e-since mark) record)
+      (techo-e2e-check "asked: the tag taken off stays off, the one added is there"
+        (and (equal (alist-get 'tags node) ["fruit" "東京"])
+             (equal (alist-get 'body node) (funcall lines "TWO, theirs"))
+             (eql (alist-get 'revision node) (1+ theirs))
+             (string-search ":TECHO_TAGS: [\"fruit\",\"東京\"]\n" (techo-e2e-bytes file))
+             (string-suffix-p (concat head (funcall lines "TWO, theirs")) (techo-e2e-bytes file)))
+        node (techo-e2e-bytes file)))
+    (techo-sync-refresh-tags)
+    (techo-e2e-wait)
+    (techo-e2e-check "asked: the account's tags are read, with their counts"
+      (let ((tags (techo-sync-field :account-tags)))
+        (and (natnump (cdr (assoc "fruit" tags))) (eql (cdr (assoc "東京" tags)) 1)))
+      (techo-sync-field :account-tags))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
 (defun techo-e2e-merge-tags ()
   "Check a tag added here offline and another added there: both are kept.
 The Note holds the tag `fruit'.  The proxy fails one request, so the
@@ -6662,6 +6717,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-merge)
     ;; Slice M4a1: tags added on both sides.
     (techo-e2e-merge-tags)
+    ;; Slice M4a4: one added here, one taken off there.
+    (techo-e2e-merge-tag-taken-off)
     ;; Slice M4a2: the metadata write.
     (techo-e2e-metadata)
     (techo-e2e-given-up)
