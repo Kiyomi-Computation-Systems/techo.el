@@ -7,7 +7,8 @@ preview and rules 1 to 5 ([one-note.md](one-note.md#the-tag-core-m4a1)); since
 M4a3 the hold of a refused word, its mark and its strip
 ([one-note.md](one-note.md#a-refused-word-m4a3)); since M4a4 the ask for a word's
 stored form and the account's tags ([one-note.md](one-note.md#asking-the-server-m4a4));
-the rest is M4a5 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
+since M4a5 the tag editor and its keys ([one-note.md](one-note.md#the-tag-editor-m4a5));
+the rest is M4a6 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
 probes](org-tag-boundary.md) are checked; full Unicode normalization parity
@@ -281,7 +282,10 @@ would block a tag the server takes, so the lists never decide alone (G1):
   node's tags, freezes and resends skip the lists for it, and rules 1 to 5
   below treat it as unproven. The mark goes when the word leaves the tags.
   In production since M4a3: `M-x techo-sync-send-tag-as-typed`, the mark
-  `:tag-marks` on the node's record. The tag editor's half is M4a5's.
+  `:tag-marks` on the node's record. In the tag editor since M4a5: "as
+  typed" keeps the word in the buffer, and marks it at once only when the
+  node's latest save holds it, for a mark goes with its word, and the
+  buffer has no unsaved changes.
 - A word equal to a stored tag is proven before the lists are asked:
   whatever a server stored, Emacs takes again.
 
@@ -301,7 +305,10 @@ is offered; the guide warns some screens draw it as `#`. Every U+FE0F
 goes, not only the first. A refused word in the file offers the strip
 as a command beside "send anyway" (`M-x techo-sync-strip-tag`, M4a3: the
 buffer only, the person saves). The tag editor is where `C-c C-q` goes in
-a managed node ([body-contract.md](body-contract.md), F7).
+a managed node ([body-contract.md](body-contract.md), F7), as T5 narrows it
+since M4a5: on a Task's or a Contact's own heading, and before a Note's first;
+a heading inside a node keeps Org's own command
+([the table](one-note.md#the-tag-editor-m4a5)).
 
 ## When a tag difference goes to review
 

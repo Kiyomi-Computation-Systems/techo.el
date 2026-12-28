@@ -167,7 +167,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-27): the give-up rule from rest. M4a2c (2026-12-27):
   what waits once the feed starts again. M4a3 (2026-12-28): a
   refused word. M4a4 (2026-12-28): asking the server.
-  **Next:** M4a5, the editor and `C-c C-q`.
+  M4a5 (2026-12-28): the editor and `C-c C-q`. **Next:** M4a6,
+  the bulk command, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -299,6 +300,68 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a5: the editor and `C-c C-q` (2026-12-28)
+
+- **`techo-set-tags` adds or takes out one tag at a time,**
+  with completion from the account's tags and the nodes held
+  here (T4), until an empty answer
+  ([one-note.md](one-note.md), [tags.md](tags.md)). It changes
+  the buffer only, as the person's edit (A1): one undo for
+  each change, and the save sends it. The line is written by
+  the existing writer.
+- **`techo-mode`,** buffer-local, on in enrolled files while a
+  session is open. `C-c C-q` and `C-c C-c` go to the editor
+  before a Note's first heading and on a Task's or Contact's
+  own heading; to Org on a heading inside a Note, an inner
+  heading, an unmanaged heading, and with a prefix argument
+  (T5).
+- **Narrowed or indirect,** the node point is in is edited,
+  its line in sight or not. Read-only is an error before any
+  prompt.
+- **With no `TECHO_TAGS` line** the editor starts from the
+  base of the record that holds the node's ID, whatever file
+  that record names, and only at rest; with a write out or a
+  save waiting it declines and says why.
+- **A refused word** is explained in the editor (T6): the
+  strip only on a yes; "as typed" marks and sends only when
+  the buffer is unmodified and the latest save holds the
+  word, else the word stays for the save.
+- **Review, one fix round, a bounded re-check.** Found
+  (probed): with no tags line, a node moved to another file
+  started from nothing, and one with a write out from a list
+  short of it, so the save took another device's tags off
+  the server with no review; under `fido-mode` a bare RET took
+  a tag out; "as typed" sent the file's older text under
+  unsaved changes. Each fixed, with tests. Placement, undo
+  and the dispatch were probed sound.
+- **RET was run in a real terminal** under default
+  completion, `fido-mode`, `fido-vertical-mode` and
+  `icomplete-mode`. Vertico, Ivy and Helm were not tried.
+- **Limits:**
+  - Under fido, a candidate moved to without typing is not
+    taken: RET ends the editor, and nothing is changed.
+  - With a tags acknowledgment pending for a word stored in
+    another form (`É` as `é`) and the line taken out unsaved,
+    the editor declines with words that are not true; saving
+    the file ends it.
+  - A Task forgotten and enrolled again has no record till
+    its save, so the editor starts from nothing; the save's
+    create meets a `412` and an `identity` review, and no tag
+    leaves the server.
+  - Org's speed key `:` and Lisp callers of
+    `org-set-tags-command` set Org's tags.
+  - A node that does not read cannot be edited till mended.
+  - The new round-trip step joins no kill trip: the editor
+    writes a buffer only.
+- **For the owner:** `body-contract.md`'s F7 row still has
+  the wording from before T5.
+- **The gate, each part exit 0, 47 minutes:** `make check-slice`
+  1,577 s (2,232 tests; shell 1,843 of 1,847, store 75 of 75,
+  queue 428 of 429); the round trip by url 169 s, 862 checks
+  against Techo `4e3b902`; the 0k and trash kill trips at one
+  point in two 970 s (69, 81); the `tags` trip whole 108 s
+  (21).
 
 ### M4 slice M4a4: asking the server (2026-12-28)
 

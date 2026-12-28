@@ -567,6 +567,51 @@ the server took off.  A form for another word proves nothing."
                  '(("a") ("errands" . 2) ("work" . 1000) ("日本"))))
   (should-not (techo-tags-candidates nil nil)))
 
+;;;; The tag editor's decisions (slice M4a5)
+
+(ert-deftest techo-tags-test-a-chosen-tag-goes-out-or-in ()
+  "A tag held is taken out, any other added last; every other word stays as typed.
+One stored as the same tag is the same: `Work' takes `work' out."
+  (pcase-dolist (`(,tags ,word ,forms ,want)
+                 '(([] "a" nil (:tags ["a"] :in "a"))
+                   (["b" "a"] "c" nil (:tags ["b" "a" "c"] :in "c"))
+                   (["b" "a"] "b" nil (:tags ["a"] :out ("b")))
+                   (["Work" "a" "work"] "work" nil (:tags ["a"] :out ("Work" "work")))
+                   (["work space"] "Work-Space" nil (:tags [] :out ("work space")))
+                   (["é"] "É" nil (:tags ["é" "É"] :in "É"))
+                   (["é"] "É" (("É" . "é")) (:tags [] :out ("é")))
+                   ;; Two refused words are the same only as typed.
+                   (["a\tb"] "a\tc" nil (:tags ["a\tb" "a\tc"] :in "a\tc"))
+                   (["a\tb"] "a\tb" nil (:tags [] :out ("a\tb")))))
+    (should (equal (list tags word (techo-tags-toggled tags word forms))
+                   (list tags word want)))))
+
+(ert-deftest techo-tags-test-what-is-offered-for-a-refused-word ()
+  "The strip only where one mends the word, `drop' only for a word the node has.
+A word longer than a file's line may hold cannot be kept as typed."
+  (let ((heart "\u2764\uFE0F") (long (make-string 257 ?a)))
+    (pcase-dolist (`(,word ,held ,want)
+                   `((,heart nil ((strip . "\u2764") (typed) (leave)))
+                     (,heart t ((strip . "\u2764") (typed) (drop) (leave)))
+                     ("a\tb" nil ((typed) (leave)))
+                     ("a\tb" t ((typed) (drop) (leave)))
+                     ("a\t\uFE0F" nil ((typed) (leave)))
+                     (,long nil ((leave)))))
+      (should (equal (list word held (techo-tags-refused-offer word held))
+                     (list word held want))))))
+
+(ert-deftest techo-tags-test-whose-tags-the-key-sets ()
+  "T5's table: a file node's before its first heading, a node's own heading.
+Anywhere else, an unmanaged heading, one inside a node, or no node at
+all, the key is Org's."
+  (pcase-dolist (`(,shape ,heading ,node ,want)
+                 '((file nil nil techo) (file 90 nil org)
+                   (headings nil nil org) (headings 90 nil org)
+                   (headings 90 90 techo) (headings 120 90 org)
+                   (nil nil nil org) (nil 90 90 org)))
+    (should (equal (list shape heading node (techo-tags-key-command shape heading node))
+                   (list shape heading node want)))))
+
 (provide 'techo-tags-test)
 
 ;;; techo-tags-test.el ends here
