@@ -50,6 +50,10 @@ Note round trip against a disposable server (`make check-e2e`).
   another device's change: a poll asks Techo what became of the refused
   edit, then takes the change. If the edit had landed after all, you are
   told once, and your file is kept and sent on top.
+- After the server is restored from a backup, a node with an edit on its
+  way no longer waits for a version the restore took back. A move to the
+  parent that version showed is sent. An edit not yet sent to a
+  node the restore put back in the server's trash stays held.
 - An edit to an archived Note, or to a Task archived on another
   device, brings it out: the edit goes, then its unarchive. An edit in
   an archive file does not. If another device archived the Note while

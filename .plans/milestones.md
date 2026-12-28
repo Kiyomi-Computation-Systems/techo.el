@@ -893,6 +893,10 @@ for tags, IDs, moves and reviews.
     lookup sent from rest. A given-up ID with nothing pending no
     longer holds a node once the server shows it changed; a node
     whose server copy never moves stays held (accepted).
+  - M4a2c, done 2026-12-27 (the owner asked for it): a revision
+    from before the feed started again is compared with nothing
+    after it. Open: a `PUT` freed by an untrash, out at a restore,
+    is sent again to the trashed node.
   - M4a3: a refused word. M4a4: asking the
     server. M4a5: the editor and `C-c C-q`. M4a6: the bulk command,
     pure. M4a7: the bulk command in the shell. M4a8: the rewrite, and

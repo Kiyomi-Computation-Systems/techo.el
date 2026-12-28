@@ -4492,8 +4492,8 @@ own after n.org's.  Return an alist of (KIND . ID)."
 Every upload record with no write out gets `:settle' and loses
 `:behind' (a read's `:tried' with it): at rest, gone, stopped, refused
 or in review.  A gone or stopped mark stays for its read to decide.  A
-record with a write out, and a create, are not touched.  Then the feed
-asks `latest'."
+record with a write out, and a create, keep only that a version waits,
+and why (slice M4a2c).  Then the feed asks `latest'."
   (techo-sync-test-session
     (techo-sync-test-created)
     (techo-store-put-record techo-sync--store techo-sync-test-id
@@ -4515,9 +4515,11 @@ asks `latest'."
                (settled (plist-put (if (plist-member was :behind)
                                        (plist-put (copy-sequence was) :behind nil)
                                      (copy-sequence was))
-                                   :settle t)))
+                                   :settle t))
+               (kept (plist-put (copy-sequence was) :behind
+                                '(:revision nil :why "a stand-in"))))
           (should (equal (list kind (techo-sync-record id))
-                         (list kind (if (memq kind '(out create)) was settled)))))))))
+                         (list kind (if (memq kind '(out create)) kept settled)))))))))
 
 (ert-deftest techo-sync-test-a-start-again-cut-short-changes-nothing ()
   "Starting again is one commit: cut short, it leaves the cursor and records.
@@ -44208,7 +44210,8 @@ The node is then read as any behind; nothing of ours is recovered."
 The restored node is at the `If-Match', where a copy of the refused
 write may still land: the ID stays.  A page under the new mark that
 shows the node past it lets the lookup go, whatever the number shown
-before."
+before.  A store kept since before slice M4a2c may hold that number and
+its mark still."
   (techo-sync-test-session
     (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
     (techo-sync-poll)
@@ -44248,13 +44251,20 @@ before."
         (all-answered)
         (techo-sync-test-save (techo-sync-test-errands "[\"home\"]"))
         (all-answered)
-        ;; At rest on the restored server, the old history's number kept.
+        ;; At rest on the restored server, the old history's number gone.
         (let ((record (techo-sync-test-record)))
           (should (equal (list (plist-get record :state) (plist-get record :base-mark)
                                (plist-get (plist-get record :base) :revision)
                                (techo-sync-test-behind :revision) (techo-sync-test-given))
-                         (list 'idle techo-sync-test-m1 1 9 (list (list rid) (list rid))))))
-        (dotimes (_ 2)
+                         (list 'idle techo-sync-test-m1 1 nil (list (list rid) (list rid))))))
+        (should (techo-sync-test-behind))
+        (dotimes (n 2)
+          ;; Then as a store of slice M4a2b kept it.
+          (when (= n 1)
+            (techo-store-put-record
+             techo-sync--store techo-sync-test-id
+             (plist-put (techo-sync-test-record) :behind
+                        (list :revision 9 :why "a spec" :marked (cons techo-sync-test-m0 9)))))
           (techo-sync-poll)
           (should-not (member (techo-sync-test-lookup-url rid) (all-answered)))
           (should (equal (techo-sync-test-given) (list (list rid) (list rid)))))
@@ -44359,6 +44369,344 @@ The ID is settled; the version is not read again."
       (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
       (should (equal (list (techo-sync-test-given) (techo-sync-test-urls))
                      (list '(nil nil) (list (techo-sync-test-page-url "c1"))))))))
+
+;;;; What waits past the base, across a start again (slice M4a2c)
+
+(defun techo-sync-test-m1-answers (node &optional fields)
+  "Answer every request on the wire under m1, after a restore, till none is left.
+n.org's node read answers revision NODE, its body \"* mine\", FIELDS
+in; p.org's its own; `latest' and the pages say nothing new.  Return
+how many times n.org was read."
+  (let ((reads 0))
+    (cl-flet ((m1 (json) (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-answer 200 json))))
+      (techo-sync-test-answer-by-url
+       `((,techo-sync-test-latest . ,(m1 '((cursor . "c5") (seq . 5))))
+         (,(techo-sync-test-page-url "c5")
+          . ,(techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-empty-page 5)))
+         (,(concat "http://techo.test/v1/nodes/" techo-sync-test-parent)
+          . ,(m1 (techo-sync-test-project-node 1)))
+         (,(techo-sync-test-node-url)
+          . ,(lambda (_)
+               (cl-incf reads)
+               (m1 (techo-sync-test-node techo-sync-test-id node
+                                         (append fields '((body . "* mine\n"))))))))))
+    reads))
+
+(defun techo-sync-test-restored-with-a-write-out (node &optional fields)
+  "Save n.org over a revision waiting; learn a restore to m1 while its PUT is out.
+The write held is then read for: the node under m1 is at revision
+NODE, FIELDS in."
+  (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+  (should (equal (mapcar #'car (mapcar #'techo-sync-test-put-of
+                                       (list (techo-sync-test-request))))
+                 '("\"1\"")))
+  (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                 (techo-sync-test-echoed 412 '((code . "restored")))))
+  (techo-sync-test-read-mark techo-sync-test-m1)
+  (techo-sync-test-reply (techo-sync-test-marked
+                          techo-sync-test-m1
+                          (techo-sync-test-answer
+                           200 (techo-sync-test-node techo-sync-test-id node fields)))))
+
+(defun techo-sync-test-landed-after-a-restore ()
+  "Have n.org's write out at a restore go again on revision 1, and land at 2.
+The database restored is the one from before the revision that waited."
+  (techo-sync-test-restored-with-a-write-out 1)
+  (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                 (techo-sync-test-unknown-request)))
+  (techo-sync-test-reply
+   (techo-sync-test-marked
+    techo-sync-test-m1
+    (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2
+                                                      '((body . "* mine\n"))))))
+  (let ((record (techo-sync-test-record)))
+    (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :revision)
+                         techo-sync-test-wire)
+                   '(idle 2 nil)))))
+
+(defun techo-sync-test-left-behind (revision &optional fields)
+  "Leave n.org behind at REVISION, FIELDS in its item, by a buffer's edits."
+  (let ((buffer (techo-sync-test-edited "n.org")))
+    (unwind-protect
+        (techo-sync-test-polled
+         (techo-sync-test-item 1 techo-sync-test-id revision nil fields))
+      (techo-sync-test-kill buffer)))
+  (should (equal (techo-sync-test-behind :revision) revision)))
+
+(ert-deftest techo-sync-test-a-move-to-the-parent-shown-before-a-restore-is-sent ()
+  "Shown under p.org, then taken back by a restore: n.org filed there moves.
+Its write was out at the restore, so its record is not read again
+first.  The parent the old history showed is no parent the server
+holds it under now."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-left-behind 5 `((parent . ,techo-sync-test-parent)))
+    (techo-sync-test-landed-after-a-restore)
+    (techo-sync-test-filed nil "* mine\n")
+    (should (equal (techo-sync-test-moves-sent) (list techo-sync-test-parent)))))
+
+(ert-deftest techo-sync-test-a-note-behind-across-a-restore-is-read-once ()
+  "A write out at a restore: the revision that waited before counts for nothing.
+The next poll reads n.org, whatever revision a read had tried before,
+finds it at its base, and it is behind no more: the poll after reads
+nothing."
+  (dolist (tried '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (if (not tried) (techo-sync-test-left-behind 5)
+        (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 5))
+        (techo-sync-test-reply (techo-sync-test-answer
+                                200 (techo-sync-test-node techo-sync-test-id 5
+                                                          '((state . "frozen"))))))
+      (should (equal (list (techo-sync-test-behind :revision) (techo-sync-test-behind :tried))
+                     (list 5 (and tried 5))))
+      (techo-sync-test-landed-after-a-restore)
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (techo-sync-poll)
+        (should (equal (list tried (techo-sync-test-m1-answers 2)) (list tried 1)))
+        (should (equal (list tried (techo-sync-test-behind)) (list tried nil)))
+        (techo-sync-poll)
+        (should (equal (list tried (techo-sync-test-m1-answers 2)) (list tried 0)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-feed-stop))
+                       (list bytes nil)))))))
+
+(ert-deftest techo-sync-test-an-edit-in-the-trash-after-a-restore-stays-held ()
+  "Shown at 5, n.org is restored to 3, in the trash: its edit is held.
+The review kept sends nothing, for no revision past 3 is known: 5 was
+the old history's.  The next poll reads the node, held or not: in the
+trash still, a save sends nothing; out of it since, the words say what
+sends the edit, and a save sends it."
+  (dolist (out '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-left-behind 5)
+      (techo-sync-test-restored-with-a-write-out 3 '((state . "trashed") (body . "* theirs\n")))
+      (while (string-search "/v1/requests/" (or (car (techo-sync-test-urls)) ""))
+        (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                       (techo-sync-test-unknown-request))))
+      (should (plist-get (techo-sync-test-record) :review))
+      (let ((sent (techo-sync-test-writes-sent)))
+        (techo-sync-resolve "n.org")
+        (should (equal (list (techo-sync-held (techo-sync-test-record)) techo-sync-test-wire
+                             (- (techo-sync-test-writes-sent) sent))
+                       '(held nil 0)))
+        (techo-sync-poll)
+        (should (= 1 (if out (techo-sync-test-m1-answers 4 '((body . "* theirs\n")))
+                       (techo-sync-test-m1-answers 3 '((state . "trashed") (body . "* theirs\n"))))))
+        (should (equal (list out (techo-sync-test-behind :revision)
+                             (- (techo-sync-test-writes-sent) sent))
+                       (list out (and out 4) 0)))
+        (when out
+          (should (string-search "goes at your next save" (techo-sync-behind "n.org"))))
+        (techo-sync-test-save (techo-sync-test-text nil "* mine\n* more\n"))
+        (should (equal (list out (- (techo-sync-test-writes-sent) sent))
+                       (list out (if out 1 0))))))))
+
+(ert-deftest techo-sync-test-a-command-behind-across-a-restore-waits-for-the-read ()
+  "Milk behind at 5, its write out at a restore, then DONE: held till Milk is read.
+What waits has no number the server's history now knows, and the
+command stays held for it, and says so; the next poll reads Milk at its
+base, and the command goes."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let ((buffer (find-file-noselect "t.org")))
+      (unwind-protect
+          (progn
+            (with-current-buffer buffer (goto-char (point-max)) (insert "x"))
+            (techo-sync-test-polled (techo-sync-test-task-item 1 techo-sync-test-task-a 5)))
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer)))
+    (techo-sync-test-save (techo-sync-test-milk-as "TODO" "Mine.\n") "t.org")
+    (cl-flet ((m1 (answer) (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 answer)))
+              (milk (revision body)
+                (techo-sync-test-task-node techo-sync-test-task-a revision "Milk" nil body)))
+      (m1 (techo-sync-test-echoed 412 '((code . "restored"))))
+      (techo-sync-test-read-mark techo-sync-test-m1)
+      (m1 (techo-sync-test-answer 200 (milk 1 "Two litres.\n")))
+      (m1 (techo-sync-test-unknown-request))
+      (m1 (techo-sync-test-echoed 200 (milk 2 "Mine.\n")))
+      (should (equal (plist-get (plist-get (techo-sync-test-milk) :base) :revision) 2))
+      (techo-sync-test-save (techo-sync-test-milk-as "DONE" "Mine.\n") "t.org")
+      (techo-sync-push)
+      (should (equal (list techo-sync-test-wire (techo-sync-test-commands-sent)) '(nil nil)))
+      (should (string-search "done waits"
+                             (techo-sync--status-waits-words (techo-sync-test-milk))))
+      (techo-sync-poll)
+      (let ((n 0))
+        (while (and techo-sync-test-wire (null (techo-sync-test-commands-sent)) (< (cl-incf n) 9))
+          (let ((url (car (techo-sync-test-urls))))
+            (m1 (cond ((equal url techo-sync-test-latest) (techo-sync-test-latest-answer "c5" 5))
+                      ((string-search "changes?" url) (techo-sync-test-empty-page 5))
+                      ((string-search techo-sync-test-task-a url)
+                       (techo-sync-test-answer 200 (milk 2 "Mine.\n")))
+                      (t (techo-sync-test-answer
+                          200 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread"))))))))
+      (should (equal (mapcar (lambda (r) (techo-sync-test-header r "If-Match"))
+                             (techo-sync-test-sent-to-milk "/done"))
+                     '("\"2\""))))))
+
+(ert-deftest techo-sync-test-a-note-in-review-at-a-410-is-still-read-again ()
+  "Behind at 5 in a 412's review, a 410: the review's version taken, 5 is read.
+The review keeps its request, so the start again reads n.org for no
+settling, and its feed shows no item from before it: only that a
+version waits brings the read."
+  (techo-sync-test-session
+    (techo-sync-test-in-412-review)
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 5))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :settle) (plist-get record :behind))
+                     (list nil (list :revision nil :why (techo-sync-test-behind :why))))))
+    (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+    (techo-sync-test-reply (techo-sync-test-empty-page 5))
+    (should-not techo-sync-test-wire)
+    (let ((this-command 'techo-sync-resolve)) (techo-sync-resolve "n.org" t))
+    (should (equal (plist-get (plist-get (techo-sync-test-record) :base) :revision) 2))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-head-read 5 '((body . "* FIVE\n")))
+    (techo-sync-test-reply (techo-sync-test-empty-page 5))
+    (should (string-suffix-p "* FIVE\n" (techo-sync-test-bytes "n.org")))
+    (should-not (techo-sync-test-behind))))
+
+(ert-deftest techo-sync-test-an-id-given-up-after-a-410-in-review-is-asked-about ()
+  "Shown at 5 in a 412's review, a 410, the resolve refused, the edit taken out.
+The mark is the same, so 5 still shows the node past the `If-Match':
+a poll asks what became of the request, then writes the version."
+  (techo-sync-test-session
+    (let ((theirs "* THEIRS\n* pears\n* plums\n* figs\n* limes\n") (n 0))
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+      (techo-sync-test-refused-412 "* MINE\n* pears\n* plums\n* figs\n* limes\n" nil "[\"home\"]")
+      (techo-sync-test-head-read 2 `((tags . ["home"]) (body . ,theirs)))
+      (techo-sync-test-shown-at 5)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m0 (techo-sync-test-expired)))
+      (cl-flet ((answered ()
+                  (while (and techo-sync-test-wire (< (cl-incf n) 30))
+                    (techo-sync-test-reply
+                     (lambda (request)
+                       (let ((url (plist-get request :url)))
+                         (techo-sync-test-marked
+                          techo-sync-test-m0
+                          (cond ((equal url techo-sync-test-latest)
+                                 (techo-sync-test-latest-answer "c5" 5))
+                                ((string-search "changes?" url) (techo-sync-test-empty-page 5))
+                                ((string-search "/requests/" url) (techo-sync-test-unknown-request))
+                                ((equal (plist-get request :method) "GET")
+                                 (techo-sync-test-answer
+                                  200 (techo-sync-test-node techo-sync-test-id 5
+                                                            '((tags . ["home"]) (body . "* FIVE\n")))))
+                                (t (techo-sync-test-answer 413 '((code . "payload_too_large"))
+                                                           (techo-sync-test-rid request)))))))))))
+        (answered)
+        (techo-sync-resolve "n.org")
+        (answered)
+        (techo-sync-test-save (techo-sync-test-errands "[\"home\"]" theirs))
+        (should (car (techo-sync-test-given)))
+        (dotimes (_ 2) (techo-sync-poll) (answered)))
+      (should (equal (techo-sync-test-given) '(nil nil)))
+      (should (string-suffix-p "* FIVE\n" (techo-sync-test-bytes "n.org"))))))
+
+(defun techo-sync-test-held-and-read (why mark revision state)
+  "Hold n.org's edit for the trash at 2, a version waiting for WHY, no number.
+Its base was read under MARK.  Poll, its read showing it at REVISION in
+STATE; return how many times it was read."
+  (techo-store-put-record
+   techo-sync--store techo-sync-test-id
+   (thread-first (techo-sync-test-record)
+                 (plist-put :base-mark mark)
+                 (plist-put :behind (list :revision nil :why why))))
+  (techo-sync-poll)
+  (let ((reads 0))
+    (while techo-sync-test-wire
+      (techo-sync-test-reply
+       (techo-sync-test-marked
+        techo-sync-test-m0
+        (if (equal (car (techo-sync-test-urls)) (techo-sync-test-node-url))
+            (progn (cl-incf reads)
+                   (techo-sync-test-answer
+                    200 (techo-sync-test-node techo-sync-test-id revision `((state . ,state)))))
+          (techo-sync-test-empty-page 0)))))
+    reads))
+
+(ert-deftest techo-sync-test-the-words-after-a-read-are-of-the-node-read ()
+  "An edit held for the trash, its node read out of it at 4: said so at once.
+Whatever the words before, those kept name the revision read and the
+save that sends the edit; read in the trash still, they are the trash's."
+  (dolist (why (list techo-sync--trashed-held "its review was resolved"))
+    (dolist (state '("active" "trashed"))
+      (techo-sync-test-session
+        (techo-sync-test-trash-held)
+        (should (= 1 (techo-sync-test-held-and-read why techo-sync-test-m0 4 state)))
+        (should (equal (list why state (techo-sync-test-behind :revision)
+                             (and (string-search "revision 4 since" (techo-sync-test-behind :why)) t)
+                             (equal (techo-sync-test-behind :why) techo-sync--trashed-held)
+                             (techo-sync--unread-past-trash (techo-sync-test-record)))
+                       (if (equal state "active") (list why state 4 t nil 4)
+                         (list why state 4 nil t nil))))))))
+
+(ert-deftest techo-sync-test-a-read-that-proves-nothing-is-asked-again ()
+  "An edit held for the trash, its base of another mark, or past the node read.
+The number read cannot be compared: what waits keeps none, never 0, so
+the next poll reads the node again; nothing is sent."
+  (dolist (case `((,techo-sync-test-m1 2) (,techo-sync-test-m1 1) (,techo-sync-test-m0 1)))
+    (techo-sync-test-session
+      (techo-sync-test-trash-held)
+      (let ((sent (techo-sync-test-writes-sent)))
+        (dotimes (_ 2)
+          (should (equal (list case (techo-sync-test-held-and-read "a spec" (car case) (cadr case)
+                                                                   "trashed"))
+                         (list case 1)))
+          (should (equal (list case (and (techo-sync-test-behind) t) (techo-sync-test-behind :revision))
+                         (list case t nil))))
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (should (= sent (techo-sync-test-writes-sent)))))))
+
+(ert-deftest techo-sync-test-an-untrash-shown-before-a-restore-releases-nothing ()
+  "Shown out of the trash at 3, its edit not yet sent; restored, it is in it at 2.
+The restore took the untrash back: the read confirms the base, and the
+edit stays held.  An untrash shown since sends it.  A 410 under the
+same mark takes nothing back: the edit goes."
+  (dolist (how '(restore 410))
+    (techo-sync-test-session
+      (techo-sync-test-trash-held)
+      (techo-sync-poll)
+      (techo-sync--untrashed techo-sync-test-id 3 "out of it")
+      (techo-sync--stop techo-sync-test-id "a stand-in")
+      (let ((mark (if (eq how 410) techo-sync-test-m0 techo-sync-test-m1))
+            (sent (techo-sync-test-writes-sent)))
+        (cl-flet ((answered (page)
+                    (while (and techo-sync-test-wire (= sent (techo-sync-test-writes-sent)))
+                      (let ((url (car (techo-sync-test-urls))))
+                        (techo-sync-test-reply
+                         (techo-sync-test-marked
+                          mark
+                          (cond ((equal url techo-sync-test-latest)
+                                 (techo-sync-test-latest-answer "c5" 5))
+                                ((string-search "changes?" url) page)
+                                (t (techo-sync-test-answer
+                                    200 (techo-sync-test-node techo-sync-test-id 2
+                                                              `((state . "trashed")
+                                                                (body . ,techo-sync-test-fruit))))))))))))
+          (if (eq how 410) (techo-sync-test-reply (techo-sync-test-marked mark (techo-sync-test-expired)))
+            (techo-sync-test-reply (techo-sync-test-marked mark (techo-sync-test-empty-page 0)))
+            (techo-sync-test-read-mark mark))
+          (answered (techo-sync-test-empty-page 5))
+          (techo-sync-resume "n.org")
+          (techo-sync-poll)
+          (answered (techo-sync-test-empty-page 5))
+          (should (equal (list how (- (techo-sync-test-writes-sent) sent))
+                         (list how (if (eq how 410) 1 0))))
+          (when (eq how 'restore)
+            (should (equal (list (plist-get (techo-sync-test-record) :settle)
+                                 (techo-sync-held (techo-sync-test-record)))
+                           '(nil held)))
+            (techo-sync-poll)
+            (answered (techo-sync-test-items (techo-sync-test-untrash-item 6 3)))
+            (should (= 1 (- (techo-sync-test-writes-sent) sent)))))))))
 
 (provide 'techo-sync-test)
 

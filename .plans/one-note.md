@@ -2814,11 +2814,40 @@ read. One lookup per ID and poll; none while the node is not shown past.
 - **After a restore,** a node at rest is read again first. Found as its base, it
   is at the `If-Match`: the ID stays till a page under the new mark shows the
   node past. Found otherwise, it is in review, and the person's resolve ends the
-  ID. A node with a write out at the restore is not read so; its `:behind` may
-  hold a number of the old history, which counts for nothing here.
+  ID. A node with a write out at the restore is not read so; what waits for it
+  loses its number (below).
 - **Not covered:** the IDs a move, a link or a create gave up.
 - **Low:** after a lost answer, `:may-have-landed` stays set when
   `unknown_request` drops the ID, until the next write is sent.
+
+### What waits, once the feed starts again (M4a2c)
+
+A number or a parent shown before a start again, a restore or a `410`, is never
+compared with anything read after it. A node read again first (`:settle`) loses
+`:behind`. Any other, a write out, a create, a node chosen, keeps that a version
+waits, and why: `(:revision nil :why WHY)`. It keeps `:marked` too, which names
+its own mark and counts under that one alone: after a `410` under the same mark
+an ID given up can still be asked about; after a restore it proves nothing.
+
+- **Held as before:** a Task command or a lifecycle step waits for that version.
+- **Read:** the next poll that may read the node does, and the read gives the
+  number and the parent again. At the base, read under the same mark, nothing
+  waits. A number that proves nothing, below the base or beside a base of
+  another mark, is not kept: the next poll reads again. A base that moves by a
+  write of ours settles nothing: only a read, or an item, does.
+- **An edit held for the server's trash** is read for too, once, and nothing is
+  written: no revision past the base is known, so a save or a resolve sends
+  nothing till the read shows one. The words are those of the node read.
+- **A move** to the parent the old history showed is sent.
+- **An untrash shown before a restore** (`:untrashed`) goes with it: the edit it
+  released, not yet sent, is held till the node is shown out of the trash again.
+  A `410` under the same mark takes nothing back.
+- **Limit, a write already out:** released by an untrash, and held by the restore,
+  its request goes again once the node is read as it was, in the trash. The
+  upload table sends it, whatever the trash.
+- **Limit, an ID given up:** after a restore, a node at rest already past the
+  ID's `If-Match` before `latest` was asked is shown by no page. Its lookup and
+  its read wait for the node's next change on the server.
 
 ## Pre-checks
 
