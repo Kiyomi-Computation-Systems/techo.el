@@ -22,9 +22,9 @@ No Techo server: the end-to-end run and its deliberate breakages are
 1792 mutants: 1788 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1784 met only the tests the previous record names for them, and one of
+1785 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 8 met the whole suite and stopped
+only those that failed. The other 7 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
@@ -768,7 +768,7 @@ Baseline: `shell-ert` 1820 tests.
 | `metadata-under-a-command-unsent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-task-asking-for-its-command-is-not-written` (its recorded tests, run alone) |
 | `metadata-ends-a-merge-s-undo` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-undone-after-a-metadata-write` (its recorded tests, run alone) |
 | `line-taken-out-sent-as-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s`, `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-404-without-techo-s-not-found-is-no-node-gone` (its recorded tests, run alone) |
-| `line-taken-out-no-edit-while-given-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tags-line-taken-out-after-a-refusal-frees-the-note` |
+| `line-taken-out-no-edit-while-given-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tags-line-taken-out-after-a-refusal-frees-the-note` (its recorded tests, run alone) |
 | `acknowledgment-holds-the-next-version` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-undone-after-a-metadata-write`, `sync-test-a-metadata-write-cut-short-is-decided-and-never-sent`, `sync-test-a-metadata-write-not-synced-sends-nothing-meanwhile` (its recorded tests, run alone) |
 | `metadata-write-not-judged` | `techo-note.el` | killed | shell-ert: `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |
 | `metadata-write-ends-the-text-at-the-drawer` | `techo-note.el` | killed | shell-ert: `note-test-a-contact-s-block-goes-back-where-enrolment-puts-it`, `note-test-a-metadata-write-changes-its-lines-alone`, `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |

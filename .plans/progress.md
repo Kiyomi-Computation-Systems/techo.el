@@ -34,8 +34,8 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin was `d05caf1`** from 2026-12-19; it is `99c8f03`
-  since 2026-12-26 ([server_pin.py](server_pin.py)). At `d05caf1`: Techo
+- **The server pin was `d05caf1`** from 2026-12-19; it was `99c8f03` from 2026-12-26 and is `4e3b902`
+  since 2026-12-27 ([server_pin.py](server_pin.py)). At `d05caf1`: Techo
   `main` after its slice 13, the OpenAPI description, and its guide
   PRs #42 to #56 (moved from `3a37dba` on 2026-12-19). Both server
   probes, `make check-e2e`, its two shorter kill trips and its
@@ -153,7 +153,7 @@ close-out under **Close-outs**, newest first.
   slice the owner asked for. M3e5 (2026-12-25): a folder's
   purge in the shell. The server pin was `913a884` from
   2026-12-25. M3e6 (2026-12-25): archive, pure. M3e7 (2026-12-26): archive
-  in the shell. The server pin is `99c8f03` since 2026-12-26. M3e8a
+  in the shell. The server pin was `99c8f03` from 2026-12-26. M3e8a
   (2026-12-26): the small lifecycle rules. M3e8b
   (2026-12-26): the keys phase in the round trip. M3e9
   (2026-12-26): a Task fetched again. M3e9b (2026-12-26): four
@@ -163,7 +163,7 @@ close-out under **Close-outs**, newest first.
   2026-12-27 with M4a's plan, decided by the owner. M4a1
   (2026-12-27): the tag core, and the merge by name. M4a2
   (2026-12-27): the metadata write, and the `tags` kill trip.
-  **Next:** a small slice the owner asked for, the give-up
+  The server pin is `4e3b902` since 2026-12-27. **Next:** a small slice the owner asked for, the give-up
   lookup sent from rest; then M4a3, a refused word.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
@@ -296,6 +296,34 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### The server pin moves to `4e3b902` (2026-12-27)
+
+- **One PR on the server's `main` (#64): the guide, and one
+  integration test.** No server code. It answers the two gaps
+  sent 2026-12-27 (M3e8b's and M3e9b's). The guide now says:
+  - "Revoked keys stay in the list, with `revoked` set";
+  - under "List a node's links": "A node's own read does not
+    show them: a node without links and one with many read the
+    same."
+- **The client is unchanged:** it was safe either way on both.
+- **The traces stand.** The export's script and every library
+  it loads are those of `99c8f03` (`git diff`, reasoned; the
+  export was not run again). The 26 files held are the export
+  taken at `99c8f03`, byte for byte, and all replay (run).
+- 37 citations renumbered, none by hand.
+- **Checked at the pin:** both server probes; the trace
+  replay; the round trip, 200 s (843 checks); the 0k and
+  trash kill trips at one point in two, 1,356 s (69 and 80
+  points); the `tags` trip whole, 147 s (21 points); `make
+  check-slice`, 2,014 s, on its second run.
+- **The first `make check-slice` failed, under load** (load
+  average 7 to 9, two other runs going): the mutant
+  `theirs-taken-over-a-move`, recorded equivalent, was
+  "killed only by an error" in
+  `http-test-curl-neither-globs-nor-follows`, a curl test it
+  does not touch. The run alone passed. Not looked into: a
+  test that errors under load.
 
 ### M4 slice M4a2: the metadata write (2026-12-27)
 

@@ -8,7 +8,8 @@
 # #62, no server code (#59 and #60 say what form props take and who sets
 # a Task's status and closed), and #63 (a node's `wrong_state` is final,
 # every refusal of Techo's has a `code`, a restore can bring a deleted
-# node back). Moved from 913a884, 2026-12-26. Move it in one commit with the probe results and every
+# node back), and #64 (revoked keys stay listed, and a node's own read
+# does not show its links). Moved from 99c8f03, 2026-12-27. Move it in one commit with the probe results and every
 # record check-records.py reads; `make renumber-citations FROM=<old pin>`
 # renumbers the records' line citations.
-SERVER_PIN = '99c8f0307fca1d5c1d2039590116e082a5ca8a92'
+SERVER_PIN = '4e3b90233d73278af3fe5f0dafa93d19cab1f1ab'
