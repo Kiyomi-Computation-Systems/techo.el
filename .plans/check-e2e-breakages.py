@@ -93,6 +93,11 @@ BREAKAGES = (
     (SYNC, 'tag-renamed-and-no-poll', "('(poll finished) (techo-sync--feed-want-also))", "('(poll finished) nil)"),
     (SYNC, 'tag-cancel-that-changes-nothing', "(techo-sync--tag-command-step record 'cancel)", "(ignore record)"),
     (TAGS, 'tag-removed-by-another-route', '(list :path "/v1/tags/remove"', '(list :path "/v1/tags/removed"'),
+    # M4a8: a save that adds the old name goes with the new one; a write that lands late brings one call more.
+    (SYNC, 'rewrite-marks-nothing', "('(rewrite) (techo-sync--rewrites-marked record))", "('(rewrite) nil)"),
+    (SYNC, 'rewrite-file-never-written', '          (techo-sync--rewrite-write id)\n', ''),
+    (SYNC, 'tag-late-write-not-watched', '                            :requests (techo-sync--tag-requests-for record))',
+     '                            :requests nil)'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

@@ -1611,6 +1611,10 @@ prototype's `techo-body-precheck'.  Pure."
 ;; save, across a restart too, and goes in the commit whose latest save
 ;; no longer holds the word (`techo-sync--marks-kept'), wherever that
 ;; save came from.
+;;
+;; A record has marks of a second kind, `:tag-rewrites' (slice M4a8): the
+;; renames and removals its save is still to follow.  They go in the same
+;; place, all together.
 
 (defun techo-sync--words-taken (record)
   "Return the words no list refuses in RECORD's tags, besides its base's.
@@ -1623,13 +1627,17 @@ as typed (`:tag-marks').  Pure; slice M4a3."
             (plist-get record :tag-marks) nil)))
 
 (defun techo-sync--marks-kept (record &optional value)
-  "Return RECORD, `:tag-marks' cut to the words VALUE's tags still hold.
+  "Return RECORD without what VALUE's tags no longer call for.
+`:tag-marks' to the words they hold; `:tag-rewrites' goes whole once
+its renames and removals ask nothing of them (`techo-sync--rewrites-kept').
 VALUE is the save it takes, or nil for its latest save, `:save'.  Every
 function that makes a save the latest one calls this in the same
 commit.  Pure; slice M4a3."
   (let* ((marks (plist-get record :tag-marks))
          (kept (techo-tags-marks-kept marks (plist-get (or value (plist-get record :save)) :tags))))
-    (if (equal kept marks) record (plist-put (copy-sequence record) :tag-marks kept))))
+    (techo-sync--rewrites-kept
+     (if (equal kept marks) record (plist-put (copy-sequence record) :tag-marks kept))
+     value)))
 
 (defun techo-sync--tags-learnt (tags)
   "Return the stored form the server showed of words of TAGS: (RAW . STORED)...
@@ -4086,7 +4094,9 @@ slice M3a1).  A step to Dead on a write's echoed 404 `not_found'
 marks the record so (`:write-not-found', `techo-sync--write-not-found-p',
 slice M3e2): the node is gone for good, and a re-key is offered."
   (let* ((record (techo-sync-record id))
-         (held (techo-sync--freeze-held id record event))
+         ;; A save still to follow a tag's rename makes no request (slice M4a8).
+         (held (or (techo-sync--rewrite-holds-p record event)
+                   (techo-sync--freeze-held id record event)))
          (taken (and (not held) (techo-sync--take record event context))))
     (cond
      (held nil)
@@ -4479,7 +4489,7 @@ the Note and save again"
     :source :archiving :archiving-from :old-copy :life
     :rekey-of :rekeyed :kept-local
     :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack
-    :lines-out :lines-held :tag-marks)
+    :lines-out :lines-held :tag-marks :tag-rewrites)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
 `techo-sync--hand-off-decided'): what the feed left waiting past the
@@ -4498,10 +4508,11 @@ after it, from the upload record.  And a Contact's props
 acknowledgment (`:props-ack', slice M3d8), as the tag acknowledgment
 is handed over.  And the lines the person took out of its drawer, and
 those its file holds (`:lines-out', `:lines-held', slice M4a2).  And the
-file an archived heading came from, where Org said it archived it and on
-what, its mark as an older copy, and an archive wished before the node
-was made (`:source', `:archiving', `:archiving-from', `:old-copy',
-`:life', slice M3e7).  And a re-key's marks
+renames of a tag its save is still to follow (`:tag-rewrites', slice
+M4a8).  And the file an archived heading came from, where Org said it
+archived it and on what, its mark as an older copy, and an archive
+wished before the node was made (`:source', `:archiving',
+`:archiving-from', `:old-copy', `:life', slice M3e7).  And a re-key's marks
 \(slice M3e2): a new node's old one (`:rekey-of'), which offers it
 keep-local alone if it is purged in turn, and the person's choice
 \(`:rekeyed', `:kept-local'), which
@@ -9265,6 +9276,8 @@ as it is now: no timer, and nothing tried again on the same facts."
     (and waiting (techo-sync--may-step-p record)
          ;; A send held back by the queue is not tried again (slice M3a4).
          (not (and (eq (plist-get waiting :event) 'dispatch) (techo-sync-held record)))
+         ;; Nor one whose save is to follow a tag's rename (slice M4a8).
+         (not (techo-sync--rewrite-holds-p record (plist-get waiting :event)))
          (not (equal (techo-sync-facts record (plist-get waiting :event)
                                        (techo-sync--with-sync (plist-get waiting :context)))
                      (plist-get waiting :facts)))
@@ -9550,7 +9563,9 @@ sent, it waits (slice M3e4).  Reads the store."
   (and (techo-sync--may-step-p record) (not (plist-get record :waiting))
        (not (techo-sync-held record))
        (pcase (cons (plist-get record :machine) (plist-get record :state))
-         ((or '(create . queued) '(create . creating)) 'dispatch)
+         ((or '(create . queued) '(create . creating))
+          ;; A save still to follow a tag's rename makes no request (slice M4a8).
+          (and (not (techo-sync--rewrite-holds-p record 'dispatch)) 'dispatch))
          ;; A create's reads: the restore mark's, and since slice M3b1 the
          ;; give-up rule's lookups after its echoed 412, revision 1 read
          ;; back, and the head.
@@ -9579,6 +9594,7 @@ sent, it waits (slice M3e4).  Reads the store."
                             ;; them, goes alone, and only when due (slice M3e4).
                             ((techo-sync--life-next-p record)
                              (and (techo-sync--life-due-p record) 'life))
+                            ((techo-sync--rewrite-holds-p record 'dispatch) nil)
                             ((techo-sync-pending-p record) 'dispatch)
                             ((techo-sync--move-due-p record) 'move)
                             ;; A Task command (slice M3c6).
@@ -11840,7 +11856,10 @@ by its text: a Task file's Tasks (`techo-sync--saved-tasks', slice
 M3c4), or a file node (`techo-sync--saved-file')."
   (if (techo-sync--task-file-p file)
       (techo-sync--saved-tasks file)
-    (techo-sync--saved-file file)))
+    (techo-sync--saved-file file))
+  ;; Its buffer is saved: a line a tag's rename calls for (slice M4a8).
+  (when (seq-some #'techo-sync--rewrite-owed (techo-sync--records-of-file file))
+    (techo-sync--lines-soon)))
 
 (defun techo-sync--saved-file (file)
   "Take a save of FILE, an enrolled Note: capture it, or feed what changed.
@@ -13378,6 +13397,9 @@ nothing of it is sent again.  Pure."
            (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))
           ;; A folder purge's call refused by the shell's hand (slice M3e5's review).
           ((plist-get (plist-get record :life-folder) :refused) nil)
+          ;; Its save still to follow a tag's rename (slice M4a8).
+          ((techo-sync--rewrite-holds-p record 'retry)
+           (format "%s cannot be retried: %s" name (techo-sync--rewrite-words record)))
           ((not (or (eq (plist-get record :state) 'refused)
                     ;; A refused move (slice M3b4a).
                     (eq (plist-get (plist-get record :move) :state) 'refused)))
@@ -19917,7 +19939,8 @@ each poll looks again, `techo-sync--lines-due'): bytes that say what
 the server holds, its tags only typed another way, are agreed
 \(`techo-sync--respelling-agreed'); and a line owed in its file
 \(`techo-sync--lines-owed') is written once this command is over
-\(`techo-sync--lines-soon').
+\(`techo-sync--lines-soon'); so is one a tag's rename calls for
+\(`techo-sync--rewrite-owed', slice M4a8).
 In the event open, or one commit of its own."
   (let* ((record (techo-sync--respelling-agreed (techo-sync--life-judged record)))
          (why (plist-get record :life-dropped))
@@ -19929,7 +19952,8 @@ In the event open, or one commit of its own."
     (when why (setq record (techo-sync--without-key record :life-dropped)))
     (when (or lapsed dead) (setq record (techo-sync--life-cleared (copy-sequence record))))
     (techo-store-put-record techo-sync--store id record)
-    (when (techo-sync--lines-owed record) (techo-sync--lines-soon))
+    (when (or (techo-sync--lines-owed record) (techo-sync--rewrite-owed record))
+      (techo-sync--lines-soon))
     (when so-far
       (techo-sync--log 'user "%s's purge stops, its node gone: %s" (techo-sync--name record) so-far))
     (when lapsed
@@ -20160,6 +20184,8 @@ stalled (`techo-sync--links-words', slice M3d4)."
           ((and (plist-get record :settle) (plist-get record :behind))
            (format "to read again since the feed started again: %s"
                    (plist-get (plist-get record :behind) :why)))
+          ;; Its save is to follow a tag's rename first (slice M4a8).
+          ((and record (techo-sync--rewrite-words record)))
           ;; A Task command waiting for it says so (slice M3c6's second review).
           ((and record (techo-sync--status-waits-words record)))
           ((plist-get record :behind)
@@ -20217,7 +20243,9 @@ Return WORDS."
 (defun techo-sync--said-sweep ()
   "Forget what the polls told once of a Note whose cause has cleared.
 A write not decided, or a sync that failed again (KEY (intent . ID) or
-\(synced . ID)), once the Note holds no write intent; a read to settle
+\(synced . ID)), once the Note holds no write intent; a line a tag's
+rename calls for ((rewrite . ID), slice M4a8), once it is owed none; a
+read to settle
 that showed no mark ((unmarked . ID)), once it is not to settle; a
 lookup at rest that settled nothing ((unsettled . ID), slice M4a2b),
 once it holds no request given up.  A
@@ -20232,6 +20260,7 @@ move's differ from the last, so each is told."
                                (pcase (car key)
                                  ((or 'intent 'synced) (not (plist-get record :intent)))
                                  ('unmarked (not (plist-get record :settle)))
+                                 ('rewrite (not (techo-sync--rewrite-owed record)))
                                  ('unsettled (not (plist-get record :given-up)))
                                  ('promotion (not (plist-get record :promotion))))))))
                     techo-sync--said)))
@@ -21191,6 +21220,7 @@ the read it sends is answered between commands."
   "Return what the worker's write of INTENT writes, in the person's words.
 A merge's (`:apply'), an undo's (`:undo'), a re-key's new ID
 \(`:rekey', slice M3e2), a line of its drawer (`:lines', slice M4a2), a
+tag renamed or removed (`:rewrite', slice M4a8), a
 Task made on another device (`:arrival', slice M3c8c), or the server's
 version."
   (cond ((plist-get intent :apply) "the merge")
@@ -21198,6 +21228,7 @@ version."
         ;; A re-key's TECHO_ID line (slice M3e2).
         ((plist-get intent :rekey) "its new ID")
         ((plist-get intent :lines) "its metadata lines")
+        ((plist-get intent :rewrite) "its renamed tag")
         ((plist-get intent :arrival)
          ;; A Contact's (slice M3d8b).
          (format "the %s made on another device"
@@ -21231,6 +21262,9 @@ the buffers its recovery found (`:held' on the intent,
                    name (plist-get intent :new) (or held "the next poll finishes it")))
           ((plist-get intent :lines)
            (format "a write of %s's metadata lines is not acknowledged yet: %s"
+                   name (or held "the next poll decides it")))
+          ((plist-get intent :rewrite)
+           (format "a write of %s's TECHO_TAGS line is not acknowledged yet: %s"
                    name (or held "the next poll decides it")))
           ;; A Task made elsewhere, arriving (slice M3c8c).
           ((plist-get intent :arrival)
@@ -22274,6 +22308,8 @@ Pure but for the store's read."
 
 (defun techo-sync--lines-due ()
   "Write the lines each node at rest is owed (`techo-sync--lines-write').
+And the tags line a rename calls for (`techo-sync--rewrite-write', slice
+M4a8).
 A node that came to rest where `techo-sync--put-settled' did not see
 it is judged there first.  One node's failure is logged, and the
 others go on.  Outside any event and any transaction."
@@ -22283,6 +22319,7 @@ others go on.  Outside any event and any transaction."
           (unless (eq agreed record)
             (techo-sync--check-lock)
             (techo-sync--put-settled id record))
+          (techo-sync--rewrite-write id)
           (techo-sync--lines-write id))
       (techo-sync-not-open (signal (car problem) (cdr problem)))
       (error (techo-sync--log 'step "node %s: its metadata lines were not written: %s; the next \
@@ -22300,6 +22337,281 @@ What holds one now is judged again at the next poll."
   (setq techo-sync--lines-armed nil)
   (when (and techo-sync--store (not (techo-store-in-transaction-p techo-sync--store)))
     (techo-sync--background #'techo-sync--lines-due)))
+
+;;;; The rewrite of a save a renamed tag is in (slice M4a8)
+
+;; Once the server took a tag's rename or removal, a save here that is
+;; not sent yet and adds the old name would bring that name back.  So the
+;; first live 200 marks its node, in the commit that records it
+;; (`techo-sync--rewrites-marked'), and the mark holds one thing: no new
+;; request is made from that save (`techo-sync--rewrite-holds-p').  Then
+;; the file's tags line is written, and the save's tags with it
+;; (`techo-sync--rewrite-write'); with no file to write, the save's tags
+;; alone.  Of the record that changes those tags and nothing else
+;; (`techo-sync--rewrite-taken'): it is no save of the person's.
+;;
+;; `:tag-rewrites' lists the marks, `techo-tags-bulk-mark''s, in the order
+;; they were set.  They are applied together, once, and go together, or go
+;; unused with a save they ask nothing of: none is kept for a later save.
+;; A request frozen before the mark is as it was.
+
+(defun techo-sync--rewrites (record &optional value)
+  "Return the tags of RECORD's save with each rename set on it followed.
+As `techo-tags-bulk-marked' gives them, or nil when the marks change
+nothing, or there is none.  VALUE is a save about to be its latest.
+Pure."
+  (when-let* ((marks (plist-get record :tag-rewrites)))
+    (techo-tags-bulk-marked marks (plist-get (or value (plist-get record :save)) :tags)
+                            (plist-get (plist-get record :base) :tags)
+                            (plist-get record :tag-ack))))
+
+(defun techo-sync--rewrites-kept (record &optional value)
+  "Return RECORD, its renames to follow dropped once they change nothing.
+All of them, or none, by its save or VALUE: a name typed later is a new
+word.  Pure."
+  (if (or (null (plist-get record :tag-rewrites)) (techo-sync--rewrites record value))
+      record
+    (plist-put (copy-sequence record) :tag-rewrites nil)))
+
+(defun techo-sync--rewrite-owed (record)
+  "Return the tags RECORD's file is still to be given for a rename, or nil.
+None for a node the person chose to send nothing of
+\(`techo-sync--chosen-p').  Pure."
+  (and (plist-get record :tag-rewrites)
+       (not (techo-sync--chosen-p record))
+       (techo-sync--rewrites record)))
+
+(defun techo-sync--rewrite-holds-p (record event)
+  "Return non-nil when EVENT is to wait: RECORD's save has a rename to follow.
+It would make a new request from that save.  EVENT is `dispatch' or
+`retry'.  A request made earlier goes again as it was: it is RECORD's
+`:frozen' or `:attempt'.  Pure."
+  (and (pcase (cons (plist-get record :machine) (plist-get record :state))
+         ((or '(create . queued) '(upload . idle)) (eq event 'dispatch))
+         ('(upload . refused) (eq event 'retry)))
+       (techo-sync--rewrite-owed record) t))
+
+(defun techo-sync--rewrites-marked (command)
+  "Mark each node whose save COMMAND, a tag's rename or removal, has rewritten.
+A save not sent yet that adds a word proven to be the old name.  In the
+event open, the one that records COMMAND's first live 200.  A rename
+that takes back the one before it leaves nothing to follow, and no
+mark.  Reads and writes the store."
+  (let* ((proof (techo-sync--tag-proof))
+         (mark (techo-tags-bulk-mark command (plist-get proof :known) (plist-get proof :forms))))
+    (dolist (id (techo-store-ids techo-sync--store))
+      (let* ((record (techo-sync-record id))
+             (marked (plist-put (copy-sequence record) :tag-rewrites
+                                (append (plist-get record :tag-rewrites) (list mark)))))
+        ;; As it was, or as it is to be after an earlier mark.
+        (unless (equal (techo-sync--rewrites marked) (techo-sync--rewrites record))
+          (setq marked (techo-sync--rewrites-kept marked))
+          (techo-store-put-record techo-sync--store id marked)
+          (techo-sync--log 'step "%s: %s" (techo-sync--name record)
+                           (if (plist-get marked :tag-rewrites)
+                               (concat (techo-sync--rewrite-what marked) "; its file is to follow")
+                             "its tag has its old name again; its file stays as it is"))
+          (techo-sync--lines-soon))))))
+
+(defun techo-sync--rewrite-what (record)
+  "Return what RECORD's save is still to follow, in words for the person.  Pure."
+  (mapconcat (lambda (mark)
+               (if (eq (plist-get mark :kind) 'remove)
+                   (format "the tag \"%s\" was removed everywhere"
+                           (techo-tags-shown (plist-get mark :from)))
+                 (format "the tag \"%s\" was renamed to \"%s\"" (techo-tags-shown (plist-get mark :from))
+                         (techo-tags-shown (plist-get mark :to)))))
+             (plist-get record :tag-rewrites) ", then "))
+
+(defun techo-sync--rewrite-fileless (record)
+  "Return why RECORD has no file whose tags line can follow a rename, or nil.
+In words.  It is in its local trash, where no save is taken; or its
+file is deleted from a directory that is there, and no buffer holds
+unsaved edits that a save would put there.  One whose directory is
+absent, empty or not to be looked in (`techo-sync--dir-status') may
+come back with the bytes it had.  Reads the disk and the buffers."
+  (let ((file (plist-get record :file)))
+    (cond ((plist-get record :trash) "it is in its local trash")
+          ((and file (or (file-exists-p file) (techo-sync--modified-p file)
+                         (not (eq (techo-sync--dir-status (file-name-directory file)) 'there))))
+           nil)
+          (t "its file is gone"))))
+
+(defun techo-sync--rewrite-away (record)
+  "Return why RECORD's file is not to be found, its directory in doubt, or nil.
+With what the person can do.  Reads the disk."
+  (let* ((file (plist-get record :file)) (dir (file-name-directory file))
+         (where (abbreviate-file-name dir)))
+    (unless (file-exists-p file)
+      (pcase (techo-sync--dir-status dir)
+        ('there nil)
+        ((and (or 'absent 'empty) how)
+         (format "its directory, %s, %s (unmounted?): mount it again; if you deleted it, %s" where
+                 (if (eq how 'empty) "is empty" "is not there") (techo-sync--deleted-way-out record)))
+        (how (techo-sync--dir-words how where))))))
+
+(defun techo-sync--rewrite-words (record)
+  "Return why RECORD's save waits for its file to follow a rename, or nil.
+With what the person can do, as things are now.  Reads the disk and
+the buffers, and writes nothing."
+  (when (techo-sync--rewrite-owed record)
+    (let ((problem (techo-sync--rewrite-problem record (techo-sync--write-read record)))
+          (fileless (techo-sync--rewrite-fileless record)))
+      (format "%s after it was added here, so nothing of it is sent yet: %s"
+              (techo-sync--rewrite-what record)
+              (cond (fileless (format "%s, so its edit follows at the next poll, then goes" fileless))
+                    (problem)
+                    (t "Techo changes its TECHO_TAGS line at the next poll, then it goes"))))))
+
+(defun techo-sync--rewrite-problem (record read)
+  "Return why the tags line of RECORD's file cannot be changed now, or nil.
+READ is its file as `techo-sync--write-read' gives it.  A stop is none:
+the file is the person's still.  In words for the person.  Nil for a
+node with no file to change (`techo-sync--rewrite-fileless')."
+  (let ((file (plist-get record :file)))
+    (cond ((techo-sync--rewrite-fileless record) nil)
+          ((techo-sync--own-hold (plist-put (copy-sequence record) :stopped nil)))
+          ((techo-sync--rewrite-away record))
+          ((techo-sync--modified-p file)
+           "its buffer has unsaved edits: save it, and Techo changes its TECHO_TAGS line alone")
+          ((techo-sync--file-problem record t nil read))
+          ;; Bytes no save took: the line there may be another by now.
+          ((not (equal (plist-get record :hash) (plist-get read :hash)))
+           "its file changed since its last save: save it in Emacs")
+          ((techo-sync--write-blocked file (techo-note-blocked file))))))
+
+(defun techo-sync--rewrite-write (id)
+  "Give node ID's file the tags it is owed by a rename or a removal, if any.
+As a metadata write is made (`techo-sync--lines-write'), of its tags
+line alone, from the bytes the latest save took: the intent,
+\(:rewrite t :before HASH :after HASH), commits just before the file is
+written, through an open buffer with nothing unsaved.  Then the save's
+tags follow it (`techo-sync--rewrite-done').  Held, nothing is written
+and the person is told why, once; a later save, or a poll, tries
+again.  With no file to write (`techo-sync--rewrite-fileless') the
+save's tags follow at once.  Outside any event and any transaction."
+  (when (techo-sync--rewrite-owed (techo-sync-record id))
+    (let ((record (techo-sync-record id)))
+      (cond ((not (techo-sync--rewrite-fileless record)) (techo-sync--rewrite-file id record))
+            ;; Its recovery decides a write not acknowledged first.
+            ((not (plist-get record :intent)) (techo-sync--rewrite-done id))))))
+
+(defun techo-sync--rewrite-file (id record)
+  "Write the tags line node ID's file is owed; see `techo-sync--rewrite-write'.
+RECORD is its record."
+  (let* ((file (plist-get record :file))
+         (read (techo-sync--write-read record)) (text (plist-get read :text))
+         (problem (or (techo-sync--rewrite-problem record read)
+                      (techo-sync--write-problem id record)))
+         ;; As it is now: the judgement of what blocks it is kept on it.
+         (record (techo-sync-record id)) (tags (techo-sync--rewrite-owed record))
+         (new (and (not problem)
+                   (techo-sync--node-with-lines record text '(:tags) (list :tags tags))))
+         (after (plist-get new :text))
+         (why (or problem (and (null after) (format "its TECHO_TAGS line cannot be written (%s)"
+                                                    (plist-get new :refused)))))
+         (buffers (techo-note-buffers file)))
+    (when (techo-store-in-transaction-p techo-sync--store)
+      (error "Techo: a file write inside a store transaction"))
+    (techo-sync--check-lock)
+    (cond
+     (why (techo-sync--say-once (cons 'rewrite id) 'user
+                                (format "%s: %s after it was added here, so nothing of it is sent \
+until its TECHO_TAGS line says so: %s" (techo-sync--name record) (techo-sync--rewrite-what record) why)))
+     ((techo-sync--judge-buffers file buffers text (techo-sync--busy-p))
+      ;; In the middle of a command: soon again, with a poll timer or none.
+      (unless techo-sync--lines-armed
+        (setq techo-sync--lines-armed
+              (run-at-time techo-sync-pending-retry nil #'techo-sync--lines-timer))))
+     ((condition-case problem
+          (techo-sync--node-write
+           record file (car buffers) after read
+           (lambda ()
+             (techo-store-put-record
+              techo-sync--store id
+              (plist-put (copy-sequence record) :intent
+                         (list :rewrite t :before (plist-get read :hash)
+                               :after (techo-sync--node-hash record after))))))
+        ;; Not written, or not synced: the next poll decides it.
+        ((techo-note-buffer-refused techo-note-error)
+         (techo-sync--log 'step "%s: the write of its TECHO_TAGS line is not done (%s); the next \
+poll decides it" (techo-sync--name record) (error-message-string problem))
+         nil))
+      (techo-sync--rewrite-done id)))))
+
+(defun techo-sync--rewrite-taken (record tags hash)
+  "Return RECORD, its latest save's tags now TAGS, its bytes hashing to HASH.
+A rename's rewrite is no save of the person's: those tags change, and
+nothing else that a save would (tags.md, \"The rewrite (M4a8)\").  So
+the state stays, a refused save too, with a hold for a limit, a review
+and a stop; no wish of the lifecycle is made or dropped; and a merge's
+undo record holds the merge as it reads now.  Every mark goes.  A new
+name the lists refuse is marked to go as typed: the server took it.
+A hold for a refused word that is out of TAGS is judged again, as a
+save's is (`techo-sync--prechecked'): the rename was the person's act.
+A save that is then what the server holds agrees its bytes.  A request
+out is an older save's (`:generation').  Reads the store."
+  (let* ((old (plist-get record :save)) (value (plist-put (copy-sequence old) :tags tags))
+         (merge (plist-get record :merge)) (hold (techo-sync-precheck-hold record))
+         (names (delq nil (mapcar (lambda (mark) (plist-get mark :to))
+                                  (plist-get record :tag-rewrites))))
+         (record (thread-first (copy-sequence record)
+                               (plist-put :save value) (plist-put :hash hash)
+                               (plist-put :tag-rewrites nil))))
+    (when (eq (plist-get record :machine) 'upload)
+      (setq record (plist-put record :generation (1+ (or (plist-get record :generation) 0))))
+      (unless (techo-sync--same-raw tags (plist-get old :tags))
+        (setq record (plist-put record :tag-ack nil))))
+    (when (and merge (techo-sync--same-save-p old (plist-get merge :merged)))
+      (setq record (plist-put record :merge (plist-put (copy-sequence merge) :merged value))))
+    (dolist (name names)
+      (when (and (seq-contains-p tags name) (techo-sync--refused-word record (vector name)))
+        (setq record (plist-put record :tag-marks (append (plist-get record :tag-marks)
+                                                          (list name))))))
+    (setq record (cond ((null hold) (techo-sync--marks-kept record))
+                       ((and (techo-sync--tag-rule-p hold)
+                             (not (seq-contains-p tags (plist-get hold :word))))
+                        (techo-sync--prechecked record value))
+                       (t (plist-put (techo-sync--marks-kept record) :prechecked
+                                     (plist-put (copy-sequence hold) :hash hash)))))
+    (if (and (plist-get record :agreed) (techo-sync--at-rest-p record)
+             (techo-sync--same-save-p value (plist-put (copy-sequence (plist-get record :agreed))
+                                                       :tags tags)))
+        (thread-first record (plist-put :agreed value) (plist-put :agreed-hash hash))
+      record)))
+
+(defun techo-sync--rewrite-done (id)
+  "Have node ID's latest save follow the renames set on it, in one commit.
+Its file does by now, its tags line written, or it has none.  A write's
+intent goes in the same commit.  When the person saved that file since,
+the save is theirs, and the intent alone goes.  The person is told
+what changed, then the pump sends what may go."
+  (let ((words nil))
+    (techo-sync--event
+     (lambda ()
+       (let* ((record (techo-sync-record id)) (intent (plist-get record :intent))
+              (tags (and (or (null intent)
+                             (equal (plist-get intent :before) (plist-get record :hash)))
+                         (techo-sync--rewrite-owed record)))
+              (rest (plist-put (copy-sequence record) :intent nil)))
+         (when tags
+           (setq words (format "%s: %s, so %s" (techo-sync--name record)
+                               (techo-sync--rewrite-what record)
+                               (if intent "its TECHO_TAGS line follows"
+                                 (format "its edit not sent yet follows: %s"
+                                         (techo-sync--rewrite-fileless record))))
+                 rest (techo-sync--rewrite-taken rest tags
+                                                 (if intent (plist-get intent :after)
+                                                   (plist-get record :hash)))))
+         (techo-sync--put-settled id rest)
+         ;; The links a hold kept back go once it ended.  The file lists
+         ;; them: an upload's save is written by its parts, without them.
+         (when-let* (((and tags intent (techo-sync-precheck-hold record)))
+                     (text (plist-get (techo-sync--write-read record) :text))
+                     (value (plist-get (techo-sync--node-project record text) :value)))
+           (techo-sync--links-saved id value)))))
+    (when words (techo-sync--log 'user "%s" words))
+    (techo-sync--pump)))
 
 ;;;; Applying a merge (slice M2b3)
 
@@ -23567,6 +23879,7 @@ what that could end: a review ends at the read of a node to settle.
           ((plist-get record :stopped) 'stopped)
           ((plist-get record :settle) 'settle)
           (chosen)
+          ((techo-sync--rewrite-owed record) 'rewrite)
           ((techo-sync-precheck-hold record) 'limit)
           ((plist-get record :held-context) 'context)
           ((plist-get record :review)
@@ -23607,11 +23920,31 @@ POLL is non-nil when a poll is what ends it, or tries it again."
                   t))
     ('facts (list (format "%s; M-x techo-sync-resume in it tries it now"
                           (plist-get (plist-get record :waiting) :why))))
-    ('waiting '("its edit goes once another node it needs is on the server"))
+    ;; An earlier command's (slice M4a8).
+    ('rewrite (cons (techo-sync--rewrite-words record) t))
+    ('waiting (list (or (techo-sync--tag-parent-why record) (techo-sync--dependency-words record)
+                        "its edit goes once another node it needs is on the server")))
     ('behind (cons (or (plist-get (plist-get record :behind) :why)
                        "a newer version of it is to be read first")
                    t))
     (_ '("it has an edit not sent yet" . t))))
+
+(defun techo-sync--tag-parent-why (record)
+  "Return what RECORD's create waits for: its parent by name, and why; or nil.
+Slice M4a8.  Reads the store."
+  (when-let* (((eq (plist-get record :machine) 'create)) (id (techo-sync--waits-on record)))
+    (let* ((parent (techo-sync-record id)) (view (techo-sync--node-view id))
+           (hold (and parent (techo-sync-precheck-hold parent))))
+      (format "its parent, %s, %s" (techo-sync--parent-name id)
+              (cond ((and (plist-get view :base)
+                          (equal (plist-get (techo-queue-projected view) :state) "trashed"))
+                     "is in the server's trash: take it out")
+                    ((eq (plist-get parent :state) 'refused)
+                     "was refused by the server: mend it and save it")
+                    (hold (format "is not sent: %s" (techo-sync--limit-words hold)))
+                    ((plist-get parent :stopped)
+                     (format "is stopped: %s" (plist-get parent :stopped)))
+                    (t "is not on the server yet"))))))
 
 (defun techo-sync--tag-command-words (record)
   "Return where RECORD, a command's, stands, and what it waits for, in words.
@@ -23701,9 +24034,8 @@ the effects."
   (let ((seq (plist-get record :seq)))
     (pcase-exhaustive effect
       (`(call . ,call) (techo-sync--tag-command-send record call))
-      ;; The saves held here that add the old name: slice M4a8 rewrites them.
-      ('(rewrite) (techo-sync--log 'step "%s: the server takes it; the saves here are left as they \
-are" (techo-tags-bulk-words record)))
+      ;; The saves held here that add the old name (slice M4a8).
+      ('(rewrite) (techo-sync--rewrites-marked record))
       ('(wait) (unless (plist-get techo-sync--down :until) (techo-sync--tag-command-later record)))
       ;; The sync that is due goes first, by the pump.  With none due, an old answer say, a
       ;; backoff, so that no server is asked over and over.
@@ -23822,11 +24154,20 @@ An edit that is sent first by itself needs no words."
               ((not (eq (techo-sync--tag-wait-reason (techo-sync-record held)) 'moving))))
     (techo-sync--say-once (cons 'tag-wait seq) 'user (techo-sync--tag-command-words record))))
 
+(defun techo-sync--tag-commands-swept ()
+  "Drop each command that ended but was left in the store, in the event open.
+Its end is told and done in one event with the feed's place; an error
+between the two leaves it (slice M4a8)."
+  (dolist (record (techo-sync--tag-commands))
+    (when (techo-tags-bulk-ended-p record)
+      (techo-sync--tag-command-put (plist-get record :seq) nil))))
+
 (defun techo-sync--tag-commands-turn ()
   "Send the next call of the first command that may, on a free wire.
 From the pump alone (`techo-sync--pump-work').  An error is told, and
 the command it came in waits: it stops nothing else."
   (unless techo-sync--out
+    (techo-sync--tag-guarded 'ended (techo-sync--tag-commands-swept))
     (techo-sync--tag-guarded 'settle (techo-sync--tag-commands-settle))
     (techo-sync--tag-guarded 'turn
       (dolist (seq (mapcar (lambda (record) (plist-get record :seq)) (techo-sync--tag-commands)))
@@ -23873,41 +24214,21 @@ Nil when it is not known; 1000 means 1,000 or more.  Reads the store."
     (and (eq (car stored) 'proven)
          (cdr (assoc (cdr stored) (techo-store-field techo-sync--store :account-tags))))))
 
-(defun techo-sync--tag-adders (record)
-  "Return the records of nodes with a new tag that may be RECORD's old name.
-RECORD is a rename's.  Such a save would put the name back after the
-rename.  Not a node that sends nothing any more.  Reads the store."
-  (let ((proof (techo-sync--tag-proof)))
-    (seq-filter (lambda (node)
-                  (and (not (techo-sync--chosen-p node))
-                       (techo-tags-bulk-added-p record (plist-get (plist-get node :save) :tags)
-                                                (plist-get (plist-get node :base) :tags)
-                                                (plist-get proof :known) (plist-get proof :forms))))
-                (mapcar #'techo-sync-record (techo-store-ids techo-sync--store)))))
-
 (defun techo-sync--tag-command-judged (kind from to typed)
   "Judge a command of KIND from FROM to TO, issued now; keep and send nothing.
 TYPED non-nil sends a refused TO as typed.  Return (:record RECORD), or
 \(:why WORDS :refused REFUSED) when there is none, REFUSED TO's refusal,
-if that is why.  Besides the core's reasons, a rename is not issued
-while a save here adds what may be its old name: until slice M4a8
-rewrites such a save, it would bring the name back."
+if that is why."
   (let* ((seq (or (techo-sync-field :queue-seq) 1))
          (step (techo-tags-bulk-step nil 'issue
                                      (append (list :kind kind :from from :to to :seq seq :typed typed
                                                    :count (techo-sync--tag-count from))
                                              (techo-sync--tag-proof))))
-         (record (plist-get step :record)) (tell (assq 'tell (plist-get step :effects)))
-         (adders (and record (eq kind 'rename) (techo-sync--tag-adders record))))
-    (cond (adders
-           (list :why (format "The tag \"%s\", or a word that may be it, is added by a save not agreed \
-with the server yet, of %s: sync it, or take the tag out there, then rename; nothing was sent"
-                              (techo-tags-shown from) (mapconcat #'techo-sync--name adders ", "))))
-          (record (list :record (plist-put record :before
-                                           (seq-filter #'techo-sync--step-left-p
-                                                       (techo-store-ids techo-sync--store)))))
-          (t (list :why (techo-tags-bulk-words nil tell)
-                   :refused (plist-get (cddr tell) :refused))))))
+         (record (plist-get step :record)) (tell (assq 'tell (plist-get step :effects))))
+    (if record
+        (list :record (plist-put record :before (seq-filter #'techo-sync--step-left-p
+                                                            (techo-store-ids techo-sync--store))))
+      (list :why (techo-tags-bulk-words nil tell) :refused (plist-get (cddr tell) :refused)))))
 
 (defun techo-sync--tag-names-asked (names)
   "Ask the server what NAMES, a command's, are stored as, when it can be asked.
@@ -24324,7 +24645,9 @@ acknowledged as its write is (`techo-sync--applied'), and the Note
 takes `apply'; an undo's (`:undo', slice M2b4) too
 \(`techo-sync--undone'), and the Note stays in the review its intent
 committed with; a metadata write's (`:lines', slice M4a2) as its write
-is (`techo-sync--lines-written'), and nothing is sent for it.  A sync
+is (`techo-sync--lines-written'), and nothing is sent for it; one for a
+tag's rename (`:rewrite', slice M4a8) has the save's tags follow
+\(`techo-sync--rewrite-done').  A sync
 that fails keeps the intent, and is logged.
 None of these is acknowledged while a buffer visiting the file, under
 any name, has unsaved edits or holds other text
@@ -24410,6 +24733,10 @@ written into it; its write intent is retired" name what))
      ((and (plist-get intent :lines) (equal hash (plist-get intent :after)))
       (when (techo-sync--synced-again id file name what)
         (techo-sync--lines-written id intent (plist-get read :text) hash)))
+     ;; A renamed tag's: the save's tags follow the file's (slice M4a8).
+     ((and (plist-get intent :rewrite) (equal hash (plist-get intent :after)))
+      (when (techo-sync--synced-again id file name what)
+        (techo-sync--rewrite-done id)))
      ((equal hash (plist-get intent :after))
       (when (techo-sync--synced-again id file name what)
         ;; Another body kind taken: said as the write would have, judged
@@ -25669,7 +25996,9 @@ it.  N's create goes once this commits, by the pump.  Its own event."
                                 (and heading (list :shape 'heading))
                                 (list :machine 'create
                                       :state (plist-get techo-machine-create :initial)
-                                      :hash hash :sends 0 :rekey-of id))
+                                      :hash hash :sends 0 :rekey-of id
+                                      ;; Its text is the same (slice M4a8).
+                                      :tag-rewrites (plist-get old :tag-rewrites)))
                         text)))
              (techo-sync--lines-noted made text))
            value))
@@ -27348,6 +27677,9 @@ finish it, or M-x techo-promote-abandon drop it, first"))
 file; %s" out))
           ((eq (plist-get record :state) 'refused)
            (format "the server refused its last edit, which a restore would replace; %s" out))
+          ;; Its edit follows a tag's rename first (slice M4a8).
+          ((techo-sync--rewrite-owed record)
+           (format "it holds an edit not sent yet: %s" (techo-sync--rewrite-words record)))
           ;; Held for a limit, it never goes by itself (slice M3a1).
           ((techo-sync-precheck-hold record)
            (format "it holds a save not sent, as %s, and a restore would replace it; %s"

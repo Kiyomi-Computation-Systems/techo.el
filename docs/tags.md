@@ -17,5 +17,7 @@ in Emacs too.
 - With many nodes it takes several steps. They go by themselves.
 - One runs at a time. The next one waits.
 - Cancelling does not undo: what was changed stays changed.
-- A rename is refused while an unsent save of yours adds the old name, or a word
-  that may be the same tag. Let the save sync first.
+- If a note you have not synced yet adds the old name, Techo changes the tag in that note
+  too, then sends it. If the note has unsaved changes, save it first: nothing of it is
+  sent until then, and you are told.
+- Type the old name again later, and it is a new tag.

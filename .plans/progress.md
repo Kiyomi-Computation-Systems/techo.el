@@ -169,8 +169,8 @@ close-out under **Close-outs**, newest first.
   refused word. M4a4 (2026-12-28): asking the server.
   M4a5 (2026-12-28): the editor and `C-c C-q`. M4a6
   (2026-12-28): the bulk command, pure. M4a7 (2026-12-28): the bulk
-  command in the shell. **Next:** M4a8, the rewrite and the
-  record's end.
+  command in the shell. M4a8 (2026-12-28): the rewrite and the
+  record's end. **Next:** M4a9, the exit.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -302,6 +302,78 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a8: the rewrite, and the record's end (2026-12-28)
+
+- **The rewrite** ([tags.md](tags.md), "The rewrite (M4a8)").
+  A command's first live `200` marks, in its commit, each
+  node whose pending save adds a word proven to be the old
+  name (`:tag-rewrites` on the node's record). A marked node
+  freezes no new create or PUT until its file holds the new
+  name. With no unsaved buffer the `TECHO_TAGS` line alone is
+  written, guarded by the hash of the last save's bytes; with
+  one, the person is told, and the line changes after their
+  next save. A request already frozen is left alone: a
+  carrier.
+- **Not a save of the person's:** the rewrite changes the
+  tags the pending save carries and nothing else a save
+  would cause. tags.md has the table.
+- **M4a7's refusal of a rename is gone:** the save that adds
+  the old name follows the rename.
+- **The tags kill trip crosses a command:** issue, call,
+  applied answer, marks, file write, feed; 43 kill points,
+  21 before. After every kill the server must hold exactly
+  two kept copies of the renamed note, which a doubled write
+  breaks.
+- **Round trip:** an offline edit adding the old name lands
+  with the new one; a carrier landing late brings the sweep.
+  890 checks; three breakages more: thirty-seven.
+- **Review, two fix rounds, two re-checks.** The lead went
+  past one round for two faults the first round's fixes
+  opened, each under one rule. Found (probed):
+  - A file deleted while its node was marked stranded the
+    edit, and no command got it out. Now, where the directory
+    is there and the file deleted, the marks go into the
+    save itself.
+  - After a rename and its reverse both marks stayed, and one
+    took a word the person typed later. Now a node's marks
+    are spent together, once, on one save.
+  - The rewrite, taken as a save, dropped a merge's undo and
+    asked to unarchive an archived node.
+  - Opened by the fixes: a save held for the old name itself
+    stayed held once the name was gone (now judged again);
+    an absent drive counted as a deleted file, and the old
+    file's return undid the rename unsaid (now the node
+    waits).
+- **Closed from M4a7:** the words for a create waiting on its
+  parent name the parent; an ended record left in the store
+  is dropped.
+- **Limits, in tags.md:**
+  - A word that only may be the old name goes as typed.
+  - The old name typed anew while the command still calls, on
+    a node with no mark, may be renamed by a later call.
+  - A command cancelled while its first call is out, whose
+    `200` then comes, marks nothing.
+  - A file deleted at the `200` and put back with its old
+    bytes counts as agreed; its next save sends the old name.
+  - A merge undone puts the old name back.
+  - With `a→b` and `b→c` both waiting on an unsaved buffer, a
+    `b` the person types becomes `c`.
+  - A re-key or a kept file of a node whose server version
+    had the old name carries it; a Task being promoted at the
+    `200` gets no mark; forgetting a node loses its mark.
+- **Open, low, found at the last re-check:**
+  - A held save that adds a link, its file deleted, the hold
+    ended by a rename: the save goes without the link,
+    unsaid.
+  - In an unreadable directory the rewrite raises an error
+    the person is not told of.
+  - `techo-sync-behind` offers a restore that an empty
+    directory refuses.
+  - `techo-sync-test-links-writes-no-file-changes-no-record-sends-nothing`
+    fails in one ad hoc selection with the tag tests; it
+    passes alone and whole. Not traced.
+- **The gate, each part exit 0, 54 minutes:** `make check-slice` 1,391 s (2,341 tests; shell 1,930 of 1,934 killed, store 75 of 75, queue 428 of 429); round trip 174 s, 890 checks; 0k and trash one in two 943 s (68 and 80 points); tags trip whole 226 s (43 points); merge trip one in three 503 s (44 points). The new mutants were recorded before the gate (1,197 s, not gating).
 
 ### M4 slice M4a7: the bulk command in the shell (2026-12-28)
 
