@@ -167,8 +167,9 @@ close-out under **Close-outs**, newest first.
   (2026-12-27): the give-up rule from rest. M4a2c (2026-12-27):
   what waits once the feed starts again. M4a3 (2026-12-28): a
   refused word. M4a4 (2026-12-28): asking the server.
-  M4a5 (2026-12-28): the editor and `C-c C-q`. **Next:** M4a6,
-  the bulk command, pure.
+  M4a5 (2026-12-28): the editor and `C-c C-q`. M4a6
+  (2026-12-28): the bulk command, pure. **Next:** M4a7, the
+  bulk command in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -300,6 +301,61 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a6: the bulk command, pure (2026-12-28)
+
+- **The account-wide rename and removal's core, in
+  `techo-tags.el`** ([tags.md](tags.md), "The core in Elisp
+  (M4a6)"): the record, a plist; one step function over
+  issue, dispatch, answer, restart, resume, cancel, settled
+  and feed; the barrier; which requests are carriers; the
+  budget; when the record ends. No request, store, buffer or
+  file: those are M4a7's and M4a8's. No model or table
+  changed.
+- **Twins:** 30 of the 33 bulk specs and the six of
+  operations', each an ERT test; the other three say only
+  what the server does. The answer rows start from raw HTTP
+  bytes in the guide's shape: no exported trace holds a tag
+  command.
+- **Run against the model, not reasoned:** the reviewer drove
+  `check-tag-bulk.py`'s own functions and the step over the
+  same events, to five calls on a budget of three: 2,169,786
+  steps each for a rename and a removal, no difference.
+- **Review, one fix round, a bounded re-check.** Found
+  (probed), outside what the model explores:
+  - An answer was judged by the mark its call went with, not
+    the one synced to when it is taken, so a slow reply from
+    a database since replaced finished the command.
+  - Each record numbered its calls from 1, so a late answer
+    to a dropped command settled the next.
+  - A finished command still watching a carrier, then the
+    reverse rename or a chain: the carrier's sweep undid it.
+    Now in the core: no command makes a call while an earlier
+    one has not ended (`:earlier`, required).
+  - The barrier let a call go on an incomplete work entry.
+- **The lead's rulings on rows the phase table left open:**
+  - A `4xx` with no code is not Techo's: stalled, to resume.
+  - Any `5xx` and a `429` go again after the wait, within the
+    budget, as the rest of the client does.
+  - A `200` without its counts is a lost reply.
+  - A `412` `restored` goes to ready and asks for a sync.
+- **Carried into M4a7:**
+  - `dispatch` to require `:syncing` and hold on it: today no
+    call while a sync is due is only the shell's duty.
+  - A test for a carrier landing while stalled: a mutant of
+    it survives, the code being right.
+  - A command's `:seq` is given once and never used again.
+- **A limit no client rule closes:** a call timed out or
+  cancelled can still run late; after the reverse command,
+  up to 500 nodes are renamed back and nothing here learns
+  why.
+- **For M4a's contract list:** "A rename or a removal may
+  carry a `Techo-Request-Id`; a copy of one already answered,
+  or given up, changes nothing." Q1 and Q2 hold either way.
+- **Seen:** the budget is 50 in practice, as `GET /v1/tags`
+  stops counting at 1,000; a tag on more than about 25,000
+  nodes stalls once in 50 calls till resumed.
+- **The gate, each part exit 0, 79 minutes:** `make check-slice` 3,529 s (2,286 tests; shell 1,901 of 1,905 killed, store 75 of 75, queue 428 of 429); round trip 172 s, 862 checks; 0k and trash one in two 955 s; tags trip 107 s. Over the hour: each of the 58 new mutants ran the whole suite once, before its tests were recorded. Run again with them recorded, `make check-slice` took 1,334 s, which makes the gate 43 minutes.
 
 ### M4 slice M4a5: the editor and `C-c C-q` (2026-12-28)
 

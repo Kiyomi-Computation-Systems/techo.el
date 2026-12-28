@@ -905,8 +905,9 @@ for tags, IDs, moves and reviews.
     request. A refused word's hold ends only by a person's act.
   - M4a5, done 2026-12-28: `techo-set-tags` and `techo-mode`;
     `C-c C-q` is Techo's on a node's own tags and Org's elsewhere.
-  - M4a6: the bulk command,
-    pure. M4a7: the bulk command in the shell. M4a8: the rewrite, and
+  - M4a6, done 2026-12-28: the bulk command's pure core, run
+    against the model with no difference.
+  - M4a7: the bulk command in the shell. M4a8: the rewrite, and
     the record's end. M4a9: the exit.
 
 ### M4b. IDs and links through Org
