@@ -414,7 +414,7 @@ and body-contract.md's three-way prose merge do the merging, 0i the write.
 | Pending: a save not yet sent | 0c's Decide with the base and the target: rebase, Merging (a merge written into the file), Review on a conflict body-contract.md's merge cannot resolve; state or parent changed hands off to the queue's [rebase](operations.md#the-rebase-d) |
 | Frozen: a request out, read, asked or stalled | Nothing applied; the head waits in the cache. 0c meets the 412 and decides itself. An item carrying the frozen ID is its answer |
 | Refused | As pending; a merge keeps the refusal on the new base (0c H2) |
-| Unsettled | 0c's give-up rule at the target's head; an item carrying the given-up ID is its landing |
+| Unsettled | 0c's give-up rule at the target's head; an item carrying the given-up ID is its landing. In the shell (M4a2b) the next poll's lookup settles both, before the node is read ([one-note.md](one-note.md#the-give-up-rule-from-rest-m4a2b)) |
 | Merging, Review, Handoff | Nothing applied; the record's re-check reads afresh (operations.md I) |
 | Dead, Stopped | Nothing applied; H1 for Dead |
 | In a modified buffer | Every node of that file waits; the save, when it comes, goes through 0c first |

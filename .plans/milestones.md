@@ -889,9 +889,10 @@ for tags, IDs, moves and reviews.
     fourth kill trip, `tags`: 21 points, about two minutes, part of
     `KILL_TRIPS=all`. A tags line taken out while a request is given
     up is still an edit (the owner, 2026-12-27).
-  - Next, a small slice (the owner, 2026-12-27): the give-up lookup
-    sent from rest, so a given-up ID with nothing pending no longer
-    holds a node.
+  - M4a2b, done 2026-12-27 (the owner asked for it): the give-up
+    lookup sent from rest. A given-up ID with nothing pending no
+    longer holds a node once the server shows it changed; a node
+    whose server copy never moves stays held (accepted).
   - M4a3: a refused word. M4a4: asking the
     server. M4a5: the editor and `C-c C-q`. M4a6: the bulk command,
     pure. M4a7: the bulk command in the shell. M4a8: the rewrite, and

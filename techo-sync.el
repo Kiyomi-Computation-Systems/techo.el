@@ -539,6 +539,11 @@ answered.  In memory only: a new session starts with none.")
 (defvar techo-sync--in-event nil
   "Non-nil while an event's transaction is open (`techo-sync--event').")
 
+(defvar techo-sync--shown-under nil
+  "The restore mark of the feed's answer being taken, a page or a read; or nil.
+A revision it shows waits under that mark (`techo-sync-behind-after',
+slice M4a2b).  Nil when no answer is, or it showed none.")
+
 (defvar techo-sync--login-waits nil
   "This session's login waits: an alist of (ADDRESS . UNTIL).
 ADDRESS is \"HOST:PORT\"; UNTIL is a whole number of seconds since the
@@ -1249,7 +1254,8 @@ taken out: it asks for nothing, and is put back
 in that holds the base's tags.  But while a request is given up
 \(`:given-up') a tags line taken out of an agreed copy that held one is
 an edit: its write, which names no tags, settles that request, and
-nothing else at rest would."
+nothing else at rest would till another device's write moves the node
+\(`techo-sync--rest-asks-p', slice M4a2b)."
   (let ((save (plist-get record :save)) (agreed (plist-get record :agreed)))
     (not (and agreed
               (equal (plist-get save :body) (plist-get agreed :body))
@@ -17906,10 +17912,16 @@ recovery decides it."
   "Return why RECORD's Note cannot take a server version now, or nil.
 Judged by the record alone: it is stopped, its ID is in two files, it
 is in review (`:review'), or it has a local edit or a request not
-settled."
+settled; a request the server refused, with no edit left to send, in
+words of its own (`techo-sync--rest-held-p', slice M4a2b)."
   (cond ((techo-sync--own-hold record))
         ((plist-get record :review)
          (format "the Note is in review: %s" (plist-get (plist-get record :review) :words)))
+        ;; Nothing of the person's waits: only what became of that request.
+        ((and (techo-sync--rest-held-p record) (not (techo-sync-pending-p record))
+              (not (techo-sync--move-pending-p record)))
+         "a request the server refused is not settled yet: once the server shows the Note \
+changed, a poll asks what became of it, then the newer version is written into the file")
         ((techo-sync-local-edit-p record)
          (format "a newer version came while the Note is `%s' with a local edit \
 or a request not settled: it is merged into the file once the edit goes to the server"
@@ -19230,7 +19242,52 @@ slice M3e5), is read once, not gone."
              (and (techo-sync-behind-p record)
                   (< (or (plist-get behind :tried) 0) (plist-get behind :revision)))))))
 
-(defun techo-sync-behind-after (behind revision why &optional tried shown)
+;; The give-up rule from rest (slice M4a2b).
+;; A content write refused, its edit then taken out again: nothing is
+;; pending, so no write of the Note's own settles the ID given up, and
+;; a copy of it may still land.  The guide, "Giving a request up": once
+;; the node is shown past the `If-Match', `unknown_request' is final.
+;; The feed shows that, so the poll asks, in the feed's lane.
+
+(defun techo-sync--rest-held-p (record)
+  "Return non-nil when RECORD is at rest with a content request given up.
+An upload in `idle' with nothing out, owed, to settle, in review or in
+doubt, not gone, no choice made for its node and no hold of its own
+\(`techo-sync--own-hold'); and every given-up ID with the
+`If-Match' it was sent on: one with none proves nothing, ever.  An edit
+pending is not judged here.  Pure; slice M4a2b."
+  (let ((given-up (plist-get record :given-up)))
+    (and given-up
+         (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+         (not (cl-some (lambda (key) (plist-get record key))
+                       '(:attempt :in-flight :owed :settle :review :gone :intent)))
+         (not (techo-sync--own-hold record))
+         (not (techo-sync--chosen-p record))
+         (cl-every (lambda (given) (natnump (plist-get given :if-match))) given-up))))
+
+(defun techo-sync--rest-past-p (record synced)
+  "Return non-nil when a lookup is final for each ID RECORD gave up, at rest.
+The guide's step 1: the feed showed the node past every given-up ID's
+`If-Match' (`techo-sync--expected').  A node past a revision never
+returns to it within one restore mark, but a restore takes it back: a
+revision shown counts only under the mark it was shown under
+\(`:behind''s `:marked'), here SYNCED, the mark synced to, which the
+base was read under too.  Pure; slice M4a2b."
+  (let ((marked (plist-get (plist-get record :behind) :marked)))
+    (and (techo-sync--rest-held-p record)
+         (> (or (cdr marked) 0) (techo-sync--expected record))
+         synced (equal (plist-get record :base-mark) synced)
+         (equal (car marked) synced))))
+
+(defun techo-sync--rest-asks-p (record synced)
+  "Return non-nil when a poll asks about the first ID RECORD gave up.
+Its lookup would be final (`techo-sync--rest-past-p', SYNCED the mark
+synced to), and no edit is pending, whose write would settle the IDs
+by its own 412.  Pure; slice M4a2b."
+  (and (techo-sync--rest-past-p record synced)
+       (not (techo-sync-pending-p record))))
+
+(defun techo-sync-behind-after (behind revision why &optional tried shown mark)
   "Return a Note's `:behind' once REVISION waits for WHY; BEHIND is its last.
 The highest revision known to wait is kept: REVISION nil adds none.
 WHY is what the person is told.  TRIED, given when a read of the
@@ -19241,14 +19298,22 @@ REVISION is the highest known, is kept as `:parent', nil for the top
 level, whatever the base's: the base may move before it is used, so
 it is compared with the base only where it is used
 \(`techo-sync--newer-parent', slice M3b3b; M3b4a's round 3).  Else the
-last one's."
+last one's.  MARK is the restore mark REVISION was shown under, if
+any: `:marked', (MARK . HIGHEST), is the highest revision shown under
+the last mark that showed one, for a restore takes revisions back
+\(`techo-sync--rest-past-p', slice M4a2b)."
   (let* ((tried (or tried (plist-get behind :tried)))
          (newest (max (or revision 0) (or (plist-get behind :revision) 0) (or tried 0)))
          (parent (cond ((and shown revision (>= revision newest)) shown)
-                       ((plist-member behind :parent) (list (plist-get behind :parent))))))
+                       ((plist-member behind :parent) (list (plist-get behind :parent)))))
+         (last (plist-get behind :marked))
+         (marked (cond ((not (and mark revision)) last)
+                       ((equal (car last) mark) (cons mark (max revision (cdr last))))
+                       (t (cons mark revision)))))
     (append (list :revision newest :why why)
             (and tried (list :tried tried))
-            (and parent (list :parent (car parent))))))
+            (and parent (list :parent (car parent)))
+            (and marked (list :marked marked)))))
 
 (defun techo-sync-read-unanswered-p (status)
   "Return non-nil when a node read's STATUS is no answer the feed can take.
@@ -19619,7 +19684,9 @@ Return WORDS."
   "Forget what the polls told once of a Note whose cause has cleared.
 A write not decided, or a sync that failed again (KEY (intent . ID) or
 \(synced . ID)), once the Note holds no write intent; a read to settle
-that showed no mark ((unmarked . ID)), once it is not to settle.  A
+that showed no mark ((unmarked . ID)), once it is not to settle; a
+lookup at rest that settled nothing ((unsettled . ID), slice M4a2b),
+once it holds no request given up.  A
 Note forgotten meanwhile is forgotten here too.  The words of a move
 to or from a local trash ((move . ID), slice M2d1) stay: the next
 move's differ from the last, so each is told."
@@ -19631,6 +19698,7 @@ move's differ from the last, so each is told."
                                (pcase (car key)
                                  ((or 'intent 'synced) (not (plist-get record :intent)))
                                  ('unmarked (not (plist-get record :settle)))
+                                 ('unsettled (not (plist-get record :given-up)))
                                  ('promotion (not (plist-get record :promotion))))))))
                     techo-sync--said)))
 
@@ -19800,14 +19868,17 @@ M3a4): the person's save or resume sends it, never a read.  A Task
 whose only work is its command (`techo-sync--status-alone-p') is
 judged and read as any Task behind: the version is written by the
 status rebase, and the command goes after it (slice M3c6's second
-review).  Then each Task made on another device that waits to arrive
+review).  A node at rest whose given-up IDs a lookup can settle now is
+asked about first (`techo-sync--rest-asks-p', slice M4a2b), whatever
+its last read showed: those IDs are all that holds it.  Then each Task
+made on another device that waits to arrive
 \(`techo-sync--judge-arrivals', slice M3c8c)."
-  (let ((ready nil))
+  (let ((ready nil) (synced (plist-get (techo-store-sync techo-sync--store) :synced)))
     (techo-sync--feed-guarded
       (dolist (id (techo-store-ids techo-sync--store))
         (let ((record (techo-sync-record id)))
           ;; A write held by a buffer is told in its recovery's words alone.
-          (when (and (techo-sync-catch-up-p record)
+          (when (and (or (techo-sync-catch-up-p record) (techo-sync--rest-asks-p record synced))
                      (not (plist-get (plist-get record :intent) :held)))
             (condition-case problem
                 (let* ((record (techo-sync--archive-hold-ended record))
@@ -19824,6 +19895,8 @@ review).  Then each Task made on another device that waits to arrive
                                   (techo-sync--file-problem record)
                                   (techo-sync--write-problem id record)))))
                   (cond ((not why) (push id ready))
+                        ;; Its lookups first, whatever else holds it (slice M4a2b).
+                        ((techo-sync--rest-asks-p record synced) (push id ready))
                         ;; A folder's child held from its re-check's read is
                         ;; not behind for it (slice M3e5).
                         ((techo-sync--recheck-only-p record))
@@ -19851,22 +19924,28 @@ M3c8c).  One no longer to be read is passed over
 read by an earlier poll's catch-up and shown to hold a cause only a
 read sees.  One whose own record holds it now,
 stopped, in two files, or, to settle, holding a write not
-acknowledged (`techo-sync--read-hold'), stays behind, unread.  The
-page is asked once none is left.  In the pump's event."
-  (let ((id nil))
+acknowledged (`techo-sync--read-hold'), stays behind, unread.  One
+at rest with an ID given up is asked about instead, and stays first:
+the next turn asks its next ID, or reads it (`techo-sync--rest-ask',
+slice M4a2b).  The page is asked once none is left.  In the pump's
+event."
+  (let ((id nil) (asked nil) (synced (plist-get (techo-store-sync techo-sync--store) :synced)))
     (while (and (null id) (techo-sync-field :cursor)
-                (plist-get techo-sync--feed :catch-up))
+                (not asked) (plist-get techo-sync--feed :catch-up))
       (let* ((next (car (plist-get techo-sync--feed :catch-up)))
              (record (techo-sync-record next)))
-        (setq techo-sync--feed (plist-put techo-sync--feed :catch-up
-                                          (cdr (plist-get techo-sync--feed :catch-up))))
-        (when (techo-sync-catch-up-p record)
+        (if (techo-sync--rest-asks-p record synced)
+            (setq asked next)
+          (setq techo-sync--feed (plist-put techo-sync--feed :catch-up
+                                            (cdr (plist-get techo-sync--feed :catch-up)))))
+        (when (and (not asked) (techo-sync-catch-up-p record))
           (let ((hold (techo-sync--read-hold (techo-sync--archive-hold-ended record))))
             (cond ((not hold) (setq id next))
                   ;; Held from its folder's re-check alone (slice M3e5).
                   ((techo-sync--recheck-only-p record))
                   (t (techo-sync--fall-behind next nil hold)))))))
     (cond (id (techo-sync--read-node id (techo-sync-record id) nil))
+          (asked (techo-sync--rest-ask asked))
           ;; A Task made elsewhere that waits, ready to arrive (slice M3c8c).
           ((and (techo-sync-field :cursor) (techo-sync--next-arrival)))
           ((techo-sync-field :cursor) (techo-sync--send-page))
@@ -19895,7 +19974,8 @@ The feed then goes on past the Note, which holds only itself.  The
 record's `:behind' keeps the highest revision known to wait, REVISION
 nil for none new, the newest words, TRIED, a read's revision that
 showed a cause only a read sees, and the parent NODE, the version that
-waits, is under, when given (`techo-sync-behind-after').  It is
+waits, is under, when given, with the mark REVISION was shown under
+\(`techo-sync--shown-under', `techo-sync-behind-after').  It is
 committed only when it changes and before the page's cursor: a kill
 loses nothing, for the page is read again or the record says the Note
 is behind.  Outside an event, a commit of its own, the scope's lock
@@ -19906,7 +19986,8 @@ part of it.  The person is told when the words change."
          ;; The newest parent shown, the base's too: one kept from an
          ;; older item would let a save name a parent the node has left.
          (behind (techo-sync-behind-after old revision why tried
-                                          (and node (list (plist-get node :parent))))))
+                                          (and node (list (plist-get node :parent)))
+                                          techo-sync--shown-under)))
     (when record
       (unless (equal behind old)
         (unless techo-sync--in-event (techo-sync--check-lock))
@@ -19941,7 +20022,7 @@ is not in the trash it was asked of.  The person is told when the
 words change.  Outside an event, the scope's lock checked first."
   (let* ((record (techo-sync-record id))
          (old (plist-get record :behind))
-         (behind (techo-sync-behind-after old revision why))
+         (behind (techo-sync-behind-after old revision why nil nil techo-sync--shown-under))
          (untrashed (plist-get record :untrashed))
          (wish (and (not again) (not (techo-sync--life-step-out record))
                     (car (memq (plist-get record :life) '(untrash purge))))))
@@ -20079,6 +20160,149 @@ own line said why: this one is not shown (slice M2c3)."
                      (or (plist-get answer :status) (plist-get answer :error))
                      (if code (concat " " code) ""))))
 
+(defun techo-sync--rest-ask (id)
+  "Ask what became of the first request node ID gave up, for the feed.
+The node is at rest and shown past its `If-Match'
+\(`techo-sync--rest-asks-p'); `techo-sync--rest-answered' takes the
+answer.  In the pump's event; slice M4a2b."
+  (let* ((record (techo-sync-record id))
+         (rid (plist-get (car (plist-get record :given-up)) :rid)))
+    (techo-sync--send
+     (techo-sync-lookup-request rid)
+     (format "lookup of a request given up of %s" (techo-sync--name record))
+     (lambda (answer _token)
+       (techo-sync--feed-guarded
+         (techo-sync--rest-answered id rid answer))))))
+
+(defun techo-sync--rest-answered (id rid answer)
+  "Take ANSWER, the lookup of RID, a request node ID gave up, asked at rest.
+A 401 ends the feed's turn (`techo-sync--feed-pause').  A node that no
+longer rests as it did, forgotten, stopped or its state another, or
+that holds RID no more, is passed over; an edit saved meanwhile voids
+nothing.  Only an answer showing the mark the base was read under
+settles anything (the guide, \"Giving a request up\"):
+
+- `unknown_request': RID never lands.  It goes, with its request.
+- A 200 that is RID's change, at a revision past the base's: it landed
+  (`techo-sync--rest-landed').  At the base's or below, the base holds
+  it: RID goes.  With no node, it was deleted since the page that
+  showed it: RID stays, and the page asked next shows that.
+
+Any other answer keeps RID, asked about again by the next poll
+\(`techo-sync--rest-unanswered').  Slice M4a2b."
+  (when (techo-sync--feed-marked-p answer)
+    (let* ((record (techo-sync-record id)) (json (techo-sync--json answer))
+           (status (plist-get answer :status))
+           (never (and (eql status 404) (equal (alist-get 'code json) "unknown_request")))
+           (landed (and (eql status 200) (techo-sync--rest-landing-p id rid json)
+                        (alist-get 'revision json))))
+      (cond
+       ((eql status 401) (techo-sync--feed-pause id record answer))
+       ((not (and (techo-sync--rest-past-p record (plist-get (techo-store-sync techo-sync--store)
+                                                             :synced))
+                  (cl-find rid (plist-get record :given-up)
+                           :key (lambda (g) (plist-get g :rid)) :test #'equal)))
+        (techo-sync--log 'step "%s: the answer to the lookup of request %s, given up, passed over"
+                         (if record (techo-sync--name record) id) rid))
+       ((or (not (or never landed))
+            (not (equal (techo-http-mark answer) (plist-get record :base-mark))))
+        (techo-sync--rest-unanswered id record answer))
+       ((and landed (eq (alist-get 'node json) :null))
+        (techo-sync--rest-passed id)
+        (techo-sync--log 'step "%s: deleted since a write given up landed; the page says so"
+                         (techo-sync--name record)))
+       ((and landed (> landed (plist-get (plist-get record :base) :revision)))
+        (techo-sync--rest-landed id rid answer landed))
+       (t
+        (techo-sync--event
+         (lambda () (techo-sync--put-settled id (techo-sync--rest-dropped record rid))))
+        (techo-sync--log 'step "%s: request %s, given up, %s: it is settled"
+                         (techo-sync--name record) rid
+                         (if never "did not land and never can"
+                           (format "landed at revision %d, which its base holds" landed)))
+        ;; A line owed goes back before the version is written over it.
+        (techo-sync--lines-write id))))))
+
+(defun techo-sync--rest-passed (id)
+  "Ask about and read node ID no more in this poll.  Slice M4a2b."
+  (setq techo-sync--feed (plist-put techo-sync--feed :catch-up
+                                    (remove id (plist-get techo-sync--feed :catch-up)))))
+
+(defun techo-sync--rest-dropped (record rid)
+  "Return RECORD less RID, a request given up and now settled, and its request.
+Every other given-up ID stays, to be asked about in turn.  RECORD is
+not changed.  Pure; slice M4a2b."
+  (cl-flet ((others (key) (cl-remove rid (plist-get record key)
+                                     :key (lambda (g) (plist-get g :rid)) :test #'equal)))
+    (thread-first (copy-sequence record)
+                  (plist-put :given-up (others :given-up))
+                  (plist-put :kept (others :kept)))))
+
+(defun techo-sync--rest-landing-p (id rid json)
+  "Return non-nil when JSON, a lookup's 200, is the change RID made of node ID.
+The feed's item for it (the guide, \"What comes back\"): it names RID
+and ID, the revision it made, and the node as it is now, of that
+revision or later, or null once deleted.  Pure; slice M4a2b."
+  (let ((node (alist-get 'node json)))
+    (and (equal (alist-get 'request json) rid) (equal (alist-get 'id json) id)
+         (natnump (alist-get 'revision json))
+         (or (eq node :null)
+             (and (consp node) (natnump (alist-get 'revision node))
+                  (not (techo-sync--node-problem json)))))))
+
+(defun techo-sync--rest-landed (id rid answer revision)
+  "Take RID, a request node ID gave up, as landed at REVISION, by ANSWER.
+ANSWER, its lookup's 200, has the body of a replay of it (the guide,
+\"GET /v1/requests/{id}\"), so the upload table takes it as a late
+replay at rest: that write is the base, read back first when others
+wrote after it, and never merged as another device's.  The table asks
+for the echo, which a lookup need not carry; the change names RID
+itself (`techo-sync--rest-landing-p').  The Note leaves the catch-up:
+its own requests go next.  The person is told.  Slice M4a2b."
+  (let ((name (techo-sync--name (techo-sync-record id))))
+    (techo-sync--rest-passed id)
+    (techo-sync--event
+     (lambda ()
+       ;; It landed: no doubt of an earlier answer is left, which the
+       ;; table would judge beside this one.
+       (let ((record (techo-sync-record id)))
+         (when (plist-get record :may-have-landed)
+           (techo-store-put-record techo-sync--store id (plist-put record :may-have-landed nil))))
+       (techo-sync--step
+        id 'replayed
+        (list :answer (plist-put (copy-sequence answer) :headers
+                                 (cons (cons "techo-request-id" rid) (plist-get answer :headers)))
+              :rid-sent rid :kind 'put))))
+    (let ((record (techo-sync-record id)))
+      (unless (plist-get record :stopped)
+        (techo-sync--log 'user "%s: a write the server refused earlier landed after all, at \
+revision %d: the file is kept as saved, and what differs in it is sent on top" name revision)))))
+
+(defun techo-sync--rest-unanswered (id record answer)
+  "Keep what node ID, RECORD's, gave up: ANSWER to a lookup of it settles nothing.
+No answer, a 429 or a 5xx (`techo-sync-read-unanswered-p') says the
+server is failing: as after a catch-up read with none
+\(`techo-sync--catch-up-unanswered'), this poll asks about and reads no
+other Note.  Any other, a 404 with another code, a 200 that is not that
+request's change, an answer with no restore mark, says nothing of the
+others: this node alone is passed over, and they are read.  The next
+poll asks again.  The person is told once (`techo-sync--say-once').
+Slice M4a2b."
+  (if (not (techo-sync-read-unanswered-p (plist-get answer :status)))
+      (techo-sync--rest-passed id)
+    (setq techo-sync--feed (plist-put techo-sync--feed :catch-up nil)))
+  (let ((words (format "%s: the server did not say what became of a request it refused earlier \
+\(%s%s%s): the Note waits, and the next poll asks again"
+                       (techo-sync--name record)
+                       (or (plist-get answer :status) (plist-get answer :error))
+                       (let ((code (alist-get 'code (techo-sync--json answer))))
+                         (if code (format " %s" code) ""))
+                       (if (or (techo-http-mark answer) (null (plist-get answer :status))) ""
+                         ", no restore mark"))))
+    (if (plist-get techo-sync--down :until)
+        (techo-sync--log 'step "%s" words)
+      (techo-sync--say-once (cons 'unsettled id) 'user words))))
+
 (defun techo-sync--feed-marked-p (answer)
   "Return non-nil when the feed may take ANSWER, judged by its mark first.
 The answer goes through the client's sync as a Note's does.  While a
@@ -20148,6 +20372,7 @@ is old" (or (alist-get 'code json) ""))))))
           (t (setq techo-sync--feed
                    (list :wanted t :page json
                          :again (plist-get techo-sync--feed :again)
+                         :mark (techo-http-mark answer)
                          :items (append (alist-get 'items json) nil)))
              ;; The reads of links its items ask for first (slice M3d5).
              (techo-sync--links-next)))))
@@ -20160,8 +20385,9 @@ gone (`techo-sync--gone'), and a node alive brings a gone Note back
 \(`techo-sync--come-back').  A Task made on another device, held
 nowhere here, arrives in the capture file (`techo-sync--arrival-item',
 slice M3c8c), and a Contact in the contacts file (slice M3d8b); one
-trashed or purged before it arrived never does."
-  (let ((done nil))
+trashed or purged before it arrived never does.  What its items show
+is under the page's mark (`techo-sync--shown-under', slice M4a2b)."
+  (let ((done nil) (techo-sync--shown-under (plist-get techo-sync--feed :mark)))
     (while (not done)
       (let ((item (car (plist-get techo-sync--feed :items))))
         (setq techo-sync--feed
@@ -20831,7 +21057,9 @@ for its folder's re-check (`:recheck', slice M3e5) is so no more once
 the read is answered, and one found as it was writes nothing.  Then
 the page being applied goes on."
   (when (techo-sync--feed-marked-p answer)
-    (let ((status (plist-get answer :status)) (record (techo-sync-record id)) (rechecked nil))
+    (let ((status (plist-get answer :status)) (record (techo-sync-record id)) (rechecked nil)
+          ;; What it shows is under its own mark (slice M4a2b).
+          (techo-sync--shown-under (techo-http-mark answer)))
       (if (techo-sync-read-unanswered-p status)
           (if (or (eql status 401) (plist-get techo-sync--feed :page))
               (techo-sync--feed-pause id record answer)
@@ -20871,10 +21099,12 @@ answer is passed over" (techo-sync--name record)))
           (techo-sync--gone id (format "its node read answered 404 %s"
                                        (or (alist-get 'code (techo-sync--json answer)) ""))))
          (t
-          (techo-sync--fall-behind
-           id revision
-           (format "the read of its node answered %s %s; that is not in this slice"
-                   status (or (alist-get 'code (techo-sync--json answer)) "")))))
+          ;; The page showed REVISION, not this answer (slice M4a2b).
+          (let ((techo-sync--shown-under (plist-get techo-sync--feed :mark)))
+            (techo-sync--fall-behind
+             id revision
+             (format "the read of its node answered %s %s; that is not in this slice"
+                     status (or (alist-get 'code (techo-sync--json answer)) ""))))))
         (techo-sync--feed-go-on)))))
 
 (defun techo-sync--settled (record)
