@@ -5123,9 +5123,12 @@ second review).  Pure but for the store's reads."
 (defun techo-sync--newer-waits-p (record)
   "Return non-nil when a newer version of RECORD's node than its base waits.
 The feed showed one it has not written (`:behind'), past the base's
-revision.  Pure."
-  (> (or (plist-get (plist-get record :behind) :revision) 0)
-     (or (plist-get (plist-get record :base) :revision) 0)))
+revision; or, since the feed started again, one with no number to
+compare (`techo-sync--unnumbered-p', slice M4a2c): what waits for that
+version waits till the node is read.  Pure."
+  (or (techo-sync--unnumbered-p record)
+      (> (or (plist-get (plist-get record :behind) :revision) 0)
+         (or (plist-get (plist-get record :base) :revision) 0))))
 
 (defun techo-sync--status-waits-words (record)
   "Return the words of RECORD's Task command waiting for a newer version, or nil.
@@ -5143,7 +5146,7 @@ command goes.  Pure but for the store's reads."
          (format "%s's %s waits: the server's revision %s is not written into its file yet (%s), \
 and the %s, sent before it, would meet a newer version; it goes once that version, or a later one \
 its file can hold, is written, its keyword kept%s"
-                 (techo-sync--name record) (car wanted) (plist-get behind :revision)
+                 (techo-sync--name record) (car wanted) (techo-sync--waiting-number record)
                  (or (plist-get behind :why) "not read yet") (car wanted)
                  (if (equal (plist-get (plist-get record :base) :state) "trashed")
                      ", and shows the Task out of the server's trash"
@@ -6205,7 +6208,7 @@ answers lost"
                        ;; Where it stands as known here (slice M3e5's review).
                        (if (techo-sync--newer-waits-p record)
                            (format "on the server as its purge left it; a newer revision there, %s, \
-is read next" (plist-get (plist-get record :behind) :revision))
+is read next" (techo-sync--waiting-number record))
                          (format "%s on the server" (plist-get (plist-get record :base) :state)))))))
 
 (defun techo-sync--life-cancel (id)
@@ -6593,7 +6596,7 @@ Slice M3e5's review."
                      (cond ((techo-sync--due-p now) "goes again")
                            ((techo-sync--newer-waits-p now)
                             (format "goes once the server's newer revision %s is read; if the \
-folder changed there, the purge stops" (plist-get (plist-get now :behind) :revision)))
+folder changed there, the purge stops" (techo-sync--waiting-number now)))
                            (t "is asked for again, and goes once nothing holds it")))))
 
 (defun techo-sync--folder-parent-unready (parent)
@@ -6855,8 +6858,7 @@ so nothing more goes" (techo-sync--name record)))
                 ((techo-sync--newer-waits-p now)
                  (techo-sync--log 'user "%s's review is resolved: the server's newer revision %s \
 is read first, and the purge goes on only if the folder there still holds what you were asked of"
-                                  (techo-sync--name record)
-                                  (plist-get (plist-get now :behind) :revision)))
+                                  (techo-sync--name record) (techo-sync--waiting-number now)))
                 (t (techo-sync--log 'user "%s's purge goes on: its nodes are moved %s again, then \
 it is trashed and deleted" (techo-sync--name record) (techo-sync--children-where now))))))))))
     (techo-sync--pump)))
@@ -9084,8 +9086,10 @@ its Note not gone, and a revision past its base waits (`:behind') whose
 words are not those of a node shown in the trash (the function
 `techo-sync--trashed-held'): an item came while the Note's own hold or
 its review kept it from the feed (slice M3a4), so the Note may be out
-of the trash, unseen.  The person's save, resume or resolve sends the
-edit (`techo-sync--released'), never the feed.  Pure."
+of the trash, unseen.  One whose number is not known proves nothing: a
+poll reads the node for it first (`techo-sync--number-read-p', slice
+M4a2c).  The person's save, resume or resolve sends the edit
+\(`techo-sync--released'), never the feed.  Pure."
   (let ((behind (plist-get record :behind)))
     (and (eq (techo-sync-held record) 'held)
          (not (plist-get record :gone))
@@ -9606,7 +9610,7 @@ backoff."
                                        (t "the first mark held")))
            (when (memq 'restore-learned (cddr taken))
              (techo-sync--restore-learned)
-             (techo-sync--start-again "the server was restored from a backup")))
+             (techo-sync--start-again "the server was restored from a backup" t)))
           ((eq (cadr taken) 'due)
            (let ((delay (techo-sync--backoff-delay
                          (or (plist-get (techo-store-sync techo-sync--store) :sends) 1))))
@@ -13617,7 +13621,7 @@ the file%s%s; %s" (techo-sync--name record) revision
                                             (car (techo-sync--life-wanted after))
                                             (if (techo-sync--newer-waits-p after)
                                                 (format " once the next poll has read the \
-server's revision %s" (plist-get (plist-get after :behind) :revision))
+server's revision %s" (techo-sync--waiting-number after))
                                               "")))
                                    (t "nothing is sent")))
             ;; Its link lines may ask for a link now (slice M3d4's first
@@ -17934,9 +17938,10 @@ value) is read even with a local edit or in review: a confirmation
 needs no write, and a write of it waits for that read
 \(`techo-sync--may-step-p').  Only its own record holds it
 \(`techo-sync--own-hold'), or a write into its file not acknowledged
-yet, which its recovery decides first.  Any other Note is held as for
-a server version (`techo-sync-note-hold')."
-  (if (plist-get record :settle)
+yet, which its recovery decides first.  So is one read only for the
+number of what waits (`techo-sync--number-read-p', slice M4a2c).  Any
+other Note is held as for a server version (`techo-sync-note-hold')."
+  (if (or (plist-get record :settle) (techo-sync--number-read-p record))
       (or (techo-sync--own-hold record)
           (and (plist-get record :intent)
                (format "a write of the server's version into %s is not acknowledged \
@@ -19224,12 +19229,71 @@ writes"))))
 A newer revision of it waits (`:behind'), and a poll tries it again."
   (and (plist-get record :behind) (not (plist-get record :gone))))
 
+;; What waits past the base, once the feed starts again (slice M4a2c).
+;; A restore takes revisions back, so a number, or a parent, shown
+;; before says nothing of the server now.  A record not to be read
+;; again first (`techo-sync--settle-due-p') keeps that something waits,
+;; and why, its `:revision' nil, till an item or a read shows a number.
+
+(defun techo-sync--unnumbered-p (record)
+  "Return non-nil when a version of RECORD's node waits, its revision not known.
+The feed started again since it was shown (`techo-sync--start-again').
+Pure; slice M4a2c."
+  (let ((behind (plist-get record :behind)))
+    (and behind (null (plist-get behind :revision)))))
+
+(defun techo-sync--waiting-number (record)
+  "Return the revision of RECORD's node that waits, or words for one not known.
+Pure; slice M4a2c."
+  (or (plist-get (plist-get record :behind) :revision) "(its number not known yet)"))
+
+(defun techo-sync--number-read-p (record)
+  "Return non-nil when RECORD is read for the number of what waits, its edit held.
+That number is not known (`techo-sync--unnumbered-p'), and its edit is
+held for the server's trash (`techo-sync--trash-held-p'): nothing of it
+is sent, whose answer would show the server's version, and the person's
+save sends it only past a revision known (`techo-sync--unread-past-trash').
+The read writes nothing.  Reads the store; slice M4a2c."
+  (and (techo-sync--unnumbered-p record) (techo-sync-local-edit-p record)
+       (techo-sync--trash-held-p record)))
+
+(defun techo-sync--numbered (record node)
+  "Return RECORD, what waits for it numbered by NODE, a read of its node.
+Past the base, NODE's revision and parent, under the mark it was read
+under.  At the base, read under that same mark, nothing waits.  Any
+other number says nothing of the base: RECORD as it is, its version
+still with none, so the next poll reads it again.  RECORD is not
+changed.  Pure; slice M4a2c."
+  (let ((behind (plist-get record :behind)) (revision (or (plist-get node :revision) 0))
+        (base (or (plist-get (plist-get record :base) :revision) 0)))
+    (cond ((> revision base)
+           (plist-put (copy-sequence record) :behind
+                      (techo-sync-behind-after behind revision (plist-get behind :why) nil
+                                               (list (plist-get node :parent))
+                                               techo-sync--shown-under)))
+          ((and (= revision base) (equal techo-sync--shown-under (plist-get record :base-mark)))
+           (plist-put (copy-sequence record) :behind nil))
+          (t record))))
+
+(defun techo-sync--number-words (record state)
+  "Return why RECORD, its edit held for the trash, waits, its node read in STATE.
+Of the node just read, never of the words before (`:why'), which may
+say it is in the trash: in it; or out of it, past the base, what sends
+the edit (`techo-sync--trash-words'); else the edit's own hold.  Reads
+the store; slice M4a2c."
+  (let ((now (plist-put (copy-sequence record) :behind
+                        (plist-put (copy-sequence (plist-get record :behind)) :why nil))))
+    (cond ((equal state "trashed") techo-sync--trashed-held)
+          ((techo-sync--unread-past-trash now) (techo-sync--trash-words now))
+          (t (techo-sync-note-hold now)))))
+
 (defun techo-sync-catch-up-p (record)
   "Return non-nil when a poll is to read RECORD's Note again: behind, not gone.
 Not while the last read of it, at the revision that waits or past it,
 showed a cause only a read sees (`:tried'): a newer revision waiting
-lets one read more.  A Note to settle since the feed started again
-\(`:settle', either value) is read at every poll, gone or not, till
+lets one read more; one whose number is not known, since the feed
+started again (`techo-sync--unnumbered-p'), too.  A Note to settle
+since then (`:settle', either value) is read at every poll, gone or not, till
 its read settles it.  A node re-keyed or kept here only never is
 \(`techo-sync--chosen-p', slice M3e2); one only offered the choice is,
 for a restore can bring it back.  Its writes stay held.  A child of a
@@ -19240,7 +19304,8 @@ slice M3e5), is read once, not gone."
          (or (and (plist-get record :settle) t)
              (and (plist-get record :recheck) (not (plist-get record :gone)) t)
              (and (techo-sync-behind-p record)
-                  (< (or (plist-get behind :tried) 0) (plist-get behind :revision)))))))
+                  (or (techo-sync--unnumbered-p record)
+                      (< (or (plist-get behind :tried) 0) (plist-get behind :revision))))))))
 
 ;; The give-up rule from rest (slice M4a2b).
 ;; A content write refused, its edit then taken out again: nothing is
@@ -19289,7 +19354,9 @@ by its own 412.  Pure; slice M4a2b."
 
 (defun techo-sync-behind-after (behind revision why &optional tried shown mark)
   "Return a Note's `:behind' once REVISION waits for WHY; BEHIND is its last.
-The highest revision known to wait is kept: REVISION nil adds none.
+The highest revision known to wait is kept: REVISION nil adds none, and
+one not known since the feed started again stays so
+\(`techo-sync--unnumbered-p').
 WHY is what the person is told.  TRIED, given when a read of the
 node at that revision showed a cause only a read sees, is kept as
 `:tried', the revision raised to it at least; else the last one's.
@@ -19310,7 +19377,9 @@ the last mark that showed one, for a restore takes revisions back
          (marked (cond ((not (and mark revision)) last)
                        ((equal (car last) mark) (cons mark (max revision (cdr last))))
                        (t (cons mark revision)))))
-    (append (list :revision newest :why why)
+    (append (list :revision (if (and (zerop newest) behind (null (plist-get behind :revision))) nil
+                              newest)
+                  :why why)
             (and tried (list :tried tried))
             (and parent (list :parent (car parent)))
             (and marked (list :marked marked)))))
@@ -19329,13 +19398,15 @@ now, so nothing of it waits for the person.  A lifecycle wish is judged
 at the commit (`techo-sync--life-judged').  And with no
 re-check of a folder's child (`:recheck', slice M3e5) once its base is
 past the revision it was marked at: the base moved, so the child holds
-its new parent and revision.  Changed in place, and only then; none is
+its new parent and revision.  A version whose number is not known
+\(`techo-sync--unnumbered-p') waits whatever the base: a read alone
+settles it.  Changed in place, and only then; none is
 added where none was."
   (let ((behind (plist-get record :behind))
         (untrashed (plist-get record :untrashed))
         (recheck (plist-get record :recheck))
         (revision (or (plist-get (plist-get record :base) :revision) 0)))
-    (when (and behind (>= revision (plist-get behind :revision)))
+    (when (and behind (plist-get behind :revision) (>= revision (plist-get behind :revision)))
       (setq record (plist-put record :behind nil)))
     (when (and untrashed (>= revision (plist-get untrashed :revision)))
       (setq record (plist-put record :untrashed nil)))
@@ -19601,8 +19672,7 @@ stalled (`techo-sync--links-words', slice M3d4)."
           ;; Its file deleted here: what holds it or brings it back (M2d2).
           ((and record (techo-sync--deleted-here-p record))
            (format "%s%s" (if (plist-get record :behind)
-                              (format "revision %s waits: "
-                                      (plist-get (plist-get record :behind) :revision))
+                              (format "revision %s waits: " (techo-sync--waiting-number record))
                             "")
                    (techo-sync--gone-file-words record)))
           ((plist-get record :review)
@@ -19630,7 +19700,7 @@ stalled (`techo-sync--links-words', slice M3d4)."
           ((and record (techo-sync--status-waits-words record)))
           ((plist-get record :behind)
            (format "revision %s waits: %s"
-                   (plist-get (plist-get record :behind) :revision)
+                   (techo-sync--waiting-number record)
                    (plist-get (plist-get record :behind) :why)))
           ;; Its edit waiting for the Task promoted out of it (D9, slice M3c8b).
           ((and record (techo-sync--dependency-words record)))
@@ -19739,13 +19809,21 @@ it back, and then its read settles it, offered no more."
        (plist-get record :base)
        (null (plist-get record :attempt))))
 
-(defun techo-sync--start-again (why)
+(defun techo-sync--start-again (why &optional restored)
   "Start the feed again for WHY: the guide's \"the first time\".
 In the event open, the cursor and its seq go, and each Note at rest
 is to be read again (`techo-sync--settle-due-p'): it gets `:settle'
 and loses `:behind', whose revision is no longer the server's to
-compare.  A mark of a node gone, or of a stop, stays till the Note's
-read decides it.  Every edge of every record loses its stamp
+compare.  Any other keeps that a version waits, and why, but no number,
+no parent and no read of it (`techo-sync--unnumbered-p', slice
+M4a2c): the next poll that may read it does.  It keeps `:marked', which
+carries its own mark and counts under that one alone
+\(`techo-sync--rest-past-p').  RESTORED non-nil, a restore was learnt: a
+node shown out of the trash before it is so no more (`:untrashed'), and
+its edit not yet sent is held till the node is shown so again.  A mark
+of a node gone, or
+of a stop, stays till the Note's read decides it.  Every edge of every
+record loses its stamp
 \(`techo-sync--edge-unstamped', slice M3d6's second review): its seq is
 of the copy forgotten, and the links view would trust it over the
 replay's rows.  The store's links and heads are forgotten, and the
@@ -19764,15 +19842,23 @@ the page (`techo-sync--feed-ask')."
     (let* ((record (techo-sync-record id))
            (edges (plist-get record :edges))
            (unstamped (mapcar #'techo-sync--edge-unstamped edges))
-           (settle (techo-sync--settle-due-p record)))
-      (when settle
-        (when (plist-get record :behind) (setq record (plist-put record :behind nil)))
-        (setq record (plist-put record :settle t)))
+           (settle (techo-sync--settle-due-p record))
+           (behind (plist-get record :behind)))
+      (when behind
+        (setq record (plist-put record :behind
+                                (and (not settle)
+                                     (append (list :revision nil :why (plist-get behind :why))
+                                             (and (plist-get behind :marked)
+                                                  (list :marked (plist-get behind :marked))))))))
+      (when settle (setq record (plist-put record :settle t)))
+      ;; An untrash the restore took back releases nothing.
+      (when (and restored (plist-get record :untrashed))
+        (setq record (plist-put record :untrashed nil)))
       ;; A stamp's seq is the old copy's: none outranks the replay's rows
       ;; (slice M3d6's second review).
       (unless (cl-every #'eq edges unstamped)
         (setq record (plist-put record :edges unstamped)))
-      (when (or settle (not (cl-every #'eq edges unstamped)))
+      (when (or settle behind restored (not (cl-every #'eq edges unstamped)))
         (techo-store-put-record techo-sync--store id record))))
   (setq techo-sync--feed (and (plist-get techo-sync--feed :wanted) (list :wanted t)))
   (techo-sync--log 'user "the feed starts again (%s): each Note is read again before \
@@ -19864,7 +19950,9 @@ buffer holds (`:held' on its intent) is not judged: its recovery, at
 the start of this poll, told why (slice M2c1).  A Note whose edit is
 held for the server's trash, and not stopped nor in two files, is
 behind in the words of that hold (`techo-sync--trash-words', slice
-M3a4): the person's save or resume sends it, never a read.  A Task
+M3a4): the person's save or resume sends it, never a read.  One whose
+waiting version has no number is read for it, once
+\(`techo-sync--number-read-p', slice M4a2c).  A Task
 whose only work is its command (`techo-sync--status-alone-p') is
 judged and read as any Task behind: the version is written by the
 status rebase, and the command goes after it (slice M3c6's second
@@ -19882,7 +19970,7 @@ made on another device that waits to arrive
                      (not (plist-get (plist-get record :intent) :held)))
             (condition-case problem
                 (let* ((record (techo-sync--archive-hold-ended record))
-                       (why (if (plist-get record :settle)
+                       (why (if (or (plist-get record :settle) (techo-sync--number-read-p record))
                                 (techo-sync--read-hold record)
                               (or (techo-sync--trashed-held record)
                                   ;; An edit held for the trash waits for the person (M3a4);
@@ -19994,7 +20082,8 @@ part of it.  The person is told when the words change."
         (techo-store-put-record techo-sync--store id (plist-put record :behind behind)))
       (techo-sync--log (if (equal why (plist-get old :why)) 'step 'user)
                        "%s is behind the server, revision %s waits: %s%s"
-                       (techo-sync--name record) (plist-get behind :revision) why
+                       (techo-sync--name record)
+                       (techo-sync--waiting-number (list :behind behind)) why
                        ;; A Task command waits for it (slice M3c6's second
                        ;; review); refused, it waits for the person instead.
                        (let ((wanted (and (not (techo-sync--step-refused-p record))
@@ -21054,10 +21143,13 @@ takes no answer (`techo-sync--chosen-p', slice M3e2): nothing of it is
 written or changed.  A 200 for a Note read again since
 the feed started again settles it (`techo-sync--settle').  A Note read
 for its folder's re-check (`:recheck', slice M3e5) is so no more once
-the read is answered, and one found as it was writes nothing.  Then
-the page being applied goes on."
+the read is answered, and one found as it was writes nothing.  A version
+that waits with no number takes the one read (`techo-sync--numbered',
+slice M4a2c); one found as it was, or its edit held for the server's
+trash, writes nothing.  Then the page being applied goes on."
   (when (techo-sync--feed-marked-p answer)
     (let ((status (plist-get answer :status)) (record (techo-sync-record id)) (rechecked nil)
+          (numbered nil)
           ;; What it shows is under its own mark (slice M4a2b).
           (techo-sync--shown-under (techo-http-mark answer)))
       (if (techo-sync-read-unanswered-p status)
@@ -21069,6 +21161,14 @@ the page being applied goes on."
         (when (and record (plist-get record :recheck))
           (setq rechecked t)
           (techo-store-put-record techo-sync--store id (plist-put (copy-sequence record) :recheck nil))
+          (setq record (techo-sync-record id)))
+        ;; What waits has a number again, the one read (slice M4a2c).
+        (when (and (techo-sync--unnumbered-p record) (eql status 200)
+                   (not (techo-sync--chosen-p record)))
+          (setq numbered (if (techo-sync--number-read-p record) 'held t))
+          (techo-store-put-record techo-sync--store id
+                                  (techo-sync--numbered
+                                   record (techo-sync--node (techo-sync--json answer))))
           (setq record (techo-sync-record id)))
         (cond
          ((null record)
@@ -21085,6 +21185,16 @@ answer is passed over" (techo-sync--name record)))
           (techo-sync--log 'step "%s: its re-check read shows it as it was, revision %s"
                            (techo-sync--name record)
                            (plist-get (plist-get record :base) :revision)))
+         ;; Read for its number, and at its base, read under the same mark:
+         ;; nothing waits (slice M4a2c).
+         ((and numbered (null (plist-get record :behind)) (not (plist-get record :settle)))
+          (techo-sync--log 'step "%s: its read shows it at its base, revision %s: nothing waits"
+                           (techo-sync--name record)
+                           (plist-get (plist-get record :base) :revision)))
+         ;; Else, its edit held for the trash: only said (slice M4a2c).
+         ((and (eq numbered 'held) (not (plist-get record :settle)))
+          (techo-sync--fall-behind
+           id nil (techo-sync--number-words record (alist-get 'state (techo-sync--json answer)))))
          ((and (eql status 200) (plist-get record :settle))
           (techo-sync--settle id record (techo-sync--node (techo-sync--json answer))
                               (techo-http-mark answer) generation))

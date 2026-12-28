@@ -164,7 +164,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-27): the tag core, and the merge by name. M4a2
   (2026-12-27): the metadata write, and the `tags` kill trip.
   The server pin is `4e3b902` since 2026-12-27. M4a2b
-  (2026-12-27): the give-up rule from rest. **Next:** M4a3, a
+  (2026-12-27): the give-up rule from rest. M4a2c (2026-12-27):
+  what waits once the feed starts again. **Next:** M4a3, a
   refused word.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
@@ -297,6 +298,60 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a2c: what waits, once the feed starts again (2026-12-27)
+
+- **A number from before a restore is compared with nothing
+  after it** (the owner asked for it, 2026-12-27;
+  [one-note.md](one-note.md)). M4a2b's open item: five readers
+  of `:behind` took a revision, a parent or a `:tried` from
+  before the feed started again, on a record with a write out.
+  All five were reproduced through real paths before the fix.
+- **One was worse than reasoned:** an edit held for the
+  server's trash was released by the stale number, and a
+  `PUT` went to the trashed node. No text was lost in the
+  tests; what the server does with that request was not
+  checked.
+- **The rule:** at a start again a record at rest loses
+  `:behind`, as before; any other keeps "something waits,
+  number unknown" and `:marked`, which counts only under its
+  own mark. A command waits while the number is unknown; a
+  poll reads the node, and the read gives the number back,
+  or shows nothing waits. An edit held for the trash is read
+  once for its number, and nothing is written.
+- **`:untrashed` goes at a restore learnt** (not at a `410`
+  under the same mark): an untrash shown before a restore
+  releases no edit not yet sent.
+- **Review, one fix round, a bounded re-check.** Found: after
+  a `410` under the same mark, a given-up ID at rest was
+  never asked about, where `main` asked (the first form
+  dropped `:marked`); the words after a read were the old
+  reason's; a revision of 0 could be written. Each fixed,
+  each with a test watched failing. The re-check found no
+  write or command released earlier.
+- **Open (probed, the same on `main`):** a `PUT` freed by an
+  untrash and already out at a restore is sent again after
+  `unknown_request`, to the node in the trash. The text is in
+  the request and in the file. The rule wanted: a request
+  freed by an untrash is sent again only if the node was
+  shown out of the trash under the current mark. It needs a
+  hold on the upload table's resend.
+- **Limits:** after a real restore, a given-up ID at rest
+  whose node was already past its `If-Match` before `latest`
+  is not asked about till the node changes (`main` too); a
+  held edit whose read proves nothing is read at each poll
+  (reached only by hand); a stopped Note to settle can hold
+  `:behind` at revision 0 (older, harmless: it is read at
+  each poll); a store kept by an older build keeps its stale
+  numbers till the next start again; the build before this
+  one signals on a number unknown, so no downgrade over a
+  store this build wrote.
+- **The gate, each part exit 0, 41 minutes:** `make check-slice`
+  1,288 s (2,130 tests; shell 1,807 of 1,811, store 75 of 75,
+  queue 428 of 429); the round trip by url 166 s, 849 checks
+  against Techo `4e3b902`; the 0k and trash kill trips at one
+  point in two 922 s (69, 80); the `tags` trip whole 103 s
+  (21).
 
 ### M4 slice M4a2b: the give-up rule from rest (2026-12-27)
 

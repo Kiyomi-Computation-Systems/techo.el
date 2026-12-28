@@ -19,18 +19,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1807 mutants: 1803 killed, 4 survived.
+1811 mutants: 1807 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
 1800 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 7 met the whole suite and stopped
+only those that failed. The other 11 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1841 tests.
+Baseline: `shell-ert` 1850 tests.
 
 ## Survivors
 
@@ -785,6 +785,10 @@ Baseline: `shell-ert` 1841 tests.
 | `rest-every-id-dropped-on-the-first-unknown` | `techo-sync.el` | killed | shell-ert: `sync-test-each-id-given-up-at-rest-is-asked-in-turn` (its recorded tests, run alone) |
 | `rest-landing-taken-as-unknown` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-edit-landed-after-a-lost-answer-is-ours`, `sync-test-a-refused-edit-landed-under-a-peer-s-is-read-back`, `sync-test-a-refused-edit-that-landed-is-our-own` (its recorded tests, run alone) |
 | `rest-answer-taken-past-its-rest` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-that-cannot-be-settled-is-not-asked-about` (its recorded tests, run alone) |
+| `start-again-parent-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-to-the-parent-shown-before-a-restore-is-sent`, `sync-test-a-note-in-review-at-a-410-is-still-read-again`, `sync-test-starting-again-marks-each-note-at-rest-to-settle` |
+| `start-again-number-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-behind-across-a-restore-waits-for-the-read`, `sync-test-a-note-behind-across-a-restore-is-read-once`, `sync-test-a-note-in-review-at-a-410-is-still-read-again` and 3 more |
+| `start-again-untrash-kept-past-a-restore` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrash-shown-before-a-restore-releases-nothing` |
+| `command-sent-past-a-version-with-no-number` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-behind-across-a-restore-waits-for-the-read` |
 | `metadata-write-not-judged` | `techo-note.el` | killed | shell-ert: `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |
 | `metadata-write-ends-the-text-at-the-drawer` | `techo-note.el` | killed | shell-ert: `note-test-a-contact-s-block-goes-back-where-enrolment-puts-it`, `note-test-a-metadata-write-changes-its-lines-alone`, `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |
 | `tags-removed-remotely-come-back` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-tags-changed-on-both-sides-merge-by-name`, `tags-test-merge-an-acknowledgment-proves-its-own-set-only`, `tags-test-merge-is-sound-and-precise-over-small-sets` (its recorded tests, run alone) |
