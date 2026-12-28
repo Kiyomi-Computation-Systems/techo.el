@@ -419,7 +419,12 @@ given up is not clean: a copy may still land, after a looser
 deploy. It is settled by the next write's give-up rule, a late answer (which
 recovers the write at once, E2), or the feed (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)), which names our
 request ID on the change. Its landed write is ours, never merged as a
-peer's.
+peer's. The shell does the feed's part by the lookup (M4a2b): once the feed
+shows the node past every given-up `If-Match`, under the mark synced to and the
+base was read under, a poll runs the give-up rule with no write of its own. A
+revision shown before a restore proves nothing after it
+([one-note.md](one-note.md#the-give-up-rule-from-rest-m4a2b)). While the node
+stays at the `If-Match`, nothing is asked.
 
 **A review's resolution or a hand-off drops the IDs.** The give-up
 rule read the head past `e`, so no copy can land later, and the

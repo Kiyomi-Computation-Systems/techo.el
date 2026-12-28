@@ -2748,29 +2748,77 @@ asked for or a lifecycle wish is not written. Its line comes back once it rests.
   person saves again: resume, then save again. The file keeps the edit. That was
   so before this slice; since the write clears the acknowledgment, tags typed in
   another order in that window meet it too.
-- **An edit the server refused, then taken out again, holds the node.** Its
-  request ID stays given up, and nothing is pending to send that would settle
-  it. The server's next version waits, and a line owed is not put back, until
-  the person saves another edit and its write is answered `200`, or, after a
-  `412`, the give-up rule has looked the ID up. Another refusal settles nothing,
-  and a tag typed another way is no edit.
+- **An edit the server refused, then taken out again, holds the node until
+  another device writes it.** Its request ID stays given up, and nothing is
+  pending to send that would settle it. Once the feed shows the node past the
+  ID's `If-Match`, a poll settles it
+  ([below](#the-give-up-rule-from-rest-m4a2b)). A node whose server copy never
+  moves stays held: at the `If-Match`, `unknown_request` means only "not so
+  far", so nothing is asked, and nothing is sent to cure it. Nothing newer
+  waits then, but a line owed is not put back, and a move or a Task command
+  waits. Another edit, saved and answered `200`, frees it.
   - *The rule for a tags line:* while an ID is given up, a `TECHO_TAGS` line
     taken out is a pending edit, as before this slice
     (`techo-sync-pending-p`). Its `PUT` names no tags; answered `200`, it clears
     the ID, and then the line is put back. Not so when the agreed copy held no
     tags line either: nothing was taken out.
-  - *Still held,* as before this slice, till the designed fix below: the old tags
-    typed back, a tag typed another way, an Org `TECHO_CONTENT_TYPE` line taken
-    out.
+  - *Held till another device writes:* the old tags typed back, a tag typed
+    another way, an Org `TECHO_CONTENT_TYPE` line taken out.
   - *Not the fix:* "a node with nothing pending holds no given-up ID". A copy of
     the refused request can still land (the guide, "Giving a request up";
     [note-upload.md](note-upload.md#given-up-ids), D1, D2 and D6). Probed: a line
     typed, refused `413`, taken out; the copy lands; another line is edited. With
     the ID kept, its lookup finds the write is ours and the line stays out. With
     it dropped, the line is merged back into the file as another device's.
-  - *The designed fix*, not built: the give-up rule run at the head the feed
-    shows ([incoming.md](incoming.md), the row "Unsettled"). The node is past the
-    ID's `If-Match`, so the lookup's answer is final.
+
+### The give-up rule from rest (M4a2b)
+
+A refused edit taken out again leaves an ID given up and nothing to send. The
+poll settles it, in the feed's lane, with no timer or budget of its own.
+
+**When** (`techo-sync--rest-asks-p`, one pure predicate): the upload is at rest,
+nothing pending; the feed showed the node past every given-up ID's `If-Match`;
+that revision and the base were both shown under the mark synced to. The guide's
+"Giving a request up": only then is `unknown_request` final.
+
+**A revision shown is evidence only under the mark it was shown under.** A
+restore takes a node back, so `:behind` keeps, beside the highest revision known
+to wait, `:marked (MARK . REVISION)`: the highest shown under the last mark that
+showed one. A page or a read with no mark, or a record kept before this slice,
+has none: no lookup goes till a marked page shows the node past.
+
+**What is sent:** `GET /v1/requests/{id}` for each ID in turn, before the node is
+read. One lookup per ID and poll; none while the node is not shown past.
+
+| Answer, under the base's mark | Done |
+|---|---|
+| `404` `unknown_request` | that ID and its request go. After the last, a line owed is put back, the node is read and its version written |
+| `200`, that request's change | it landed: taken as a late replay at rest. It is the base, read back first if others wrote after it; the file stays as saved, and what differs is sent on top |
+| the same, at or below the base's revision | the base holds it: the ID goes |
+| the same, its node `null` | deleted since: nothing is settled, and the page asked next shows the purge |
+| none, `429`, `5xx` | the ID stays. The server is failing: no other node is read in this poll. The page is asked, and the next poll asks again |
+| another `404`, any other status, no mark, another request's change | the ID stays, and the next poll asks again. It says nothing of the other nodes: they are read in this poll |
+| `401`; another mark | as for any read of the feed |
+
+- An edit saved while a lookup is out voids nothing: it is kept and sent. A node
+  that no longer rests as it did takes no answer.
+- The lookup's `200` need not carry the echo the table asks for. The shell checks
+  that the change names the request, and gives the table that ID.
+- **The person sees,** while it waits: "a request the server refused is not
+  settled yet: once the server shows the Note changed, a poll asks what
+  became of it". A write that landed after
+  all is told once, with its revision. An answer that settles nothing is told
+  once.
+- **Two polls:** the one that shows the newer version only notes it; the next
+  asks and writes.
+- **After a restore,** a node at rest is read again first. Found as its base, it
+  is at the `If-Match`: the ID stays till a page under the new mark shows the
+  node past. Found otherwise, it is in review, and the person's resolve ends the
+  ID. A node with a write out at the restore is not read so; its `:behind` may
+  hold a number of the old history, which counts for nothing here.
+- **Not covered:** the IDs a move, a link or a create gave up.
+- **Low:** after a lost answer, `:may-have-landed` stays set when
+  `unknown_request` drops the ID, until the next write is sent.
 
 ## Pre-checks
 

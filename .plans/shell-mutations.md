@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1792 mutants: 1788 killed, 4 survived.
+1807 mutants: 1803 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1785 met only the tests the previous record names for them, and one of
+1800 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 7 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 1820 tests.
+Baseline: `shell-ert` 1841 tests.
 
 ## Survivors
 
@@ -770,6 +770,21 @@ Baseline: `shell-ert` 1820 tests.
 | `line-taken-out-sent-as-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s`, `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-404-without-techo-s-not-found-is-no-node-gone` (its recorded tests, run alone) |
 | `line-taken-out-no-edit-while-given-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tags-line-taken-out-after-a-refusal-frees-the-note` (its recorded tests, run alone) |
 | `acknowledgment-holds-the-next-version` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-undone-after-a-metadata-write`, `sync-test-a-metadata-write-cut-short-is-decided-and-never-sent`, `sync-test-a-metadata-write-not-synced-sends-nothing-meanwhile` (its recorded tests, run alone) |
+| `rest-asked-at-the-if-match` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-not-shown-past-a-given-up-id-asks-nothing` (its recorded tests, run alone) |
+| `rest-missing-if-match-as-zero` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-that-cannot-be-settled-is-not-asked-about` (its recorded tests, run alone) |
+| `rest-any-404-is-final` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-at-rest-that-settles-nothing-keeps-the-id` (its recorded tests, run alone) |
+| `rest-unmarked-answer-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-at-rest-that-settles-nothing-keeps-the-id` (its recorded tests, run alone) |
+| `rest-base-mark-not-checked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-that-cannot-be-settled-is-not-asked-about` (its recorded tests, run alone) |
+| `rest-revision-of-another-mark-counts` | `techo-sync.el` | killed | shell-ert: `sync-test-a-revision-shown-before-a-restore-proves-nothing` (its recorded tests, run alone) |
+| `rest-asks-over-an-edit-pending` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edit-pending-is-asked-about-by-its-write-alone` (its recorded tests, run alone) |
+| `rest-asks-about-a-node-chosen` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-that-cannot-be-settled-is-not-asked-about` (its recorded tests, run alone) |
+| `rest-asks-with-a-move-owed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-that-cannot-be-settled-is-not-asked-about` (its recorded tests, run alone) |
+| `rest-answer-taken-over-a-write-not-decided` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-that-cannot-be-settled-is-not-asked-about` (its recorded tests, run alone) |
+| `rest-another-request-s-change-is-ours` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-at-rest-that-settles-nothing-keeps-the-id`, `sync-test-a-lookup-that-settles-nothing-holds-no-other-read` (its recorded tests, run alone) |
+| `rest-one-id-s-answer-ends-the-catch-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-that-settles-nothing-holds-no-other-read` (its recorded tests, run alone) |
+| `rest-every-id-dropped-on-the-first-unknown` | `techo-sync.el` | killed | shell-ert: `sync-test-each-id-given-up-at-rest-is-asked-in-turn` (its recorded tests, run alone) |
+| `rest-landing-taken-as-unknown` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-edit-landed-after-a-lost-answer-is-ours`, `sync-test-a-refused-edit-landed-under-a-peer-s-is-read-back`, `sync-test-a-refused-edit-that-landed-is-our-own` (its recorded tests, run alone) |
+| `rest-answer-taken-past-its-rest` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-that-cannot-be-settled-is-not-asked-about` (its recorded tests, run alone) |
 | `metadata-write-not-judged` | `techo-note.el` | killed | shell-ert: `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |
 | `metadata-write-ends-the-text-at-the-drawer` | `techo-note.el` | killed | shell-ert: `note-test-a-contact-s-block-goes-back-where-enrolment-puts-it`, `note-test-a-metadata-write-changes-its-lines-alone`, `note-test-a-metadata-write-that-reads-otherwise-is-refused` (its recorded tests, run alone) |
 | `tags-removed-remotely-come-back` | `techo-tags.el` | killed | shell-ert: `sync-test-decide-tags-changed-on-both-sides-merge-by-name`, `tags-test-merge-an-acknowledgment-proves-its-own-set-only`, `tags-test-merge-is-sound-and-precise-over-small-sets` (its recorded tests, run alone) |

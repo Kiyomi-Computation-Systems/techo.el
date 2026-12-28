@@ -1277,13 +1277,13 @@ MUTANTS = (
      '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node)\n                   nil)',
      '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node)\n                   t)'),
     # M3c8c: re-pointed; a Task made elsewhere is read, and goes on, as a Note is.
-    (SYNC, 'behind-read-does-not-go-on', '"")))))\n        (techo-sync--feed-go-on)))))',
-     '"")))))\n        nil))))'),
+    (SYNC, 'behind-read-does-not-go-on', '""))))))\n        (techo-sync--feed-go-on)))))',
+     '""))))))\n        nil))))'),
     # M3b3b round 2: re-pointed into the `let*' that also keeps the parent shown.
     (SYNC, 'behind-revision-not-the-highest',
      '(newest (max (or revision 0) (or (plist-get behind :revision) 0) (or tried 0)))',
      '(newest (or revision (plist-get behind :revision) tried))'),
-    (SYNC, 'behind-failed-read-forgets-its-revision', '           id revision\n', '           id nil\n'),
+    (SYNC, 'behind-failed-read-forgets-its-revision', '             id revision\n', '             id nil\n'),
     (SYNC, 'behind-kept-without-the-lock',
      '      (unless (equal behind old)\n        (unless techo-sync--in-event (techo-sync--check-lock))\n',
      '      (unless (equal behind old)\n'),
@@ -1299,8 +1299,8 @@ MUTANTS = (
      '                  (cond (t (push id ready))\n'),
     (SYNC, 'catch-up-never-read', '    (cond (id (techo-sync--read-node id', '    (cond (nil (techo-sync--read-node id'),
     # The review's mE: only a forgotten Note passed over, not one caught up since the judge.
-    (SYNC, 'catch-up-reads-a-note-no-longer-behind', '        (when (techo-sync-catch-up-p record)\n          (let ((hold',
-     '        (when record\n          (let ((hold'),
+    (SYNC, 'catch-up-reads-a-note-no-longer-behind', '        (when (and (not asked) (techo-sync-catch-up-p record))\n          (let ((hold',
+     '        (when (and (not asked) record)\n          (let ((hold'),
     # M3c8c: re-pointed; the Tasks made elsewhere to read are kept beside.
     (SYNC, 'catch-up-dropped-by-a-kept-poll', '                :catch-up (plist-get techo-sync--feed :catch-up)\n',
      '                :catch-up nil\n'),
@@ -1401,8 +1401,9 @@ MUTANTS = (
     # M3b3b round 2: re-pointed; the parent shown follows it.
     (SYNC, 'tried-not-kept', '            (and tried (list :tried tried))\n', '            nil\n'),
     # M2c1 round 2: re-pointed into the judge's test, which now leaves a held write to its recovery.
-    (SYNC, 'tried-ignored-by-the-judge', '(when (and (techo-sync-catch-up-p record)',
-     '(when (and (techo-sync-behind-p record)'),
+    # M4a2b: re-pointed; a node with a given-up ID to ask about is judged too.
+    (SYNC, 'tried-ignored-by-the-judge', '(when (and (or (techo-sync-catch-up-p record)',
+     '(when (and (or (techo-sync-behind-p record)'),
     (SYNC, 'judge-error-stops-the-feed',
      '              (error (techo-sync--fall-behind\n                      id nil (format "it could not be judged: %s"',
      '              (wrong-number-of-arguments (techo-sync--fall-behind\n                      id nil (format "it could not be judged: %s"'),
@@ -1464,8 +1465,8 @@ MUTANTS = (
      '          (unless techo-sync--in-event (techo-sync--check-lock))\n'
      '          (techo-store-put-record techo-sync--store (plist-get record :id)',
      '          (techo-store-put-record techo-sync--store (plist-get record :id)'),
-    (SYNC, 'catch-up-reads-a-note-a-read-just-tried', '        (when (techo-sync-catch-up-p record)\n          (let ((hold',
-     '        (when (techo-sync-behind-p record)\n          (let ((hold'),
+    (SYNC, 'catch-up-reads-a-note-a-read-just-tried', '        (when (and (not asked) (techo-sync-catch-up-p record))\n          (let ((hold',
+     '        (when (and (not asked) (techo-sync-behind-p record))\n          (let ((hold'),
     (SYNC, 'judge-swallows-not-open',
      '              (techo-sync-not-open (signal (car problem) (cdr problem)))\n'
      '              (error (techo-sync--fall-behind\n',
@@ -1741,8 +1742,8 @@ MUTANTS = (
     (SYNC, 'resume-hides-the-hold', '(setq held (and (plist-get (plist-get record :intent) :held)',
      '(setq held (and nil (plist-get (plist-get record :intent) :held)'),
     (SYNC, 'judge-behind-judges-a-held-write',
-     '(when (and (techo-sync-catch-up-p record)\n                     (not (plist-get (plist-get record :intent) :held)))',
-     '(when (and (techo-sync-catch-up-p record))'),
+     '(techo-sync--rest-asks-p record synced))\n                     (not (plist-get (plist-get record :intent) :held)))',
+     '(techo-sync--rest-asks-p record synced)))'),
     (SYNC, 'recovery-takes-other-bytes',
      "      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n"
      "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
@@ -1935,6 +1936,54 @@ MUTANTS = (
     (SYNC, 'acknowledgment-holds-the-next-version',
      '            (not (techo-sync-pending-p record))\n            (not (techo-sync--move-pending-p record)))))',
      '            (null (plist-get record :tag-ack))\n            (not (techo-sync-pending-p record))\n            (not (techo-sync--move-pending-p record)))))'),
+    # M4a2b: the give-up rule from rest.  An ID dropped too soon, and a late copy of the
+    # refused write comes back as another device's edit.
+    (SYNC, 'rest-asked-at-the-if-match',
+     '         (> (or (cdr marked) 0) (techo-sync--expected record))\n',
+     '         (>= (or (cdr marked) 0) (techo-sync--expected record))\n'),
+    (SYNC, 'rest-missing-if-match-as-zero',
+     '         (cl-every (lambda (given) (natnump (plist-get given :if-match))) given-up))))',
+     '         t)))'),
+    (SYNC, 'rest-any-404-is-final',
+     '           (never (and (eql status 404) (equal (alist-get \'code json) "unknown_request")))\n           (landed',
+     '           (never (eql status 404))\n           (landed'),
+    (SYNC, 'rest-unmarked-answer-taken',
+     '       ((or (not (or never landed))\n            (not (equal (techo-http-mark answer) (plist-get record :base-mark))))\n',
+     '       ((not (or never landed))\n'),
+    (SYNC, 'rest-base-mark-not-checked',
+     '         synced (equal (plist-get record :base-mark) synced)\n', '         synced\n'),
+    # The review: a revision shown before a restore says nothing of the restored node.
+    (SYNC, 'rest-revision-of-another-mark-counts',
+     '         (equal (car marked) synced))))', '         t)))'),
+    (SYNC, 'rest-asks-over-an-edit-pending',
+     '  (and (techo-sync--rest-past-p record synced)\n       (not (techo-sync-pending-p record))))',
+     '  (and (techo-sync--rest-past-p record synced)))'),
+    # `:attempt' and `:in-flight' are backstops: none rests in `idle' while the feed holds the wire.
+    (SYNC, 'rest-asks-about-a-node-chosen',
+     '         (not (techo-sync--chosen-p record))\n         (cl-every (lambda (given)',
+     '         (cl-every (lambda (given)'),
+    (SYNC, 'rest-asks-with-a-move-owed',
+     "'(:attempt :in-flight :owed :settle :review :gone :intent)", "'(:attempt :in-flight :settle :review :gone :intent)"),
+    (SYNC, 'rest-answer-taken-over-a-write-not-decided',
+     "'(:attempt :in-flight :owed :settle :review :gone :intent)", "'(:attempt :in-flight :owed :settle :review :gone)"),
+    (SYNC, 'rest-another-request-s-change-is-ours',
+     '    (and (equal (alist-get \'request json) rid) (equal (alist-get \'id json) id)\n',
+     '    (and (equal (alist-get \'id json) id)\n'),
+    # The review: one ID's odd answer would hold every other node's version back, each poll.
+    (SYNC, 'rest-one-id-s-answer-ends-the-catch-up',
+     '  (if (not (techo-sync-read-unanswered-p (plist-get answer :status)))\n      (techo-sync--rest-passed id)\n',
+     '  (if nil\n      (techo-sync--rest-passed id)\n'),
+    # And so the node is read before its last ID is settled: the hold is the IDs left.
+    (SYNC, 'rest-every-id-dropped-on-the-first-unknown',
+     '                  (plist-put :given-up (others :given-up))\n                  (plist-put :kept (others :kept)))))',
+     '                  (plist-put :given-up nil)\n                  (plist-put :kept nil))))'),
+    (SYNC, 'rest-landing-taken-as-unknown',
+     '       ((and landed (> landed (plist-get (plist-get record :base) :revision)))\n',
+     '       ((and nil landed (> landed (plist-get (plist-get record :base) :revision)))\n'),
+    (SYNC, 'rest-answer-taken-past-its-rest',
+     '       ((not (and (techo-sync--rest-past-p record (plist-get (techo-store-sync techo-sync--store)\n'
+     '                                                             :synced))\n',
+     '       ((not (and record\n'),
     (NOTE, 'metadata-write-not-judged',
      '                 (equal (plist-put want :props nil) (plist-put (copy-sequence now) :props nil)))\n            (list :text new)',
      '                 t)\n            (list :text new)'),

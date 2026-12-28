@@ -43785,6 +43785,581 @@ the server's next version is written into it."
                                                   '((tags . ["home" "new"]) (snapshot . 1))))
     (should (string-search ":TECHO_TAGS: [\"home\",\"new\"]" (techo-sync-test-bytes "n.org")))))
 
+;;;; The give-up rule from rest (slice M4a2b)
+
+(defconst techo-sync-test-refused-text
+  (techo-sync-test-text nil "* REFUSED\n* pears\n* plums\n* figs\n* limes\n" "[\"home\"]")
+  "The edit of n.org the server refuses in the specs of the rule from rest.")
+
+(defun techo-sync-test-refused-undone (&optional undone &rest texts)
+  "Make n.org, tagged home; have each of TEXTS refused 413, then save UNDONE.
+TEXTS is `techo-sync-test-refused-text' by default, and UNDONE the text
+agreed.  Nothing is pending then, and nothing is sent.  Return the
+request IDs given up, oldest first."
+  (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+  (let ((rids (mapcar (lambda (text)
+                        (techo-sync-test-save text)
+                        (techo-sync-test-rid
+                         (techo-sync-test-reply
+                          (techo-sync-test-echoed 413 '((code . "payload_too_large"))))))
+                      (or texts (list techo-sync-test-refused-text)))))
+    (techo-sync-test-save (or undone (techo-sync-test-errands "[\"home\"]")))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (techo-sync-pending-p record)
+                           (mapcar (lambda (g) (plist-get g :rid)) (plist-get record :given-up))
+                           techo-sync-test-wire)
+                     (list 'idle nil rids nil))))
+    rids))
+
+(defun techo-sync-test-shown-at (revision &optional mark)
+  "Poll, the page showing n.org at REVISION, tagged home, under MARK, m0 if nil.
+With MARK `none' the page shows no mark."
+  (techo-sync-poll)
+  (let ((page (techo-sync-test-items
+               (techo-sync-test-item (1+ (or (techo-sync-field :seq) 0)) techo-sync-test-id
+                                     revision nil '((tags . ["home"]))))))
+    (techo-sync-test-reply (if (eq mark 'none) page
+                             (techo-sync-test-marked (or mark techo-sync-test-m0) page)))))
+
+(defun techo-sync-test-landed-item (rid revision &optional node)
+  "Return a lookup's 200: the item of the change RID made, at REVISION.
+Its node is as it is now, NODE's fields, an alist, changing it; with
+NODE `null', deleted."
+  (techo-sync-test-answer
+   200 (append (techo-sync-test-item 9 techo-sync-test-id revision nil
+                                     (if (eq node 'null) :null (append node '((tags . ["home"])))))
+               `((request . ,rid)))))
+
+(defun techo-sync-test-given ()
+  "Return the request IDs n.org gave up, and those of the requests kept."
+  (let ((record (techo-sync-test-record)))
+    (list (mapcar (lambda (g) (plist-get g :rid)) (plist-get record :given-up))
+          (mapcar (lambda (k) (plist-get k :rid)) (plist-get record :kept)))))
+
+(defconst techo-sync-test-rest-theirs "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"
+  "The body another device gives n.org in the specs of the rule from rest.")
+
+(defun techo-sync-test-rest-theirs-read (revision)
+  "Answer the node read on the wire: n.org at REVISION, another device's body."
+  (techo-sync-test-head-read revision `((tags . ["home"]) (body . ,techo-sync-test-rest-theirs))))
+
+(ert-deftest techo-sync-test-a-refused-edit-taken-out-lets-the-next-version-in ()
+  "At rest, the node shown past a given-up ID: its lookup, then the version.
+The words say the wait is for the refused request, not a local edit.
+Nothing is sent but reads, and the ID's record goes with it."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))) (sent (techo-sync-test-writes-sent)))
+      (techo-sync-test-shown-at 2)
+      (should (equal (list techo-sync-test-wire (techo-sync-test-given))
+                     (list nil (list (list rid) (list rid)))))
+      (should (techo-sync-test-said "refused" (techo-sync-behind "n.org")))
+      (should-not (techo-sync-test-said "local edit" (techo-sync-behind "n.org")))
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+      (should (equal (techo-sync-test-given) '(nil nil)))
+      (techo-sync-test-rest-theirs-read 2)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (techo-sync-test-bytes "n.org") (- (techo-sync-test-writes-sent) sent)
+                           techo-sync-test-wire)
+                     (list (techo-sync-test-errands "[\"home\"]" techo-sync-test-rest-theirs) 0 nil)))
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+(ert-deftest techo-sync-test-a-refused-edit-that-landed-is-our-own ()
+  "The lookup finds the refused write landed, the head its own: it is the base.
+The file, where the person took it out, stays as saved and goes on top
+of it; nothing is merged as another device's.  They are told once."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))) (sent (techo-sync-test-writes-sent))
+          (mine (techo-sync-test-errands "[\"home\"]")))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-landed-item rid 2))
+      (let ((record (techo-sync-test-record)) (put (techo-sync-test-request)))
+        (should (equal (list (plist-get (plist-get record :base) :revision)
+                             (plist-get (plist-get record :base) :body)
+                             (techo-sync-test-given) (plist-get record :stopped))
+                       (list 2 "* REFUSED\n* pears\n* plums\n* figs\n* limes\n" '(nil nil) nil)))
+        (should (equal (list (techo-sync-test-put-of put) (length techo-sync-test-wire)
+                             (- (techo-sync-test-writes-sent) sent) (techo-sync-test-bytes "n.org"))
+                       (list (list "\"2\"" techo-sync-test-m0 techo-sync-test-fruit) 1 1 mine))))
+      (should (= 1 (techo-sync-test-told "landed after all")))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 200 (techo-sync-test-node
+                                    techo-sync-test-id 3
+                                    `((tags . ["home"]) (body . ,techo-sync-test-fruit)))))
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire) (list mine nil)))
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+(ert-deftest techo-sync-test-a-node-not-shown-past-a-given-up-id-asks-nothing ()
+  "At the `If-Match' `unknown_request' is not final: no poll asks, the ID stays.
+Even one whose record says that very revision waits.  An edit made
+elsewhere then lets it through."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (dolist (behind (list nil (list :revision 1 :why "a spec" :marked (cons techo-sync-test-m0 1))
+                            nil))
+        (techo-store-put-record techo-sync--store techo-sync-test-id
+                                (plist-put (techo-sync-test-record) :behind behind))
+        (techo-sync-poll)
+        (should (equal (list behind (techo-sync-test-urls))
+                       (list behind (list (techo-sync-test-page-url (techo-sync-field :cursor))))))
+        (techo-sync-test-reply (techo-sync-test-empty-page (techo-sync-field :seq)))
+        (should (equal (techo-sync-test-given) (list (list rid) (list rid)))))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+      (techo-sync-test-rest-theirs-read 2)
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+(ert-deftest techo-sync-test-a-tag-respelled-after-a-refusal-is-agreed ()
+  "The refused edit undone, its tag typed another way: settled, the bytes agree.
+The next version is then written over them, and nothing is sent."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone (techo-sync-test-errands "[\"Home\"]"))))
+          (sent (techo-sync-test-writes-sent)))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+      (techo-sync-test-rest-theirs-read 2)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (techo-sync-test-bytes "n.org") (- (techo-sync-test-writes-sent) sent)
+                           (techo-sync-test-given) techo-sync-test-wire)
+                     (list (techo-sync-test-errands "[\"home\"]" techo-sync-test-rest-theirs) 0
+                           '(nil nil) nil)))
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+(ert-deftest techo-sync-test-a-type-line-out-after-a-refusal-comes-back-first ()
+  "The refused edit undone, the type line taken out: the line, then the version.
+The line goes back once the ID is settled, so the bytes are agreed when
+the version is written, and nobody is told to save the file."
+  (techo-sync-test-session
+    (let* ((whole (techo-sync-test-errands "[\"home\"]"))
+           (rid (car (techo-sync-test-refused-undone
+                      (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" whole))))
+           (sent (techo-sync-test-writes-sent)))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+      (should (techo-sync-test-same-lines-p (techo-sync-test-bytes "n.org") whole))
+      (techo-sync-test-rest-theirs-read 2)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (techo-sync-test-same-lines-p
+               (techo-sync-test-bytes "n.org")
+               (techo-sync-test-errands "[\"home\"]" techo-sync-test-rest-theirs)))
+      (should (equal (list (- (techo-sync-test-writes-sent) sent) (techo-sync-test-given)
+                           techo-sync-test-wire (techo-sync-test-told "changed on disk"))
+                     '(0 (nil nil) nil 0)))
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+(ert-deftest techo-sync-test-a-refused-edit-landed-under-a-peer-s-is-read-back ()
+  "The refused write landed at 2, another device wrote 3: merged from our copy.
+The copy is read, then the head.  The line the person took out stays
+out, and the other device's line comes in: one PUT, on the head."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone)))
+          (refused "* REFUSED\n* pears\n* plums\n* figs\n* limes\n"))
+      (techo-sync-test-shown-at 3)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-landed-item rid 2 '((revision . 3))))
+      (should (equal (techo-sync-test-urls)
+                     (list (concat (techo-sync-test-node-url) "/revisions/2"))))
+      (techo-sync-test-reply
+       (techo-sync-test-marked
+        techo-sync-test-m0
+        (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2
+                                                          `((tags . ["home"]) (body . ,refused))))))
+      (techo-sync-test-head-read
+       3 '((tags . ["home"]) (body . "* REFUSED\n* pears\n* PLUMS\n* figs\n* limes\n")))
+      (let ((put (techo-sync-test-request)))
+        (should (equal (list (techo-sync-test-put-of put) (techo-sync-test-given)
+                             (techo-sync-test-bytes "n.org"))
+                       (list (list "\"3\"" techo-sync-test-m0 techo-sync-test-rest-theirs) '(nil nil)
+                             (techo-sync-test-errands "[\"home\"]" techo-sync-test-rest-theirs))))))))
+
+(ert-deftest techo-sync-test-a-refused-edit-s-node-deleted-by-its-lookup-is-gone ()
+  "The refused write landed on a node deleted since: the page asked next says so.
+Nothing is settled by the lookup, asked once; nothing is written or sent."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))) (sent (techo-sync-test-writes-sent)))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-landed-item rid 2 'null))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+      (techo-sync-test-reply
+       (techo-sync-test-items (techo-sync-test-item 2 techo-sync-test-id 3 "purge" :null)))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :stopped) (and (plist-get record :gone) t)
+                             (- (techo-sync-test-writes-sent) sent) techo-sync-test-wire)
+                       '(nil t 0 nil))))
+      (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-errands "[\"home\"]"))))))
+
+(ert-deftest techo-sync-test-a-late-copy-s-412-after-its-lookup-changes-nothing ()
+  "A copy of the refused write reaches the server after the lookup: a late 412.
+The node is past its `If-Match', so the server refuses it, and the
+Note, settled or resting on the next version, is as it was."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (cl-flet ((late ()
+                  (let ((before (copy-tree (techo-sync-test-record))))
+                    (techo-sync--event
+                     (lambda ()
+                       (techo-sync--note-answer
+                        techo-sync-test-id 'put rid
+                        (techo-sync-test-marked
+                         techo-sync-test-m0
+                         (techo-sync-test-answer 412 '((code . "precondition_failed")) rid))
+                        1)))
+                    (dolist (key '(:state :base :save :agreed :agreed-hash :given-up :kept :stopped
+                                          :behind :outcome))
+                      (should (equal (list key (plist-get (techo-sync-test-record) key))
+                                     (list key (plist-get before key))))))))
+        (techo-sync-test-shown-at 2)
+        (techo-sync-poll)
+        (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+        (late)
+        (techo-sync-test-rest-theirs-read 2)
+        (late)
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
+        (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                       (list (techo-sync-test-errands "[\"home\"]" techo-sync-test-rest-theirs) nil)))))))
+
+(ert-deftest techo-sync-test-each-id-given-up-at-rest-is-asked-in-turn ()
+  "Two requests refused: each is looked up, and only then is the node read.
+The first unknown leaves the second and its request, which may have
+landed: found so, it is the base."
+  (dolist (landed '(nil t))
+    (techo-sync-test-session
+      (pcase-let ((`(,first ,second)
+                   (techo-sync-test-refused-undone
+                    nil techo-sync-test-refused-text
+                    (techo-sync-test-errands "[\"home\"]" "* SECOND\n"))))
+        (techo-sync-test-shown-at 2)
+        (techo-sync-poll)
+        (techo-sync-test-looked-up first (techo-sync-test-unknown-request))
+        (should (equal (list landed (techo-sync-test-given) (techo-sync-test-urls))
+                       (list landed (list (list second) (list second))
+                             (list (techo-sync-test-lookup-url second)))))
+        (techo-sync-test-looked-up second (if landed (techo-sync-test-landed-item second 2)
+                                            (techo-sync-test-unknown-request)))
+        (should (equal (techo-sync-test-given) '(nil nil)))
+        (if landed
+            (should (equal (plist-get (plist-get (techo-sync-test-record) :base) :body) "* SECOND\n"))
+          (techo-sync-test-rest-theirs-read 2)
+          (should (techo-sync-test-agreed-now-p ["home"])))))))
+
+(ert-deftest techo-sync-test-a-lookup-at-rest-that-settles-nothing-keeps-the-id ()
+  "No answer to rely on: the ID and its request stay, and the page goes on.
+A 503, a 404 with another code, `unknown_request' or the change with no
+restore mark, another request's change, another node's, or one with no
+node: one lookup a poll, told once; the next poll's settles it."
+  (dolist (case '(down code unmarked landed-unmarked request id no-node))
+    (techo-sync-test-session
+      (let* ((rid (car (techo-sync-test-refused-undone)))
+             (item (techo-sync-test-landed-item rid 2))
+             (without (lambda (key value)
+                        (let ((json (json-parse-string (plist-get item :body) :object-type 'alist
+                                                       :null-object :null)))
+                          (techo-sync-test-answer
+                           200 (if value (cons (cons key value) (assq-delete-all key json))
+                                 (assq-delete-all key json))))))
+             (answer (pcase case
+                       ('down (techo-sync-test-answer 503))
+                       ('code (techo-sync-test-answer 404 '((code . "not_found"))))
+                       ('unmarked (techo-sync-test-unknown-request))
+                       ('landed-unmarked item)
+                       ('request (funcall without 'request "another"))
+                       ('id (funcall without 'id techo-sync-test-other-id))
+                       ('no-node (funcall without 'node nil))))
+             (before nil))
+        (techo-sync-test-shown-at 2)
+        (setq before (techo-sync-test-bytes "n.org"))
+        (dotimes (_ 2)
+          (techo-sync--poll)
+          (should (equal (list case (techo-sync-test-urls))
+                         (list case (list (techo-sync-test-lookup-url rid)))))
+          (techo-sync-test-reply (if (memq case '(down unmarked landed-unmarked)) answer
+                                   (techo-sync-test-marked techo-sync-test-m0 answer)))
+          (should (equal (list case (techo-sync-test-given) (techo-sync-test-bytes "n.org")
+                               (techo-sync-test-urls))
+                         (list case (list (list rid) (list rid)) before
+                               (list (techo-sync-test-page-url "c1")))))
+          (techo-sync-test-reply (techo-sync-test-empty-page 1)))
+        (should (equal (list case (techo-sync-test-told "did not say what became"))
+                       (list case 1)))
+        (techo-sync-poll)
+        (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+        (techo-sync-test-rest-theirs-read 2)
+        (should (techo-sync-test-agreed-now-p ["home"]))))))
+
+(ert-deftest techo-sync-test-a-lookup-at-rest-under-another-mark-settles-nothing ()
+  "The lookup's answer shows another restore mark: the sync first, the ID kept.
+So does a 401, which ends the session's key."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-lookup-url rid))))
+      (techo-sync-test-reply
+       (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-unknown-request)))
+      (should (equal (list (techo-sync-test-given) (techo-sync-test-urls))
+                     (list (list (list rid) (list rid)) (list techo-sync-test-latest))))))
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-lookup-url rid))))
+      (techo-sync-test-reply (techo-sync-test-answer 401))
+      (should (equal (list (techo-sync-test-given) techo-sync-test-wire)
+                     (list (list (list rid) (list rid)) nil))))))
+
+(ert-deftest techo-sync-test-a-save-while-the-lookup-is-out-is-kept-and-sent ()
+  "An edit saved while a lookup is out voids no answer, and loses nothing.
+Never landed: its PUT goes on the base held.  Landed: on that write."
+  (dolist (landed '(nil t))
+    (techo-sync-test-session
+      (let ((rid (car (techo-sync-test-refused-undone)))
+            (mine "* apples\n* pears\n* plums\n* figs\n* MINE\n"))
+        (techo-sync-test-shown-at 2)
+        (techo-sync-poll)
+        (techo-sync-test-save (techo-sync-test-errands "[\"home\"]" mine))
+        (techo-sync-test-looked-up rid (if landed (techo-sync-test-landed-item rid 2)
+                                         (techo-sync-test-unknown-request)))
+        (should (equal (list landed (techo-sync-test-given)
+                             (techo-sync-test-put-of (techo-sync-test-request))
+                             (length techo-sync-test-wire) (techo-sync-test-bytes "n.org"))
+                       (list landed '(nil nil)
+                             (list (if landed "\"2\"" "\"1\"") techo-sync-test-m0 mine) 1
+                             (techo-sync-test-errands "[\"home\"]" mine))))))))
+
+(ert-deftest techo-sync-test-a-node-that-cannot-be-settled-is-not-asked-about ()
+  "No lookup goes, and no ID is dropped, where its answer would not be final.
+Or where the node is not at rest: stopped, in review, to settle, gone,
+chosen for a command (re-keyed, kept here, purged), a request of its
+own out or owed, a write into its file not decided, or its base read
+under another mark, or an ID with no `If-Match'.  Nor is an answer
+taken once the node came to that while the lookup was out."
+  (dolist (out '(nil t))
+    (dolist (change `((:stopped "a spec") (:review (:reason prose :words "a spec")) (:settle t)
+                      (:gone "a spec") (:base-mark ,techo-sync-test-m1) (:given-up nil)
+                      (:rekeyed (:id "a spec")) (:kept-local t) (:move (:state purged))
+                      (:attempt (:rid "a spec" :if-match 1)) (:in-flight 99) (:owed move)
+                      ;; A poll decides one first, or a buffer holds it.
+                      ,@(and out '((:intent (:held "a spec"))))))
+      (techo-sync-test-session
+        (let ((rid (car (techo-sync-test-refused-undone))))
+          (techo-sync-test-shown-at 2)
+          (when out (techo-sync-poll))
+          (let ((record (techo-sync-test-record)))
+            (techo-store-put-record
+             techo-sync--store techo-sync-test-id
+             (plist-put record (car change)
+                        (or (cadr change) (list (list :rid rid :if-match nil :landed nil))))))
+          (if out
+              (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+            (techo-sync-poll))
+          (should (equal (list out change (techo-sync-test-given)
+                               (member (techo-sync-test-lookup-url rid) (techo-sync-test-urls)))
+                         (list out change (list (list rid) (list rid)) nil))))))))
+
+(ert-deftest techo-sync-test-a-refused-edit-landed-after-a-lost-answer-is-ours ()
+  "The write's first answer lost, its second a refusal, then found landed.
+Its tag was typed another way and still is: the write is the base all
+the same, with that tag acknowledged, and the Note does not stop."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+    (techo-sync-test-save (techo-sync-test-errands "[\"Home\"]" "* REFUSED\n"))
+    (techo-sync-test-reply (techo-sync-test-answer 504))
+    (techo-sync-push)
+    (let ((rid (techo-sync-test-rid
+                (techo-sync-test-reply
+                 (techo-sync-test-echoed 413 '((code . "payload_too_large")))))))
+      (techo-sync-test-save (techo-sync-test-errands "[\"Home\"]"))
+      (should (plist-get (techo-sync-test-record) :may-have-landed))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-landed-item rid 2))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :stopped) (plist-get record :tag-ack)
+                             (techo-sync-test-put-of (techo-sync-test-request)))
+                       (list nil '(["Home"] . ["home"])
+                             (list "\"2\"" techo-sync-test-m0 techo-sync-test-fruit))))))))
+
+(ert-deftest techo-sync-test-a-landing-the-base-holds-already-settles-its-id ()
+  "A lookup's change at the base's revision is in the base: the ID goes alone.
+The node is then read as any behind; nothing of ours is recovered."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (let ((record (techo-sync-test-record)))
+        (techo-store-put-record
+         techo-sync--store techo-sync-test-id
+         (plist-put record :base (plist-put (copy-sequence (plist-get record :base)) :revision 2))))
+      (techo-sync-test-shown-at 3)
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-landed-item rid 2 '((revision . 3))))
+      (should (equal (techo-sync-test-given) '(nil nil)))
+      (techo-sync-test-rest-theirs-read 3)
+      (should (techo-sync-test-agreed-now-p ["home"])))))
+
+;;; The review of slice M4a2b
+
+(ert-deftest techo-sync-test-a-revision-shown-before-a-restore-proves-nothing ()
+  "The newer version shown before a restore: no lookup under the new mark.
+The restored node is at the `If-Match', where a copy of the refused
+write may still land: the ID stays.  A page under the new mark that
+shows the node past it lets the lookup go, whatever the number shown
+before."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"home\"]")
+    (techo-sync-poll)
+    (techo-sync-test-save techo-sync-test-refused-text)
+    (techo-sync-test-reply
+     (techo-sync-test-marked
+      techo-sync-test-m0
+      (techo-sync-test-items (techo-sync-test-item (1+ (or (techo-sync-field :seq) 0))
+                                                   techo-sync-test-id 9 nil '((tags . ["home"]))))))
+    (let ((rid nil))
+      (cl-labels ((answered (request)
+                    (let ((url (plist-get request :url)))
+                      (techo-sync-test-marked
+                       techo-sync-test-m1
+                       (cond ((equal (plist-get request :method) "PUT")
+                              (setq rid (techo-sync-test-rid request))
+                              (techo-sync-test-answer 413 '((code . "payload_too_large")) rid))
+                             ((string-search "/requests/" url) (techo-sync-test-unknown-request))
+                             ((string-search "changes/latest" url)
+                              (techo-sync-test-answer 200 '((cursor . "c7") (seq . 7))))
+                             ((string-search "/changes" url) (techo-sync-test-empty-page 7))
+                             (t (techo-sync-test-answer
+                                 200 (techo-sync-test-node
+                                      techo-sync-test-id 1
+                                      `((tags . ["home"]) (body . ,techo-sync-test-fruit)))))))))
+                  (all-answered ()
+                    (let ((urls nil) (turns 0))
+                      (while (and techo-sync-test-wire (< (cl-incf turns) 20))
+                        (setq urls (append urls (techo-sync-test-urls)))
+                        (techo-sync-test-reply #'answered))
+                      urls)))
+        (techo-sync-test-reply
+         (lambda (request)
+           (techo-sync-test-marked
+            techo-sync-test-m1
+            (techo-sync-test-answer 412 '((code . "restored")) (techo-sync-test-rid request)))))
+        (all-answered)
+        (techo-sync-test-save (techo-sync-test-errands "[\"home\"]"))
+        (all-answered)
+        ;; At rest on the restored server, the old history's number kept.
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list (plist-get record :state) (plist-get record :base-mark)
+                               (plist-get (plist-get record :base) :revision)
+                               (techo-sync-test-behind :revision) (techo-sync-test-given))
+                         (list 'idle techo-sync-test-m1 1 9 (list (list rid) (list rid))))))
+        (dotimes (_ 2)
+          (techo-sync-poll)
+          (should-not (member (techo-sync-test-lookup-url rid) (all-answered)))
+          (should (equal (techo-sync-test-given) (list (list rid) (list rid)))))
+        (techo-sync-test-shown-at 2 techo-sync-test-m1)
+        (techo-sync-poll)
+        (techo-sync-test-looked-up-m1 rid)
+        (should (equal (list (techo-sync-test-given) (techo-sync-test-urls))
+                       (list '(nil nil) (list (techo-sync-test-node-url)))))))))
+
+(ert-deftest techo-sync-test-a-page-with-no-mark-shows-no-node-past-its-if-match ()
+  "A revision shown by a page with no restore mark lets no lookup go.
+Nor does one a record kept with no mark."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (techo-sync-test-shown-at 2 'none)
+      (should (equal (techo-sync-test-behind :revision) 2))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (techo-sync-test-shown-at 3)
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-lookup-url rid)))))))
+
+(ert-deftest techo-sync-test-behind-keeps-the-mark-a-revision-was-shown-under ()
+  "`:marked' is the highest revision shown under the last mark that showed one.
+Another mark's replaces it, higher or lower; none shown, or shown with
+no mark, leaves it.  `:revision' is the highest known, as before."
+  (cl-flet ((marked (old revision mark)
+              (let ((after (techo-sync-behind-after old revision "a" nil nil mark)))
+                (list (plist-get after :revision) (plist-get after :marked)))))
+    (should (equal (marked nil 2 "m") '(2 ("m" . 2))))
+    (should (equal (marked nil 2 nil) '(2 nil)))
+    (let ((old '(:revision 9 :why "b" :marked ("m" . 9))))
+      (should (equal (marked old 3 "m") '(9 ("m" . 9))))
+      (should (equal (marked old 10 "m") '(10 ("m" . 10))))
+      (should (equal (marked old 2 "n") '(9 ("n" . 2))))
+      (should (equal (marked old 10 nil) '(10 ("m" . 9))))
+      (should (equal (marked old nil "n") '(9 ("m" . 9)))))))
+
+(ert-deftest techo-sync-test-a-lookup-that-settles-nothing-holds-no-other-read ()
+  "An answer about one ID alone passes its node over: the others are read.
+One that says the server is failing ends the catch-up: a server down
+costs one request a poll."
+  (dolist (case '(code unmarked refused other down busy none))
+    (techo-sync-test-session
+      (let ((rid (car (techo-sync-test-refused-undone))))
+        (make-directory "o")
+        (techo-sync-test-save (techo-sync-test-other-text) "o/o.org")
+        (techo-sync-test-reply
+         (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-other-id 1)))
+        (techo-sync-test-shown-at 2)
+        ;; Behind for a cause that passed.
+        (techo-store-put-record techo-sync--store techo-sync-test-other-id
+                                (plist-put (techo-sync-record techo-sync-test-other-id)
+                                           :behind '(:revision 2 :why "a buffer")))
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-lookup-url rid))))
+        (techo-sync-test-reply
+         (pcase case
+           ('unmarked (techo-sync-test-unknown-request))
+           ('none '(:error timeout))
+           (_ (techo-sync-test-marked
+               techo-sync-test-m0
+               (pcase case
+                 ('code (techo-sync-test-answer 404 '((code . "not_found"))))
+                 ('refused (techo-sync-test-answer 400 '((code . "invalid_request"))))
+                 ('other (techo-sync-test-landed-item "another" 2))
+                 ('down (techo-sync-test-answer 503))
+                 ('busy (techo-sync-test-answer 429)))))))
+        (should (equal (list case (techo-sync-test-urls) (car (techo-sync-test-given)))
+                       (list case (list (if (memq case '(down busy none))
+                                            (techo-sync-test-page-url "c1")
+                                          (techo-sync-test-other-url)))
+                             (list rid))))))))
+
+(ert-deftest techo-sync-test-an-edit-pending-is-asked-about-by-its-write-alone ()
+  "An edit pending at rest, here past a limit: no lookup goes, the ID stays.
+Its own write asks, after its 412."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (techo-sync-test-shown-at 2)
+      (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x) nil "[\"home\"]"))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (techo-sync-pending-p record)
+                             techo-sync-test-wire)
+                       '(idle t nil))))
+      (techo-sync-poll)
+      (should (equal (list (techo-sync-test-urls) (car (techo-sync-test-given)))
+                     (list (list (techo-sync-test-page-url "c1")) (list rid)))))))
+
+(ert-deftest techo-sync-test-an-id-is-asked-about-whatever-the-last-read-showed ()
+  "A version its file cannot hold, read already, holds no lookup back.
+The ID is settled; the version is not read again."
+  (techo-sync-test-session
+    (let ((rid (car (techo-sync-test-refused-undone))))
+      (techo-sync-test-shown-at 2)
+      (let ((record (techo-sync-test-record)))
+        (techo-store-put-record
+         techo-sync--store techo-sync-test-id
+         (plist-put record :behind (plist-put (copy-sequence (plist-get record :behind)) :tried 2))))
+      (techo-sync-poll)
+      (techo-sync-test-looked-up rid (techo-sync-test-unknown-request))
+      (should (equal (list (techo-sync-test-given) (techo-sync-test-urls))
+                     (list '(nil nil) (list (techo-sync-test-page-url "c1"))))))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here

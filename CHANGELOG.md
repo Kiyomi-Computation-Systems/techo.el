@@ -46,6 +46,10 @@ Note round trip against a disposable server (`make check-e2e`).
   write `[]`.
 - Tags Techo stored in another spelling no longer hold back the
   server's next change.
+- An edit Techo refused and you took out again no longer holds back
+  another device's change: a poll asks Techo what became of the refused
+  edit, then takes the change. If the edit had landed after all, you are
+  told once, and your file is kept and sent on top.
 - An edit to an archived Note, or to a Task archived on another
   device, brings it out: the edit goes, then its unarchive. An edit in
   an archive file does not. If another device archived the Note while

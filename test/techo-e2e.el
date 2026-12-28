@@ -1215,6 +1215,58 @@ given up any more"
     (techo-e2e-wait)
     (techo-e2e-check "pending: forgotten, the feed goes on" (null (techo-sync-feed-stop)))))
 
+(defun techo-e2e-given-up-at-rest ()
+  "Check the give-up rule from rest: a refused edit, taken out again (slice M4a2b).
+Tags the server refuses are saved, and the old ones typed back: nothing
+is pending, and the request stays given up.  The other device then
+edits the Note.  The poll that shows its edit writes nothing; the next
+asks what became of the request, `unknown_request', reads the node and
+writes that edit into the file.  No write of ours goes."
+  (let* ((id (techo-e2e-new-note "r.org" "#+title: At rest\n* body\n"))
+         (file (techo-e2e-file "r.org")) (given nil) (mark nil))
+    (with-current-buffer (find-file-noselect file)
+      (dolist (tags (list "[\"home\"]" techo-e2e-refused-tags "[\"home\"]"))
+        (techo-e2e-set-property "TECHO_TAGS" tags)
+        (save-buffer)
+        (techo-e2e-wait))
+      (kill-buffer))
+    (let ((record (techo-sync-record id)))
+      (setq given (plist-get (car (plist-get record :given-up)) :rid))
+      (techo-e2e-check "given up at rest: the edit taken out leaves nothing pending, its \
+request given up"
+        (and (stringp given) (eq (plist-get record :state) 'idle)
+             (not (techo-sync-pending-p record)))
+        record))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-edit id "At rest" "* theirs\n")
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "given up at rest: the edit shown waits for the refused request"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
+           (string-match-p "refused" (or (techo-e2e-behind id "given up at rest") ""))
+           (string-search "* body\n" (techo-e2e-bytes file)))
+      (techo-e2e-since mark))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (let ((record (techo-sync-record id))
+          (asked (seq-take techo-sync-requests (- (length techo-sync-requests) mark))))
+      (techo-e2e-check "given up at rest: the lookup, the node's read, the page; no write"
+        (and (equal (techo-e2e-since mark) '(("GET" "/v1/requests/ID" 404) ("GET" "/v1/nodes/ID" 200)
+                                             ("GET" "/v1/changes" 200)))
+             (cl-some (lambda (r) (equal (plist-get r :path) (concat "/v1/requests/" given))) asked))
+        (techo-e2e-since mark) record)
+      (techo-e2e-check "given up at rest: their edit is in the file, nothing given up"
+        (and (string-suffix-p "#+title: At rest\n* theirs\n" (techo-e2e-bytes file))
+             (string-search ":TECHO_TAGS: [\"home\"]\n" (techo-e2e-bytes file))
+             (null (plist-get record :given-up)) (null (plist-get record :behind)))
+        record (techo-e2e-bytes file)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
 (defun techo-e2e-unknown-op ()
   "Check that an op the guide does not list is taken as \"this node changed\".
 The Note's node is read and its edit written; the feed goes on."
@@ -6569,6 +6621,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-metadata)
     (techo-e2e-given-up)
     (techo-e2e-pending-edit)
+    ;; Slice M4a2b: the give-up rule from rest.
+    (techo-e2e-given-up-at-rest)
     (techo-e2e-unknown-op)
     (techo-e2e-limits)
     (techo-e2e-techo-at)

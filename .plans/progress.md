@@ -163,8 +163,9 @@ close-out under **Close-outs**, newest first.
   2026-12-27 with M4a's plan, decided by the owner. M4a1
   (2026-12-27): the tag core, and the merge by name. M4a2
   (2026-12-27): the metadata write, and the `tags` kill trip.
-  The server pin is `4e3b902` since 2026-12-27. **Next:** a small slice the owner asked for, the give-up
-  lookup sent from rest; then M4a3, a refused word.
+  The server pin is `4e3b902` since 2026-12-27. M4a2b
+  (2026-12-27): the give-up rule from rest. **Next:** M4a3, a
+  refused word.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -296,6 +297,53 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a2b: the give-up rule from rest (2026-12-27)
+
+- **A given-up ID with nothing pending no longer holds a node
+  for ever** (the owner, 2026-12-27;
+  [one-note.md](one-note.md)). At a poll, a node at idle with
+  nothing pending asks about each given-up ID, once the feed
+  has shown the node past every such ID's `If-Match`.
+- **The answers:** `unknown_request` under the base's mark
+  drops that ID, and the newer version is then written; a
+  `200` is our write landed after all, taken through the
+  upload table's `replayed` rows, the file kept and sent on
+  top; no answer, `429` or `5xx` ends the poll's catch-up;
+  any other answer passes over that node alone.
+- **A revision shown counts only under the mark it was shown
+  under** (the review's finding, text at risk): `:behind`
+  keeps `:marked`, and a number from before a restore proves
+  nothing. Without it a late copy of the refused write came
+  back into the file as another device's edit.
+- **Two stops the builder met are ended:** a purged node on a
+  landed answer; a lost answer, then a refusal, of a write
+  that had landed, with a tag still respelled.
+- **Limits (the owner accepted the first):** a node whose
+  server copy never moves stays held; it takes two polls; a
+  node already behind when this build is installed waits for
+  its next change on the server; `:may-have-landed` stays
+  set after an `unknown_request` drop until the next
+  dispatch; `:attempt` and `:in-flight` in the rule have no
+  mutant.
+- **Open, older than this slice, not made worse by it:** five
+  other readers of `:behind`'s revision take a number from
+  before a restore (`techo-sync-behind-settled`,
+  `techo-sync-catch-up-p`, `techo-sync--newer-waits-p`,
+  `techo-sync--newer-parent`, `techo-sync--unread-past-trash`).
+  Reasoned, not probed: no text is lost; a node or a command
+  waits, and a move to exactly the parent the old history
+  showed is not sent, with no word.
+- **Seen once, not explained:** the builder's first round trip
+  timed out in the harness's own restore under a load
+  average of 23, and passed twice after on the same tree.
+- **The gate, each part exit 0, 42 minutes:** `make check-slice`
+  1,279 s (2,121 tests; shell mutants 1,803 of 1,807 killed,
+  the four survivors recorded equivalents; store 75 of 75;
+  queue 428 of 429); the round trip on url.el 167 s, 849
+  checks against Techo `4e3b902`; the 0k and trash trips at
+  one point in two 945 s (68 and 80 points); the `tags` trip
+  whole 106 s (21 points).
 
 ### The server pin moves to `4e3b902` (2026-12-27)
 
