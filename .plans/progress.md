@@ -166,7 +166,8 @@ close-out under **Close-outs**, newest first.
   The server pin is `4e3b902` since 2026-12-27. M4a2b
   (2026-12-27): the give-up rule from rest. M4a2c (2026-12-27):
   what waits once the feed starts again. M4a3 (2026-12-28): a
-  refused word. **Next:** M4a4, asking the server.
+  refused word. M4a4 (2026-12-28): asking the server.
+  **Next:** M4a5, the editor and `C-c C-q`.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -298,6 +299,91 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a4: asking the server (2026-12-28)
+
+- **After a final `412` to a save holding an unproven word,
+  the client asks `POST /v1/tags/normalise` before the head
+  is read** (T3; [tags.md](tags.md),
+  [one-note.md](one-note.md)). Batches stay within 50 words
+  and 16 KiB. A stored form proves the word, so rule 5's
+  case, an unproven word against a peer's removal, merges by
+  name with no review. No machine, table or model changed.
+- **A fault changes nothing:** no answer, `400`, `404`,
+  `429`, `5xx`, a malformed or short answer keep nothing, the
+  head is read at once, and rule 5 reviews as before. A
+  `null` reviews, and is kept for the session only. The
+  answer skips the mark check, as the guide says it shows no
+  `Techo-Mark`.
+- **Kept:** stored forms in the store's `:tag-forms`, 1,000
+  at most, oldest dropped (A5); the account's tags in
+  `:account-tags`, replaced whole when the last page is in.
+- **`GET /v1/tags`** (T4) is read by
+  `M-x techo-sync-refresh-tags`, never by a poll, after every
+  owed Note and the feed's page. Each `next` must be after the
+  last, else the read ends and the old copy stays.
+  `techo-sync-tag-candidates` is M4a5's accessor.
+- **A word shown stored is no longer refused at a save,** on a
+  normalise answer or on its presence in the tags copy
+  (M4a3's limit).
+- **A refused word's hold ends only by a person's act:** a
+  save of the file, unchanged bytes included,
+  `techo-sync-send-tag-as-typed`, or the strip then a save.
+  An answer or a start that finds the held word stored tells
+  the person once. A moved base no longer lifts this hold:
+  the tag half of M4a3's open item is closed, the size-limit
+  half stays open.
+- **Review, a fix round, a removal, two bounded re-checks.**
+  - The first form released a held save from an answer's
+    callback by taking the file: bytes nobody saved were sent
+    (probed), and a sibling Task's too.
+  - Its fix, a byte check, still stood in for the person in
+    four more states (an edit held for the server's trash was
+    sent; a heading deleted and saved, then back, was taken).
+  - The lead took the automatic release out. This went past
+    the one fix round, as a removal under one rule.
+  - Also fixed: a tags read with no bound that went before
+    every Note; a hold the command denied after a kill.
+- **Found by the lint, not by a test:** two dynamic variables
+  bound before their `defvar` would not have bound in
+  compiled code. The ERT suite runs interpreted; the
+  byte-compiler in `make checkdoc` is what guards this.
+- **Open, small, older than this slice:** `techo-sync--url`
+  leaves `+` unencoded in the feed's cursor and the links'
+  `after`. Harmless at the pin (hex, and `<type>:<uuid>`); a
+  cursor holding `+` would stop the feed on a `400`.
+- **Limits:**
+  - Proof by the tags copy holds for the same or a later
+    Techo, not an earlier one; at worst one tag a peer
+    removed comes back.
+  - Three older paths that take a file by design (an archive
+    poll, a refused create's answer, a promotion's end) can
+    still end a hold whose word is proven; reasoned, not
+    probed.
+  - A hold whose word the base comes to hold is told only at
+    the next tags answer or start.
+  - "Save it to send it" is said also when another hold
+    stands (stopped, in review, the server's trash).
+  - An ask with no answer holds the wire for one timeout.
+  - A word saved while the head's read is out is not asked.
+  - The new round-trip step joins no kill trip: the stored
+    form's commit is covered by ERT on a disk store only.
+- **The gate failed once:** `make check-slice` exit 2. The
+  store mutant `feed-answer-unchecked` met two sites, the new
+  tags read beginning as the feed's answer does. Its anchor
+  was widened; no shipped code changed, and `check-slice` was
+  run again whole. No check before the gate looks for the
+  store's and the queue's sites: the lead runs both `--sites`
+  at each hand-back from now.
+- **For M4a's contract list:** "A stored tag or form holds for
+  any Techo, an earlier one too." Q3 stands.
+- **The gate, each part exit 0, 41 minutes:** `make check-slice`
+  1,244 s on its second run (2,198 tests; shell 1,835 of
+  1,839, store 75 of 75, queue 428 of 429); the round trip by
+  url 168 s, 860 checks against Techo `4e3b902`; the 0k and
+  trash kill trips at one point in two 928 s (69, 81); the
+  `tags` trip whole 104 s (21). The trips ran before the
+  anchor was widened, on the same shipped code.
 
 ### M4 slice M4a3: a refused word (2026-12-28)
 

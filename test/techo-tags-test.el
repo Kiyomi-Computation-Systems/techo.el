@@ -458,6 +458,115 @@ client could send folds to that result under every folding."
     (should (> merges 0))
     (should (> reviews 0))))
 
+;;;; Asking the server for stored forms (slice M4a4)
+
+(defun techo-tags-test-bytes (words)
+  "Return how many bytes the request that asks about WORDS takes."
+  (string-bytes (json-serialize (techo-tags-ask-object words))))
+
+(ert-deftest techo-tags-test-batches-keep-the-count-and-the-order ()
+  "At most 50 words go in a request, every word once, in order."
+  (let ((words (append (techo-tags-test-many 0 101) nil)))
+    (should (equal (mapcar #'length (techo-tags-batches words)) '(50 50 1)))
+    (should (equal (apply #'append (techo-tags-batches words)) words))
+    (should-not (techo-tags-batches nil))))
+
+(ert-deftest techo-tags-test-batches-keep-the-bytes ()
+  "A request takes at most 16 KiB as encoded, and as many words as fit.
+Characters of four bytes, and those JSON escapes to six, count as sent."
+  (dolist (char '(#x20000 #x1))
+    (let* ((words (mapcar (lambda (n) (concat (make-string 250 char) (format "%02d" n)))
+                          (number-sequence 0 39)))
+           (batches (techo-tags-batches words)))
+      (should (equal (apply #'append batches) words))
+      (should (> (length batches) 1))
+      (cl-loop for (batch next) on batches
+               do (should (<= (techo-tags-test-bytes batch) 16384))
+               when next
+               do (should (> (techo-tags-test-bytes (append batch (list (car next)))) 16384)))))
+  ;; Exactly 16 KiB goes in one: 11 bytes around, 2 quotes and a comma a word.
+  (let* ((words (append (make-list 49 (make-string 256 ?é)) nil))
+         (full (mapcar (lambda (n) (concat (string (+ #x100 n)) (make-string 162 ?é)))
+                       (number-sequence 0 48)))
+         (left (- 16384 (techo-tags-test-bytes full) 3))
+         (exact (append full (list (make-string left ?x)))))
+    (should (> (length (techo-tags-batches words)) 1))
+    (should (<= 1 left 256))
+    (should (= (techo-tags-test-bytes exact) 16384))
+    (should (equal (techo-tags-batches exact) (list exact)))
+    (should (= (length (techo-tags-batches (append full (list (make-string (1+ left) ?x))))) 2))))
+
+(ert-deftest techo-tags-test-a-word-that-would-spoil-its-request-is-not-asked ()
+  "One over 256 characters, or holding half a surrogate pair or a raw byte."
+  (should (equal (mapcar (lambda (word) (and (techo-tags-askable-p word) t))
+                         (list "日本" (make-string 256 ?é) (make-string 257 ?é) "a\tb"
+                               (string ?a #xd800) (string #xdfff) (string #x3fff80)))
+                 '(t t nil t nil nil nil))))
+
+(ert-deftest techo-tags-test-an-answer-is-matched-word-by-word-or-not-at-all ()
+  "Each word has the entry of its place; a null is none.
+An answer not a list, of another length, or with an entry that is
+neither text nor null, is no answer."
+  (should (equal (techo-tags-answered '("É" "日本" "\u0301") ["é" "日本" :null])
+                 '(("É" . "é") ("日本" . "日本") ("\u0301"))))
+  (dolist (stored (list nil :null "é" ["é"] ["é" "日本" "x" "y"] ["é" "日本" 3] ["é" "日本" :false]
+                        ["é" "日本" ["x"]] '("é" "日本" "x") []))
+    (should-not (techo-tags-answered '("É" "日本" "\u0301") stored))))
+
+(ert-deftest techo-tags-test-stored-forms-are-kept-and-nulls-are-not ()
+  "Newest first, a word once, 1,000 at most: the oldest go."
+  (should (equal (techo-tags-forms-kept '(("É" . "é") ("日本" . "日本"))
+                                        '(("\u0301") ("Ü" . "ü") ("日本" . "日本")))
+                 '(("Ü" . "ü") ("日本" . "日本") ("É" . "é"))))
+  (let* ((forms (mapcar (lambda (n) (cons (format "é%d" n) "x")) (number-sequence 1 1000)))
+         (kept (techo-tags-forms-kept forms '(("Ü" . "ü")))))
+    (should (equal (list (length kept) (car kept) (car (last kept)))
+                   '(1000 ("Ü" . "ü") ("é999" . "x"))))))
+
+(ert-deftest techo-tags-test-unproven-words-are-those-the-merge-would-review ()
+  "Not the proven, by any proof; a file with no tags line has none."
+  (should (equal (techo-tags-unproven ["Work" "日本" "É" "Ü" "ß"] ["日本"] nil '(("É" . "é")))
+                 '("Ü" "ß")))
+  (should-not (techo-tags-unproven ["É"] ["é"] '(["É"] . ["é"])))
+  (should-not (techo-tags-unproven :keep ["é"])))
+
+(ert-deftest techo-tags-test-learnt-words-are-those-asked-for ()
+  "A word's kept form, or a tag of the account's list, stored as itself."
+  (should (equal (techo-tags-learnt '("É" "日本" "ß") '(("É" . "é") ("Ü" . "ü"))
+                                    '(("日本" . 3) ("work" . 1000)))
+                 '(("É" . "é") ("日本" . "日本")))))
+
+(ert-deftest techo-tags-test-merge-a-kept-form-proves-its-word ()
+  "Rule 5's case with the word's stored form known: merged by name.
+The word stays when it is another name, and goes when it is the one
+the server took off.  A form for another word proves nothing."
+  (let ((base ["office" "é"]))
+    (should (equal (techo-tags-merge base ["office" "é" "日本"] ["é"] nil nil '(("日本" . "日本")))
+                   '(:tags ["é" "日本"])))
+    (should (equal (techo-tags-merge base ["office" "É"] ["office"] nil nil '(("É" . "é")))
+                   '(:tags ["office"])))
+    (should (equal (techo-tags-merge base ["office" "É"] ["office"] nil nil '(("Ü" . "ü")))
+                   '(:review unproven "É")))))
+
+(ert-deftest techo-tags-test-a-page-of-tags-is-whole-or-none ()
+  "Each item a tag and its count, and `next' a tag or null."
+  (should (equal (techo-tags-page '((items . [((tag . "a") (count . 1000)) ((tag . "日本") (count . 1))])
+                                    (next . "日本")))
+                 '(:tags (("a" . 1000) ("日本" . 1)) :next "日本")))
+  (should (equal (techo-tags-page '((items . []) (next . :null))) '(:tags nil :next nil)))
+  (dolist (json (list nil '((next . :null)) '((items . "a") (next . :null)) '((items . []))
+                      '((items . []) (next . 3)) '((items . []) (next . ""))
+                      '((items . [((tag . "a"))]) (next . :null))
+                      '((items . [((tag . 1) (count . 1))]) (next . :null))
+                      '((items . ["a"]) (next . :null))))
+    (should-not (techo-tags-page json))))
+
+(ert-deftest techo-tags-test-candidates-join-the-account-and-the-nodes-here ()
+  "Each tag once, sorted, with its count where the server gave one."
+  (should (equal (techo-tags-candidates '(("work" . 1000) ("errands" . 2)) '(["日本" "work"] ["a"]))
+                 '(("a") ("errands" . 2) ("work" . 1000) ("日本"))))
+  (should-not (techo-tags-candidates nil nil)))
+
 (provide 'techo-tags-test)
 
 ;;; techo-tags-test.el ends here

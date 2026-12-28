@@ -35,6 +35,11 @@
 ;; could decide the result, or where the result is over the server's
 ;; limit.
 ;;
+;; The server can say what a word is stored as (slice M4a4): the words
+;; to ask go in batches (`techo-tags-batches'), an answer is taken whole
+;; or not at all (`techo-tags-answered'), and a stored form it gave
+;; proves its word from then on (`techo-tags-forms-kept').
+;;
 ;; The classifier is from the prototype `.plans/tag-normalize.el'; the
 ;; merge is the tag half of the model's `reconcile'
 ;; (`.plans/tag_model.py').  Both sides of the port, and where it
@@ -133,8 +138,10 @@ Pure."
                   (tag (replace-regexp-in-string " +" "-" (string-trim lower " +" " +"))))
              (if (<= 1 (length tag) techo-tags-stored-most) tag 'invalid)))))
 
-(defun techo-tags-classify (raw known)
+(defun techo-tags-classify (raw known &optional forms)
   "Classify RAW, one tag as typed, by KNOWN, a list of stored tags.
+FORMS, an alist (RAW . STORED), is what the server said it stores words
+as (`techo-tags-forms-kept'): it proves each of its words.
 Return (proven . STORED), (refused . WHY) or (unproven . RAW).  A word
 equal to a stored tag is proven before the lists are asked: Techo
 stores a stored tag as itself (the guide, \"Tags\"), and a later one may
@@ -142,7 +149,8 @@ have taken what the lists refuse.  WHY is `techo-tags-refusal''s
 plist; an ASCII word whose stored form is too long has the `:reason'
 `stored-too-long'.  Pure."
   (techo-tags--check-word raw)
-  (if (member raw known) (cons 'proven raw)
+  (if-let* ((proof (if (member raw known) (cons raw raw) (assoc raw forms))))
+      (cons 'proven (cdr proof))
     (let ((preview (techo-tags-preview raw)) (why (techo-tags-refusal raw)))
       (cond ((stringp preview) (cons 'proven preview))
             (why (cons 'refused why))
@@ -228,16 +236,17 @@ The word, and the character and its class, or what else it is.  Pure."
   "Return WORDS, a list, sorted and without duplicates, as a vector.  Pure."
   (vconcat (sort (delete-dups (copy-sequence words)) #'string<)))
 
-(defun techo-tags--judged (tags known ack)
+(defun techo-tags--judged (tags known ack &optional forms)
   "Return each of TAGS, raw words, as `techo-tags-classify' judges it by KNOWN.
 ACK, (RAW . STORED), is an acknowledgment: when TAGS are RAW as a set,
 they are STORED's words, all proven.  It proves no other set, for it
-does not say which word is stored as which.  Pure."
+does not say which word is stored as which.  FORMS as
+`techo-tags-classify' takes them.  Pure."
   (if (and ack (equal (techo-tags--set (append tags nil))
                       (techo-tags--set (append (car ack) nil))))
       (mapcar (lambda (tag) (cons 'proven tag)) (cdr ack))
     (mapcar (lambda (tag)
-              (let ((judged (techo-tags-classify tag known)))
+              (let ((judged (techo-tags-classify tag known forms)))
                 ;; The lists hold nothing back here: the server judges
                 ;; a word they refuse, as one that is not proven.
                 (if (eq (car judged) 'proven) judged (cons 'unproven tag))))
@@ -250,14 +259,16 @@ form, any other as typed.  KNOWN is a list of the server's stored
 tags; ACK an acknowledgment (`techo-tags--judged').  Pure."
   (techo-tags--set (mapcar #'cdr (techo-tags--judged tags known ack))))
 
-(defun techo-tags-merge (base local remote &optional ack known)
+(defun techo-tags-merge (base local remote &optional ack known forms)
   "Merge a node's tags by name: LOCAL and REMOTE, both made from BASE.
 BASE and REMOTE are vectors of stored tags, BASE nil when it is not
 known.  LOCAL is a vector of raw words, or `:keep' when the file has no
 tags line.  ACK is the acknowledgment of raw words the server stored
 \(RAW . STORED).  KNOWN is a sequence of other stored tags of the
-account.  The rules are tags.md's, \"When a tag difference goes to
-review\", as the model's `reconcile':
+account.  FORMS is an alist (RAW . STORED) of what the server said it
+stores words as (slice M4a4), which proves them: a word whose form is
+known is merged by rule 3.  The rules are tags.md's, \"When a tag
+difference goes to review\", as the model's `reconcile':
 
 1. LOCAL `:keep': (:tags :keep).  The server keeps its own.
 2. BASE not known: (:review no-base).
@@ -277,7 +288,7 @@ never cut.  TAGS is a sorted vector.  Pure."
    ((eq local :keep) (list :tags :keep))
    ((null base) (list :review 'no-base))
    (t
-    (let* ((judged (techo-tags--judged local (append base remote known nil) ack))
+    (let* ((judged (techo-tags--judged local (append base remote known nil) ack forms))
            (words (mapcar #'cdr judged))
            (unproven (mapcar #'cdr (seq-remove (lambda (j) (eq (car j) 'proven)) judged)))
            (removed (seq-difference base remote))
@@ -289,6 +300,119 @@ never cut.  TAGS is a sorted vector.  Pure."
           (if (> (length tags) techo-tags-most)
               (list :review 'too-many (length tags))
             (list :tags tags))))))))
+
+;;;; Asking the server (slice M4a4)
+
+;; The guide, "Ask what a tag would be stored as": a request holds at
+;; most 50 words and 16 KiB; `stored' has one entry for each word, in
+;; order, its stored form or a null; a stored form may be kept for as
+;; long as one likes, a null holds only for now.
+
+(defconst techo-tags-ask-most 50
+  "The most words one request may ask about.")
+
+(defconst techo-tags-ask-bytes-most 16384
+  "The most bytes the body of a request that asks may take: the guide's 16 KiB.")
+
+(defconst techo-tags-forms-most 1000
+  "The most stored forms kept, the oldest dropped first (decision A5).")
+
+(defun techo-tags-unproven (tags known &optional ack forms)
+  "Return the words of TAGS whose stored form is not proven, a list.
+TAGS as `techo-tags-refused-word' takes them; KNOWN a sequence of
+stored tags, ACK an acknowledgment and FORMS as `techo-tags-merge'
+takes them.  Pure."
+  (and (vectorp tags)
+       (mapcar #'cdr (seq-remove (lambda (judged) (eq (car judged) 'proven))
+                                 (techo-tags--judged tags (append known nil) ack forms)))))
+
+(defun techo-tags-askable-p (word)
+  "Return non-nil when the server can be asked for the stored form of WORD.
+Not a word too long to be a tag, nor one JSON cannot hold: half a
+surrogate pair, or a raw byte, refuses the whole request, the other
+words' too.  Pure."
+  (and (<= (length word) techo-tags-typed-most)
+       (cl-every (lambda (char) (and (<= char #x10ffff) (not (<= #xd800 char #xdfff)))) word)))
+
+(defun techo-tags-ask-object (words)
+  "Return the JSON object that asks what WORDS, a list, are stored as.  Pure."
+  `((tags . ,(vconcat words))))
+
+(defun techo-tags-batches (words)
+  "Return WORDS, a list, cut into the lists each request asks about, in order.
+Each request is within `techo-tags-ask-most' words and
+`techo-tags-ask-bytes-most' bytes as encoded.  Each word is one that
+can be asked (`techo-tags-askable-p'), so it fits a request.  Pure."
+  (let ((empty (string-bytes (json-serialize (techo-tags-ask-object nil))))
+        (batches nil) (batch nil) (bytes 0))
+    (dolist (word words)
+      ;; Its JSON, and the comma after it.
+      (let ((size (1+ (string-bytes (json-serialize word)))))
+        (when (and batch (or (>= (length batch) techo-tags-ask-most)
+                             (> (+ empty bytes size -1) techo-tags-ask-bytes-most)))
+          (push (nreverse batch) batches)
+          (setq batch nil bytes 0))
+        (push word batch)
+        (setq bytes (+ bytes size))))
+    (when batch (push (nreverse batch) batches))
+    (nreverse batches)))
+
+(defun techo-tags-answered (words stored)
+  "Return STORED, the server's answer about WORDS, a list, matched to them.
+An alist (WORD . FORM), FORM nil for a null: the server would refuse
+the word now.  Nil, no answer at all, unless STORED is a vector of one
+entry for each word, each text or `:null'.  Pure."
+  (and (vectorp stored) (= (length stored) (length words))
+       (cl-every (lambda (form) (or (stringp form) (eq form :null))) stored)
+       (cl-mapcar (lambda (word form) (cons word (and (stringp form) form)))
+                  words (append stored nil))))
+
+(defun techo-tags-forms-kept (forms answered)
+  "Return FORMS, an alist (RAW . STORED), with ANSWERED's stored forms first.
+ANSWERED as `techo-tags-answered' gives it: a word with no form is not
+kept.  A word is there once, and at most `techo-tags-forms-most' are,
+the oldest dropped.  Pure."
+  (let ((new (seq-filter #'cdr answered)))
+    (seq-take (append new (seq-remove (lambda (form) (assoc (car form) new)) forms))
+              techo-tags-forms-most)))
+
+(defun techo-tags-learnt (words forms account)
+  "Return the stored form the server showed of WORDS, a list: (RAW . STORED)...
+FORMS are the stored forms it gave.  ACCOUNT is the account's tags as
+last read, (TAG . COUNT) each: a word in it is a stored tag, and that
+is stored as itself.  Any other word is left out.  Pure."
+  (delq nil (mapcar (lambda (word)
+                      (or (assoc word forms) (and (assoc word account) (cons word word))))
+                    words)))
+
+(defun techo-tags-page (json)
+  "Return JSON, a page of the account's tags, as (:tags TAGS :next NEXT), or nil.
+TAGS is ((TAG . COUNT) ...), a count of 1000 meaning 1,000 or more;
+NEXT the tag to read after, nil on the last page.  Nil when JSON is no
+such page, whichever part is not.  Pure."
+  (let ((items (alist-get 'items json)) (next (alist-get 'next json)))
+    (and (vectorp items)
+         (or (eq next :null) (and (stringp next) (not (string-empty-p next))))
+         (cl-every (lambda (item)
+                     (and (consp item) (stringp (alist-get 'tag item))
+                          (natnump (alist-get 'count item))))
+                   items)
+         (list :tags (mapcar (lambda (item) (cons (alist-get 'tag item) (alist-get 'count item)))
+                             items)
+               :next (and (stringp next) next)))))
+
+(defun techo-tags-candidates (account held)
+  "Return the tags to offer a person, each once, sorted: a list (TAG . COUNT).
+ACCOUNT is the account's as last read, (TAG . COUNT) each; HELD a list
+of the stored tags, vectors, of the nodes held here.  COUNT is nil for
+a tag only a node here shows.  A hint: any tag may be typed.  Pure."
+  (let ((tags (copy-sequence account)) (seen (make-hash-table :test #'equal)))
+    (dolist (tag account) (puthash (car tag) t seen))
+    (dolist (tag (apply #'append (mapcar (lambda (some) (append some nil)) held)))
+      (unless (gethash tag seen)
+        (puthash tag t seen)
+        (push (list tag) tags)))
+    (sort tags (lambda (a b) (string< (car a) (car b))))))
 
 (provide 'techo-tags)
 

@@ -2626,7 +2626,8 @@ version is still written, the keyword kept.
 4. A word unproven, and the server took no base name off: proven words as
    stored, the rest as typed, and the server's additions.
 5. A word unproven, and the server took one off: review `tags`. The word may
-   be that name.
+   be that name. Since M4a4 the server is [asked first](#asking-the-server-m4a4),
+   and with the word's stored form known rule 3 merges.
 
 More than 50 to send is review `tags`, never cut. The review's words say which
 of the two it is: they name the word, or give the count. Resolving is as for
@@ -2646,9 +2647,8 @@ any review.
   the merge's `PUT` and leave an acknowledgment.
 - The review carries its reason: `(unproven WORD...)` or `(too-many COUNT)`,
   where the model says `normalization` or `tag-cap`.
-- The stored tags known are the base's and the head's. tags.md also allows any
-  other node's; `techo-tags-merge` takes them (`known`), and the shell passes
-  none yet (M4a4, with `GET /v1/tags`).
+- The stored tags known are the base's and the head's, and since M4a4 the
+  account's as last read, and the words the server was asked about (`forms`).
 - The model's unprovable word `Server Future` is ASCII, so the shell proves it.
   The upload's trace test reads it as `Séance`, which the shell cannot. With
   that, the shell merges tags as the model does on every step: the excusals
@@ -2662,7 +2662,8 @@ rest is agreed when it rests, and an acknowledgment holds nothing back.
 
 - Respelling one tag clears the acknowledgment of the others. A word the server
   had stored, `É` as `é`, is then unproven again, so a tag taken off there can
-  open a needless `tags` review, till M4a4 asks the server.
+  open a needless `tags` review, where the server [could not be
+  asked](#asking-the-server-m4a4).
 - `É` here and `é` there merge to both words. The server stores one tag (rule
   4), but they count as two toward 50 here.
 
@@ -2890,8 +2891,8 @@ With the word marked already, a `400` answered, the command says so and names
 **The mark** is `:tag-marks` on the node's record, a list of words.
 
 - It is honoured by the one judgement every send passes
-  (`techo-sync--limit-passed`): at a save, a freeze, a merge's write, the
-  hand-off from the create, and a base that moves; and by a resolve. So it
+  (`techo-sync--limit-passed`): at a save, a freeze and a merge's write; and by a
+  resolve. So it
   stands at a retry, after a `400` or a `412`, and after a restart.
 - It goes in the commit whose latest save no longer holds the word
   (`techo-sync--marks-kept`): a save, a feed write, a merge, an undo, a resolve,
@@ -2921,13 +2922,98 @@ limit.
   it was when it was held. A buffer's unsaved edits do not go.
 - The mark is one node's. A Note re-keyed has a new node, and its word is held
   again.
-- A tag the lists refuse that the server stored on another node only is held here
-  till M4a4 asks for the account's tags. The person can send it as typed.
+- A tag the lists refuse that the server stored on another node only is no longer
+  refused at a save once an answer about it, or the account's tags as read, show it
+  stored ([M4a4](#asking-the-server-m4a4)). A save held already waits for the person.
 - A refused word in a create queued by an earlier build is not judged again: it
   goes, and the server's `400` says no, as before.
 - A lone accent is in the guide's table of refusals and is not held: the client
   does not judge what comes first once a word is stored
   ([tags.md](tags.md#proven-refused-unproven)).
+
+## Asking the server (M4a4)
+
+Whether an unproven word is the tag another device took off, only the server can
+say. So it is asked, and rule 5's case merges by name.
+
+**When.** After a final `412` (a create's too, once its revision 1 is read back),
+before the head is read, and only for words of the latest save with no proven
+stored form. Never before a write; never after a restore, which is a review
+whatever the words are.
+
+**Where in the pump's order.** The head's read is owed (`:owed` `get`, the state
+`checking`). Where it would go (`techo-sync--send-owed`), a word left to ask goes
+instead, `POST /v1/tags/normalise`, and the read stays owed. So no table changed,
+nothing marks a node as asking, and a kill at any point asks again or finds the
+form kept. The ask writes nothing on the server.
+
+**A request** holds at most 50 words and 16 KiB as encoded (`techo-tags-batches`);
+more go one after the other. A word over 256 characters, or one JSON cannot hold
+(half a surrogate pair), is not asked: it would refuse the others too.
+
+**An answer** is taken whole: a `200` whose `stored` has a string or a `null` for
+each word. It shows no `Techo-Mark`, so it skips the client's sync.
+
+| Answer | Kept | Then |
+|---|---|---|
+| a stored form | for good, `:tag-forms`, 1,000 at most, the oldest dropped | the word is proven: rule 3 |
+| `null` | in memory, for the session | rule 5 reviews |
+| none, `404`, `429`, `5xx`, malformed | nothing | the head is read at once; rule 5 reviews, as before M4a4 |
+| `401` | nothing | the key ends, as at any `401`; after a login the head is read |
+
+A failed ask starts no client-wide wait and spends none of the node's budget. It is
+not made again for that node till its head is read.
+
+**The account's tags.** `M-x techo-sync-refresh-tags` (the editor and the bulk
+command will call `techo-sync--tags-refresh`) reads `GET /v1/tags`, every page, in
+the pump, after any Note owed or due a request and after the feed's page. Each
+`next` must be after the one before, by code point ("Your tags, in order"): else a
+faulty server could keep the read going for ever, and the read ends. The last page
+keeps them all, `:account-tags`; anything else that ends
+the read keeps the old copy. No poll reads them. `techo-sync-tag-candidates` gives
+them with the tags of the nodes held here, for completion.
+
+`next` goes back percent-encoded by `url-hexify-string`: `url-build-query-string`
+leaves `+` as it is, which reads as a space, and the same page would come for ever.
+
+**What each proves.** That a word is there, not that one is missing:
+
+- *A stored form:* the guide says it is "exactly what a write [...] would store" and
+  may be kept "for as long as you like".
+- *A listed tag:* the list may be old, and the tag on no node now. It is still a
+  stored tag, and the guide says one "sent again, is stored as it is", and that a
+  later Techo "never refuses a tag this one takes".
+
+So both prove a word in the merge, and at a save neither is held as a
+[refused word](#a-refused-word-m4a3) (`techo-sync--words-accepted`).
+
+**Learning that a held word is stored does not send it; the person saves.** A
+refused word's hold ends only by the person's act: a save of the file, though not a
+byte changed; `M-x techo-sync-send-tag-as-typed`; or the strip, then a save. An
+answer, a store's opening, a base that moved, the feed or a merge takes no save,
+lifts no such hold and sends nothing for it (`techo-sync--held-again`).
+
+When an answer or an opening finds a held word stored, the person is told once for
+that hold (`techo-sync--held-words-told`, `:told` on the hold), unless the file is
+its node's no more: re-keyed, kept here only, purged, or in the local trash.
+
+Whether the word is refused still is worked out wherever the hold is looked at
+(`techo-sync--held-word-proven-p`), and marked nowhere. So a save takes a Task whose
+own bytes did not change, and the command takes the save, says the tag is stored,
+and marks nothing.
+
+**Limits**
+
+- An ask with no answer holds the wire for one timeout before the head is read.
+- A word saved while the head's read is out is not asked: rule 5 may review it.
+- A review `tags` already open stays till it is resolved.
+- A refused word is found stored elsewhere only once the account's tags are read, or
+  the server was asked about it.
+- Both proofs hold for the same Techo or a later one. The guide does not promise them
+  of an earlier one (a downgrade, a restore onto an older build). There a proven word
+  is usually refused with a `400`, handled as today. At worst it folds to the name
+  another device took off, and that one tag comes back. The sentence wanted in the
+  guide: "A stored tag or form holds for any Techo, an earlier one too."
 
 ## Pre-checks
 
@@ -3302,7 +3388,7 @@ decide each Note's step; around them:
   server folds to one it holds costs one needless replace before its
   acknowledgment. The guide at the
   pin, `4e3b902`, has the server's own fold ("Ask what a tag would be
-  stored as", `POST /v1/tags/normalise`); M4a4 asks it after a `412`, not before a write.
+  stored as", `POST /v1/tags/normalise`); since M4a4 it is asked after a `412`, not before a write.
 - **The sync's own read is `GET /v1/changes/latest`**, a changes answer
   with the mark. One request is on the wire at a time, so a read goes
   again only after the last one answered or timed out (the models send

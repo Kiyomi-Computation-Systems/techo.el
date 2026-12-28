@@ -5,7 +5,9 @@ implemented. In production since M4a1 (2026-12-27): the property, tags
 as sets, the acknowledgment, the feed's `tags` items, the classifier, the
 preview and rules 1 to 5 ([one-note.md](one-note.md#the-tag-core-m4a1)); since
 M4a3 the hold of a refused word, its mark and its strip
-([one-note.md](one-note.md#a-refused-word-m4a3)); the rest is M4a4 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
+([one-note.md](one-note.md#a-refused-word-m4a3)); since M4a4 the ask for a word's
+stored form and the account's tags ([one-note.md](one-note.md#asking-the-server-m4a4));
+the rest is M4a5 to M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
 probes](org-tag-boundary.md) are checked; full Unicode normalization parity
@@ -348,8 +350,10 @@ left is rule 5: a peer removed a tag from the same node while it held a new
 word the client cannot fold. It ends when the word is stored anywhere in the
 account, or when the client asks the server what the word would be stored
 as. The guide offers that at the pin, `4e3b902` ("Ask what a tag would be
-stored as", `POST /v1/tags/normalise`; [the ask](#questions-for-the-guide));
-the client does not ask yet (M4a). G5 is the alternative.
+stored as", `POST /v1/tags/normalise`; [the ask](#questions-for-the-guide)).
+Since M4a4 the client asks after the `412`, before it reads the head, so the
+word is proven and rule 3 merges. The review is left for a word the server
+would refuse (`null`) and for an ask that failed.
 
 ## The bulk command
 
@@ -605,9 +609,12 @@ the order you sent them." A `null` "means Techo refuses that word as a
 tag; it does not say why." "A stored form is exactly what a write, or a
 rename's `to`, would store for that word." "Each word is answered alone."
 "Keep a stored form for as long as you like. A `null` holds only for now:
-a later Techo may take the word, so ask again." "A Techo from before this
-route answers `404` `not_found`." It shows no `Techo-Mark`. The client
-does not ask it yet: the preview that would is M4a's.
+a later Techo may take the word, so ask again." It shows no `Techo-Mark`.
+The guide no longer says what a Techo from before the route answers; the
+client takes any `404` as no answer. It asks since M4a4 ([one-note.md](one-note.md#asking-the-server-m4a4)).
+Learning that a held word is stored does not send it: the person is told, and
+saves. A stored form or tag kept here is not promised for an earlier Techo, after a
+downgrade ([the limit](one-note.md#asking-the-server-m4a4)).
 
 ## Implementation and verification backlog
 

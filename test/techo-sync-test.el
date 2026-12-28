@@ -5603,6 +5603,13 @@ Return that PUT."
     (should (equal (plist-get put :method) "PUT"))
     put))
 
+(defun techo-sync-test-ask-unanswered ()
+  "Answer the ask about the save's words, the oldest request, as an older server.
+A 404: the head's read goes next, and nothing is known of the words
+\(slice M4a4)."
+  (should (string-suffix-p "/v1/tags/normalise"
+                           (plist-get (techo-sync-test-reply (techo-sync-test-answer 404)) :url))))
+
 (defun techo-sync-test-head-read (revision fields)
   "Answer the head's read, the oldest request, with the node at REVISION.
 Its body is `techo-sync-test-fruit' and FIELDS, an alist, change it;
@@ -5796,6 +5803,7 @@ is not known, the server having taken a tag off."
     (techo-sync-test-session
       (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
       (techo-sync-test-refused-412 techo-sync-test-fruit (nth 1 case) (or (nth 2 case) "[\"fruit\"]"))
+      (when (equal (car case) "tags") (techo-sync-test-ask-unanswered))
       (techo-sync-test-head-read 2 (nth 3 case))
       (let ((record (techo-sync-test-record)))
         (should (equal (list (car case) (plist-get record :state)
@@ -5813,6 +5821,7 @@ is asked."
     (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
     (let ((theirs "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))
       (techo-sync-test-refused-412 techo-sync-test-fruit nil "[\"fruit\",\"日本\"]")
+      (techo-sync-test-ask-unanswered)
       (techo-sync-test-head-read 2 `((tags . ["fruit" "home"]) (body . ,theirs)))
       (let ((put (techo-sync-test-request)))
         (should (equal (list (length techo-sync-test-wire) (techo-sync-test-put-of put)
@@ -5856,6 +5865,7 @@ tags there would be.  Resolving it sends the file's tags."
       (techo-sync-test-session
         (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
         (techo-sync-test-refused-412 techo-sync-test-fruit nil (funcall json (car case)))
+        (when (seq-contains-p (car case) "日本" #'equal) (techo-sync-test-ask-unanswered))
         (let ((mine (techo-sync-test-bytes "n.org")))
           (techo-sync-test-head-read 2 `((tags . ,(nth 1 case))))
           (let ((record (techo-sync-test-record)))
@@ -43573,6 +43583,7 @@ dropped, told, and the edit is sent."
           (merged "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))
       (techo-sync-test-save mine)
       (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-ask-unanswered)
       (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")
                                      (tags . ["home"])))
       (techo-sync-test-reply
@@ -44913,6 +44924,7 @@ The merge is not held for the word: the mark stands at its freeze."
     (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab techo-sync-test-fruit))
     (techo-sync-send-tag-as-typed "n.org")
     (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-ask-unanswered)
     (let ((theirs (string-replace "* limes" "* LIMES" techo-sync-test-fruit)))
       (techo-sync-test-head-read 2 `((tags . ["home"]) (body . ,theirs)))
       (should (equal (list (techo-sync-test-hold-rule)
@@ -45268,6 +45280,568 @@ hand-offs and an attach."
     (should (equal (cl-loop for (name . keeps) in found
                             unless (or keeps (memq name exempt)) collect name)
                    nil))))
+
+;;;; Asking the server what a word is stored as (slice M4a4)
+
+(defconst techo-sync-test-ask-url "http://techo.test/v1/tags/normalise"
+  "The URL that asks what words are stored as.")
+
+(defun techo-sync-test-asked (answer)
+  "Answer the ask, the oldest request, with ANSWER; return the words it asked.
+Its shape is checked: a POST of its words alone, with no mark, no
+request ID and no revision."
+  (let ((ask (techo-sync-test-reply answer)))
+    (should (equal (list (plist-get ask :method) (plist-get ask :url)
+                         (seq-filter (lambda (name) (techo-sync-test-header ask name))
+                                     '("Techo-Mark" "Techo-Request-Id" "If-Match"
+                                       "If-None-Match"))
+                         (mapcar #'car (techo-sync-test-body ask)))
+                   (list "POST" techo-sync-test-ask-url nil '(tags))))
+    (append (alist-get 'tags (techo-sync-test-body ask)) nil)))
+
+(defun techo-sync-test-forms (&rest stored)
+  "Return the answer that gives STORED, each a stored form or `:null'."
+  (techo-sync-test-answer 200 `((stored . ,(vconcat stored)))))
+
+(defun techo-sync-test-asks ()
+  "Return how many times the server was asked what words are stored as."
+  (seq-count (lambda (r) (equal (plist-get r :url) techo-sync-test-ask-url))
+             techo-sync-test-sent))
+
+(defun techo-sync-test-rule-5 (&optional tags base)
+  "Make rule 5's case, up to the ask: n.org of BASE saved with TAGS, and a 412.
+BASE is a JSON array's text, one tag, fruit, by default; TAGS adds
+`日本' to it by default."
+  (techo-sync-test-created-with techo-sync-test-fruit (or base "[\"fruit\"]"))
+  (techo-sync-test-refused-412 techo-sync-test-fruit nil (or tags "[\"fruit\",\"日本\"]")))
+
+(defun techo-sync-test-reviewed-for (word)
+  "Return n.org's state, its review's kind and whether its words name WORD."
+  (let ((review (plist-get (techo-sync-test-record) :review)))
+    (list (plist-get (techo-sync-test-record) :state)
+          (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind)
+          (and (string-search word (or (plist-get review :words) "")) t))))
+
+(ert-deftest techo-sync-test-an-unproven-word-is-asked-before-the-head-is-read ()
+  "Rule 5's case: a word added here, a tag taken off there.  It merges by name.
+After the 412 the word is asked, then the head read, and the PUT on
+that head holds the word and not the tag taken off.  One request at a
+time; the file holds the merge; the stored form is kept."
+  (techo-sync-test-session
+    (techo-sync-test-rule-5)
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-ask-url)))
+    (should (equal (techo-sync-test-asked (techo-sync-test-forms "日本")) '("日本")))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-head-read 2 '((tags . [])))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (length techo-sync-test-wire) (techo-sync-test-put-of put)
+                           (alist-get 'tags (techo-sync-test-body put)))
+                     (list 1 (list "\"2\"" techo-sync-test-m0 techo-sync-test-fruit) ["日本"]))))
+    (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-field :tag-forms))
+                   (list (techo-sync-test-errands "[\"日本\"]") '(("日本" . "日本")))))))
+
+(ert-deftest techo-sync-test-a-word-stored-as-the-tag-taken-off-goes ()
+  "A word that is the tag the server took off does not bring it back."
+  (techo-sync-test-session
+    (techo-sync-test-rule-5 "[\"É\",\"mine\"]" "[\"é\"]")
+    (should (equal (techo-sync-test-asked (techo-sync-test-forms "é")) '("É")))
+    (techo-sync-test-head-read 2 '((tags . [])))
+    (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                   ["mine"]))))
+
+(ert-deftest techo-sync-test-a-create-s-412-asks-before-its-head-too ()
+  "A create of ours found landed after a 412: the word is asked before the head.
+Merged from revision 1, the tag taken off there stays off, and nobody
+is asked."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-tagged "[\"fruit\"]" "* one\n"))
+    (let ((rid (techo-sync-test-rid
+                (techo-sync-test-reply (techo-sync-test-echoed
+                                        400 '((code . "invalid_request"))))))
+          (one '((body . "* one\n") (tags . ["fruit"]))))
+      (techo-sync-test-save (techo-sync-test-tagged "[\"fruit\",\"日本\"]" "* one\n"))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-looked-up rid (techo-sync-test-found
+                                      rid 1 (techo-sync-test-node techo-sync-test-id 1 one)))
+      (techo-sync-test-reply (techo-sync-test-copy 1 one))
+      (should (equal (techo-sync-test-asked (techo-sync-test-forms "日本")) '("日本")))
+      (techo-sync-test-head-read 2 '((body . "* one\n") (tags . [])))
+      (should (equal (techo-sync-test-sent-tags (techo-sync-test-request)) '(["日本"] "* one\n"))))))
+
+(ert-deftest techo-sync-test-an-ask-that-fails-changes-nothing ()
+  "No answer, an older server's 404, a refusal, a 503, a malformed answer.
+The head is read at once, no wait begun, and rule 5 reviews as before,
+the file kept.  Nothing is kept, and the word is not asked again when
+the head's own read is."
+  (dolist (answer (list '(:error timeout) (techo-sync-test-answer 404 '((code . "not_found")))
+                        (techo-sync-test-answer 404) (techo-sync-test-answer 400)
+                        (techo-sync-test-answer 429 nil nil '("retry-after" . "60"))
+                        (techo-sync-test-answer 503 '((code . "unavailable")) nil
+                                                '("retry-after" . "60"))
+                        (techo-sync-test-answer 500 '((stored . ["日本"])))
+                        (techo-sync-test-answer 200) (list :status 200 :body "<html>")
+                        (techo-sync-test-forms) (techo-sync-test-forms "日本" "日本")
+                        (techo-sync-test-answer 200 '((stored . "日本")))
+                        (techo-sync-test-answer 200 '((stored . [3])))
+                        (techo-sync-test-answer 200 '((other . ["日本"])))))
+    (techo-sync-test-down
+      (techo-sync-test-rule-5)
+      (techo-sync-test-asked answer)
+      (should (equal (list answer (techo-sync-test-urls) techo-sync--down
+                           (techo-sync-field :tag-forms))
+                     (list answer (list (techo-sync-test-node-url)) nil nil)))
+      (techo-sync-test-reply (techo-sync-test-answer 500))
+      (techo-sync-test-wait-out)
+      (techo-sync-test-read-mark techo-sync-test-m0)
+      (techo-sync-test-head-read 2 '((tags . [])))
+      (should (equal (list (techo-sync-test-reviewed-for "日本") (techo-sync-test-asks)
+                           techo-sync-test-wire
+                           (techo-sync-field :tag-forms) (techo-sync-test-bytes "n.org"))
+                     (list '(review tags t) 1 nil nil
+                           (techo-sync-test-errands "[\"fruit\",\"日本\"]")))))))
+
+(ert-deftest techo-sync-test-a-failed-ask-is-made-again-after-the-next-412 ()
+  "The ask failed, the merge needed no form; the next 412 asks again."
+  (techo-sync-test-session
+    (techo-sync-test-rule-5)
+    (techo-sync-test-asked '(:error timeout))
+    (techo-sync-test-head-read 2 '((tags . ["fruit" "home"])))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should (equal (techo-sync-test-asked (techo-sync-test-forms "日本")) '("日本")))
+    (techo-sync-test-head-read 3 '((tags . ["home"])))
+    (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                   ["home" "日本"]))))
+
+(ert-deftest techo-sync-test-an-ask-refused-401-costs-the-key-alone ()
+  "The key refused at the ask: after a login the head is read, and decided."
+  (techo-sync-test-session
+    (techo-sync-test-rule-5)
+    (techo-sync-test-asked (techo-sync-test-answer 401))
+    (should (equal (list techo-sync--key techo-sync-test-wire
+                         (plist-get (techo-sync-test-record) :stopped))
+                   '(nil nil nil)))
+    (techo-sync-test-key-again)
+    (techo-sync--pump)
+    (techo-sync-test-head-read 2 '((tags . [])))
+    (should (equal (techo-sync-test-reviewed-for "日本") '(review tags t)))))
+
+(ert-deftest techo-sync-test-a-null-is-no-proof-and-is-not-kept ()
+  "A word the server would refuse now: rule 5 reviews.
+Another word of the same answer is kept.  Within the session the word
+is not asked again; it is in no store."
+  (techo-sync-test-session
+    (techo-sync-test-rule-5 "[\"fruit\",\"\\u0301\",\"日本\"]")
+    (should (equal (techo-sync-test-asked (techo-sync-test-forms :null "日本")) '("\u0301" "日本")))
+    (should (equal (list (techo-sync-test-urls) (techo-sync-field :tag-forms))
+                   (list (list (techo-sync-test-node-url)) '(("日本" . "日本")))))
+    (techo-sync-test-head-read 2 '((tags . ["fruit" "home"])))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 3 '((tags . ["home"])))
+    (should (equal (list (techo-sync-test-reviewed-for "\u0301") (techo-sync-test-asks))
+                   '((review tags t) 1)))
+    (should-not (string-search "\u0301" (format "%S" (techo-store-fields techo-sync--store))))))
+
+(ert-deftest techo-sync-test-an-asks-answer-skips-the-restore-mark ()
+  "The guide shows no mark on it: one shown by some proxy brings no sync."
+  (techo-sync-test-session
+    (techo-sync-test-rule-5)
+    (techo-sync-test-asked (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-forms "日本")))
+    (should (equal (list (techo-sync-test-sync :suspect) (techo-sync-test-urls))
+                   (list nil (list (techo-sync-test-node-url)))))
+    (techo-sync-test-head-read 2 '((tags . [])))
+    (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                   ["日本"]))))
+
+(ert-deftest techo-sync-test-nothing-is-asked-that-is-known ()
+  "The head is read at once after the 412: no word there is unproven.
+No tags line; ASCII words; a stored tag of the node's; a word asked
+before; a tag of the account.  Nor is one asked before any write."
+  (pcase-dolist (`(,name ,tags ,field ,value)
+                 '((none nil nil nil) (ascii "[\"Work\"]" nil nil) (base "[\"é\",\"x\"]" nil nil)
+                   (form "[\"日本\"]" :tag-forms (("日本" . "日本")))
+                   (account "[\"日本\"]" :account-tags (("日本" . 2)))))
+    (techo-sync-test-session
+      (when field (techo-store-set-field techo-sync--store field value))
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"é\"]")
+      (techo-sync-test-refused-412 "* mine\n" nil tags)
+      (should (equal (list name (techo-sync-test-urls) (techo-sync-test-asks))
+                     (list name (list (techo-sync-test-node-url)) 0)))))
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-tagged "[\"日本\"]"))
+    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))))
+
+(ert-deftest techo-sync-test-a-word-saved-while-asking-is-asked-too ()
+  "A save with another word, the ask out: that word is asked before the head."
+  (techo-sync-test-session
+    (techo-sync-test-rule-5)
+    (techo-sync-test-save (techo-sync-test-errands "[\"fruit\",\"日本\",\"Ü\"]"))
+    (techo-sync-test-asked (techo-sync-test-forms "日本"))
+    (should (equal (techo-sync-test-asked (techo-sync-test-forms "ü")) '("Ü")))
+    (techo-sync-test-head-read 2 '((tags . [])))
+    (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                   ["ü" "日本"]))))
+
+(ert-deftest techo-sync-test-many-long-words-are-asked-in-turn ()
+  "Words past 16 KiB in all go in two asks, one at a time; one failed ends it."
+  (let* ((words (mapcar (lambda (n) (concat (make-string 250 #x20000) (format "%02d" n)))
+                        (number-sequence 0 29)))
+         (json (decode-coding-string (json-serialize (vconcat words)) 'utf-8)))
+    (dolist (fails '(nil t))
+      (techo-sync-test-session
+        (techo-sync-test-rule-5 json)
+        (let ((first (length (alist-get 'tags (techo-sync-test-body (techo-sync-test-request))))))
+          (should (< 0 first 30))
+          (should (equal (techo-sync-test-asked
+                          (apply #'techo-sync-test-forms (make-list first "x")))
+                         (seq-take words first)))
+          (should (equal (techo-sync-test-asked
+                          (if fails (techo-sync-test-answer 500)
+                            (apply #'techo-sync-test-forms (make-list (- 30 first) "x"))))
+                         (seq-drop words first)))
+          (should (equal (list (techo-sync-test-urls) (length (techo-sync-field :tag-forms)))
+                         (list (list (techo-sync-test-node-url)) (if fails first 30)))))))))
+
+(defun techo-sync-test-rule-5-on-disk ()
+  "Make rule 5's case in a store on disk, up to the ask."
+  (let ((techo-sync-test-script (techo-sync-test-login-script techo-sync-test-k1
+                                                              techo-sync-test-key)))
+    (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+  (techo-sync-test-read-mark techo-sync-test-m0)
+  (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+  (techo-sync-test-rule-5))
+
+(ert-deftest techo-sync-test-a-kill-around-the-ask-loses-and-repeats-nothing ()
+  "Killed with the ask out, or answered and committed, the head not read.
+The next session asks again in the first case only, then reads the
+head and merges: one PUT, on that head, and the file is the merge."
+  (dolist (when '(out answered))
+    (techo-sync-test-scoped
+      (techo-sync-test-rule-5-on-disk)
+      (when (eq when 'answered) (techo-sync-test-asked (techo-sync-test-forms "日本")))
+      (let ((mine (techo-sync-test-bytes "n.org")))
+        (techo-sync-test-reopened)
+        (should (equal (techo-sync-test-bytes "n.org") mine)))
+      (techo-sync-test-key-again)
+      (techo-sync--pump)
+      (when (eq when 'out) (techo-sync-test-asked (techo-sync-test-forms "日本")))
+      (techo-sync-test-head-read 2 '((tags . [])))
+      (should (equal (list when (techo-sync-test-asks) (length (techo-sync-test-puts))
+                           (techo-sync-test-put-of (techo-sync-test-request))
+                           (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                           (techo-sync-test-bytes "n.org"))
+                     (list when (if (eq when 'out) 1 0) 1
+                           (list "\"2\"" techo-sync-test-m0 techo-sync-test-fruit) ["日本"]
+                           (techo-sync-test-errands "[\"日本\"]")))))))
+
+(ert-deftest techo-sync-test-a-null-is-asked-again-by-the-next-session ()
+  "A null holds only for now: after a restart the word is asked, and may be taken."
+  (techo-sync-test-scoped
+    (techo-sync-test-rule-5-on-disk)
+    (techo-sync-test-asked (techo-sync-test-forms :null))
+    (techo-sync-test-reopened)
+    (techo-sync-test-key-again)
+    (techo-sync--pump)
+    (should (equal (techo-sync-test-asked (techo-sync-test-forms "日本")) '("日本")))
+    (techo-sync-test-head-read 2 '((tags . [])))
+    (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                   ["日本"]))))
+
+(ert-deftest techo-sync-test-a-word-the-server-would-store-is-refused-no-more ()
+  "A word the lists refuse, its stored form known, holds no save.
+Nor does one the account's list holds.  Another refused word still does."
+  (pcase-dolist (`(,field ,value) '((:tag-forms (("a\tb" . "ab"))) (:account-tags (("a\tb" . 1)))))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-store-set-field techo-sync--store field value)
+      (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab))
+      (should (equal (techo-sync-test-sent-tags (techo-sync-test-request))
+                     '(["a\tb"] "* apples\n")))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-set-field techo-sync--store :tag-forms '(("a\tb" . "ab")))
+    (techo-sync-test-save (techo-sync-test-tagged "[\"a\\tb\",\"c\\td\"]"))
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :word))
+                   '(nil "c\td")))))
+
+;;;; The account's tags (slice M4a4)
+
+(defun techo-sync-test-tags-page (next &rest tags)
+  "Return a page of the account's TAGS, each (TAG . COUNT), and NEXT, or nil."
+  (techo-sync-test-marked
+   techo-sync-test-m0
+   (techo-sync-test-answer
+    200 `((items . ,(vconcat (mapcar (lambda (tag) `((tag . ,(car tag)) (count . ,(cdr tag))))
+                                     tags)))
+          (next . ,(or next :null))))))
+
+(ert-deftest techo-sync-test-the-accounts-tags-are-read-page-by-page ()
+  "Every page, `next' percent-encoded as `after'; kept whole, once the last is in.
+The next read takes its place.  They are candidates beside the tags of
+the nodes held here.  A poll reads none."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
+    (should (equal (techo-sync-tag-candidates) '(("fruit"))))
+    (techo-sync-refresh-tags)
+    (should (techo-sync-busy-p))
+    (should (equal (techo-sync-test-urls) '("http://techo.test/v1/tags?limit=100")))
+    (techo-sync-test-reply (techo-sync-test-tags-page "c++" '("a" . 1000) '("c++" . 2)))
+    (should (equal (list (techo-sync-test-urls) (techo-sync-field :account-tags))
+                   '(("http://techo.test/v1/tags?limit=100&after=c%2B%2B") nil)))
+    (techo-sync-test-reply (techo-sync-test-tags-page "日本" '("日本" . 1)))
+    (should (equal (techo-sync-test-urls)
+                   '("http://techo.test/v1/tags?limit=100&after=%E6%97%A5%E6%9C%AC")))
+    (techo-sync-test-reply (techo-sync-test-tags-page nil))
+    (should (equal (list techo-sync-test-wire (techo-sync-busy-p) (techo-sync-tag-candidates))
+                   '(nil nil (("a" . 1000) ("c++" . 2) ("fruit") ("日本" . 1)))))
+    (techo-sync-refresh-tags)
+    (techo-sync-test-reply (techo-sync-test-tags-page nil '("b" . 1)))
+    (should (equal (techo-sync-field :account-tags) '(("b" . 1))))
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 9))
+      (should-not (seq-some (lambda (r) (string-search "/v1/tags" (plist-get r :url)))
+                            (nthcdr sent techo-sync-test-sent))))))
+
+(ert-deftest techo-sync-test-a-read-of-tags-that-fails-keeps-the-old-copy ()
+  "On its second page: no answer, a 503, a 404, a malformed page, one read already.
+The read ends, told, and the feed and the Notes go on."
+  (dolist (answer (list '(:error timeout) (techo-sync-test-answer 503)
+                        (techo-sync-test-answer 404) (techo-sync-test-answer 200)
+                        (techo-sync-test-answer 200 '((items . [((tag . "b"))]) (next . :null)))
+                        (techo-sync-test-tags-page "a" '("b" . 1))))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-store-set-field techo-sync--store :account-tags '(("old" . 1)))
+      (setq techo-sync-log nil)
+      (techo-sync-refresh-tags)
+      (techo-sync-test-reply (techo-sync-test-tags-page "a" '("a" . 1)))
+      (techo-sync-test-reply answer)
+      (should (equal (list answer techo-sync-test-wire (techo-sync-field :account-tags)
+                           (plist-get techo-sync--feed :stop) (techo-sync-test-told "tags.*not read"))
+                     (list answer nil '(("old" . 1)) nil 1)))
+      (techo-sync-refresh-tags)
+      (should (equal (techo-sync-test-urls) '("http://techo.test/v1/tags?limit=100"))))))
+
+(ert-deftest techo-sync-test-a-read-of-tags-across-a-restore-is-dropped ()
+  "A page of another mark brings the sync, and nothing of the read is kept."
+  (techo-sync-test-session
+    (techo-sync-refresh-tags)
+    (techo-sync-test-reply (techo-sync-test-tags-page "a" '("a" . 1)))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-answer 200 '((items . []) (next . :null)))))
+    (should (equal (list (techo-sync-test-urls) (techo-sync-field :account-tags)
+                         techo-sync--tags-read)
+                   (list (list techo-sync-test-latest) nil nil)))))
+
+(ert-deftest techo-sync-test-no-tags-are-read-signed-out ()
+  "Signed out, nothing is asked, and it says so; a logout ends a read asked."
+  (techo-sync-test-session
+    (setq techo-sync--key nil techo-sync-log nil)
+    (should-not (techo-sync-refresh-tags))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-told-once "log")
+    (techo-sync-test-key-again)
+    (setq techo-sync--hold t)
+    (should (techo-sync-refresh-tags))
+    (setq techo-sync--hold nil)
+    (techo-sync-logout)
+    (should-not techo-sync--tags-read)))
+
+(defun techo-sync-test-changed-outside (text &optional file)
+  "Write TEXT to FILE, n.org by default, as another program would: no save."
+  (let ((coding-system-for-write 'utf-8-unix))
+    (write-region text nil (or file "n.org") nil 'silent)))
+
+(defun techo-sync-test-tab-read ()
+  "Read the account's tags: one page, with the word with a tab in it."
+  (techo-sync-refresh-tags)
+  (techo-sync-test-reply (techo-sync-test-tags-page nil '("a\tb" . 1))))
+
+(defun techo-sync-test-milk-held ()
+  "Return Task A's subtree with the word with a tab in its tags."
+  (string-replace ":TECHO_TAGS: []" ":TECHO_TAGS: [\"a\\tb\"]"
+                  (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Two litres.\n")))
+
+(defun techo-sync-test-records-untold ()
+  "Return every record, without the note that its hold's word was told stored."
+  (mapcar (lambda (id)
+            (let* ((record (techo-sync-record id)) (hold (plist-get record :prechecked)))
+              (plist-put (copy-sequence record) :prechecked
+                         (cl-loop for (key value) on hold by #'cddr
+                                  unless (eq key :told) append (list key value)))))
+          (techo-store-ids techo-sync--store)))
+
+(defun techo-sync-test-found-untaken (&optional told)
+  "Prove the held word with a tab by two answers of each kind: nothing is taken.
+No record changes, nothing goes, and the person is told once, or TOLD
+times."
+  (let ((records (techo-sync-test-records-untold)) (sent (length techo-sync-test-sent)))
+    (setq techo-sync-log nil)
+    (dotimes (_ 2)
+      (techo-sync-test-tab-read)
+      (techo-sync--tags-answered techo-sync-test-id '("a\tb") (techo-sync-test-forms "ab")))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire (techo-sync-test-puts-since sent)
+                         (techo-sync-test-records-untold) (techo-sync-test-told "stored"))
+                   (list nil nil records (or told 1))))))
+
+(ert-deftest techo-sync-test-an-answer-that-proves-a-held-word-takes-no-save ()
+  "The hold stands, told once, the Note's file changed on disk or not.
+A save, not a byte changed, then sends it whole, once, its link too."
+  (dolist (outside '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (let ((mine (techo-sync-test-related (techo-sync-test-tagged techo-sync-test-tab "* mine\n")))
+            (sent (length techo-sync-test-sent)))
+        (techo-sync-test-save mine)
+        (when outside
+          (techo-sync-test-changed-outside
+           (techo-sync-test-tagged techo-sync-test-tab "* not saved\n")))
+        (techo-sync-test-found-untaken)
+        (should (eq (techo-sync-test-hold-rule) 'tag-refused))
+        (techo-sync-test-changed-outside mine)
+        (techo-sync-saved "n.org")
+        (should (equal (mapcar #'techo-sync-test-sent-tags (techo-sync-test-puts-since sent))
+                       '((["a\tb"] "* mine\n"))))
+        (should (plist-get (techo-sync-test-record) :links))))))
+
+(ert-deftest techo-sync-test-an-answer-that-proves-a-task-s-word-takes-no-save ()
+  "Nothing of the Task file is taken: Task B's title changed outside Emacs, or not.
+Nor either heading, deleted and saved, that came back from outside.
+A save, not a byte of A changed, then sends A."
+  (let* ((milk (techo-sync-test-milk-held)) (same (techo-sync-test-two-tasks milk)))
+    (dolist (case `((same nil ,same)
+                    (title nil ,(techo-sync-test-two-tasks
+                                 milk (techo-sync-test-task techo-sync-test-task-b "Not saved")))
+                    (a-back ,(techo-sync-test-two-tasks "") ,same)
+                    (b-back ,(techo-sync-test-two-tasks milk "") ,same)))
+      (pcase-let ((`(,_name ,saved ,outside) case))
+        (techo-sync-test-session
+          (techo-sync-test-tasks-created)
+          (techo-sync-test-save same "t.org")
+          (when saved (techo-sync-test-save saved "t.org"))
+          (techo-sync-test-changed-outside outside "t.org")
+          (let ((sent (length techo-sync-test-sent)))
+            (techo-sync-test-found-untaken)
+            (techo-sync-test-save same "t.org")
+            (should (equal (mapcar (lambda (r) (alist-get 'tags (techo-sync-test-body r)))
+                                   (techo-sync-test-puts-since sent))
+                           '(["a\tb"])))))))))
+
+(ert-deftest techo-sync-test-an-answer-sends-nothing-to-the-server-s-trash ()
+  "A held word proven, its node in the server's trash behind a revision unread."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* mine\n"))
+    (let ((record (copy-sequence (techo-sync-test-record))))
+      (setq record (plist-put record :base (plist-put (copy-sequence (plist-get record :base))
+                                                      :state "trashed")))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put record :behind '(:revision 3 :seq 5))))
+    (should (techo-sync--unread-past-trash (techo-sync-test-record)))
+    (techo-sync-test-found-untaken)))
+
+(ert-deftest techo-sync-test-a-word-stored-is-not-told-of-a-file-not-its-node-s ()
+  "Re-keyed, or in the local trash: no save of the file would send it."
+  (dolist (state '((:rekeyed "0198c0de-0000-7000-8000-00000000abcd") (:trash "x")))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* mine\n"))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (copy-sequence (techo-sync-test-record))
+                                         (car state) (cadr state)))
+      (techo-sync-test-found-untaken 0))))
+
+(ert-deftest techo-sync-test-a-start-takes-no-held-save ()
+  "A kill after a held word's proof is kept: the starts after it send nothing.
+The first tells the person, the next does not again.  A save sends it."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* mine\n"))
+    (techo-store-set-field techo-sync--store :account-tags '(("a\tb" . 1)))
+    (dolist (told '(1 0))
+      (should (equal (list told (seq-count (lambda (l) (string-search "stored" l))
+                                           (techo-sync-test-reopened))
+                           (techo-sync-test-hold-rule))
+                     (list told told 'tag-refused)))
+      (techo-sync-test-key-again)
+      (techo-sync--pump))
+    (should-not (techo-sync-test-puts-since 0))
+    (techo-sync-saved "n.org")
+    (should (equal (mapcar #'techo-sync-test-sent-tags (techo-sync-test-puts-since 0))
+                   '((["a\tb"] "* mine\n"))))))
+
+(ert-deftest techo-sync-test-the-command-takes-a-held-word-found-stored ()
+  "It sends the save once, says the word is stored, and marks nothing."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* mine\n"))
+    (techo-store-set-field techo-sync--store :account-tags '(("a\tb" . 1)))
+    (setq techo-sync-log nil)
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-send-tag-as-typed "n.org")
+      (should (equal (list (techo-sync-test-told "stored") (techo-sync-test-told "as typed")
+                           (techo-sync-test-told "no tag that Techo refuses")
+                           (plist-get (techo-sync-test-record) :tag-marks)
+                           (mapcar #'techo-sync-test-sent-tags (techo-sync-test-puts-since sent)))
+                     '(1 0 0 nil ((["a\tb"] "* mine\n"))))))))
+
+(ert-deftest techo-sync-test-a-moved-base-lifts-no-refused-word-s-hold ()
+  "The server's version comes to hold the word: a save sends the held one, no step.
+A Note's create answered with it; a Task's base, not a byte of it changed."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-save (techo-sync-test-tagged techo-sync-test-tab "* mine\n"))
+    (techo-sync-test-reply
+     (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1 '((tags . ["a\tb"])))))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire (techo-sync-test-hold-rule)) '(nil tag-refused)))
+    (techo-sync-saved "n.org")
+    (should (equal (techo-sync-test-sent-tags (techo-sync-test-request)) '(["a\tb"] "* mine\n"))))
+  (techo-sync-test-session
+    (techo-sync-test-milk-at "TODO")
+    (techo-sync-test-milk-retagged techo-sync-test-tab)
+    (let ((record (copy-sequence (techo-sync-test-milk-says))) (sent (length techo-sync-test-sent)))
+      (techo-store-put-record
+       techo-sync--store techo-sync-test-task-a
+       (techo-sync--held-again
+        (plist-put record :base (plist-put (copy-sequence (plist-get record :base))
+                                           :tags ["a\tb" "other"]))))
+      (techo-sync-push)
+      (should-not (techo-sync-test-puts-since sent))
+      (techo-sync-saved "t.org")
+      (should (equal (mapcar (lambda (r) (car (techo-sync-test-sent-tags r)))
+                             (techo-sync-test-puts-since sent))
+                     '(["a\tb"]))))))
+
+(ert-deftest techo-sync-test-a-note-goes-before-the-next-page-of-tags ()
+  "A Note saved while a page of tags is out goes before the next page."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-refresh-tags)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-reply (techo-sync-test-tags-page "a" '("a" . 1)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2 '((body . "* mine\n")))))
+    (should (equal (techo-sync-test-urls) '("http://techo.test/v1/tags?limit=100&after=a")))))
+
+(ert-deftest techo-sync-test-a-page-of-tags-not-after-the-last-ends-the-read ()
+  "Each `next' is after the one before, by code point; else the old copy is kept."
+  (dolist (next '("b" "a" "B"))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-store-set-field techo-sync--store :account-tags '(("old" . 1)))
+      (setq techo-sync-log nil)
+      (techo-sync-refresh-tags)
+      (techo-sync-test-reply (techo-sync-test-tags-page "b" '("b" . 1)))
+      (techo-sync-test-reply (techo-sync-test-tags-page next))
+      (should (equal (list next techo-sync-test-wire (techo-sync-field :account-tags)
+                           (techo-sync-test-told "tags.*not read"))
+                     (list next nil '(("old" . 1)) 1))))))
 
 (provide 'techo-sync-test)
 
