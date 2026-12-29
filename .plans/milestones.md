@@ -971,6 +971,10 @@ for tags, IDs, moves and reviews.
 - **Done when:** an `id:` link to an enrolled org-roam heading opens it,
   by either ID.
 - Item 13.
+- **Slices** (the owner's plan, 2026-12-29: B1 to B10 as recommended):
+  - M4b1, done 2026-12-29: the pair, pure.
+  - M4b2: enrolment in the shell. M4b3: links. M4b4: the ways out.
+    M4b5: promotion. M4b6: the exit.
 
 ### M4c. Commands, views and reviews
 

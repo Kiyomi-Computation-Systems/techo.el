@@ -171,8 +171,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-28): the bulk command, pure. M4a7 (2026-12-28): the bulk
   command in the shell. M4a8 (2026-12-28): the rewrite and the
   record's end. M4a9 (2026-12-28): M4a's exit. M4a10 (2026-12-28): a
-  node deleted for good is no carrier. **M4a is done. Next:** M4b,
-  which needs its plan.
+  node deleted for good is no carrier. **M4a is done.** M4b1 (2026-12-29): the
+  pair, pure. **Next:** M4b2, enrolment in the shell.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -304,6 +304,50 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b1: the pair, pure (2026-12-29)
+
+- **M4b's plan** is the owner's, 2026-12-29: B1 to B10 as
+  recommended, six slices, no new model, no new kill trip.
+  O is a node's own Org `ID`, N its Techo ID; the pair is
+  `ID: O` with `TECHO_ID: N`.
+- **One rule for the ID's line,** a file's and a heading's
+  alike ([body-contract.md](body-contract.md), "Identity"):
+  no `ID` or a blank one is filled with N; a v7 `ID` is the
+  node's; any other stays and gains `TECHO_ID` after it; a
+  pair there is kept.
+- **A file's own drawer is taken** by a new function,
+  `techo-note-file-enrol-text`, every other byte kept. A
+  drawer Org does not read as the node's is refused.
+- **No command reaches any of it yet.** The shell refuses
+  what it refused. The reviewer ran the old and the new
+  `techo-note.el` on 3,024 inputs: no answer differs.
+- **Review, one fix round, one re-check.** Found (probed): a
+  drawer below two planning lines, a logbook or a clock, or
+  in raw CRLF text, was enrolled as no ID, and the person's
+  `ID` left in the body. Now refused.
+- **Limits, in body-contract.md:** three malformed shapes
+  still pass that check (a second drawer below the node's
+  own, one below a drawer with no end, one below a stray
+  `:END:`). M4b2 closes them.
+- **Found on `main`, older than M4b:** enrolment of a file
+  or heading whose drawer sits below its place (after a
+  blank line, `#+title:`, a logbook) puts a second drawer
+  above; a file's old drawer is then sent as text. No byte
+  is lost. M4b2 closes it when the shell takes the new
+  functions.
+- **For M4b2, from the review:** the shell's file enrolment
+  inserts one span and would corrupt a taken drawer; "N goes
+  back" needs an argument when O is itself v7; an index must
+  be passed even when empty; a file's own kind must be
+  passed.
+- **The gate, each part exit 0, 45 minutes:** `make
+  check-slice` 1,461 s (2,360 tests; shell 1,938 of 1,942
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 175 s, 906 checks; the 0k and trash trips one in
+  two 975 s (69 and 81 points); the tags trip one in two
+  118 s (22 points, B10). The new mutants' tests were
+  recorded before it, 925 s.
 
 ### M4 slice M4a10: a node deleted for good is no carrier (2026-12-28)
 
