@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1937 mutants: 1933 killed, 4 survived.
+1942 mutants: 1938 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1929 met only the tests the previous record names for them, and one of
+1934 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2068 tests.
+Baseline: `shell-ert` 2080 tests.
 
 ## Survivors
 
@@ -1715,6 +1715,11 @@ Baseline: `shell-ert` 2068 tests.
 | `rekey-recovery-not-acknowledged` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-recovers-by-what-the-drawer-shows` (its recorded tests, run alone) |
 | `rekey-recovery-takes-another-id` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-recovers-by-what-the-drawer-shows` (its recorded tests, run alone) |
 | `rekey-recovery-takes-one-of-two` | `techo-note.el` | killed | shell-ert: `note-test-a-rekey-recovers-by-what-the-drawer-shows` (its recorded tests, run alone) |
+| `pair-second-techo-id-over-one-there` | `techo-note.el` | killed | shell-ert: `note-test-enrolment-completes-a-managed-node-s-ids`, `note-test-enrolment-keeps-a-pair-there-already`, `note-test-enrolment-refuses-what-would-not-read-as-the-node` (its recorded tests, run alone) |
+| `pair-v7-id-given-a-second-id` | `techo-note.el` | killed | shell-ert: `note-test-enrolment-completes-a-managed-node-s-ids`, `note-test-enrolment-gives-one-id-where-one-will-do` (its recorded tests, run alone) |
+| `pair-enrolment-unread-back` | `techo-note.el` | killed | shell-ert: `note-test-an-enrolled-org-id-is-refused`, `note-test-contact-enrolled-and-made-with-an-empty-block`, `note-test-enrolment-refuses-what-would-not-read-as-the-node` (its recorded tests, run alone) |
+| `pair-late-drawer-left-in-the-body` | `techo-note.el` | killed | shell-ert: `note-test-enrolment-refuses-a-drawer-below-its-place`, `note-test-enrolment-refuses-what-would-not-read-as-the-node` (its recorded tests, run alone) |
+| `pair-unknown-taken-under-an-index` | `techo-note.el` | killed | shell-ert: `note-test-an-unknown-pair-reads-only-when-asked-for` (its recorded tests, run alone) |
 | `rekey-task-status-from-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-makes-the-new-node-from-the-latest-save` (its recorded tests, run alone) |
 | `rekey-create-before-the-acknowledgment` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rekey-cut-by-a-kill-is-finished-at-the-open`, `sync-test-a-rekey-recovery-never-writes-over-another-techo-id`, `sync-test-a-rekey-recovery-writes-only-where-the-first-write-would` (its recorded tests, run alone) |
 | `rekey-old-retired-before-the-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rekey-cut-by-a-kill-is-finished-at-the-open`, `sync-test-a-rekey-of-a-task-or-a-contact-heading`, `sync-test-a-rekey-recovery-never-writes-over-another-techo-id` (its recorded tests, run alone) |

@@ -4427,8 +4427,9 @@ MUTANTS = (
     (NOTE, 'contact-agreed-member-checked-in-member-order',
      '                (and agreed (techo-note--json-equal value (cdr agreed))))',
      '                (and agreed (equal value (cdr agreed))))'),
+    # M4b1: re-pointed; a managed heading completed with its TECHO_ID gets no block.
     (NOTE, 'contact-enrolled-without-a-block',
-     '(new (if (equal kind "contact") (techo-note--contact-enrolled new start) new))', '(new new)'),
+     '(new (if (and (equal kind "contact") (not managed))\n', '(new (if (and (equal kind "contact") nil)\n'),
     # M3d8: Contact files in the shell.  M3d7's seven guard mutants went with the guard.
     (SYNC, 'contact-props-rebuilt-from-the-members-known',
      '      (or props (make-hash-table)))))\n\n(defun techo-sync--replace-props',
@@ -4598,6 +4599,21 @@ MUTANTS = (
      '(equal (techo-note--drawer-get drawer "TECHO_ID") new))', '(techo-note--drawer-get drawer "TECHO_ID"))'),
     (NOTE, 'rekey-recovery-takes-one-of-two',
      "          ((cdr nodes) (funcall stop 'id-twice old))\n", "          ((ignore nodes) (funcall stop 'id-twice old))\n"),
+    # M4b1: an Org ID kept beside the node's.  A TECHO_ID there is never written over, a v7 ID is
+    # the node's own, what enrolment gives reads as the node, and what the store knows judges a pair.
+    (NOTE, 'pair-second-techo-id-over-one-there',
+     """(cond ((not (member techo-id '(nil ""))) (cons drawer techo-id))""",
+     '(cond ((ignore techo-id) (cons drawer techo-id))'),
+    (NOTE, 'pair-v7-id-given-a-second-id',
+     '((techo-note-v7-p org-id) (cons drawer org-id))', '((ignore org-id) (cons drawer org-id))'),
+    (NOTE, 'pair-enrolment-unread-back',
+     "  (cond ((plist-get read :refused) (throw 'techo-note-refused read))\n", '  (cond (read)\n'),
+    # The person's own drawer, where Org does not read it, is not left in the body under a new one.
+    (NOTE, 'pair-late-drawer-left-in-the-body',
+     "(techo-note--refuse 'drawer-invalid 'drawer-not-first))", '(setq going nil))'),
+    (NOTE, 'pair-unknown-taken-under-an-index',
+     '(cond ((plist-member config :index) (plist-get config :index))',
+     '(cond ((and (not (plist-get config :any-pair)) (plist-get config :index)))'),
     # N is made from the latest save: a Task's status its keyword's, as a Task made here, never
     # the base's as the model's re-key takes it.
     (SYNC, 'rekey-task-status-from-the-base',
@@ -4997,11 +5013,10 @@ MUTANTS = (
     (SYNC, 'archive-with-no-source-read-by-its-own-context',
      "    (if context (techo-sync--task-file-facts text context)\n",
      "    (if t (techo-sync--task-file-facts text context)\n"),
+    # M4b1: re-pointed.
     (NOTE, 'archive-context-given-not-used',
-     "                    (techo-note--parse-heading (substring text start end) context)\n"
-     "                    (plist-get config :index))))))\n",
-     "                    (techo-note--parse-heading (substring text start end) (techo-note-file-context text))\n"
-     "                    (plist-get config :index))))))\n"),
+     "(or context (techo-note-file-context text)))))\n      (append (list :value",
+     "(techo-note-file-context text))))\n      (append (list :value"),
     (NOTE, 'archive-property-sent',
      "                            (and deadline (list (cons 'deadline deadline)))\n",
      "                            (and (funcall get \"ARCHIVE_TIME\")\n"

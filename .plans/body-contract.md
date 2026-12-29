@@ -279,7 +279,34 @@ node ID. A heading or file enrolled with another `ID` (Org's default is a
 v4 UUID) keeps it and gains `TECHO_ID`, its node ID. The node's ID is
 `TECHO_ID` when present, else `ID`; it must be a v7 UUID with the RFC
 9562 variant in lower case (`id-not-v7`); no `ID` at all is `no-id`.
-Links are never rewritten. A value written into text with another ID or
+Links are never rewritten.
+
+Enrolment adds the ID's line by one rule, a file's and a heading's
+alike (M4b1). No `ID`, or a blank one: `ID` is the node's, the blank
+line filled. A v7 `ID` in lower case is the node's, with no second line.
+Any other `ID` stays, and `TECHO_ID` goes right after its line, in its
+indentation, or into a blank `TECHO_ID` line there. A `TECHO_ID` that is
+not blank, beside an `ID` that is not, is kept. A blank one beside a v7
+`ID`, a blank `ID` or none is refused (`property-invalid`), and so is a
+`TECHO_ID` with no `ID` to stand beside. A managed node that lacks the
+ID's line gains it alone: no tags, content type or Contact block.
+
+A file's own drawer is taken, every other line in it kept. Refused are a
+drawer with a line Org does not read or with no end, and one with `ID` or
+`TECHO_ID` given twice. So is one Org does not read as the node's
+(`drawer-not-first`): a `:PROPERTIES:` line with only blank, comment,
+keyword, planning or clock lines or closed drawers between it and its
+place, or with a byte order mark or a CR in its way. One below prose or
+another heading is the body's. A result that does not read as the node
+is refused too. A heading whose text ends at its heading line, planning
+line or drawer, with no newline, gains one; a file gains one only after a
+comment that ends it.
+
+Not caught (M4b1; no command reaches it yet): a second drawer below the
+node's own, one below a drawer with no end, and one below a stray
+`:END:`. Org reads none of them, and their `ID` stays in the body.
+
+A value written into text with another ID or
 kind is refused (`identity-mismatch`), and a save that changed the kind,
 the `ID` or the `TECHO_ID` against the agreed node is a local refusal
 (`identity-changed`) that blocks the node. A re-key writes the same form:
