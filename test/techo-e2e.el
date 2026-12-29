@@ -168,6 +168,7 @@
 
 (require 'cl-lib)
 (require 'json)
+(require 'org-id)
 (require 'seq)
 (require 'techo-sync)
 
@@ -2429,10 +2430,6 @@ The buffer is killed after the save."
   "Return the truename of the file an Org link to ID opens, FILE scanned for IDs.
 Org's own lookup, `org-id-update-id-locations' then the link opened,
 in a table of this run's: the file a re-key wrote keeps its Org `ID'."
-  (require 'org-id)
-  (defvar org-id-locations-file)
-  (defvar org-id-locations)
-  (defvar org-id-files)
   (let ((org-id-locations-file (expand-file-name "org-id-locations" (techo-e2e-getenv "DIR")))
         (org-id-locations nil) (org-id-files nil) (opened nil))
     (org-id-update-id-locations (list file) t)
@@ -3587,15 +3584,56 @@ the server"))))
          (let ((id (match-string 1 bytes)))
            (and (= 1 (techo-e2e-count id bytes)) id)))))
 
+(defun techo-e2e-links-batch ()
+  "In an Emacs of its own, open an Org link to each ID TECHO_E2E_LINKS names.
+A session is open, as after any Techo command, and nothing is visited or
+scanned first (slice M4b3).  Print TECHO_E2E_LINKS and, for each ID, the
+truename of the file its link opened and the line there, or the error;
+then how often Org scanned its files."
+  (techo-e2e-settings)
+  (let ((scans 0) (opened nil))
+    (advice-add 'org-id-update-id-locations :before (lambda (&rest _) (cl-incf scans)))
+    (techo-sync--open)
+    (dolist (id (split-string (techo-e2e-getenv "LINKS") ","))
+      (push (condition-case problem
+                (with-temp-buffer
+                  (org-link-open-from-string (concat "[[id:" id "]]"))
+                  (prog1 (list (file-truename (buffer-file-name))
+                               (buffer-substring-no-properties (line-beginning-position)
+                                                               (line-end-position)))
+                    (kill-buffer)))
+              (error (list "error" (error-message-string problem))))
+            opened))
+    (techo-sync-reset)
+    (princ (format "\nTECHO_E2E_LINKS %S\n" (list (nreverse opened) scans)))))
+
+(defun techo-e2e-links-opened (ids)
+  "Return what a fresh Emacs with a session opens by an Org link to each of IDS.
+As `techo-e2e-links-batch' prints it, or all it printed.  This Emacs has
+no session open.  Org's ID table is saved first, as Org saves it when
+Emacs exits: the other Emacs has the table and no more."
+  (org-id-locations-save)
+  (with-temp-buffer
+    (let ((process-environment (cons (concat "TECHO_E2E_LINKS=" (string-join ids ","))
+                                     process-environment)))
+      (call-process "timeout" nil t nil "60" (expand-file-name invocation-name invocation-directory)
+                    "-Q" "--batch" "-L" (file-name-directory (locate-library "techo-sync"))
+                    "-l" (symbol-file 'techo-e2e-links-batch 'defun) "-f" "techo-e2e-links-batch"))
+    (goto-char (point-min))
+    (if (re-search-forward "^TECHO_E2E_LINKS " nil t)
+        (read (current-buffer))
+      (buffer-string))))
+
 (defun techo-e2e-org-ids ()
   "A file and a heading that have an Org ID already (slice M4b2).
 roam.org, an org-roam file's drawer, version 4 `ID' and ROAM_ALIASES,
 is enrolled as a Note, and a TODO of roamtasks.org with an Org ID as a
 Task: each is created once, under the node ID put beside its own.  Each
 is edited here, by one replace, and by the other device, whose version
-a poll writes into the text.  After a restart, one more edit of each
-goes to the same node.  Both lines of each are there at the end, with
-the drawer's others.  Then both are forgotten."
+a poll writes into the text.  A fresh Emacs with a session opens each by
+a link to either ID, no file scanned (slice M4b3).  After a restart, one
+more edit of each goes to the same node.  Both lines of each are there at
+the end, with the drawer's others.  Then both are forgotten."
   (let* ((note-org (nth 0 techo-e2e-org-ids)) (task-org (nth 1 techo-e2e-org-ids))
          (file (techo-e2e-write "roam.org"
                                 (concat ":PROPERTIES:\n:ID: " note-org "\n:ROAM_ALIASES: larder\n"
@@ -3641,6 +3679,13 @@ the drawer's others.  Then both are forgotten."
       (techo-e2e-bytes file) (techo-e2e-bytes tasks))
     ;; A later session: the store knows each pair.
     (techo-sync-reset)
+    ;; Org's own ID and the node's (slice M4b3).
+    (let ((opened (techo-e2e-links-opened (list note-org id task-org task-id)))
+          (note-at (list (file-truename file) ":PROPERTIES:"))
+          (task-at (list (file-truename tasks) "* TODO Rye")))
+      (techo-e2e-check "org IDs: a fresh Emacs opens the file and the heading by either ID, with no scan"
+        (equal opened (list (list note-at note-at task-at task-at) 0))
+        opened))
     (techo-e2e-check "org IDs: a later session signs in" (eq (techo-sync-login) 'signed-in))
     (techo-e2e-wait)
     (setq mark (techo-e2e-mark))
@@ -7096,7 +7141,10 @@ No poll timer: the round trip polls by hand."
         techo-data-directory (expand-file-name "data" (techo-e2e-getenv "DIR"))
         techo-sync-log-size 5000
         ;; Polled by hand: exact wire lists would race a timer (M2c3).
-        techo-sync-poll-interval nil))
+        techo-sync-poll-interval nil)
+  ;; Org's ID table is this run's, never a person's (R12, slice M4b3).
+  (setq org-id-locations-file (expand-file-name "org-id-table" (techo-e2e-getenv "DIR"))
+        org-id-locations nil org-id-files nil))
 
 (defun techo-e2e-run ()
   "The whole round trip, every stop and the measurements."

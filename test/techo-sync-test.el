@@ -47,6 +47,12 @@
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-sync-test-directory)))
 
+;; Org's ID table is the suite's, never a person's (R12, slice M4b3): a
+;; rescan outside a session of these specs has no directory to save it in.
+(require 'org-id)
+(setq org-id-locations-file (expand-file-name "techo-no-such-directory/org-id-locations"
+                                              temporary-file-directory))
+
 ;;;; The fake wire
 
 (defvar techo-sync-test-wire nil
@@ -148,6 +154,9 @@ removed is the one made, whatever buffer is current when BODY ends
   (declare (indent 0) (debug t))
   `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
           (default-directory techo-sync-test--dir)
+          ;; Org's ID table, empty, and its file, this directory's (slice M4b3).
+          (org-id-locations-file (expand-file-name "org-id-locations"))
+          (org-id-locations nil) (org-id-files nil) (org-id--locations-checksum nil)
           (techo-http-transport #'techo-sync-test-transport)
           (techo-note-sync-function #'ignore)
           ;; Between commands, however the specs are run.
@@ -11591,6 +11600,9 @@ removed after, by name (slice M3d2)."
   (declare (indent 0) (debug t))
   `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
           (default-directory techo-sync-test--dir)
+          ;; Org's ID table, empty, and its file, this directory's (slice M4b3).
+          (org-id-locations-file (expand-file-name "org-id-locations"))
+          (org-id-locations nil) (org-id-files nil) (org-id--locations-checksum nil)
           (techo-http-transport #'techo-sync-test-transport)
           (techo-note-sync-function #'ignore)
           (techo-sync-server "http://techo.test")
@@ -49013,6 +49025,669 @@ The original is gone, so its place alone would not refuse it."
     (should (techo-sync-test-said "n\\.org" (techo-sync-test-enrol-as
                                              "copy.org" techo-sync-test-other-id)))
     (should (equal (techo-sync-test-bytes "copy.org") (techo-sync-test-roam)))))
+
+;;;; Links through Org (slice M4b3)
+
+(ert-deftest techo-sync-test-no-suite-writes-a-person-s-id-table ()
+  "R12: Org's ID table is each suite's own, never the one of who runs it.
+Org's rescan saves its table at once, in batch too.  Every file here
+that loads techo-sync.el, or techo-note.el, whose specs run Org's
+archive, sets `org-id-locations-file', and a rescan in a session writes
+in the session's directory."
+  (dolist (file (directory-files techo-sync-test-directory t "\\`techo-.*\\.el\\'"))
+    (let ((text (with-temp-buffer (insert-file-contents file) (buffer-string))))
+      (when (string-match-p "^(require 'techo-\\(?:sync\\|note\\)\\(?:)\\|$\\)" text)
+        (should (equal (list (file-name-nondirectory file)
+                             (and (string-match-p "(setq org-id-locations-file" text) t))
+                       (list (file-name-nondirectory file) t))))))
+  (let ((theirs (default-toplevel-value 'org-id-locations-file)))
+    (should-not (file-in-directory-p theirs user-emacs-directory))
+    (dolist (session (list (lambda (check) (techo-sync-test-session (funcall check)))
+                           (lambda (check) (techo-sync-test-scoped (funcall check)))))
+      (funcall session
+               (lambda ()
+                 (techo-sync-test-write-file "o.org" "* A\n:PROPERTIES:\n:ID: a\n:END:\n")
+                 (org-id-update-id-locations (list (expand-file-name "o.org")) t)
+                 (should (equal org-id-locations-file (expand-file-name "org-id-locations")))
+                 (should (string-search "o.org" (techo-sync-test-bytes "org-id-locations"))))))
+    (should-not (file-exists-p theirs))))
+
+(defun techo-sync-test-table-finds (id)
+  "Return where Org's own table has ID: (FILE LINE), or nil.
+Techo's lookup is off, and Org scans nothing: what the table holds
+answers alone."
+  (let ((ours (advice-member-p 'techo-sync--id-find 'org-id-find)))
+    (advice-remove 'org-id-find 'techo-sync--id-find)
+    (unwind-protect
+        (cl-letf (((symbol-function 'org-id-update-id-locations) #'ignore))
+          (with-temp-buffer
+            (let ((found (org-id-find id)))
+              (when found
+                (insert-file-contents (car found))
+                (goto-char (cdr found))
+                (list (file-relative-name (file-truename (car found))
+                                          (file-truename default-directory))
+                      (buffer-substring (point) (line-end-position)))))))
+      (when ours (advice-add 'org-id-find :before-until 'techo-sync--id-find)))))
+
+(defun techo-sync-test-table-emptied ()
+  "Empty Org's ID table, so that only what comes after is in it."
+  (setq org-id-locations nil org-id-files nil))
+
+(ert-deftest techo-sync-test-each-org-id-is-in-org-s-table-as-its-record-is-made ()
+  "Org's own table opens an enrolled file or heading by its Org ID (B2).
+Put there at the first save, a file's and a heading's, plain or with an
+Org ID of its own; the node ID of a pair is not, for Org finds none by it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (should (equal (techo-sync-test-table-finds techo-sync-test-id) '("n.org" ":PROPERTIES:"))))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (should (equal (list (techo-sync-test-table-finds techo-sync-test-task-a)
+                         (techo-sync-test-table-finds techo-sync-test-task-b))
+                   '(("t.org" "* TODO Milk") ("t.org" "* TODO Bread")))))
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (should (equal (techo-sync-test-table-finds techo-sync-test-org-id) '("n.org" ":PROPERTIES:")))
+    (should-not (gethash techo-sync-test-id org-id-locations)))
+  (techo-sync-test-session
+    (techo-sync-test-pair-task-made)
+    (should (equal (cadr (techo-sync-test-table-finds techo-sync-test-org-id)) "* TODO Milk"))
+    (should-not (gethash techo-sync-test-task-a org-id-locations))))
+
+(ert-deftest techo-sync-test-a-promoted-task-s-link-opens-without-a-scan ()
+  "The link a promotion leaves opens its Task from Org's table (finding 6)."
+  (techo-sync-test-promoting
+    (techo-sync-test-promote)
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-promoted)) "t.org"))))
+
+(ert-deftest techo-sync-test-an-arrived-task-is-in-org-s-table ()
+  "A Task made elsewhere is found by its ID once it is in the capture file."
+  (techo-sync-test-arriving
+    (techo-sync-test-milk-arrives)
+    (should (equal (techo-sync-test-table-finds techo-sync-test-task-a) '("t.org" "* TODO Milk")))))
+
+(ert-deftest techo-sync-test-a-re-key-puts-its-org-id-in-org-s-table ()
+  "The new node's record is made: its file's Org ID, the old node's, goes in."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (techo-sync-test-table-emptied)
+    (techo-rekey "n.org")
+    (should (equal (techo-sync-test-table-finds techo-sync-test-id) '("n.org" ":PROPERTIES:")))
+    (should-not (gethash (techo-sync-test-new-node) org-id-locations))))
+
+(ert-deftest techo-sync-test-an-attached-heading-is-in-org-s-table ()
+  "An attach makes a record: its heading is found by its ID."
+  (techo-sync-test-forgotten
+    (techo-sync-test-table-emptied)
+    (techo-sync-test-attach)
+    (techo-sync-test-milk-there 3)
+    (should (equal (techo-sync-test-table-finds techo-sync-test-task-a) '("t.org" "* TODO Milk")))))
+
+(ert-deftest techo-sync-test-org-s-table-follows-a-file-or-a-heading-that-moves ()
+  "A record's file changed: Org's table names the new one.
+A file renamed, a pair's too; one moved to its local trash, and back; a
+heading refiled, archived by Org, or moved to an archive file by hand."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (rename-file "n.org" "moved.org")
+    (techo-sync-test-save (techo-sync-test-text nil "* moved\n") "moved.org")
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-id)) "moved.org")))
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (rename-file "n.org" "moved.org")
+    (techo-sync-test-save (techo-sync-test-bytes "moved.org") "moved.org")
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-org-id)) "moved.org")))
+  (techo-sync-test-session
+    (techo-sync-test-trashed)
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-id)) "n.org_trash"))
+    (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-id)) "n.org")))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-task-file "u.org")
+    (techo-sync-test-save (techo-sync-test-two-tasks "") "t.org")
+    (techo-sync-test-save (techo-sync-test-task techo-sync-test-task-a "Milk") "u.org")
+    (should (equal (techo-sync-test-table-finds techo-sync-test-task-a) '("u.org" "* TODO Milk"))))
+  (techo-sync-test-session
+    (techo-sync-test-milk-archived)
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-task-a)) "t.org_archive")))
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-move-text "t.org" "t.org_archive" techo-sync-test-task-a)
+    (techo-sync-saved "t.org")
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-task-a)) "t.org_archive"))))
+
+(ert-deftest techo-sync-test-org-s-table-is-the-person-s ()
+  "With `org-id-track-globally' nil nothing is put in Org's table; the pair syncs.
+A saved table Org cannot read stops no save either.  What the table held
+stays, and `org-id-extra-files' is never touched (R11)."
+  (techo-sync-test-session
+    (let ((org-id-track-globally nil))
+      (techo-sync-test-pair-made)
+      (should-not (or org-id-locations org-id-files))
+      ;; Org's rescan would be an error here; Techo's lookup needs none.
+      (should (org-id-find techo-sync-test-id))))
+  (techo-sync-test-session
+    (techo-sync-test-write-file "org-id-locations" "broken")
+    (techo-sync-test-pair-made)
+    (should (equal (plist-get (techo-sync-test-record) :org-id) techo-sync-test-org-id))
+    (should (techo-sync-test-logged "Org's ID table")))
+  (techo-sync-test-session
+    (let ((extra org-id-extra-files))
+      (techo-sync-test-write-file "org-id-locations" "((\"/x/theirs.org\" \"theirs\"))")
+      (techo-sync-test-pair-made)
+      (should (equal (list (gethash "theirs" org-id-locations) org-id-extra-files)
+                     (list "/x/theirs.org" extra)))
+      (should (gethash techo-sync-test-org-id org-id-locations)))))
+
+(defvar techo-sync-test-scans 0
+  "How often Org scanned its files, or saved its ID table, in a lookup spec.")
+
+(defun techo-sync-test-id-found (id &optional markerp)
+  "Return what `org-id-find' gives for ID: (FILE LINE), MARKERP as it takes it.
+FILE is relative; LINE is the text there, its buffer widened.  Check the
+answer's form, a pair of an abbreviated file name and a position or a
+marker.  Org's scans and saves are counted (`techo-sync-test-scans')."
+  (setq techo-sync-test-scans 0)
+  (let* ((count (lambda (&rest _) (cl-incf techo-sync-test-scans)))
+         (found (unwind-protect
+                    (progn (advice-add 'org-id-update-id-locations :before count)
+                           (advice-add 'org-id-locations-save :before count)
+                           (with-temp-buffer (org-id-find id markerp)))
+                  (advice-remove 'org-id-update-id-locations count)
+                  (advice-remove 'org-id-locations-save count)))
+         (at (lambda (file position)
+               (save-restriction
+                 (widen)
+                 (list (file-relative-name (file-truename file) (file-truename default-directory))
+                       (buffer-substring-no-properties
+                        position (save-excursion (goto-char position) (line-end-position))))))))
+    (cond ((null found) nil)
+          (markerp
+           (should (markerp found))
+           (with-current-buffer (marker-buffer found)
+             (funcall at (buffer-file-name) (marker-position found))))
+          (t
+           (should (equal (car found) (abbreviate-file-name (expand-file-name (car found)))))
+           (let ((visiting (car (techo-note-buffers (car found)))))
+             (if visiting
+                 (with-current-buffer visiting (funcall at (car found) (cdr found)))
+               (with-temp-buffer
+                 (insert-file-contents (car found))
+                 (funcall at (car found) (cdr found)))))))))
+
+(defmacro techo-sync-test-buffers-killed (&rest body)
+  "Run BODY, then kill every buffer visiting a file of the session, unsaved too."
+  (declare (indent 0) (debug t))
+  `(let ((dir (file-truename default-directory)))
+     (unwind-protect (progn ,@body)
+       (dolist (buffer (buffer-list))
+         (when (string-prefix-p dir (file-truename (or (buffer-file-name buffer) "/")))
+           (with-current-buffer buffer (set-buffer-modified-p nil))
+           (kill-buffer buffer))))))
+
+(ert-deftest techo-sync-test-a-link-by-either-id-opens ()
+  "`[[id:O]]' and `[[id:N]]' each open a file and a heading (M4b3's done).
+By N with no scan and no write of Org's table, asked for a pair or a
+marker, N in upper case too; a file only to be told of is not visited."
+  (dolist (case (list (list #'techo-sync-test-pair-made techo-sync-test-id "n.org" ":PROPERTIES:")
+                      (list #'techo-sync-test-pair-task-made techo-sync-test-task-a "t.org"
+                            "* TODO Milk")))
+    (pcase-let ((`(,make ,id ,file ,line) case) (org-id techo-sync-test-org-id))
+      (techo-sync-test-session
+        (techo-sync-test-buffers-killed
+          (funcall make)
+          (should (equal (techo-sync-test-id-found org-id) (list file line)))
+          (dolist (named (list id (upcase id) (intern id)))
+            (should (equal (list named (techo-sync-test-id-found named) techo-sync-test-scans
+                                 (techo-note-buffers file))
+                           (list named (list file line) 0 nil))))
+          (should (equal (list (techo-sync-test-id-found id 'marker) techo-sync-test-scans)
+                         (list (list file line) 0)))
+          (dolist (each (list id org-id))
+            (with-temp-buffer
+              (save-window-excursion
+                (org-link-open-from-string (concat "[[id:" each "]]"))
+                (should (equal (list each (file-truename (buffer-file-name))
+                                     (buffer-substring-no-properties (point) (line-end-position)))
+                               (list each (file-truename file) line))))))
+          (should-not (file-exists-p "org-id-locations")))))))
+
+(ert-deftest techo-sync-test-a-link-by-a-re-keyed-node-s-new-id-opens ()
+  "Both lines of a re-key: O by Org's table, N by Techo, with no scan."
+  (techo-sync-test-session
+    (techo-sync-test-buffers-killed
+      (techo-sync-test-purged-with-edit 'feed)
+      (techo-rekey "n.org")
+      (should (equal (list (techo-sync-test-id-found techo-sync-test-id)
+                           (techo-sync-test-id-found (techo-sync-test-new-node)) techo-sync-test-scans)
+                     '(("n.org" ":PROPERTIES:") ("n.org" ":PROPERTIES:") 0))))))
+
+(ert-deftest techo-sync-test-a-link-opens-in-the-buffer-that-holds-its-node ()
+  "The heading is found where it is in the buffer: unsaved, or narrowed.
+The buffer stays as it was, its narrowing, point and mode too; one not in
+Org mode is not put in it."
+  (dolist (how '(unsaved narrowed other-mode))
+    (dolist (markerp '(nil t))
+      (techo-sync-test-session
+        (techo-sync-test-buffers-killed
+          (techo-sync-test-pair-task-made)
+          (with-current-buffer (find-file-noselect "t.org")
+            (goto-char (point-min))
+            (insert "* Shop\nWhere to go.\n")
+            (pcase how
+              ('narrowed (goto-char (point-min)) (narrow-to-region 1 7))
+              ('other-mode (fundamental-mode)))
+            (let ((state (lambda () (list (point) (point-min) (point-max) major-mode
+                                          (buffer-modified-p) (buffer-string))))
+                  (was nil))
+              (setq was (funcall state))
+              (should (equal (list how markerp (techo-sync-test-id-found techo-sync-test-task-a markerp)
+                                   techo-sync-test-scans)
+                             (list how markerp '("t.org" "* TODO Milk") 0)))
+              (should (equal (funcall state) was)))))))))
+
+(ert-deftest techo-sync-test-a-link-to-a-node-not-there-is-org-s-to-answer ()
+  "Its file gone, or its lines out of it: Org's lookup has its turn, and says no.
+Not from a buffer of another file, and no buffer is left on the file."
+  (dolist (how '(gone lost))
+    (techo-sync-test-session
+      (techo-sync-test-buffers-killed
+        (techo-sync-test-pair-made)
+        (should (techo-sync-test-id-found techo-sync-test-id))
+        (if (eq how 'gone) (delete-file "n.org")
+          (techo-sync-test-write-file "n.org" "#+title: Shopping\n"))
+        (dolist (markerp '(nil t))
+          (should (equal (list how markerp (techo-sync-test-id-found techo-sync-test-id markerp)
+                               (< 0 techo-sync-test-scans) (techo-note-buffers "n.org"))
+                         (list how markerp nil t nil))))))))
+
+(ert-deftest techo-sync-test-an-error-in-the-lookup-leaves-the-link-to-org ()
+  "Any error in Techo's lookup falls through to Org's own (R10), and is logged.
+A plain node's link, which Org's table answers, opens all the same."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (cl-letf (((symbol-function 'techo-store-record) (lambda (&rest _) (error "Store broken"))))
+      (should (equal (techo-sync-test-id-found techo-sync-test-id) '("n.org" ":PROPERTIES:"))))
+    (should (techo-sync-test-logged "Store broken"))))
+
+(ert-deftest techo-sync-test-the-lookup-goes-with-the-session ()
+  "With no session a link by a node ID beside an Org ID is Org's: not found (B1).
+The lookup opens none.  The link by the Org ID opens all the same."
+  (techo-sync-test-session
+    (techo-sync-test-buffers-killed
+      (techo-sync-test-pair-made)
+      (should (techo-sync-test-id-found techo-sync-test-id))
+      (techo-sync-reset)
+      (should-not (advice-member-p 'techo-sync--id-find 'org-id-find))
+      (should-not (techo-sync-test-id-found techo-sync-test-id))
+      (should (string-search "Cannot find entry"
+                             (cadr (should-error (with-temp-buffer (org-id-goto techo-sync-test-id))))))
+      (should (equal (techo-sync-test-id-found techo-sync-test-org-id) '("n.org" ":PROPERTIES:")))
+      ;; Called all the same, as by a link followed while a session closes.
+      (should-not (techo-sync--id-find techo-sync-test-id))
+      (should-not techo-sync--store))))
+
+(ert-deftest techo-sync-test-the-lookup-only-reads-whatever-is-under-way ()
+  "It answers with a request out, in an event, and as another writes the store.
+At once, by one plain read of the session's own store: nothing opened,
+locked, sent, stored or written (R10).  The other is a second connection
+in a write transaction, as another program's would be; the scope's lock
+is this session's own and is not asked."
+  (techo-sync-test-scoped
+    (techo-sync-test-buffers-killed
+      (make-directory techo-data-directory)
+      (techo-sync-test-write-file "data/account" (concat techo-sync-test-account "\n"))
+      (techo-sync--open)
+      (setq techo-sync--key "techo_k" techo-sync--key-server techo-sync-server)
+      (techo-store-put-sync techo-sync--store
+                            (list :synced techo-sync-test-m0 :left nil :suspect nil
+                                  :sends 0 :round 0 :stalled nil))
+      (techo-sync-test-pair-made)
+      ;; Its next save's request is out, a pump's step.
+      (techo-sync-test-save (string-replace "apples" "pears" (techo-sync-test-bytes "n.org")))
+      (should (techo-sync-busy-p))
+      (let* ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org"))
+             (wire (copy-sequence techo-sync-test-wire)) (calls nil)
+             (called (lambda (name) (lambda (&rest _) (push name calls))))
+             (watched (mapcar (lambda (name) (cons name (funcall called name)))
+                              '(techo-sync--open techo-sync--event techo-sync--check-lock
+                                                 techo-store-lock-held-p techo-store-lock-acquire
+                                                 techo-store-call-in-transaction techo-store--exec
+                                                 techo-sync--pump write-region)))
+             (look (lambda ()
+                     (setq calls nil)
+                     (let ((start (float-time)) (found nil))
+                       (unwind-protect
+                           (progn (pcase-dolist (`(,name . ,advice) watched)
+                                    (advice-add name :before advice))
+                                  (setq found (techo-sync-test-id-found techo-sync-test-id)))
+                         (pcase-dolist (`(,name . ,advice) watched) (advice-remove name advice)))
+                       (list found calls (< (- (float-time) start) 0.09)))))
+             (right '(("n.org" ":PROPERTIES:") nil t)))
+        (should (equal (funcall look) right))
+        (techo-sync--event
+         (lambda ()
+           (techo-store-put-record techo-sync--store techo-sync-test-id
+                                   (plist-put (copy-sequence record) :retry-at nil))
+           (should (equal (funcall look) right))))
+        (setq record (techo-sync-test-record))
+        (let ((other (sqlite-open (techo-store-file techo-sync--store))))
+          (unwind-protect
+              (progn (sqlite-execute other "BEGIN IMMEDIATE")
+                     (should (equal (funcall look) right))
+                     (sqlite-execute other "ROLLBACK"))
+            (sqlite-close other)))
+        (should (equal (list (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                             techo-sync-test-wire)
+                       (list record bytes wire)))))))
+
+(ert-deftest techo-sync-test-links-view-counts-links-to-the-org-id ()
+  "Text held here that links to a node by its own Org ID links to the node.
+Its Org ID kept at enrolment, or the old node's a re-key left; not a
+link to another Org ID, nor one by an ID the node has no more."
+  (let* ((org-id "1D0F4A3E-1c1b-4c55-9a7e-2f0a0d6b8c11") (old (techo-sync-test-v 8))
+         (note (lambda (id body)
+                 (list :id id :file "/notes/x.org"
+                       :save (list :title "X" :content-type "text/org" :body body))))
+         (by-o (funcall note (techo-sync-test-v 1) (concat "[[id:" (downcase org-id) "]]\n")))
+         (by-n (funcall note (techo-sync-test-v 2) (concat "[[id:" techo-sync-test-id "]]\n")))
+         (by-both (funcall note (techo-sync-test-v 3)
+                           (concat "[[id:" techo-sync-test-id "]] [[id:" (downcase org-id) "]]\n")))
+         (by-old (funcall note (techo-sync-test-v 4) (concat "[[id:" old "]]\n")))
+         (texts (lambda (&rest pair)
+                  (let ((own (append (techo-sync-test-view-record nil) pair)))
+                    (techo-sync-links-text techo-sync-test-id
+                                           (list own by-o by-n by-both by-old))))))
+    (should (equal (funcall texts :org-id org-id)
+                   (mapcar #'techo-sync-test-v '(1 2 3))))
+    (should (equal (funcall texts :rekey-of old) (mapcar #'techo-sync-test-v '(2 3 4))))
+    (should (equal (funcall texts) (mapcar #'techo-sync-test-v '(2 3))))))
+
+(defmacro techo-sync-test-kept (&rest body)
+  "Run BODY signed in, its store on disk: `techo-sync-test-again' opens it anew.
+Every buffer visiting a file of the session is killed after."
+  (declare (indent 0) (debug t))
+  `(techo-sync-test-scoped
+     (techo-sync-test-buffers-killed
+       (make-directory techo-data-directory)
+       (techo-sync-test-write-file "data/account" (concat techo-sync-test-account "\n"))
+       (techo-sync--open)
+       (techo-sync-test-key-again)
+       (techo-store-put-sync techo-sync--store
+                             (list :synced techo-sync-test-m0 :left nil :suspect nil
+                                   :sends 0 :round 0 :stalled nil))
+       ,@body)))
+
+(defun techo-sync-test-again (&optional table)
+  "End the session and open its store again, as a new Emacs would.
+Org's saved table holds TABLE's text; nil, there is no such file."
+  (techo-sync-reset)
+  (techo-sync-test-table-emptied)
+  (if table (techo-sync-test-write-file "org-id-locations" table)
+    (when (file-exists-p "org-id-locations") (delete-file "org-id-locations")))
+  (techo-sync--open))
+
+(defun techo-sync-test-table-text (id file)
+  "Return the text of a saved table of Org's that has ID in FILE."
+  (format "%S\n" (list (list (expand-file-name file) id))))
+
+(ert-deftest techo-sync-test-a-new-session-puts-in-org-s-table-what-it-lacks ()
+  "A node Org's table does not know opens by its Org ID once a session opens.
+One enrolled before M4b3, or whose table a kill lost: no entry; or one
+naming a file not there now.  A file's and a heading's; the node ID of a
+pair is not put in.  Nothing is saved."
+  (dolist (case (list (list #'techo-sync-test-pair-made "n.org" ":PROPERTIES:")
+                      (list #'techo-sync-test-pair-task-made "t.org" "* TODO Milk")))
+    (pcase-let ((`(,make ,file ,line) case))
+      (dolist (table (list nil "" "\nnil\n" (techo-sync-test-table-text "theirs" "x.org")
+                           (techo-sync-test-table-text techo-sync-test-org-id "old.org")))
+        (techo-sync-test-kept
+          (funcall make)
+          (techo-sync-test-again table)
+          (should (equal (list table (techo-sync-test-table-finds techo-sync-test-org-id))
+                         (list table (list file line))))
+          (should-not (or (gethash techo-sync-test-id org-id-locations)
+                          (gethash techo-sync-test-task-a org-id-locations)))
+          (should (equal (techo-sync-test-bytes-or-nil "org-id-locations") table))
+          ;; Opened from the file's own buffer, which Org answers with.
+          (with-current-buffer (find-file-noselect file) (techo-sync-test-again table))
+          (should (equal (list table (techo-sync-test-table-finds techo-sync-test-org-id))
+                         (list table (list file line)))))))))
+
+(ert-deftest techo-sync-test-a-new-session-replaces-no-entry-that-may-work ()
+  "An entry naming a file that exists stays, though the record names another.
+The file may have been renamed while Emacs was closed.  So does one of a
+remote file, which is not looked for."
+  (techo-sync-test-kept
+    (techo-sync-test-pair-made)
+    (copy-file "n.org" "renamed.org")
+    (let ((remote "/ssh:nowhere.invalid:/n.org") (looked nil))
+      (dolist (named (list (expand-file-name "renamed.org") remote))
+        (cl-letf* ((exists (symbol-function 'file-exists-p))
+                   ((symbol-function 'file-exists-p)
+                    (lambda (file)
+                      (if (equal file remote) (progn (setq looked t) nil) (funcall exists file)))))
+          (techo-sync-test-again (techo-sync-test-table-text techo-sync-test-org-id named)))
+        (should (equal (list (with-temp-buffer (org-id-find-id-file techo-sync-test-org-id)) looked)
+                       (list named nil)))))))
+
+(ert-deftest techo-sync-test-a-new-session-leaves-a-whole-table-to-org ()
+  "Org's table is loaded for real only when it lacks an ID.
+Org saves a loaded table as Emacs exits, over what another Emacs has
+saved there since."
+  (techo-sync-test-kept
+    (techo-sync-test-pair-made)
+    (techo-sync-test-again (techo-sync-test-table-text techo-sync-test-org-id "n.org"))
+    (should-not (or org-id-locations org-id-files))
+    (let ((others (techo-sync-test-table-text "theirs" "x.org")))
+      (techo-sync-test-write-file "org-id-locations" others)
+      ;; What Org does as Emacs exits.
+      (org-id-locations-save)
+      (should (equal (techo-sync-test-bytes "org-id-locations") others))
+      (techo-sync-test-again others)
+      (should (equal (list (gethash "theirs" org-id-locations)
+                           (car (techo-sync-test-table-finds techo-sync-test-org-id)))
+                     (list (expand-file-name "x.org") "n.org"))))))
+
+(defun techo-sync-test-many-records (count file)
+  "Put COUNT records in the store and return their IDs.
+FILE gives each its file, made here, from its ID."
+  (let ((ids (mapcar (lambda (n) (format "019ae000-0000-7000-8000-0000001%05d" n))
+                     (number-sequence 1 count))))
+    (techo-store-transaction techo-sync--store
+      (dolist (id ids)
+        (let ((name (expand-file-name (funcall file id))))
+          (unless (file-exists-p name) (write-region "" nil name nil 'silent))
+          (techo-store-put-record techo-sync--store id
+                                  (list :id id :file name :machine 'upload :state 'idle)))))
+    ids))
+
+(ert-deftest techo-sync-test-a-quit-stops-what-org-s-table-gets ()
+  "A quit after the first ID stops the rest; the session is open, and whole.
+The quit reaches the command, and the next open puts in the others."
+  (techo-sync-test-kept
+    (let* ((ids (techo-sync-test-many-records 5 (lambda (id) (concat id ".org"))))
+           (in (lambda () (seq-count (lambda (id) (gethash id org-id-locations)) ids)))
+           (quitting (lambda (&rest _) (setq quit-flag t))))
+      (advice-add 'org-id-add-location :after quitting)
+      (should (eq (unwind-protect
+                      (condition-case nil (progn (techo-sync-test-again) (sit-for 0) 'opened)
+                        (quit 'quit))
+                    (advice-remove 'org-id-add-location quitting)
+                    (setq quit-flag nil))
+                  'quit))
+      (should (= (funcall in) 1))
+      (should (and techo-sync--store (techo-store-lock-held-p techo-sync--lock)))
+      (should (advice-member-p 'techo-sync--id-find 'org-id-find))
+      (should (equal (seq-difference ids (techo-store-ids techo-sync--store)) nil))
+      (techo-sync-test-again)
+      (should (= (funcall in) 5)))))
+
+(ert-deftest techo-sync-test-each-file-is-looked-for-once-for-org-s-table ()
+  "Headings of one file cost one look for it, and one for the file entries name.
+So with no entry, with one naming that file, and with one naming a file gone."
+  (techo-sync-test-kept
+    (let ((ids (techo-sync-test-many-records 5 (lambda (_) "many.org")))
+          (exists (symbol-function 'file-exists-p)))
+      (pcase-dolist (`(,named ,wanted) '((nil ("many.org")) ("many.org" ("many.org"))
+                                         ("gone.org" ("gone.org" "many.org"))))
+        (techo-sync-test-table-emptied)
+        (techo-sync-test-write-file
+         "org-id-locations"
+         (if named (format "%S\n" (list (cons (abbreviate-file-name (expand-file-name named)) ids)))
+           ""))
+        (let ((looked nil))
+          (cl-letf (((symbol-function 'file-exists-p)
+                     (lambda (file)
+                       (when (string-suffix-p ".org" file) (push (file-name-nondirectory file) looked))
+                       (funcall exists file))))
+            (techo-sync--ids-to-org))
+          (should (equal (list named (sort looked #'string<)) (list named wanted))))))))
+
+(ert-deftest techo-sync-test-a-new-session-puts-in-only-live-nodes-there ()
+  "A record whose file is gone adds nothing, nor does one retired by a re-key.
+With `org-id-track-globally' nil the table is not even loaded, nor its
+file judged."
+  (techo-sync-test-kept
+    (techo-sync-test-pair-made)
+    (techo-sync-test-again)
+    (should (gethash techo-sync-test-org-id org-id-locations))
+    (let ((org-id-track-globally nil))
+      (setq techo-sync-log nil)
+      (techo-sync-test-again "((cut")
+      (should-not (or org-id-locations org-id-files (techo-sync-test-logged "Org's ID table"))))
+    (let ((record (techo-sync-test-record)))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (copy-sequence record) :rekeyed techo-sync-test-other-id))
+      (techo-sync-test-again)
+      (should-not (and org-id-locations (gethash techo-sync-test-org-id org-id-locations)))
+      (techo-store-put-record techo-sync--store techo-sync-test-id record))
+    (delete-file "n.org")
+    (techo-sync-test-again)
+    (should-not (and org-id-locations (gethash techo-sync-test-org-id org-id-locations)))))
+
+(ert-deftest techo-sync-test-org-s-table-never-stops-a-session-s-open ()
+  "An error there is logged, and the session is open; a quit leaves it whole.
+The quit waits till the ID under way is in: then the session is open, its
+lock held, and its hooks on."
+  (techo-sync-test-kept
+    (techo-sync-test-pair-made)
+    (cl-letf (((symbol-function 'org-id-add-location) (lambda (&rest _) (error "Table broken"))))
+      (should (techo-sync-test-again)))
+    (should (techo-sync-test-logged "Table broken"))
+    (should (techo-sync-test-id-found techo-sync-test-id))
+    (let ((quitting (lambda (&rest _) (setq quit-flag t))))
+      (advice-add 'org-id-add-location :before quitting)
+      (should (eq (unwind-protect
+                      (condition-case nil (progn (techo-sync-test-again) (sit-for 0) 'opened)
+                        (quit 'quit))
+                    (advice-remove 'org-id-add-location quitting)
+                    (setq quit-flag nil))
+                  'quit)))
+    (should (gethash techo-sync-test-org-id org-id-locations))
+    (should (and techo-sync--store (techo-store-lock-held-p techo-sync--lock)))
+    (should (advice-member-p 'techo-sync--id-find 'org-id-find))
+    (should (techo-sync-test-id-found techo-sync-test-id))))
+
+(ert-deftest techo-sync-test-a-new-session-reads-no-file-for-org-s-table ()
+  "2,000 records are put in Org's table at the open, and no file of theirs read."
+  (techo-sync-test-kept
+    (make-directory "many")
+    (let ((ids (techo-sync-test-many-records 2000 (lambda (id) (concat "many/" id ".org"))))
+          (reads nil))
+      (let ((count (lambda (file &rest _) (when (string-search "/many/" file) (push file reads)))))
+        (unwind-protect
+            (progn (advice-add 'insert-file-contents :before count)
+                   (advice-add 'insert-file-contents-literally :before count)
+                   (techo-sync-test-again))
+          (advice-remove 'insert-file-contents count)
+          (advice-remove 'insert-file-contents-literally count)))
+      (should (equal (list (length reads) (seq-count (lambda (id) (gethash id org-id-locations)) ids))
+                     '(0 2000))))))
+
+(ert-deftest techo-sync-test-a-saved-table-org-cannot-read-is-left-alone ()
+  "A table file with text Org loads as empty is never made this session's (R11).
+Nothing is put in, at the open or at a save, and it is logged once: Org
+would write its table over the file when Emacs exits.  One with nothing
+in it, or Org's own empty table, the word nil, is no loss."
+  (let* ((cut "((\"/x/theirs.org\" \"theirs\" \"oth") (told "Org's saved ID table"))
+    (techo-sync-test-kept
+      (techo-sync-test-pair-made)
+      (setq techo-sync-log nil)
+      (techo-sync-test-again cut)
+      (setq techo-sync-log nil)
+      (techo-sync-test-again cut)
+      (techo-sync-test-key-again)
+      (techo-sync-test-save "" "other.org")
+      (techo-sync-test-task-file)
+      (techo-sync-test-save (techo-sync-test-two-tasks) "t.org")
+      (should (techo-sync-record techo-sync-test-task-a))
+      ;; What Org does as Emacs exits.
+      (org-id-locations-save)
+      (should (equal (list (techo-sync-test-bytes "org-id-locations") (techo-sync-test-count told))
+                     (list cut 1)))
+      ;; Org loaded it first, for a link followed.
+      (techo-sync-test-table-emptied)
+      (org-id-locations-load)
+      (techo-sync--id-to-org techo-sync-test-task-a)
+      (should (= 0 (hash-table-count org-id-locations)))
+      ;; Loaded empty, and another Emacs has saved its own since.
+      (techo-sync-test-write-file "org-id-locations" (techo-sync-test-table-text "theirs" "x.org"))
+      (setq techo-sync-log nil)
+      (techo-sync--id-to-org techo-sync-test-task-a)
+      (should (= 0 (hash-table-count org-id-locations)))
+      ;; That file is sound, and the log does not say otherwise.
+      (should (equal (list (techo-sync-test-count "Org's ID table did not take")
+                           (techo-sync-test-count told))
+                     '(1 0))))
+    (dolist (text '(nil "" "\nnil\n"))
+      (techo-sync-test-session
+        (when text (techo-sync-test-write-file "org-id-locations" text))
+        (techo-sync-test-pair-made)
+        (should (equal (list text (car (techo-sync-test-table-finds techo-sync-test-org-id))
+                             (techo-sync-test-count told))
+                       (list text "n.org" 0)))))))
+
+(ert-deftest techo-sync-test-a-table-org-cannot-read-is-read-once ()
+  "A table's file judged unread is not read again until it changes.
+Mended, it takes an ID at once."
+  (techo-sync-test-kept
+    (techo-sync-test-pair-made)
+    (techo-sync-test-again "((cut")
+    (let* ((reads 0)
+           (count (lambda (file &rest _)
+                    (when (string-suffix-p "org-id-locations" file) (setq reads (1+ reads))))))
+      (unwind-protect
+          (progn (advice-add 'insert-file-contents :before count)
+                 (dotimes (_ 3) (techo-sync--id-to-org techo-sync-test-id)))
+        (advice-remove 'insert-file-contents count))
+      (should (equal (list reads org-id-locations) '(0 nil))))
+    (techo-sync-test-write-file "org-id-locations" (techo-sync-test-table-text "theirs" "x.org"))
+    (techo-sync--id-to-org techo-sync-test-id)
+    (should (equal (car (techo-sync-test-table-finds techo-sync-test-org-id)) "n.org"))
+    (should (gethash "theirs" org-id-locations))))
+
+(ert-deftest techo-sync-test-a-link-opens-the-original-not-a-copy-of-its-id ()
+  "A copy above, its TECHO_ID the same and its `ID' another, is not opened.
+The entry with the record's own Org ID is, in a buffer and on disk; with
+none, the first."
+  (techo-sync-test-session
+    (techo-sync-test-buffers-killed
+      (techo-sync-test-pair-task-made)
+      (let* ((text (techo-sync-test-bytes "t.org"))
+             (copy (string-replace "Milk" "Copy" (string-replace techo-sync-test-org-id
+                                                                 techo-sync-test-org-id-7 text))))
+        (dolist (visited '(nil t))
+          (pcase-dolist (`(,now ,line) (list (list (concat copy text) "* TODO Milk")
+                                             (list (concat text copy) "* TODO Milk")
+                                             (list (concat copy copy) "* TODO Copy")))
+            (techo-sync-test-buffers-killed
+              (techo-sync-test-write-file "t.org" now)
+              (when visited (find-file-noselect "t.org"))
+              (should (equal (list visited (techo-sync-test-id-found techo-sync-test-task-a))
+                             (list visited (list "t.org" line)))))))))))
 
 (provide 'techo-sync-test)
 

@@ -173,8 +173,8 @@ close-out under **Close-outs**, newest first.
   record's end. M4a9 (2026-12-28): M4a's exit. M4a10 (2026-12-28): a
   node deleted for good is no carrier. **M4a is done.** M4b1 (2026-12-29): the
   pair, pure. M4b2 (2026-12-29): enrolment in the shell. M4b2b
-  (2026-12-29): a held original away is not gone. **Next:** M4b3,
-  links.
+  (2026-12-29): a held original away is not gone. M4b3
+  (2026-12-29): links. **Next:** M4b4, the ways out.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -306,6 +306,55 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b3: links (2026-12-29)
+
+- **A link by either ID opens** an enrolled file and an
+  enrolled Task heading ([body-contract.md](body-contract.md),
+  "Links resolve through Org"). By N only while a session
+  is open (B1).
+- **Registration** is `org-id-add-location` alone (B2), with
+  the ID line's value, at the ten places a record is made or
+  its file changes. A promoted Task's link now opens with no
+  scan (the gap M2's close-out left).
+- **The lookup** is one advice on `org-id-find`, before
+  Org's own, on and off with the session. It reads one row
+  on the session's own connection: no open, no lock, no
+  send, no write. Any error falls through to Org.
+- **At session open, wider than B2's words** (the lead's
+  choice on the reviewer's advice, told to the owner): each
+  live record's Org ID that Org's table lacks, or holds
+  under a file that is gone, is put in. Without it a link
+  by O to a node enrolled before this slice, or after a
+  kill, never opened. An entry naming a file that exists is
+  not replaced.
+- **Org's table is loaded for real only when an ID is
+  lacking;** a table file Org cannot read gets no ID.
+- **No test writes a developer's own table:** every suite
+  and the round trip bind `org-id-locations-file`.
+- **`techo-links` counts links to O.**
+- **Round trip:** both links to a file and a heading opened
+  in a fresh Emacs, with no scan by Org. 916 checks; one
+  breakage more: forty-two.
+- **Review, two fix rounds, three re-checks.** No path to a
+  person's text at any point. The lead went past one round
+  for two faults the first round's fixes opened: every
+  session open made Org rewrite the person's table at exit,
+  and `C-g` did nothing through the whole loop.
+- **Limits, in body-contract.md, "Limits (M4b3)":** a file
+  renamed while Emacs was closed; two Emacs sessions; an
+  exported link reaches the file, not the heading; export
+  with no session stops on a link by N; a narrowed buffer;
+  a refused visit of a large file costs one Org scan.
+- **Wrong in the plan:** A3 said export was not covered;
+  Org's exporter does ask `org-id-find`.
+- **No mutant:** nothing here guards a person's text.
+- **The gate, each part exit 0, 46 minutes:** `make
+  check-slice` 1,479 s (2,429 tests; shell 1,951 of 1,955
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 176 s, 916 checks; the 0k and trash trips one in
+  two 994 s (69 and 81 points); the tags trip one in two
+  124 s (22 points).
 
 ### M4 slice M4b2b: a held original away is not gone (2026-12-29)
 
