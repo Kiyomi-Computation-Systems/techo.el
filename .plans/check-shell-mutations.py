@@ -4634,6 +4634,10 @@ MUTANTS = (
     (SYNC, 'pair-copy-taken-with-its-original-there',
      '    (and (or (plist-get found :unreadable)\n             (seq-some (lambda (id) (and id',
      '    (and nil (or (plist-get found :unreadable)\n             (seq-some (lambda (id) (and id'),
+    # M4b2b: a held original whose directory is away is not gone: a copy's text would go over its.
+    (SYNC, 'pair-copy-taken-with-its-original-away',
+     '             (and (plist-get record :id-changed)\n                  (not (eq (techo-sync--dir-status',
+     '             (and nil (plist-get record :id-changed)\n                  (not (eq (techo-sync--dir-status'),
     (SYNC, 'pair-archived-read-with-no-pair',
      ' own\n                                          (techo-sync--rekey-config record))', ' own)'),
     (SYNC, 'pair-held-and-its-edit-sent', '(plist-put :missing t) (plist-put :id-changed id)',

@@ -312,10 +312,13 @@ first save. Enrolment asks the store before it makes an ID. A node here
 that has O: the same N goes back, whatever O is, where no enrolled file
 holds N. To another place than its record's own file it goes only when
 that file, read now, has neither N nor O on an ID line; one that cannot
-be read counts as having them, and one not there, its drive away
-included, counts as gone (a limit: a held original on an absent drive
-loses its node to a copy, and the server takes the copy's text). A record follows its text to another file
-by the same rule: else both are blocked, as an ID in two files is. At
+be read counts as having them, and one not there as gone. For a node held
+for its IDs (below), its file's directory must be there too (M4b2b): one
+absent or empty may be an unmounted drive, and the held text, perhaps
+never sent, may come back. A node not held follows its file, renamed with
+its directory. A record follows its text to another file
+by the same rule: else both are blocked, as an ID in two files is, until
+the copy's next save or enrolment finds the rule met. At
 enrolment, and in a Task file's save, O stands once in one text: twice,
 neither is taken. Refused, the original is
 named. Another file that cannot be read never bars the original. The two
@@ -341,6 +344,21 @@ Limits (M4b2). Both lines replaced by one new `ID`, saved, then enrolled:
 a second node; the first stays missing, never trashed. N put back for a
 node purged elsewhere meanwhile ends at `techo-rekey`, which refuses a
 pair until M4b4.
+
+Limits (M4b2b), of an original whose directory is away:
+
+- A mount point that has files of its own when unmounted, the original
+  directly in it, reads as there: a copy takes the node, and the server
+  the copy's text.
+- A node not held, its drive away, still counts as moved: a copy saved
+  then takes it, and an edit Techo never saw stays in the old file,
+  unsent. Only a hold Techo has recorded tells "away" from "moved".
+- A plain Note stopped for an edited `ID`: its record follows a copy with
+  the old ID, and `techo-sync-resume` in the copy then sends the copy's
+  text. The same with the directory there, and older than M4b2b.
+- A held node whose own directory was renamed, or left empty by moving
+  the file out, stays blocked until the old directory exists with
+  something in it. The words say so, and the ways out.
 
 A value written into text with another ID or
 kind is refused (`identity-mismatch`), and a save that changed the kind,

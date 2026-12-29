@@ -172,8 +172,9 @@ close-out under **Close-outs**, newest first.
   command in the shell. M4a8 (2026-12-28): the rewrite and the
   record's end. M4a9 (2026-12-28): M4a's exit. M4a10 (2026-12-28): a
   node deleted for good is no carrier. **M4a is done.** M4b1 (2026-12-29): the
-  pair, pure. M4b2 (2026-12-29): enrolment in the shell. **Next:**
-  M4b2b, a held original away is not gone; then M4b3, links.
+  pair, pure. M4b2 (2026-12-29): enrolment in the shell. M4b2b
+  (2026-12-29): a held original away is not gone. **Next:** M4b3,
+  links.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -305,6 +306,47 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b2b: a held original away is not gone (2026-12-29)
+
+- **The fault** (M4b2's re-check, R1): a held original whose
+  drive was away counted as gone. A copy saved or enrolled
+  then took the node, and the server took the copy's text.
+- **The rule** ([body-contract.md](body-contract.md),
+  "Identity"): a node held for its IDs follows no copy, and
+  gets its N back nowhere else, unless its own file's
+  directory is there and the file is gone or has neither
+  ID. An empty directory counts as away, as an unmounted
+  mount point looks. A node not held is as it was, so a
+  renamed directory is still followed.
+- **The block says why and the ways out,** with full paths,
+  at a save, at enrolment and in the missing list.
+- **Review, one fix round** (words only, so no re-check; the
+  lead reran the tests). The rule cured R1 in eight probed
+  cases; five wrong forms of it each fail a test.
+- **The cost:** a held node whose own directory is renamed,
+  or left empty by moving its file out, stays blocked till
+  the old directory exists with something in it. No rule by
+  path tells a move from a copy.
+- **Limits, in body-contract.md:**
+  - A mount point with files of its own, the original
+    directly in it, reads as there: R1 is open there.
+  - A node not held, its drive away, still counts as moved;
+    an edit Techo never saw stays in the old file, unsent.
+  - A plain Note stopped for an edited `ID`: its record
+    follows a copy, and `techo-sync-resume` there sends the
+    copy's text. Older than M4b.
+- **Open, low:** `techo-restore-local-copy`'s refusal and the
+  "file is gone" words still say that making the directory
+  again is enough; a held Task whose copy is in its archive
+  file gets the archive words.
+- **The gate, each part exit 0, 46 minutes:** `make
+  check-slice` 1,470 s (2,402 tests; shell 1,951 of 1,955
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 175 s, 915 checks; the 0k and trash trips one in
+  two 969 s (68 and 80 points); the tags trip one in two
+  168 s (22 points). The new mutant's tests were recorded
+  before it, 882 s.
 
 ### M4 slice M4b2: enrolment in the shell (2026-12-29)
 

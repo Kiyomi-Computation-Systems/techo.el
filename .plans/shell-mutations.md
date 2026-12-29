@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1954 mutants: 1950 killed, 4 survived.
+1955 mutants: 1951 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1946 met only the tests the previous record names for them, and one of
+1947 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2118 tests.
+Baseline: `shell-ert` 2122 tests.
 
 ## Survivors
 
@@ -1728,6 +1728,7 @@ Baseline: `shell-ert` 2118 tests.
 | `pair-changed-in-a-heading-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-s-lost-techo-id-goes-back`, `sync-test-a-node-held-for-its-ids-is-not-deleted`, `sync-test-a-synced-task-s-changed-pair-is-judged` (its recorded tests, run alone) |
 | `pair-taken-where-the-org-id-is-a-node` | `techo-sync.el` | killed | shell-ert: `sync-test-which-pair-is-taken` (its recorded tests, run alone) |
 | `pair-copy-taken-with-its-original-there` | `techo-sync.el` | killed | shell-ert: `sync-test-a-conflict-is-settled-only-under-the-lock`, `sync-test-a-copy-never-gets-a-node-whose-original-is-there`, `sync-test-a-copy-of-a-note-blocks-both` (its recorded tests, run alone) |
+| `pair-copy-taken-with-its-original-away` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-original-away-is-said-so`, `sync-test-a-held-original-away-keeps-its-node`, `sync-test-a-held-original-gone-gives-its-node` (its recorded tests, run alone) |
 | `pair-archived-read-with-no-pair` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archived-pair-s-own-keyword-is-held` (its recorded tests, run alone) |
 | `pair-held-and-its-edit-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-pair-s-step-does-not-go` (its recorded tests, run alone) |
 | `enrol-inserts-one-span` | `techo-sync.el` | killed | shell-ert: `sync-test-an-org-id-enrolled-in-another-file-is-refused`, `sync-test-an-org-roam-file-enrols-under-its-own-id` (its recorded tests, run alone) |

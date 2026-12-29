@@ -11540,7 +11540,7 @@ and its copy: give the copy a new ID, or take it out" name org-id)))
      ((and owner (eq (plist-get judged :why) 'gone))
       (setq place (techo-sync--org-id-place owner text truename))
       (cond
-       (place (list :refused (techo-sync--org-id-taken-words name owner place)))
+       (place (list :refused (techo-sync--org-id-taken-words name owner place truename)))
        ((not (eq (techo-sync--node-shape owner) (if start 'heading 'file)))
         (list :refused (techo-sync--org-id-taken-words name owner nil)))
        (t (list :kind (or (plist-get ids :kind) (techo-sync--kind-of owner))
@@ -11580,20 +11580,29 @@ hold it.  Such a file bars no original.  Slice M4b2."
                                (assoc (downcase id) (plist-get found :ids)))))
                        (remove truename (techo-sync-field :enrolled)))))))
 
-(defun techo-sync--org-id-taken-words (name owner place)
+(defun techo-sync--org-id-taken-words (name owner place &optional truename)
   "Return why NAME is not enrolled: OWNER, a node here, has its Org ID.
 PLACE the file OWNER's node is in, or may be; nil when it stands nowhere,
-and OWNER's node is a heading and NAME a file, or the other way.  Pure
-but for the file's name; slice M4b2."
-  (if place
+and OWNER's node is a heading and NAME a file, or the other way.
+TRUENAME is NAME's file: PLACE OWNER's own, its directory away, the words
+say so (`techo-sync--held-away-words').  Reads the disk; slice M4b2."
+  (let ((away (and place (equal place (plist-get owner :file))
+                   (techo-sync--held-away-words
+                    owner (techo-sync--dir-status (file-name-directory place)) truename
+                    "enrol it"))))
+    (cond
+     (away (format "%s was not enrolled: its Org ID, %s, is %s's.  %s"
+                   name (techo-sync--own-org-id owner) (techo-sync--name owner) away))
+     (place
       (format "%s was not enrolled: its Org ID, %s, is %s's, whose node, %s, is still in %s, or \
 may be: enrol it there if its TECHO_ID line is gone.  A copy needs a new ID of its own; a text you \
 moved, its old place saved first"
               name (techo-sync--own-org-id owner) (techo-sync--name owner) (plist-get owner :id)
-              (abbreviate-file-name place))
-    (format "%s was not enrolled: its Org ID, %s, is %s's, a node that is %s: give it a new ID"
-            name (techo-sync--own-org-id owner) (techo-sync--name owner)
-            (if (techo-sync--heading-p owner) "a heading, not a file" "a file, not a heading"))))
+              (abbreviate-file-name place)))
+     (t (format "%s was not enrolled: its Org ID, %s, is %s's, a node that is %s: give it a new ID"
+                name (techo-sync--own-org-id owner) (techo-sync--name owner)
+                (if (techo-sync--heading-p owner) "a heading, not a file"
+                  "a file, not a heading"))))))
 
 (defun techo-sync--enrol (&optional kind)
   "Enrol the current buffer's file, a drawer for KIND going in if it has none.
@@ -12025,12 +12034,44 @@ Its node ID or its Org ID stands on any ID line there
 does, the node goes to no other place: not its ID, put back by an
 enrolment, nor its record, following a copy.  An original that lost one
 of its two lines keeps the person's text, perhaps never sent, and a
-copy's would go over it.  Reads the disk; slice M4b2's review."
-  (let ((found (techo-sync--ids-in (plist-get record :file))))
+copy's would go over it.  So one held for its IDs (`:id-changed') is
+gone only from a directory that is there: one absent or empty may be
+unmounted (`techo-sync--dir-status', slice M4b2b).  One not held follows
+its file, renamed with its directory.  Reads the disk; slice M4b2's
+review."
+  (let* ((file (plist-get record :file)) (found (techo-sync--ids-in file)))
     (and (or (plist-get found :unreadable)
              (seq-some (lambda (id) (and id (assoc (downcase id) (plist-get found :ids))))
-                       (list (plist-get record :id) (techo-sync--own-org-id record))))
+                       (list (plist-get record :id) (techo-sync--own-org-id record)))
+             ;; Asked after the file is: a drive gone between the two is seen.
+             (and (plist-get record :id-changed)
+                  (not (eq (techo-sync--dir-status (file-name-directory file)) 'there))))
          t)))
+
+(defun techo-sync--held-away-words (record dir &optional place then)
+  "Return why no other file takes the node of RECORD, held and away; or nil.
+Held for its IDs, and its own file's directory away.
+DIR is how its file's directory is (`techo-sync--dir-status'); PLACE the
+file, by full name, that would take the node, nil when none is known;
+THEN what to do there once it may, a save unless given.  Nil when RECORD
+is not held for its IDs (`:id-changed'), or DIR is `there'.  With each
+way to end the block (`techo-sync--own-file-holds-p'): forgetting the
+node and enrolling again is none, for it makes a second one.  Pure but
+for the files' names; slice M4b2b."
+  (let* ((file (plist-get record :file)) (where (abbreviate-file-name (file-name-directory file)))
+         (place (if place (abbreviate-file-name place) "the file its text is in now")))
+    (when (and (plist-get record :id-changed) (not (eq dir 'there)))
+      (concat
+       (abbreviate-file-name file) " is held for its IDs, and "
+       (if (memq dir '(absent empty))
+           (format "its directory, %s, %s: %s does not take its place yet, as an edit never sent may \
+be in it.  Unmounted: mount it again.  Renamed or moved: put it back with its %s right, save, \
+then move it again.  Gone for good: make that directory, with any file in it, then %s"
+                   where (if (eq dir 'empty) "is empty" "is not there") place
+                   (if (techo-sync--own-org-id record) "ID and TECHO_ID lines" "ID line")
+                   (or then (format "save %s" place)))
+         (format "%s: %s does not take its place until Techo can look there"
+                 (techo-sync--dir-words dir where) place))))))
 
 (defun techo-sync--org-id-twice-p (org-id text)
   "Return non-nil when ORG-ID stands on two ID lines of TEXT: a copy is there.
@@ -12177,6 +12218,16 @@ Return the record as it is now.  In the event open."
     (techo-sync--log 'user "%s" words)
     back))
 
+(defun techo-sync--two-files-words (record truename)
+  "Return what the person is told of RECORD's ID in the file TRUENAME too.
+Both are blocked (decision J9).  RECORD held for its IDs, its directory
+away: that, and the ways out (`techo-sync--held-away-words', slice
+M4b2b).  Reads the disk."
+  (or (techo-sync--held-away-words
+       record (techo-sync--dir-status (file-name-directory (plist-get record :file))) truename)
+      (format "%s and %s hold the same ID; neither is synced until one is removed or given a new ID"
+              (techo-sync--name record) (file-name-nondirectory truename))))
+
 (defun techo-sync--saved-1 (file)
   "Take a save of FILE, an enrolled file: capture its nodes, or feed what changed.
 By the shape the store keeps for it (`techo-sync--task-file-p'), never
@@ -12254,10 +12305,7 @@ its node, in a file renamed too."
            ;; its pair there is enough (slice M4b2's review).
            (techo-store-put-record techo-sync--store (plist-get same-id :id)
                                    (plist-put same-id :conflict truename))
-           (techo-sync--log 'stop "%s and %s hold the same ID; neither is \
-synced until one is removed or given a new ID"
-                            (techo-sync--name same-id)
-                            (file-name-nondirectory file)))
+           (techo-sync--log 'stop "%s" (techo-sync--two-files-words same-id truename)))
           ;; Its file moved, its Org ID changed on the way (slice M4b2).
           ((and same-id (null known) (plist-get judged :why))
            (techo-sync--pair-held same-id ids (techo-sync--pair-words name ids judged)))
@@ -12494,8 +12542,7 @@ give the heading a new ID" name (techo-sync--name record)))
       ;; Decision J9, across files: the original's record is kept.
       (unless (equal (plist-get record :conflict) truename)
         (techo-store-put-record techo-sync--store id (plist-put record :conflict truename)))
-      (techo-sync--log 'stop "%s and %s hold the same ID; neither is synced until one is \
-removed or given a new ID" (techo-sync--name record) name))
+      (techo-sync--log 'stop "%s" (techo-sync--two-files-words record truename)))
      ;; Its two IDs are not what the store knows (slice M4b2).  Its bytes as
      ;; last taken hold the IDs taken then.
      ((and (not (and record (equal (plist-get record :hash) (plist-get node :hash))))
@@ -27657,7 +27704,8 @@ of these that fits:
                 slice M3e2): its choice's words, and why its
                 directory cannot be looked in when it cannot;
   `unavailable' its directory is not there, is remote or cannot be
-                read: nothing more of the file can be told;
+                read: nothing more of the file can be told; held for its
+                IDs, the ways out (`techo-sync--held-away-words');
   `held'        a move to or from its local trash waits: its words;
   `purged'      purged on the server (`:purged'), or Dead by a write's
                 echoed 404 (`:write-not-found', slice M3e2);
@@ -27696,7 +27744,9 @@ the record still keeps the text it last saved.  Nil for a Note that
 fits none: its file is where it was.  Pure."
   (let* ((file (abbreviate-file-name (plist-get record :file)))
          (there (plist-get facts :there))
-         (away (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where)))
+         ;; Held for its IDs: an empty directory does not end that (slice M4b2b).
+         (away (or (techo-sync--held-away-words record (plist-get facts :dir))
+                   (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where))))
          ;; Held where it is by the Note itself, then deleted here.
          (lost (and (not there) (not (plist-get record :trash)) (not (plist-get facts :unmanaged))))
          (lost-words (if (plist-get record :save)

@@ -48521,10 +48521,11 @@ IDS replace its two ID lines."
                           "\n"))
           ":TECHO_KIND: task\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\n" body))
 
-(defun techo-sync-test-pair-task-made ()
-  "Make t.org a Task file holding the Task Milk with a pair; answer its create."
-  (techo-sync-test-task-file)
-  (techo-sync-test-save (techo-sync-test-pair-task "Two litres.\n") "t.org")
+(defun techo-sync-test-pair-task-made (&optional file)
+  "Make FILE, t.org by default, a Task file of the Task Milk; answer its create.
+Milk has a pair."
+  (techo-sync-test-task-file file)
+  (techo-sync-test-save (techo-sync-test-pair-task "Two litres.\n") (or file "t.org"))
   (techo-sync-test-reply (techo-sync-test-echoed
                           201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk" nil
                                                          "Two litres.\n"))))
@@ -48644,6 +48645,150 @@ Task's place."
                              (file-name-nondirectory
                               (plist-get (techo-sync-record techo-sync-test-task-a) :file)))
                        (if (eq where 'gone) (list where 1 "u.org") (list where 0 "t.org"))))))))
+
+(defun techo-sync-test-dir-away (how)
+  "Take the directory d away: it is `absent' after, or `empty', by HOW."
+  (rename-file "d" "d.away")
+  (when (eq how 'empty) (make-directory "d")))
+
+(defun techo-sync-test-dir-back ()
+  "Put the directory d back as it was before `techo-sync-test-dir-away'."
+  (when (file-directory-p "d") (delete-directory "d"))
+  (rename-file "d.away" "d"))
+
+(ert-deftest techo-sync-test-a-held-original-away-keeps-its-node ()
+  "A held original whose directory is absent, or empty, is away, not gone.
+A file and a heading, the TECHO_ID line lost and an edit unsent.  A copy
+with the whole pair, saved, sends nothing; one with the Org ID alone is
+not enrolled.  The directory back, the original's line put right, its
+own edit goes."
+  (dolist (shape '(file heading))
+    (dolist (how '(absent empty))
+      (dolist (by '(save enrol))
+        (techo-sync-test-session
+          (make-directory "d")
+          (let* ((heading (eq shape 'heading)) (case (list shape how by))
+                 (own (if heading "d/t.org" "d/n.org")) (place (file-truename own))
+                 (id (if heading techo-sync-test-task-a techo-sync-test-id))
+                 (whole nil) (mine nil) (copy nil))
+            (if heading (progn (techo-sync-test-pair-task-made own)
+                               (techo-sync-test-task-file "copy.org"))
+              (techo-sync-test-pair-made nil own))
+            (setq whole (techo-sync-test-bytes own)
+                  mine (concat whole "Mine.\n") copy (concat whole "Copy.\n"))
+            (techo-sync-test-save (techo-sync-test-lost mine id) own)
+            (techo-sync-test-dir-away how)
+            (setq techo-sync-log nil)
+            (if (eq by 'save)
+                (progn (techo-sync-test-save copy "copy.org")
+                       (should (equal (list case (techo-sync-test-told "d/[nt]\\.org is held for its IDs"))
+                                      (list case 1)))
+                       (should (equal (list case (plist-get (techo-sync-record id) :conflict))
+                                      (list case (file-truename "copy.org")))))
+              (techo-sync-test-write-file "copy.org" (techo-sync-test-lost copy id))
+              (should (techo-sync-test-said
+                       "d/[nt]\\.org is held for its IDs"
+                       (techo-sync-test-enrol-as "copy.org" techo-sync-test-other-id
+                                                 (and heading "Milk")))))
+            (techo-sync-push)
+            (should (equal (list case techo-sync-test-wire
+                                 (plist-get (techo-sync-record id) :file))
+                           (list case nil place)))
+            (techo-sync-test-dir-back)
+            ;; An ID in two files blocks both: the copy goes.
+            (when (eq by 'save) (delete-file "copy.org"))
+            (techo-sync-test-save mine own)
+            (should (equal (list case (length techo-sync-test-wire)) (list case 1)))
+            (should (string-search "Mine." (plist-get (techo-sync-test-request) :body)))))))))
+
+(ert-deftest techo-sync-test-a-held-original-away-is-said-so ()
+  "The block of a held original away names its directory, and says it is held.
+At a save and at an enrolment, for a file and a heading; the missing
+list's row too, which never says an empty directory is enough.  With
+the original there, the words are those of an ID in two files."
+  (dolist (shape '(file heading))
+    (dolist (how '(there absent empty))
+      (techo-sync-test-session
+        (make-directory "d")
+        (let* ((heading (eq shape 'heading)) (own (if heading "d/t.org" "d/n.org"))
+               (dir (abbreviate-file-name (file-name-directory (file-truename own))))
+               (id (if heading techo-sync-test-task-a techo-sync-test-id))
+               (away (not (eq how 'there))) (whole nil) (saved nil) (enrolled nil))
+          (if heading (progn (techo-sync-test-pair-task-made own)
+                             (techo-sync-test-task-file "copy.org"))
+            (techo-sync-test-pair-made nil own))
+          (setq whole (techo-sync-test-bytes own))
+          (techo-sync-test-save (techo-sync-test-lost whole id) own)
+          (when away (techo-sync-test-dir-away how))
+          (setq techo-sync-log nil)
+          (techo-sync-test-save whole "copy.org")
+          (setq saved (mapconcat (lambda (entry) (nth 2 entry)) techo-sync-log "\n"))
+          (techo-sync-test-write-file "copy.org" (techo-sync-test-lost whole id))
+          (setq enrolled (techo-sync-test-enrol-as "copy.org" techo-sync-test-other-id
+                                                   (and heading "Milk")))
+          (dolist (said (list (cons 'save saved) (cons 'enrol enrolled)))
+            (should (equal (list shape how (car said)
+                                 (and (string-search "is held for its IDs" (cdr said)) t)
+                                 (and (string-search (concat "its directory, " dir ",") (cdr said))
+                                      t))
+                           (list shape how (car said) away away))))
+          (if away
+              (let ((row (assoc id (techo-sync--missing-now))))
+                (should (equal (list shape how (nth 3 row)) (list shape how 'unavailable)))
+                (should (string-search "is held for its IDs" (nth 4 row)))
+                (should (string-search dir (nth 4 row)))
+                (should-not (string-search "making it again" (nth 4 row))))
+            (should (string-search (concat (if heading "t.org: Milk" "n.org") " and copy.org hold \
+the same ID; neither is synced until one is removed or given a new ID")
+                                   saved))
+            (should (string-search "is still in " enrolled))))))))
+
+(ert-deftest techo-sync-test-a-held-original-gone-gives-its-node ()
+  "The block of a held original ends once its directory is there without it.
+Deleted there, or with neither ID left in it: the copy's next save takes
+the node, and an enrolment puts N back in it.  No command is needed."
+  (dolist (how '(deleted neither))
+    (dolist (by '(save enrol))
+      (techo-sync-test-session
+        (make-directory "d")
+        (techo-sync-test-pair-made nil "d/n.org")
+        (techo-sync-test-write-file "d/more.org" "#+title: More\n")
+        (let* ((whole (techo-sync-test-bytes "d/n.org")) (copy (concat whole "Copy.\n"))
+               (case (list how by)))
+          (techo-sync-test-save (techo-sync-test-lost whole) "d/n.org")
+          (techo-sync-test-dir-away 'absent)
+          (techo-sync-test-save copy "copy.org")
+          (should (equal (list case techo-sync-test-wire) (list case nil)))
+          (techo-sync-test-dir-back)
+          (if (eq how 'deleted) (delete-file "d/n.org")
+            (techo-sync-test-write-file "d/n.org" "#+title: Shopping\n"))
+          (if (eq by 'save) (techo-sync-test-save copy "copy.org")
+            (techo-sync-test-write-file "copy.org" (techo-sync-test-lost copy))
+            (should-not (techo-sync-test-enrol-as "copy.org" techo-sync-test-other-id)))
+          (should (equal (list case (length (techo-sync-test-puts))
+                               (plist-get (techo-sync-test-record) :file))
+                         (list case 1 (file-truename "copy.org")))))))))
+
+(ert-deftest techo-sync-test-a-renamed-directory-s-node-follows ()
+  "A node not held follows its file, its old directory absent or empty.
+A file and a heading, renamed with their directory, or out of it."
+  (dolist (shape '(file heading))
+    (dolist (how '(absent empty))
+      (techo-sync-test-session
+        (make-directory "d")
+        (let* ((heading (eq shape 'heading)) (case (list shape how))
+               (name (if heading "t.org" "n.org")) (new (concat "e/" name))
+               (id (if heading techo-sync-test-task-a techo-sync-test-id)))
+          (if heading (techo-sync-test-pair-task-made "d/t.org")
+            (techo-sync-test-pair-made nil "d/n.org"))
+          (rename-file "d" "e")
+          (when (eq how 'empty) (make-directory "d"))
+          (when heading (techo-sync-test-task-file new))
+          (techo-sync-test-save (concat (techo-sync-test-bytes new) "Mine.\n") new)
+          (should (equal (list case (length techo-sync-test-wire)
+                               (plist-get (techo-sync-record id) :file)
+                               (plist-get (techo-sync-record id) :conflict))
+                         (list case 1 (file-truename new) nil))))))))
 
 (ert-deftest techo-sync-test-an-archive-copy-takes-no-held-task ()
   "A Task held, its TECHO_ID line lost: a whole copy in its archive takes nothing.
