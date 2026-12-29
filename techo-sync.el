@@ -19270,7 +19270,10 @@ alone, its keyword showing NODE's status (slice M3c5).  Pure."
   "Return RECORD with its review ended: at rest in `idle', nothing of it held.
 The review goes (`:review'), and what the Note kept of the write the
 review held back: the request a 412 refused (`:attempt'), given-up IDs
-and their requests (`:given-up', `:kept'), a refusal and its code, the
+and their requests (`:given-up', `:kept'), a refusal and its code, a
+write's 404 that left the node Dead (`:write-not-found', slice M4a10:
+no row of the table leaves `dead', the end of a review does, and the
+word goes with it), the
 head read, the result, a wait (`:waiting'), and an edit held since the
 Note left the server's trash (`:untrashed', slice M3a4): the person's
 resolve releases it.  A revision the feed
@@ -19278,7 +19281,8 @@ left waiting (`:behind') still waits, its words no longer the
 review's: the next poll reads it.  A key it does not hold is not
 added.  Pure."
   (let ((record (plist-put (copy-sequence record) :state 'idle)))
-    (dolist (key '(:review :attempt :given-up :kept :refused :refusal-code :head :result
+    (dolist (key '(:review :attempt :given-up :kept :refused :write-not-found
+                           :refusal-code :head :result
                            :waiting :untrashed))
       (when (plist-get record key) (setq record (plist-put record key nil))))
     (when (plist-get record :behind)
@@ -23962,31 +23966,77 @@ poll timer, the person is told to poll where a poll is waited for."
                     ".  Polling is off: M-x techo-sync-poll does it"
                   ""))))))
 
+;; A node deleted for good is no carrier (slice M4a10).  In the database that
+;; said so, no request of it lands: "a deleted node's id is never a node again"
+;; (the guide, "What you may rely on", 3).  "Deleted is for good" holds only
+;; between restores, and `techo restore' changes the mark: every copy of a
+;; request sent before it carries the old mark and is refused.  One that landed
+;; before the backup came back with the node, so a call made since finds it.  So
+;; the rule holds as long as the record says deleted, however late a `techo
+;; restore' is learnt.  Not covered: a database file put back by hand, which
+;; keeps its mark, and a copy an early build sent with no mark
+;; (.plans/restore-mark.md, "What the mark closes, and what it does not").
+
+(defun techo-sync--deleted-for-good-p (record)
+  "Return non-nil when Techo said RECORD's node is deleted for good.
+The feed showed it purged, or our own purge ended (`:purged'); or a
+write of ours, its request ID echoed, was answered 404 `not_found' and
+left it Dead (`:write-not-found').  Never a node in the server's trash,
+nor one gone, or Dead, by a read's 404 alone.  A node read alive after
+a restore is purged no more (`techo-sync--settled',
+`techo-sync--come-back'); one Dead is so till a review is resolved
+\(`techo-sync--review-ended'), which ends the 404's word too, though a
+record of an earlier build may keep it: so `dead' is asked.  Pure;
+slice M4a10."
+  (and (or (plist-get record :purged)
+           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))
+       t))
+
+(defun techo-sync--tag-requests-of (record)
+  "Return every request of RECORD's node not settled that sends its tags.
+As `techo-sync--tag-requests' has them, the node deleted or not.  Pure."
+  (let* ((requests nil) (attempt (plist-get record :attempt))
+         (settled (car (plist-get record :outcome))))
+    (cl-flet ((add (rid tags)
+                (unless (or (null rid) (equal rid settled) (assoc rid requests))
+                  (push (list rid tags) requests))))
+      (if (eq (plist-get record :machine) 'upload)
+          (add (plist-get attempt :rid) (plist-get (plist-get attempt :value) :tags))
+        (when (plist-get record :frozen)
+          (add (plist-get record :rid) (plist-get (plist-get record :frozen) :tags))))
+      (dolist (given (seq-filter #'techo-sync--unsettled-p (plist-get record :given-up)))
+        (let* ((rid (plist-get given :rid))
+               (kept (seq-find (lambda (kept) (equal (plist-get kept :rid) rid))
+                               (plist-get record :kept))))
+          (add rid (cond ((plist-member given :tags) (plist-get given :tags))
+                         (kept (plist-get (plist-get kept :value) :tags))
+                         (t 'unknown))))))
+    (nreverse requests)))
+
 (defun techo-sync--tag-requests ()
   "Return every request of ours not settled that sends a node's tags.
 Each (RID TAGS), TAGS raw words, `:keep' for none sent, or `unknown'
 where an earlier Techo.el kept only its ID: the request frozen, and each
 one given up (the give-up rule).  Settled is one known to have landed,
-or that never will.  A move, a Task command, a lifecycle step and a link
-send no tags.  Reads the store."
-  (let ((requests nil))
-    (dolist (id (techo-store-ids techo-sync--store) (nreverse requests))
-      (let* ((record (techo-sync-record id)) (attempt (plist-get record :attempt))
-             (settled (car (plist-get record :outcome))))
-        (cl-flet ((add (rid tags)
-                    (unless (or (null rid) (equal rid settled) (assoc rid requests))
-                      (push (list rid tags) requests))))
-          (if (eq (plist-get record :machine) 'upload)
-              (add (plist-get attempt :rid) (plist-get (plist-get attempt :value) :tags))
-            (when (plist-get record :frozen)
-              (add (plist-get record :rid) (plist-get (plist-get record :frozen) :tags))))
-          (dolist (given (seq-filter #'techo-sync--unsettled-p (plist-get record :given-up)))
-            (let* ((rid (plist-get given :rid))
-                   (kept (seq-find (lambda (kept) (equal (plist-get kept :rid) rid))
-                                   (plist-get record :kept))))
-              (add rid (cond ((plist-member given :tags) (plist-get given :tags))
-                             (kept (plist-get (plist-get kept :value) :tags))
-                             (t 'unknown))))))))))
+or that never will; so is every one of a node deleted for good
+\(`techo-sync--deleted-for-good-p', slice M4a10).  A move, a Task
+command, a lifecycle step and a link send no tags.  Reads the store."
+  (seq-mapcat (lambda (id)
+                (let ((record (techo-sync-record id)))
+                  (unless (techo-sync--deleted-for-good-p record)
+                    (techo-sync--tag-requests-of record))))
+              (techo-store-ids techo-sync--store)))
+
+(defun techo-sync--tag-never-lands-p (rid)
+  "Return non-nil when the request RID, one with tags, is known never to land.
+Its record says so, or its node is deleted for good with RID not known
+to have landed (slice M4a10).  Reads the store."
+  (seq-some (lambda (id)
+              (let ((record (techo-sync-record id)))
+                (or (equal (plist-get record :outcome) (cons rid 'never))
+                    (and (techo-sync--deleted-for-good-p record)
+                         (assoc rid (techo-sync--tag-requests-of record))))))
+            (techo-store-ids techo-sync--store)))
 
 (defun techo-sync--tag-requests-for (command)
   "Return `techo-sync--tag-requests' as COMMAND's answer takes them.
@@ -23998,19 +24048,17 @@ One whose tags are not known may carry its old name."
 (defun techo-sync--tag-commands-settle ()
   "Tell every command of each request one watches whose fate is known now.
 In the event open.  It is settled once it is no longer among those not
-settled (`techo-sync--tag-requests').  Known never to land, it did not
-apply; else it is said to have, though it may be a write another
-replaced, or a node's forgotten: that costs one call more, which changes
-nothing where no node has the old name."
+settled (`techo-sync--tag-requests').  Known never to land
+\(`techo-sync--tag-never-lands-p'), it did not apply; else it is said to
+have, though it may be a write another replaced, or a node's forgotten:
+that costs one call more, which changes nothing where no node has the
+old name."
   (when-let* ((watched (seq-uniq (seq-mapcat (lambda (record) (plist-get record :carriers))
                                              (techo-sync--tag-commands)))))
     (let ((open (techo-sync--tag-requests)) (proof (techo-sync--tag-proof)))
       (dolist (rid watched)
         (unless (assoc rid open)
-          (let ((applied (not (seq-some (lambda (id)
-                                          (equal (plist-get (techo-sync-record id) :outcome)
-                                                 (cons rid 'never)))
-                                        (techo-store-ids techo-sync--store)))))
+          (let ((applied (not (techo-sync--tag-never-lands-p rid))))
             (dolist (record (techo-sync--tag-commands))
               (techo-sync--tag-command-step
                record 'settled (append (list :rid rid :applied applied

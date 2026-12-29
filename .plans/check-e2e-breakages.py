@@ -100,6 +100,8 @@ BREAKAGES = (
      '                            :requests nil)'),
     # M4a9: a rename a 401 stopped, resumed.
     (SYNC, 'tag-resume-that-changes-nothing', "(techo-sync--tag-command-step record 'resume)", "(ignore record)"),
+    # M4a10: the write a re-keyed node left given up, watched for ever.
+    (SYNC, 'tag-deleted-node-s-write-watched', "                  (unless (techo-sync--deleted-for-good-p record)\n", "                  (unless nil\n"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

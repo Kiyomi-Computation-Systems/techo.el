@@ -727,7 +727,7 @@ committed as calling before it is sent. It carries the mark of the last sync.
 | Fact given | Is |
 |---|---|
 | `:work` | each node of `:before` with a step left, its `:seq` the one before the command's: a note's step holds no place in the queue. `:eligible`, so it holds the first call, unless only the person ends what keeps it (below) |
-| `:requests` | each create or replace frozen, or given up, not known to have landed or never to land, with the tags it sends (`techo-sync--tag-requests`). A move, a Task command, a lifecycle step and a link send none |
+| `:requests` | each create or replace frozen, or given up, not known to have landed or never to land, with the tags it sends (`techo-sync--tag-requests`). A move, a Task command, a lifecycle step and a link send none; nor does a node deleted for good (M4a10, below) |
 | `settled` | in the pump, each watched request no longer among those; to every command |
 | `feed` | at a page's end, for the commands finished when that page was asked for |
 
@@ -736,6 +736,28 @@ committed as calling before it is sent. It carries the mark of the last sync.
 | `(wait)` | nothing while the client-wide wait runs; else the command's own backoff |
 | `(poll restored)` | the sync due goes by the pump; with none due, a backoff |
 | `(poll finished)` | the feed is wanted too; nothing else of its state changes (`techo-sync--feed-want-also`) |
+
+**A node deleted for good is no carrier (M4a10).** No command watches a request of it,
+and one that does already is told it never lands, at the next turn: no call more. Deleted
+for good is what the guide says is final: the feed's purge, our own purge, or a write's
+echoed `404` (`techo-sync--deleted-for-good-p`). Its id "is never a node again". A node in
+the server's trash can come back, so its requests are watched; so are those of a node gone,
+or Dead, by a read's `404` alone, till the feed says purged. The rule needs no timing:
+
+- `techo restore` can bring the node back, but it changes the mark, and every copy sent
+  before it carries the old one and is refused. One that landed before the backup came
+  back with the node, where any later call finds it. Two copies are not covered: one to a
+  database file put back by hand, which keeps its mark, and one an early build sent with
+  no mark ([restore-mark.md](restore-mark.md#what-the-mark-closes-and-what-it-does-not)).
+- The record is purged no more once its node is read, or shown, alive. From then its
+  requests are watched again, as any live node's.
+- A node Dead by that `404` stays Dead, and sends nothing, till its read after a restore
+  opens a review and the person resolves it. That ends the `404`'s word
+  (`techo-sync--review-ended`: no row of the table leaves `dead`, the end of a
+  review does), and what it sends then is
+  watched.
+- A node re-keyed, kept here only or purged from here stays as it was: nothing more of it
+  is sent.
 
 **What holds the first call.** A node of `:before` holds it until its step is answered or
 given up, unless it waits for what only the person ends. Those are a named list,
@@ -795,11 +817,14 @@ changes it. `techo-tags-resume` asks nothing.
 - A node of `:before` saved again before it comes to rest holds the first call longer.
 - A watched request another write replaced, or whose node was forgotten, is taken as
   landed: one call more. A forgotten one that lands after that call keeps the old name.
-- A request whose fate is never learnt keeps its command, and those after it, waiting:
-  cancel it, as the words say. So does a proxy that strips the mark from the feed's
-  pages, which then prove nothing.
+- A request whose fate is never learnt, its node not deleted for good, keeps its command,
+  and those after it, waiting: cancel it, as the words say. So does a proxy that strips
+  the mark from the feed's pages, which then prove nothing.
 - A finished command is not made again when the server is restored to a backup older than
-  it.
+  its end. So a write that landed unseen, on a node deleted since, comes back with the
+  node, the old name in it, if the backup is from between the two. The write may have
+  landed after the command's last call, or before the command was issued at all, the node
+  deleted by then (M4a10; before it, a command still watching that write called again).
 - A login does not resume a command a `401` stopped: `techo-tags-resume` does.
 
 **Checked** by `techo-sync-test-tag-command-*`, each answer through the transport, by the
@@ -1012,7 +1037,8 @@ normalization stays disabled in the client, and the server is asked instead.
 8. A TODO being promoted at the `200`: its create carries the name it had.
 9. A node forgotten: its mark goes, and a request of it that lands after the last call
    is not swept.
-10. The server restored to a backup older than a finished command: it is not made again.
+10. The server restored to a backup older than a finished command's end: it is not made
+    again, nor is a write it had stopped watching, its node deleted since, swept (M4a10).
 11. A server put back on an earlier Techo, where a kept stored form or listed tag may
     not hold: one tag a peer removed can come back.
 12. Outside this client: another device adds it, or restores an old revision (the guide).
@@ -1023,13 +1049,11 @@ normalization stays disabled in the client, and the server is asked instead.
    its last save, is read-only, is open in two buffers, or its directory is away.
 2. A node in two files, or its heading gone, with an edit not sent holds the first call.
 3. So does a create whose parent is refused or in the trash. The words name the parent.
-4. A request whose fate is never learnt keeps its command, and those after it, waiting
-   till cancelled. So does a proxy that strips the mark from the feed's pages. Probed
-   (M4a9's review): any node purged on the server, a re-keyed one too, with a given-up
-   write whose tag is not proven leaves such a request. The command says "done" and
-   stays; every later command waits on the same request, so cancelling one does not
-   cure the next. The rule that would close it, not built: a record whose node is
-   deleted for good is no carrier, as the guide says its id is never a node again.
+4. A request whose fate is never learnt, on a live node or one in the server's trash,
+   keeps its command, and those after it, waiting till cancelled. The command says "done"
+   and stays; every later command waits on the same request, so cancelling one does not
+   cure the next. So does a proxy that strips the mark from the feed's pages. On a node
+   deleted for good it holds nothing ([M4a10](#the-command-in-the-shell-m4a7)).
 14. A `props-held` review holds a command's first call until it is resolved or a later
    version of the server comes.
 15. A request that may have landed stays so marked until its node's next dispatch

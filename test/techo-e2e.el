@@ -2567,6 +2567,29 @@ Both are then forgotten, so no later phase holds them."
              (null (assoc q-id (techo-missing))) (null (assoc p-id (techo-missing))))
         (techo-sync-record new) (techo-sync-record q-id)))))
 
+(defun techo-e2e-tags-after-a-rekey ()
+  "Check that a tag command ends though a re-keyed node left a write given up.
+The write of p.org's old node O, refused for a tag not proven, is still
+on O's record, its fate never learnt, and could carry any name.  O is
+deleted for good, so the command does not watch it: a tag no node has
+is removed, one call, and the command is over at its page (slice
+M4a10)."
+  (let ((left (seq-filter (lambda (record)
+                            (and (plist-get record :rekeyed)
+                                 (seq-some #'techo-sync--unsettled-p (plist-get record :given-up))))
+                          (mapcar #'techo-sync-record (techo-store-ids techo-sync--store))))
+        (mark (techo-e2e-mark)))
+    (techo-e2e-check "after a re-key: the old node's write is still given up, not settled"
+      (= (length left) 1)
+      left)
+    (techo-e2e-command "every node" #'techo-tags-remove "rkgone")
+    (techo-e2e-wait)
+    (techo-e2e-poll)
+    (techo-e2e-check "after a re-key: a tag command makes one call, and is over"
+      (and (equal (techo-e2e-changes-since mark) '(("POST" "/v1/tags/remove" 200)))
+           (null (techo-sync-field :tag-commands)))
+      (techo-e2e-since mark) (techo-sync-field :tag-commands))))
+
 ;;;; Trash, untrash and purge from here (slice M3e4)
 
 (defun techo-e2e-state (id)
@@ -7057,6 +7080,8 @@ No poll timer: the round trip polls by hand."
     ;; Slice M3e9b: the missing list's one-key trash.
     (techo-e2e-missing-trash)
     (techo-e2e-rekey)
+    ;; Slice M4a10: the write its old node leaves given up holds no command.
+    (techo-e2e-tags-after-a-rekey)
     ;; Slice M3e4: trash, untrash and purge from here.
     (techo-e2e-put-away-here)
     ;; Slice M3e7: archive, by Org and by hand.

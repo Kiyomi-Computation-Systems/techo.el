@@ -5360,13 +5360,13 @@ MUTANTS = (
      "        (kind (plist-get record :kind)) (techo-sync--in-event nil))\n    (techo-sync--send\n"),
     (SYNC, 'tag-command-typed-for-another-store', "  (unless (eq store techo-sync--store)\n    (techo-sync--log 'user \"The session ended meanwhile: nothing was sent\")",
      "  (unless t\n    (techo-sync--log 'user \"The session ended meanwhile: nothing was sent\")"),
-    (SYNC, 'tag-stalled-write-not-watched', "              (add (plist-get attempt :rid) (plist-get (plist-get attempt :value) :tags))", "              (ignore attempt)"),
+    (SYNC, 'tag-stalled-write-not-watched', "          (add (plist-get attempt :rid) (plist-get (plist-get attempt :value) :tags))", "          (ignore attempt)"),
     (SYNC, 'tag-commands-share-a-place-in-the-queue', '                       (techo-store-set-field techo-sync--store :queue-seq (1+ seq))\n',
      ''),
     (SYNC, 'tag-answer-skips-the-sync', "           (when (plist-get answer :status)\n             (techo-sync--sync-answer\n              answer (and (null shown)",
      "           (when nil\n             (techo-sync--sync-answer\n              answer (and (null shown)"),
-    (SYNC, 'tag-write-given-up-not-watched', "          (dolist (given (seq-filter #'techo-sync--unsettled-p (plist-get record :given-up)))\n            (let* ((rid",
-     "          (dolist (given nil)\n            (let* ((rid"),
+    (SYNC, 'tag-write-given-up-not-watched', "      (dolist (given (seq-filter #'techo-sync--unsettled-p (plist-get record :given-up)))\n        (let* ((rid",
+     "      (dolist (given nil)\n        (let* ((rid"),
     (SYNC, 'tag-write-landed-late-brings-no-sweep', "'settled (append (list :rid rid :applied applied",
      "'settled (append (list :rid rid :applied (and nil applied)"),
     # M4a8: a save held here that adds the old name follows the command: the mark, what it holds back, the file.
@@ -5401,6 +5401,15 @@ MUTANTS = (
      "     ((and nil (plist-get intent :rewrite) (equal hash (plist-get intent :after)))"),
     (SYNC, 'tag-command-dropped-with-a-carrier-open', '    (when (techo-tags-bulk-ended-p record)\n      (techo-sync--tag-command-put',
      "    (when (eq (plist-get record :phase) 'finished)\n      (techo-sync--tag-command-put"),
+    # M4a10: a node deleted for good is no carrier; one in the server's trash is, for an untrash brings it back.
+    (SYNC, 'tag-trashed-node-s-write-not-watched', "           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))\n       t))",
+     "           (equal (plist-get (techo-store-head techo-sync--store (plist-get record :id)) :state) \"trashed\")\n"
+     "           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))\n       t))"),
+    (SYNC, 'tag-re-opened-node-s-write-not-watched', "           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))\n       t))",
+     "           (plist-get record :write-not-found))\n       t))"),
+    (SYNC, 'tag-node-gone-by-a-read-not-watched', "           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))\n       t))",
+     "           (plist-get record :gone)\n"
+     "           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))\n       t))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

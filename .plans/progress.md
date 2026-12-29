@@ -170,8 +170,9 @@ close-out under **Close-outs**, newest first.
   M4a5 (2026-12-28): the editor and `C-c C-q`. M4a6
   (2026-12-28): the bulk command, pure. M4a7 (2026-12-28): the bulk
   command in the shell. M4a8 (2026-12-28): the rewrite and the
-  record's end. M4a9 (2026-12-28): M4a's exit. **Next:** M4a10, a
-  node deleted for good is no carrier; then M4b.
+  record's end. M4a9 (2026-12-28): M4a's exit. M4a10 (2026-12-28): a
+  node deleted for good is no carrier. **M4a is done. Next:** M4b,
+  which needs its plan.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -303,6 +304,57 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a10: a node deleted for good is no carrier (2026-12-28)
+
+- **The fault** (found at M4a's exit): a given-up write of a
+  node the server had deleted for good, its tag unproven,
+  was watched for ever. A bulk command said done, its record
+  stayed, and every later command waited.
+- **The rule** ([tags.md](tags.md), "A node deleted for good
+  is no carrier"): no command watches a write of a record
+  whose node is deleted for good, and a command already
+  watching one is told it never lands. Deleted for good is
+  `:purged`, or Dead with a write's echoed `404`
+  (`techo-sync--deleted-for-good-p`). A node in the server's
+  trash, or gone only by a read's `404`, stays watched.
+- **After `techo restore`** a purged node read or shown alive
+  is watched again. A review's end clears the write's `404`
+  (`:write-not-found`), so what the node sends then is
+  watched.
+- **Round trip:** after the re-key phase a tag command makes
+  one call and is over (`techo-e2e-tags-after-a-rekey`). 906
+  checks; one breakage more: thirty-nine.
+- **Review, one fix round, one re-check.** No fault in the
+  code. Three wrong forms of the rule passed the first
+  tests; each now fails one, and two more mutants hold the
+  two that could miss a live carrier.
+- **Limits, in tags.md:**
+  - A write that landed unseen, its node then purged, comes
+    back with a server restored to a backup between the two,
+    and nothing sweeps the old name.
+  - Only `techo restore` promises that copies sent before it
+    are refused. A database file put back by hand keeps its
+    mark ([restore-mark.md](restore-mark.md)).
+- **Open, low:**
+  - `techo-sync--keep-meets-status` can set a Dead record
+    idle without clearing `:write-not-found`. No normal route
+    reaches it.
+  - A store from before this slice may hold a re-opened
+    record with `:write-not-found` still set; a later read's
+    `404` then counts as final.
+  - One rule would close both: a step that enters `dead`
+    sets `:write-not-found` afresh. Not built.
+- **M4a's exit, the runs after it:** the 0k and trash trips
+  whole, exit 0, 2,119 s; `make check-tag-normalization`,
+  exit 0. `make check-e2e-breakages BASELINE=0` timed out on one breakage beside another run; rerun alone on this slice's tree: 39 of 39 killed, 1,534 s.
+- **The gate, each part exit 0, 46 minutes:** `make
+  check-slice` 1,415 s (2,348 tests; shell 1,933 of 1,937
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 176 s, 906 checks; the 0k and trash trips one in
+  two 953 s (69 and 81 points); the tags trip whole 218 s (43
+  points). The new mutants' tests were recorded before it,
+  1,510 s beside another run.
 
 ### M4 slice M4a9: M4a's exit (2026-12-28)
 

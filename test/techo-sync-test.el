@@ -47209,6 +47209,211 @@ Nor the store's opening.  It is told once."
       (techo-sync-test-reply (techo-sync-test-end-page 0))
       (should (techo-sync-field :tag-commands)))))
 
+;; A node deleted for good is no carrier (slice M4a10).
+
+(defun techo-sync-test-old-given-up-on (how)
+  "Leave a PUT with the tag `old' given up on n.org's node, gone by HOW.
+`feed': the feed showed its purge.  `write': its next PUT was answered
+404 `not_found', echoed.  `rekeyed': purged, then re-keyed, its new
+node's create answered; `write-rekeyed', the same after `write'.
+None of these: `trashed', only in the server's trash; `gone', the read
+of a feed started again answered 404; `dead', the head read after its
+next PUT's 412 was.  Return the request ID given up."
+  (techo-sync-test-enrolled-note)
+  (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]"))
+  (techo-sync-test-reply '(:error timeout))
+  (techo-sync--pump)
+  (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+  (let ((rid (plist-get (car (plist-get (techo-sync-test-record) :given-up)) :rid)))
+    (should rid)
+    (pcase how
+      ('trashed (techo-sync-test-polled (techo-sync-test-trash-item 1 2)))
+      ((or 'write 'write-rekeyed)
+       (techo-sync-test-save (techo-sync-test-tagged "[]" "* pears\n"))
+       (techo-sync-test-reply (techo-sync-test-echoed 404 '((code . "not_found")))))
+      ('gone (techo-sync-poll)
+             (techo-sync-test-reply (techo-sync-test-expired))
+             (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+             (techo-sync-test-reply (techo-sync-test-marked
+                                     techo-sync-test-m0
+                                     (techo-sync-test-answer 404 '((code . "not_found")))))
+             (techo-sync-test-reply (techo-sync-test-end-page 5)))
+      ('dead (techo-sync-test-refused-412 "* pears\n" nil "[]")
+             (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found")))))
+      (_ (techo-sync-test-polled (techo-sync-test-purge-item 1 3))))
+    (when (memq how '(rekeyed write-rekeyed))
+      (techo-sync-test-save (techo-sync-test-tagged "[]" "* pears\n"))
+      (techo-rekey "n.org")
+      (let ((new (techo-sync-test-new-node)))
+        (should new)
+        (techo-sync-test-reply
+         (techo-sync-test-echoed 201 (techo-sync-test-node new 1 '((body . "* pears\n")))))))
+    ;; Still not settled, as the record has it.
+    (should (seq-some (lambda (given) (and (equal (plist-get given :rid) rid)
+                                           (techo-sync--unsettled-p given)))
+                      (plist-get (techo-sync-test-record) :given-up)))
+    (should-not techo-sync-test-wire)
+    rid))
+
+(defun techo-sync-test-old-command-answered (kind)
+  "Issue a command of KIND, `renamed' or `removed', on `old'; answer it, none left."
+  (if (eq kind 'removed) (techo-sync-test-remove) (techo-sync-test-rename))
+  (techo-sync-test-called (techo-sync-test-counted 0 nil kind)))
+
+(ert-deftest techo-sync-test-tag-command-watches-no-node-deleted-for-good ()
+  "A write given up on a node deleted for good can never land: it is no carrier.
+However it is known: by the feed, by a write's echoed 404, and once
+re-keyed after either.  The command ends at its page, and the next one
+calls."
+  (dolist (how '(feed write rekeyed write-rekeyed))
+    (dolist (kind '(renamed removed))
+      (techo-sync-test-session
+        (techo-sync-test-old-given-up-on how)
+        (dotimes (_ 2)
+          (techo-sync-test-old-command-answered kind)
+          (should (equal (list how kind (techo-sync-test-commands :phase :carriers))
+                         (list how kind '((finished nil)))))
+          (techo-sync-test-reply (techo-sync-test-end-page (or (techo-sync-field :seq) 0)))
+          (should (equal (list how kind (techo-sync-field :tag-commands)) (list how kind nil))))))))
+
+(ert-deftest techo-sync-test-tag-command-watches-a-node-in-the-server-s-trash ()
+  "A write given up on a node in the server's trash is watched: it may be untrashed."
+  (dolist (kind '(renamed removed))
+    (techo-sync-test-session
+      (let ((rid (techo-sync-test-old-given-up-on 'trashed)))
+        (techo-sync-test-old-command-answered kind)
+        (techo-sync-test-reply (techo-sync-test-end-page (or (techo-sync-field :seq) 0)))
+        (techo-sync--pump)
+        (should (equal (techo-sync-test-commands :phase :fed :carriers)
+                       `((finished t (,rid)))))))))
+
+(ert-deftest techo-sync-test-tag-command-watches-a-node-gone-by-a-read-s-404 ()
+  "A read's 404 is not Techo's final word: a write given up on it is watched.
+Its node marked gone by the feed's read, or Dead by the head's read."
+  (dolist (how '(gone dead))
+    (techo-sync-test-session
+      (let* ((rid (techo-sync-test-old-given-up-on how)) (record (techo-sync-test-record)))
+        (should (equal (list how (and (plist-get record :gone) t) (eq (plist-get record :state) 'dead)
+                             (plist-get record :purged) (plist-get record :write-not-found))
+                       (list how (eq how 'gone) (eq how 'dead) nil nil)))
+        (techo-sync-test-old-command-answered 'renamed)
+        (should (equal (list how (techo-sync-test-commands :phase :carriers))
+                       (list how `((finished (,rid))))))))))
+
+(ert-deftest techo-sync-test-tag-command-watching-a-node-deleted-for-good-ends ()
+  "A command that watches a write of a node since deleted for good ends, uncalled.
+As a build before M4a10 left it in the store: at the next turn, with no
+call more, for the write never lands."
+  (dolist (how '(feed write rekeyed))
+    (dolist (kind '(rename remove))
+      (techo-sync-test-session
+        (let* ((rid (techo-sync-test-old-given-up-on how)) (sent (length techo-sync-test-sent))
+               (made (lambda (seq phase &rest more)
+                       (append more (list :kind kind :from "old" :to (and (eq kind 'rename) "new")
+                                          :seq seq :phase phase :tokens 1 :sends 1 :budget 50
+                                          :taken t :finishes 1)))))
+          (techo-store-set-field techo-sync--store :tag-commands
+                                 (list (funcall made 1 'finished :carriers (list rid) :fed t)))
+          (techo-sync--pump)
+          (should (equal (list how kind (techo-sync-field :tag-commands)
+                               (length techo-sync-test-sent))
+                         (list how kind nil sent))))))))
+
+(defun techo-sync-test-restored-alive (&optional revision missed)
+  "Learn a restore to m1 from before n.org's purge; answer all it asks.
+Every node read is there, at REVISION, 1 by default, and no request of
+ours is known.  MISSED non-nil: n.org's own read is answered 404.
+Then a page shows n.org's node alive."
+  (cl-flet ((answered (page)
+              (let ((left 12))
+                (while (and techo-sync-test-wire (> (cl-decf left) 0))
+                  (let ((url (plist-get (techo-sync-test-request) :url)))
+                    (techo-sync-test-reply
+                     (techo-sync-test-marked
+                      techo-sync-test-m1
+                      (cond ((and missed (equal url (techo-sync-test-node-url)))
+                             (techo-sync-test-answer 404 '((code . "not_found"))))
+                            ((string-match "/v1/nodes/\\([^/?]+\\)\\'" url)
+                             (techo-sync-test-answer
+                              200 (techo-sync-test-node (match-string 1 url) (or revision 1)
+                                                        '((body . "* pears\n")))))
+                            ((string-search "/v1/requests/" url) (techo-sync-test-unknown-request))
+                            ((equal url techo-sync-test-latest) (techo-sync-test-latest-answer "c5" 5))
+                            (t page))))))
+                (should (> left 0)))))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-expired)))
+    (answered (techo-sync-test-empty-page 5))
+    (should (equal (techo-sync-test-sync :synced) techo-sync-test-m1))
+    (techo-sync-poll)
+    (answered (techo-sync-test-items (techo-sync-test-untrash-item 6 (or revision 1))))))
+
+(ert-deftest techo-sync-test-tag-command-watches-a-node-a-restore-brought-back ()
+  "A node a restore brought back from its purge has its write watched again.
+From when its node is read alive, or an item shows it so, `item', its
+read missed; till its fate is known.  A node re-keyed stays so.  One
+Dead by a write's 404, its read finding it as it was, stays Dead: it
+sends nothing till a review resolved after a restore re-opens it, the
+spec after this one.  Their writes are no carriers: after `techo
+restore' every copy sent before has the old mark, and is refused."
+  (dolist (how '(feed item write rekeyed write-rekeyed))
+    (techo-sync-test-session
+      (let ((rid (techo-sync-test-old-given-up-on (if (eq how 'item) 'feed how))) (back nil))
+        (should (equal (list how (techo-sync--tag-requests)) (list how nil)))
+        (cl-letf* ((come-back (symbol-function 'techo-sync--come-back))
+                   ((symbol-function 'techo-sync--come-back)
+                    (lambda (id) (setq back (plist-get (techo-sync-record id) :purged))
+                      (funcall come-back id))))
+          (techo-sync-test-restored-alive nil (eq how 'item)))
+        (should (equal (list how back) (list how (eq how 'item))))
+        (techo-sync-test-rename)
+        (techo-sync-test-called (techo-sync-test-counted 0 techo-sync-test-m1))
+        (should (equal (list how (techo-sync-test-commands :phase :carriers))
+                       (list how `((finished ,(and (memq how '(feed item)) (list rid)))))))))))
+
+(ert-deftest techo-sync-test-tag-command-watches-a-dead-node-a-resolve-re-opened ()
+  "A node Dead by a write's 404, restored and its review resolved, sends again.
+A write of it, sent under the new mark and unanswered, is watched.  The
+resolve ends the 404's word, `:write-not-found', either way; and the
+write is watched too in a store from before M4a10, `older', whose
+resolve left that word on the record."
+  (dolist (how '(now older theirs))
+    (techo-sync-test-session
+      (techo-sync-test-old-given-up-on 'write)
+      (techo-sync-test-restored-alive 5)
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list how (plist-get record :state) (plist-get record :write-not-found)
+                             (plist-get (techo-sync-review-of record) :kind))
+                       (list how 'dead t 'restored))))
+      (techo-sync-resolve "n.org" (eq how 'theirs))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list how (plist-get record :review) (eq (plist-get record :state) 'dead)
+                             (plist-get record :write-not-found))
+                       (list how nil nil nil)))
+        (when (eq how 'older)
+          (techo-store-put-record techo-sync--store techo-sync-test-id
+                                  (plist-put (copy-sequence record) :write-not-found t))))
+      (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]" "* plums\n"))
+      (let ((put (techo-sync-test-request)) (tries 0))
+        (should (equal (list how (plist-get put :method) (techo-sync-test-header put "Techo-Mark")
+                             (alist-get 'tags (techo-sync-test-body put)))
+                       (list how "PUT" techo-sync-test-m1 ["old"])))
+        (while (and techo-sync-test-wire (< (cl-incf tries) 50))
+          (techo-sync-test-reply '(:error timeout))
+          (techo-sync--pump))
+        (techo-sync-test-rename)
+        (techo-sync-test-called (techo-sync-test-counted 0 techo-sync-test-m1))
+        (should (equal (list how (techo-sync-test-commands :phase :carriers))
+                       (list how `((finished (,(techo-sync-test-rid put)))))))))))
+
+(ert-deftest techo-sync-test-no-row-takes-an-upload-out-of-dead ()
+  "Only the end of a review does, and with it goes the 404's word (slice M4a10)."
+  (dolist (row (plist-get techo-machine-upload :rows))
+    (when (eq (car row) 'dead)
+      (should (equal (list (nth 1 row) (nth 3 row)) (list (nth 1 row) 'dead)))))
+  (should (equal (techo-sync--review-ended '(:state dead :write-not-found t :review (:revision 2)))
+                 '(:state idle :write-not-found nil :review nil))))
+
 ;;;; The rewrite of a save the renamed tag is in (slice M4a8)
 
 (defun techo-sync-test-called-over (text &optional file kind)

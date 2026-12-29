@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1934 mutants: 1930 killed, 4 survived.
+1937 mutants: 1933 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1926 met only the tests the previous record names for them, and one of
+1929 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2061 tests.
+Baseline: `shell-ert` 2068 tests.
 
 ## Survivors
 
@@ -1975,3 +1975,6 @@ Baseline: `shell-ert` 2061 tests.
 | `rewrite-over-bytes-no-save-took` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-keeps-off-what-no-save-took`, `sync-test-rewrite-words-are-true-where-they-are-said` (its recorded tests, run alone) |
 | `rewrite-recovered-as-the-feed-s` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-survives-a-kill` (its recorded tests, run alone) |
 | `tag-command-dropped-with-a-carrier-open` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-leaves-a-frozen-request`, `sync-test-tag-command-answers`, `sync-test-tag-command-ended-and-left-is-dropped` (its recorded tests, run alone) |
+| `tag-trashed-node-s-write-not-watched` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-watches-a-node-in-the-server-s-trash` (its recorded tests, run alone) |
+| `tag-re-opened-node-s-write-not-watched` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-watches-a-dead-node-a-resolve-re-opened` (its recorded tests, run alone) |
+| `tag-node-gone-by-a-read-not-watched` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-watches-a-node-gone-by-a-read-s-404` (its recorded tests, run alone) |
