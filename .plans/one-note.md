@@ -1946,8 +1946,8 @@ at point, or `k` and `l` on its row of `M-x techo-missing`.
   from 56, each finished right, the drawer holding N once and one new
   node made once.
 - **Known:**
-  - `[[id:N]]`, another client's link, does not open the file: Org
-    reads only `ID` (M4b's lookup hook).
+  - `[[id:N]]`, another client's link, opens the file only while a
+    session is open (M4b3).
   - A promotion out of a re-keyed Note is refused, `outside-slice`:
     the promotion's projections take no index.
   - N purged in turn is offered keep-local alone (no chains).
@@ -2555,8 +2555,9 @@ forgotten here (D13). A forget leaves the heading's ID and takes its
 - **Judged at the command and again at the answer:** no record of the ID;
   the file enrolled for Tasks or Contacts; no unsaved edits in it ("save
   first"); the ID once in the file and in no other enrolled file, all of them
-  readable; no managed heading around it or in it. A `TECHO_ID` counts only
-  when this device's re-key gave it.
+  readable; no managed heading around it or in it. A `TECHO_ID` beside an
+  Org ID counts as it does at an enrolment (M4b4;
+  [body-contract.md](body-contract.md#identity)).
 - **An archived node** attaches; an edit then follows D8. **A trashed one**
   attaches too, its heading left where it is and its edits held till
   `techo-untrash`.
@@ -3350,7 +3351,8 @@ M4a. Where the bulk command differs from its model is in
 | Decide asks the queue's rebase (M3a's plan) | Decide has its own rebase of the parent (M3b3b) and of a Task's status (M3c6), and never calls the core's; the seam gates dispatch | None named |
 | After a restore, a held write whose node is not as it was is merged, as after a `412` ([restore-mark.md](restore-mark.md)) | It goes to the review `restored`, never a merge (the owner, M2b5) | Closed (M2b5) |
 | Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |
-| A re-key's `[[id:N]]` opens its file (D1) | Only `[[id:O]]`, Org's own `ID`, opens it; a promotion out of a re-keyed Note is refused, while its file renamed is followed, as any node's (since M4b2) | M4b; the rename, none named |
+| A re-key's `[[id:N]]` opens its file (D1) | It does while a session is open (M4b3). A promotion out of a re-keyed Note is refused; its file renamed is followed, as any node's (M4b2) | The promotion, M4b5 |
+| A re-key for every Dead node with unsent text (D1) | Not for one enrolled beside its own Org ID (B8): it is kept here, or forgotten, its `TECHO_ID` line taken out, and enrolled again (M4b4) | None named |
 | Native tags on a managed heading are shown in a face that says they are local (F7) | No face | M4c, with the marks |
 | The editor asks the server for a stored form (T3, [milestones.md](milestones.md#m4a-tags)) | It reads the account's tags again, and asks nothing about a word. An unproven word is asked about after a `412`, and before a bulk command. Accepted by the owner, 2026-12-28 | None named |
 | A missing `TECHO_TAGS` is restored ([body-contract.md](body-contract.md#tags)) | Only one the person took out, and only where the server's list is not empty (the owner, T1). While a request is given up, taking it out is an edit (M4a2) | None named |
@@ -3550,7 +3552,7 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): forty-two deliberate breakages (the
+- `make check-e2e-breakages` (host): forty-three deliberate breakages (the
   twenty-eight that were a shell mutant's change byte for byte were cut
   on 2026-12-20; some named below are among them), each
   of which the round trip fails: a wrong `If-Match`, no body in the

@@ -14,7 +14,9 @@ Note round trip against a disposable server (`make check-e2e`).
   still open, and gains a `TECHO_ID` line. Links by the Org `ID` open
   here only; a link by the Techo ID opens while a Techo session is
   open. If the `TECHO_ID` line is lost, enrol again: the same one
-  comes back. A property drawer that is not where Org reads it is
+  comes back. `M-x techo-sync-forget` waits until that line is back,
+  so a second node is not made by mistake, and
+  `M-x techo-sync-attach` takes such a file or heading. A property drawer that is not where Org reads it is
   refused, and you are told.
 
 - The client no longer supports a Techo from before request IDs and

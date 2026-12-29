@@ -340,10 +340,51 @@ The missing list shows the node as `unmanaged`, its text here, and offers
 no trash; its file or heading gone since, it is `deleted`. A file whose
 whole drawer is gone is not held: it is "not sent".
 
-Limits (M4b2). Both lines replaced by one new `ID`, saved, then enrolled:
-a second node; the first stays missing, never trashed. N put back for a
-node purged elsewhere meanwhile ends at `techo-rekey`, which refuses a
-pair until M4b4.
+Limit (M4b2). Both lines replaced by one new `ID`, saved, then enrolled:
+a second node; the first stays missing, never trashed.
+
+The ways out of a pair (M4b4):
+
+- **Forget** is refused while the text does not say its node: in the file
+  on disk, or in any buffer visiting it. N counts only in the node's own
+  drawer, beside O; on another line, or in the drawer of a copy with
+  another `ID` while O still stands, it does not. (O changed beside the
+  only N still names the node, and may go.) Forgotten otherwise, nothing
+  would say which node the text is. The words say to put both lines back;
+  the save then sends the text. Where O is not in the text either, it may
+  be another text: the words say to put the lines back only if it is the
+  node's, and else to move it away, then forget.
+- **Forget** is refused too for a file that cannot be read, or one held
+  with its directory away. A node whose text is gone is forgotten, unless
+  its O stands without N in another enrolled file, or its archive file, as
+  saved or in a buffer. A blank text, as the buffer of a deleted file, is
+  no node's text.
+- **Enrol after a forget** takes the same N. The create meets the node
+  that exists, and ends in the review `identity`, as a plain file's does.
+- **Attach** (a heading) takes any pair the table above takes, O standing
+  once in the file: one read, then at rest or in review.
+- **The review `identity`** is answered by a new ID in the `TECHO_ID`
+  line. O stays.
+- **Purged elsewhere with an unsent edit:** kept here only; `techo-rekey`
+  refuses a pair. To send it again: forget it, take the `TECHO_ID` line
+  out, enrol, save. That makes one new node. An archived Task is moved
+  back to its Task file after the forget, and enrolled there.
+- **A copy** with both lines blocks both. Take the `TECHO_ID` line out of
+  the copy, change its `ID`, save, enrol. A new `ID` alone leaves N twice.
+
+Limits (M4b4). A pair not held whose directory is away is forgotten
+unseen: had another program taken its `TECHO_ID` line out, enrolling it
+later makes a second node. So does a file renamed outside Techo with its
+`TECHO_ID` line lost: forgotten unseen under its old name, then enrolled
+under the new one. An enrolled file that cannot be read is not searched
+for a lost heading. A `TECHO_ID` line with no `ID` line beside it is
+neither enrolled nor attached: the person puts the `ID` back. A copy with
+both lines, beside an original that lost its `TECHO_ID` line, is forgotten
+as the node; with the copy then deleted, enrolling the original makes a
+second node; its text is kept. Where a file's own O was changed beside N
+while O alone stands in another enrolled file, the words say to put both
+lines back in that other file. That puts N in two files: both are blocked,
+and nothing is sent.
 
 Limits (M4b2b), of an original whose directory is away:
 

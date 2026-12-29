@@ -5217,8 +5217,10 @@ request ID used twice: a client bug.  CONTEXT is the step's."
          (attempt (plist-get (plist-get before :move) :attempt))
          (where (techo-sync--parent-words (plist-get (plist-get attempt :step) :arg))))
     (pcase (plist-get move :state)
-      ('dead (format "%sthe node is gone on the server; once the feed shows it purged, M-x \
-techo-rekey or M-x techo-keep-local keeps your text (M-x techo-missing lists it)" said))
+      ('dead (format "%sthe node is gone on the server; once the feed shows it purged, %sM-x \
+techo-keep-local keeps your text (M-x techo-missing lists it)" said
+                     ;; A pair is not re-keyed (slice M4b4).
+                     (if (techo-sync--own-org-id before) "" "M-x techo-rekey or ")))
       ('stopped (format "%sa request ID was used for another request, a client bug" said))
       (_ (format "%sits move %s met a newer version on the server than the one it was sent on.  \
 Nothing was written and nothing more is sent; the file keeps your text and its TECHO_PARENT.  \
@@ -5450,8 +5452,10 @@ twice: a client bug.  CONTEXT is the step's."
                  ""))
          (op (techo-sync--step-op (or (plist-get before :move) move))))
     (pcase (plist-get move :state)
-      ('dead (format "%sthe node is gone on the server; once the feed shows it purged, M-x \
-techo-rekey or M-x techo-keep-local keeps your text (M-x techo-missing lists it)" said))
+      ('dead (format "%sthe node is gone on the server; once the feed shows it purged, %sM-x \
+techo-keep-local keeps your text (M-x techo-missing lists it)" said
+                     ;; A pair is not re-keyed (slice M4b4).
+                     (if (techo-sync--own-org-id before) "" "M-x techo-rekey or ")))
       ('stopped (format "%sa request ID was used for another request, a client bug" said))
       (_ (format "%sits %s met a newer version on the server than the one it was sent on.  \
 Nothing was written and nothing more is sent; the file keeps its keyword.  M-x techo-sync-resume \
@@ -10942,9 +10946,15 @@ review `identity' too, its 412 not stopped (slice M3c4's review).
 Whatever its content type (slice M3d2), and a Contact's heading as a
 Task's (slice M3d8).  Read under the pair a re-keyed RECORD names
 \(`techo-sync--rekey-config', slice M3e2), whose new ID is refused: its
-ID is its TECHO_ID, which no `ID' line changes.  Pure."
-  (let ((config (techo-sync--rekey-config record)))
-    (pcase-exhaustive (techo-sync--node-shape record)
+ID is its TECHO_ID, which no `ID' line changes.  One beside its own Org
+ID (`:org-id'), read as RECORD's node first, takes the new one in its
+TECHO_ID line, its `ID' line kept (slice M4b4).  Pure."
+  (let* ((org-id (plist-get record :org-id))
+         (read (and org-id (techo-sync--node-project record text)))
+         ;; The pair it makes is known to no index yet.
+         (config (if org-id '(:any-pair t) (techo-sync--rekey-config record))))
+    (pcase (if (plist-get read :refused) 'refused (techo-sync--node-shape record))
+      ('refused read)
       ('file (techo-note-new-id text id config))
       ('heading
        (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
@@ -12316,7 +12326,9 @@ it has a record yet.  Nil for no IDS.  Reads the store."
 (defun techo-sync--pair-words (name ids judged)
   "Return why NAME, a node's name, is not sent: the pair of IDS, JUDGED.
 JUDGED as `techo-sync--pair-judged' gives it, with a `:why'.  Each says
-the way back.  Pure; slice M4b2."
+the way back; for a new TECHO_ID beside the Org ID of a node in the
+review `identity', perhaps a forget's a kill cut short, that a forget
+finishes it too (slice M4b4).  Pure; slice M4b2."
   (let* ((owner (or (plist-get judged :owner) (plist-get judged :record)))
          (id (plist-get owner :id)) (org-id (techo-sync--own-org-id owner)))
     (concat
@@ -12330,8 +12342,12 @@ no server version is written into it.  Put back %s, then save"
 \(identity-changed): nothing of it is sent.  M-x techo-sync-enrol there puts the line back, then \
 save; a copy needs a new ID" org-id (techo-sync--name owner)))
        ('other (format "its Org ID, %s, is %s's, whose TECHO_ID is %s, not %s (identity-changed): \
-nothing of it is sent.  Put that TECHO_ID back, then save; a copy needs a new ID, and no TECHO_ID \
-line" org-id (techo-sync--name owner) id (plist-get ids :techo-id)))
+nothing of it is sent.  %s; a copy needs a new ID, and no TECHO_ID line"
+                      org-id (techo-sync--name owner) id (plist-get ids :techo-id)
+                      (if (techo-sync--identity-p owner)
+                          "If a forget gave it that new one and was cut short, M-x \
+techo-sync-forget there finishes it; else put that TECHO_ID back, then save"
+                        "Put that TECHO_ID back, then save")))
        ('node (format "its ID, %s, is a node here, %s, so TECHO_ID %s beside it is not taken: \
 nothing of it is sent.  Give it a new ID, or take the TECHO_ID line out" (plist-get ids :org-id)
                       (techo-sync--name (plist-get judged :origin)) (plist-get ids :techo-id)))))))
@@ -12398,11 +12414,22 @@ Return the record as it is now.  In the event open."
   "Return what the person is told of RECORD's ID in the file TRUENAME too.
 Both are blocked (decision J9).  RECORD held for its IDs, its directory
 away: that, and the ways out (`techo-sync--held-away-words', slice
-M4b2b).  Reads the disk."
+M4b2b).  A pair's copy has both its lines: the TECHO_ID one is to go
+\(`techo-sync--copy-way', slice M4b4).  Reads the disk."
   (or (techo-sync--held-away-words
        record (techo-sync--dir-status (file-name-directory (plist-get record :file))) truename)
-      (format "%s and %s hold the same ID; neither is synced until one is removed or given a new ID"
-              (techo-sync--name record) (file-name-nondirectory truename))))
+      (format "%s and %s hold the same ID; neither is synced until %s"
+              (techo-sync--name record) (file-name-nondirectory truename)
+              (techo-sync--copy-way (techo-sync--own-org-id record)))))
+
+(defun techo-sync--copy-way (pair)
+  "Return what ends the block of a node ID in two places, in words.
+PAIR non-nil: a TECHO_ID line holds it, beside the text's own Org ID, and
+both lines were copied; a new `ID' alone leaves the node ID there twice
+\(R5).  Pure; slice M4b4."
+  (if pair "one is removed, or made a text of its own: take the TECHO_ID line out of the copy, \
+change the value of its ID line, save, then M-x techo-sync-enrol there"
+    "one is removed or given a new ID"))
 
 (defun techo-sync--saved-1 (file)
   "Take a save of FILE, an enrolled file: capture its nodes, or feed what changed.
@@ -12701,7 +12728,13 @@ sync is not sent; to sync it, move it to a Task file and save that" name)))
       (techo-sync--log 'stop "%s" (techo-sync--twice-words
                                    name (or (and (not (plist-get node :twice))
                                                  (techo-sync--own-org-id record))
-                                            id))))
+                                            id)
+                                   ;; Both lines of a pair, twice (slice M4b4).
+                                   (and (plist-get node :twice)
+                                        (plist-get (techo-sync--drawer-ids
+                                                    (plist-get read :text) (plist-get node :start)
+                                                    (plist-get node :end))
+                                                   :techo-id)))))
      ((and record (not (techo-sync--heading-p record)))
       (techo-sync--log 'stop "%s was not sent: a heading of it has the ID of %s, a Note's; \
 give the heading a new ID" name (techo-sync--name record)))
@@ -12840,10 +12873,11 @@ Pure."
   (and (techo-sync--write-pending-p record)
        (equal (plist-get node :hash) (plist-get (plist-get record :intent) :after))))
 
-(defun techo-sync--twice-words (name id)
-  "Return what the person is told of the Task file NAME holding node ID twice."
-  (format "%s holds the ID %s twice, a heading and its copy: neither is synced until one is \
-removed or given a new ID" name id))
+(defun techo-sync--twice-words (name id &optional pair)
+  "Return what the person is told of the Task file NAME holding node ID twice.
+PAIR as `techo-sync--copy-way' takes it."
+  (format "%s holds the ID %s twice, a heading and its copy: neither is synced until %s" name id
+          (techo-sync--copy-way pair)))
 
 (defun techo-sync--same-task-p (a b)
   "Return non-nil when A and B are one Task's value, their IDs aside.
@@ -13443,7 +13477,9 @@ its heading takes a new ID instead, and stays a Task
 \(`techo-sync--forget-identity-heading').  Point in a managed heading
 with no record: when its ID is the new one of a Task whose ID was
 edited in place, that Task is forgotten, and the heading goes as a new
-Task at the next save (`techo-sync--forget-edited'); else the heading
+Task at the next save (`techo-sync--forget-edited'), and when its ID is
+the Org ID of a Task whose TECHO_ID line is gone, that one is asked for,
+and refused (`techo-sync--pair-lost-in', slice M4b4); else the heading
 loses its TECHO_KIND line (`techo-sync--unmanage-heading').  Point in
 no managed heading: the file is no longer a Task file when it holds
 no Task and no managed heading (`techo-sync--forget-task-file'), and
@@ -13453,7 +13489,8 @@ a heading's sake (slice M3c4's review)."
          (heading (plist-get at :heading))
          (record (plist-get at :record))
          (edited (and heading (null record)
-                      (techo-sync--id-changed-to file (plist-get heading :id)))))
+                      (or (techo-sync--id-changed-to file (plist-get heading :id))
+                          (techo-sync--pair-lost-in file heading (plist-get at :text))))))
     (cond ((null heading) (techo-sync--forget-task-file file (plist-get at :text) anyway))
           ((and record (techo-sync--identity-p record))
            (techo-sync--forget-identity-heading record (plist-get at :text)))
@@ -13539,12 +13576,16 @@ sent, and nothing is deleted on the server" (techo-sync--name record)
   "Take HEADING, never synced, out of FILE's Tasks; TEXT is the buffer's.
 Its TECHO_KIND line goes, its ID kept, as the person's own edit
 \(`techo-sync--forget-heading-text', decision C3); no record is
-touched, and the file stays a Task file.  Refused while a Note's edit
-waits for the Task of its ID (R2, slice M3c8b's second review)."
+touched, and the file stays a Task file.  Its ID a node's here, as one
+cut from another file has it, that one is named (slice M4b4).  Refused
+while a Note's edit waits for the Task of its ID (R2, slice M3c8b's
+second review)."
   (let* ((probe (list :id (plist-get heading :id) :shape 'heading :file (file-truename file)))
          (title (plist-get (plist-get (techo-sync--node-project probe text) :value) :title))
          (name (techo-sync--name (plist-put (copy-sequence probe) :save (list :title title))))
          (waiting (techo-sync--promoted-from (plist-get heading :id)))
+         (known (or (techo-sync-record (plist-get heading :id))
+                    (techo-sync--org-id-owner (plist-get heading :id))))
          (new (techo-sync--forget-heading-text probe text)))
     (cond
      ;; R2 (slice M3c8b's second review): a Note's edit waits for this
@@ -13557,7 +13598,12 @@ heading, or its next save sends it" name))
       (barf-if-buffer-read-only)
       (techo-sync--change-buffer text (plist-get new :text))
       (techo-sync--log 'user "%s is no longer a Task: its TECHO_KIND line is out and its ID \
-kept; nothing of it was ever sent" name)))))
+kept; %s" name
+                       (cond ((null known) "nothing of it was ever sent")
+                             ((techo-sync--retired-p known) "nothing of it is sent")
+                             (t (format "that ID is one of %s, still synced from %s"
+                                        (techo-sync--name known)
+                                        (abbreviate-file-name (plist-get known :file))))))))))
 
 (defun techo-sync--forget-1 (file &optional anyway)
   "Forget FILE's record and its enrolment, in the event open.
@@ -13582,18 +13628,197 @@ techo-sync-resume lets the create settle; C-u M-x techo-sync-forget forgets it a
 
 (defun techo-sync--forget-refusal (record &optional what)
   "Return why RECORD may not be forgotten or cancelled now, in words; or nil.
+A forget of a node beside its own Org ID waits till its text says which
+node it is (`techo-sync--forget-pair-problem', slice M4b4).
 WHAT is \"forgotten\", the default, or \"cancelled\".  Slice M3c8b's
 review: a Note a promotion out of it is open on (`:promotion'), whose
 intent would go unsaid; and, for a forget, a Task a Note's edit waits
 for (R2, `techo-sync--promoted-from'), which would leave that Note's
 link with no Task, its edit held for good.  A cancel of such a Task
-is refused by its own rule (A8).  Reads the store."
+is refused by its own rule (A8).  Reads the store, and for a pair the
+disk."
   (let ((what (or what "forgotten")) (id (plist-get record :id)))
     (cond ((plist-get record :promotion)
            (techo-sync-refusal-words 'promotion-open (techo-sync--name record) (list what)))
           ((and (equal what "forgotten") (techo-sync--promoted-from id))
            (techo-sync-refusal-words 'promoted-forget (techo-sync--name record)
-                                     (techo-sync--promoted-from id))))))
+                                     (techo-sync--promoted-from id)))
+          ((equal what "forgotten") (techo-sync--forget-pair-problem record)))))
+
+(defun techo-sync--forget-pair-problem (record)
+  "Return why RECORD's node, beside its own Org ID, is not forgotten; or nil.
+Its record alone knows its node once its text lacks the TECHO_ID line:
+forgotten then, the text, enrolled again, would be made a second time.
+So its drawer is to have both lines in its file as saved, and in each
+buffer that visits it: a kill or a save after the forget loses them in
+neither (slice M4b4).  Refused, never put back here: a line put in a
+buffer may never be saved.  A file that cannot be read may lack it, and
+one held and away may come back without it
+\(`techo-sync--held-away-words').  A node in neither is gone, and
+forgotten, but where another file has its text without its node ID
+\(`techo-sync--pair-lost-elsewhere').  A blank text, empty or whitespace
+alone, is no node's, as the buffer of a file deleted is; nor does it
+name one, so the other files are searched still.  Nil for a node with no
+`:org-id'; a re-keyed one's old record names it.  Reads the disk, the
+buffers and the store."
+  (when (plist-get record :org-id)
+    (let* ((file (plist-get record :file)) (read (techo-sync--promote-read file))
+           (texts (append (and (plist-get read :text) (list (plist-get read :text)))
+                          (techo-sync--buffer-texts file)))
+           (away (and (plist-get read :missing)
+                      (techo-sync--held-away-words
+                       record (techo-sync--dir-status (file-name-directory file)) nil
+                       "forget it again")))
+           (lost (seq-filter (lambda (text) (and (not (string-blank-p text))
+                                                 (techo-sync--pair-lost-p record text)))
+                             texts))
+           (named (lambda (text) (or (techo-sync--pair-given-new record text)
+                                     (techo-sync--pair-in-p
+                                      record (techo-sync--pair-entries record text)))))
+           (why (cond ((plist-get read :refused)
+                       (format "%s cannot be read as text (%s), so its TECHO_ID line may be gone: \
+make it readable, then forget it again" (abbreviate-file-name file)
+                               (or (plist-get read :detail) (plist-get read :refused))))
+                      (away)
+                      (lost (techo-sync--pair-lost-words record file lost))
+                      ((not (and texts (seq-every-p named texts)))
+                       (let ((other (techo-sync--pair-lost-elsewhere record)))
+                         (and other (techo-sync--pair-lost-words record (car other)
+                                                                 (cdr other))))))))
+      (and why (format "%s is still synced: %s" (techo-sync--name record) why)))))
+
+(defun techo-sync--buffer-texts (file)
+  "Return the whole text of each buffer visiting FILE, narrowed or not."
+  (mapcar (lambda (buffer)
+            (with-current-buffer buffer
+              (save-restriction
+                (widen)
+                (buffer-substring-no-properties (point-min) (point-max)))))
+          (techo-note-buffers file)))
+
+(defun techo-sync--pair-lost-elsewhere (record)
+  "Return where RECORD's node is with no node ID, out of its own file; or nil.
+\(FILE . TEXTS): FILE enrolled, or an archive file of RECORD's Task file,
+and its TEXTS, as saved or in a buffer, that have the Org ID and not the
+pair.  Nil when another such file has the pair whole.  One that cannot be
+read is passed over.  Reads the disk, the buffers and the store; slice
+M4b4."
+  (let ((lost nil) (whole nil))
+    (dolist (file (delete-dups (remove (plist-get record :file)
+                                       (append (techo-sync-field :enrolled)
+                                               (and (techo-sync--heading-p record)
+                                                    (techo-sync--archives-of record))))))
+      (let* ((saved (plist-get (techo-sync--promote-read file) :text))
+             (texts (append (and saved (list saved)) (techo-sync--buffer-texts file)))
+             (in-p (lambda (text)
+                     (techo-sync--pair-in-p record (techo-sync--pair-entries nil text))))
+             (here (seq-filter (lambda (text)
+                                 (and (not (funcall in-p text))
+                                      (< 0 (techo-note-id-count text (plist-get record :org-id)))))
+                               texts)))
+        (cond (here (setq lost (or lost (cons file here))))
+              ((seq-some in-p texts) (setq whole t)))))
+    (and (not whole) lost)))
+
+(defun techo-sync--pair-lost-words (record file texts)
+  "Return why RECORD's node waits: TEXTS of FILE have it with no node ID.
+Its lines are to go back where its Org ID stands in a drawer of each.
+Where it does not, the text may be another's: put there, the lines would
+send it over the node's, so it is put back only if it is the node's, and
+else moved away (F2).  A save sends the text either way, and is said to.
+Pure but for FILE's name; slice M4b4."
+  (let* ((org-id (plist-get record :org-id)) (id (plist-get record :id))
+         (own (and (equal file (plist-get record :file)) record))
+         (lines (format ":ID: %s and :TECHO_ID: %s" org-id id))
+         (elsewhere (if (seq-some (lambda (text) (< 0 (techo-note-id-count text id))) texts)
+                        ", its TECHO_ID line taken out wherever else it stands" ""))
+         (there (seq-every-p
+                 (lambda (text)
+                   (seq-some (lambda (ids) (techo-sync--same-id-p (plist-get ids :org-id) org-id))
+                             (techo-sync--pair-entries own text)))
+                 texts)))
+    (concat
+     (abbreviate-file-name file)
+     ", as saved or in its buffer, lacks its TECHO_ID line in its drawer, and once it is \
+forgotten nothing would say which node that text is: enrolled again, it would be made a second \
+time.  "
+     (if there
+         (format "Put its lines back, %s%s (M-x techo-sync-enrol there does it when only the \
+TECHO_ID line is gone), and save, which sends the text to that node; then forget it again"
+                 lines elsewhere)
+       (format "Its Org ID is not there either.  If this is that node's text, put both lines \
+back, %s%s, and save, which sends the text to that node; if it is not, %s; then forget it again"
+               lines elsewhere
+               (if (techo-sync--heading-p record) "move that heading to another file, and save"
+                 "give that file another name"))))))
+
+(defun techo-sync--same-id-p (a b)
+  "Return non-nil when A and B are one ID, whatever the case.  Pure."
+  (and (stringp a) (stringp b) (equal (downcase a) (downcase b))))
+
+(defun techo-sync--pair-entries (record text)
+  "Return the IDs of each drawer of TEXT that may be RECORD's node's.
+A heading's record: each heading's.  A file node's: the file's own.
+RECORD nil: both.  Each as `techo-note-id-headings' gives them.  Pure;
+slice M4b4."
+  (append (and (not (and record (techo-sync--heading-p record)))
+               (let ((ids (techo-sync--drawer-ids text))) (and ids (list ids))))
+          (and (or (null record) (techo-sync--heading-p record)) (techo-note-id-headings text))))
+
+(defun techo-sync--pair-in-p (record entries)
+  "Return non-nil when a drawer of ENTRIES has both IDs of RECORD.
+A node ID on any other line, in the body, or in a drawer beside another
+`ID', names no text of RECORD's (F1).  Pure; slice M4b4."
+  (seq-some (lambda (ids)
+              (and (techo-sync--same-id-p (plist-get ids :id) (plist-get record :id))
+                   (techo-sync--same-id-p (plist-get ids :org-id) (plist-get record :org-id))))
+            entries))
+
+(defun techo-sync--pair-lost-in (file heading text)
+  "Return the record of FILE's Task HEADING was, its TECHO_ID line lost; or nil.
+HEADING's ID is the record's Org ID, and no drawer of TEXT, FILE's, has
+the pair (`techo-sync--pair-lost-p'); a copy beside the Task itself is
+none.  Reads the store; slice M4b4."
+  (seq-find (lambda (record)
+              (and (plist-get record :org-id)
+                   (equal (plist-get record :org-id) (plist-get heading :id))
+                   (techo-sync--pair-lost-p record text)))
+            (techo-sync--records-of-file file)))
+
+(defun techo-sync--pair-lost-p (record text)
+  "Return non-nil when TEXT has RECORD's node without its node ID.
+TEXT is its file's.  RECORD has an Org ID.  A file node is there
+whatever its drawer says.  A heading is while its Org ID, or the ID
+edited in (`:id-changed'), stands in TEXT, unless a drawer has the pair
+\(`techo-sync--pair-in-p'), or its Org ID stands nowhere and one heading
+alone has its node ID.  A text given a new TECHO_ID for the review
+`identity' names a node of its own (`techo-sync--pair-given-new').
+Pure; slice M4b4."
+  (let* ((id (plist-get record :id)) (org-id (plist-get record :org-id))
+         (held (plist-get record :id-changed))
+         (entries (techo-sync--pair-entries record text))
+         (named (seq-count (lambda (ids) (techo-sync--same-id-p (plist-get ids :id) id)) entries))
+         (stands (lambda (other) (and (stringp other) (< 0 (techo-note-id-count text other))))))
+    (cond ((or (techo-sync--pair-in-p record entries) (techo-sync--pair-given-new record text))
+           nil)
+          ((not (techo-sync--heading-p record)) (= named 0))
+          ((funcall stands org-id))
+          ((= named 1) nil)
+          (t (funcall stands held)))))
+
+(defun techo-sync--pair-given-new (record text)
+  "Return the new TECHO_ID RECORD's node was given in TEXT, its file's; or nil.
+RECORD is in the review `identity', and its Org ID stands beside another
+version 7 TECHO_ID than its own: Emacs was killed after the new one was
+written and before the record went.  Pure; slice M4b4."
+  (let ((org-id (plist-get record :org-id)))
+    (and org-id (techo-sync--identity-p record)
+         (seq-some (lambda (ids)
+                     (let ((id (plist-get ids :id)))
+                       (and (equal (plist-get ids :org-id) org-id) (techo-note-v7-p id)
+                            (not (member id (list org-id (plist-get record :id)))) id)))
+                   (if (techo-sync--heading-p record) (techo-note-id-headings text)
+                     (list (techo-sync--drawer-ids text)))))))
 
 (defun techo-sync--unmanage (record)
   "Take RECORD's Task, to be forgotten, out of the Techo headings of its buffer.
@@ -15039,19 +15264,22 @@ M-x techo-%s there asks again" (techo-sync--name moved) (file-name-nondirectory 
   "Hold RECORD, its heading in PLACES at once, F's file and an archive file.
 Marked as its ID in two files is (`:conflict'), so nothing of it goes.
 Org saves the archive file before it cuts the heading from F: QUIET, so
-nothing is said till F is saved or a poll finds both.  In the event
-open."
+nothing is said till F is saved or a poll finds both.  RECORD held for
+its IDs, its directory away: that is said, QUIET or not, and what ends it
+\(`techo-sync--held-away-words', slice M4b4).  In the event open."
   (let ((other (car (seq-find (lambda (place) (or (< 1 (cdr place))
                                                   (not (equal (car place) (plist-get record :file)))))
-                              places))))
+                              places)))
+        (away (techo-sync--held-away-words
+               record (techo-sync--dir-status (file-name-directory (plist-get record :file))))))
     (unless (or (null other) (equal (plist-get record :conflict) other))
       (techo-store-put-record techo-sync--store (plist-get record :id)
                               (plist-put (copy-sequence record) :conflict other)))
-    (if quiet
+    (if (and quiet (not away))
         (techo-sync--log 'step "%s: its heading is in %s too; nothing of it is sent till one is left"
                          (techo-sync--name record) (file-name-nondirectory other))
       (techo-sync--say-once (cons 'archive (plist-get record :id)) 'refused
-                            (techo-sync--archive-held-words record places)))))
+                            (or away (techo-sync--archive-held-words record places))))))
 
 (defun techo-sync--archive-holds-p (record file)
   "Return non-nil when FILE, whatever file it is, has RECORD's heading on disk."
@@ -17408,8 +17636,9 @@ arrive when they next change on another device" option what
   "Decide how the heading of PROBE in TEXT is attached to NODE; decide only.
 PROBE is the start of a record: the node's `:id', its `:file', `:shape'
 `heading', the `:source' of one in an archive file, the `:rekey-of' of
-a re-keyed one, and `:kind', what the heading is in its file, which the
-record does not keep.  TEXT is that file's, the heading managed in it;
+a re-keyed one or the `:org-id' of one beside its own Org ID, and
+`:kind', what the heading is in its file, which the record does not keep.
+TEXT is that file's, the heading managed in it;
 NODE the server's version just read, under the restore mark MARK.
 \(:rest RECORD): the heading is as NODE has it, compared as a save is
 with the last agreement (`techo-sync-pending-p'), its status and parent
@@ -17576,6 +17805,8 @@ with the heading managed (`techo-note-heading-manage-text'), and PROBE
 as `techo-sync-attach-outcome' takes it; or (:problem WORDS), the first
 that refuses it.  FILE nil: the heading is missing here, and nil means
 nothing refuses it.  BUSY non-nil: Emacs is in the middle of a command.
+A pair is taken as an enrolment takes one (`techo-sync--pair-judged',
+slice M4b4), its Org ID standing once in FILE.
 Reads the disk and the store; stores and writes nothing."
   (let* ((record (techo-sync-record id))
          (read (and file (techo-sync--task-file-p file) (techo-sync--promote-read file)))
@@ -17585,8 +17816,9 @@ Reads the disk and the store; stores and writes nothing."
                                       (techo-note-id-headings text))))
          (archive (and file (techo-sync--archive-only-p file)))
          (source (and heading archive (techo-sync--attach-source file heading)))
-         (old (and heading (not (equal (plist-get heading :org-id) id))
-                   (plist-get heading :org-id)))
+         (ids (and heading (techo-sync--drawer-ids text (plist-get heading :start)
+                                                   (plist-get heading :end))))
+         (judged (techo-sync--pair-judged ids))
          (kind (and file (techo-sync--heading-kind (or source file))))
          (new nil))
     (cond
@@ -17618,10 +17850,14 @@ techo-sync-enrol there first")
       (list :problem (format "no heading of %s, as saved, holds the ID %s" name id)))
      ((techo-sync--attach-elsewhere id file text)
       (list :problem (techo-sync--attach-elsewhere id file text)))
-     ;; A TECHO_ID reads only as the re-key made here (D1, slice M3e1).
-     ((and old (not (equal (plist-get (techo-sync-record old) :rekeyed) id)))
-      (list :problem (format "the heading's TECHO_ID %s is not one Techo gave it here, beside its \
-ID %s" id old)))
+     ;; The pair an enrolment takes, a re-key's among them (slice M4b4).
+     ((and (plist-get ids :techo-id) (null (plist-get ids :org-id)))
+      (list :problem "its drawer has a TECHO_ID line and no ID line beside it: put its Org ID \
+back, or name the TECHO_ID line ID, then save"))
+     ((plist-get judged :why)
+      (list :problem (techo-sync--pair-words "its heading" ids judged)))
+     ((and (plist-get ids :techo-id) (techo-sync--org-id-twice-p (plist-get ids :org-id) text))
+      (list :problem (techo-sync--twice-words name (plist-get ids :org-id))))
      ((and archive (null source))
       (list :problem (format "%s is an archive file, and which Task file this heading came from is \
 not known, so how its keyword reads is not either: move the heading to its Task file, save both, \
@@ -17637,7 +17873,7 @@ then attach it there" name)))
      (t (list :text text :new (plist-get new :text)
               :probe (append (list :id id :file file :shape 'heading :kind kind)
                              (and source (list :source source))
-                             (and old (list :rekey-of old))))))))
+                             (techo-sync--pair-mark ids)))))))
 
 (defun techo-sync--attach-heading-at (position)
   "Return the innermost heading with an ID around POSITION, or nil.
@@ -19586,14 +19822,21 @@ but for the store's read (`techo-sync--new-task-way')."
         (format "%s's ID is already used on the server by a node this %s's creates did not \
 make: it may copy another %s, or have been synced before and forgotten.  Nothing more is \
 sent for it, and its heading is kept as it is.  M-x techo-sync-forget at its heading gives \
-the heading a new ID, changing nothing else in it, and stops syncing the old one; then %s to \
+the heading a new %s, changing nothing else in it, and stops syncing the old one; then %s to \
 send it as a new %s.  The node on the server is left as it is"
-                (techo-sync--name record) what what (techo-sync--new-task-way record) what))
+                (techo-sync--name record) what what (techo-sync--id-line-name record)
+                (techo-sync--new-task-way record) what))
     (format "%s's ID is already used on the server by a node this Note's creates did not \
 make: it may copy another Note's file, or have been synced before and forgotten.  Nothing \
 more is sent for it, and its file is kept as it is.  M-x techo-sync-forget gives the file \
-a new ID, changing nothing else in it, and stops syncing it; enrol it then to send it as a \
-new Note.  The node on the server is left as it is" (techo-sync--name record))))
+a new %s, changing nothing else in it, and stops syncing it; enrol it then to send it as a \
+new Note.  The node on the server is left as it is" (techo-sync--name record)
+            (techo-sync--id-line-name record))))
+
+(defun techo-sync--id-line-name (record)
+  "Return the property RECORD's node ID is in: TECHO_ID beside an Org ID.
+Else ID.  Pure; slice M4b4."
+  (if (techo-sync--own-org-id record) "TECHO_ID" "ID"))
 
 (defun techo-sync--forget-identity-heading (record text)
   "Give RECORD's Task, in review `identity', a new ID; forget the old one.
@@ -19614,7 +19857,8 @@ for this Task (R2, `techo-sync--forget-refusal')."
      (refusal (techo-sync--log 'user "%s" refusal))
      ((plist-get new :refused)
       (techo-sync--log 'user "%s is still synced: its heading was not given a new ID: %s; \
-nothing was changed" name (plist-get new :refused)))
+nothing was changed" name (or (techo-sync--org-id-edited-words record text)
+                              (plist-get new :refused))))
      (t
       (barf-if-buffer-read-only)
       (techo-sync--event
@@ -19625,8 +19869,9 @@ nothing was changed" name (plist-get new :refused)))
          ;; old Task's ID edited in place, held, neither sent.
          (techo-sync--change-buffer text (plist-get new :text))
          (techo-store-drop-record techo-sync--store (plist-get record :id))
-         (techo-sync--log 'user "%s has a new ID, %s, in its heading, and the old one is no \
-longer synced: %s to send it as a new Task" name id (techo-sync--new-task-way record))))))))
+         (techo-sync--log 'user "%s has a new %s, %s, in its heading, and the old one is no \
+longer synced: %s to send it as a new Task" name (techo-sync--id-line-name record) id
+(techo-sync--new-task-way record))))))))
 
 (defun techo-sync--id-changed-to (file id)
   "Return the record of FILE's Task whose ID was edited in place to ID, or nil.
@@ -19654,6 +19899,17 @@ file to send the heading, %s, as a new Task" (techo-sync--name record) id))))))
   "Return non-nil when RECORD is a create in the review `identity'."
   (eq (plist-get (techo-sync-review-of record) :kind) 'identity))
 
+(defun techo-sync--org-id-edited-words (record text)
+  "Return what puts RECORD's Org ID back in TEXT, edited beside its node ID.
+Nil when no drawer of TEXT has its node ID beside another `ID', or none.
+Pure; slice M4b4."
+  (let ((entries (and (plist-get record :org-id) (techo-sync--pair-entries record text))))
+    (and (not (techo-sync--pair-in-p record entries))
+         (seq-some (lambda (ids) (techo-sync--same-id-p (plist-get ids :id) (plist-get record :id)))
+                   entries)
+         (format "its Org ID was edited: put its ID line back, :ID: %s, save, then forget it again"
+                 (plist-get record :org-id)))))
+
 (defun techo-sync--new-id-problem (record read &optional again)
   "Return why RECORD's file cannot take a new ID now, or nil.
 AGAIN is what to do once it is saved, in words: forget it again, by
@@ -19670,7 +19926,9 @@ reading the file system."
          (name (techo-sync--name record))
          (value (and (plist-get read :text)
                      (plist-get (techo-sync--node-project record (plist-get read :text)) :value))))
-    (cond ((null value) (format "%s cannot be read as a Note" name))
+    (cond ((and (null value)
+                (techo-sync--org-id-edited-words record (or (plist-get read :text) ""))))
+          ((null value) (format "%s cannot be read as a Note" name))
           ((not (equal (plist-get read :hash) (plist-get record :hash)))
            (format "%s changed on disk since it was last saved here: save it in Emacs, \
 then %s" name (or again "forget it again")))
@@ -19696,9 +19954,11 @@ open (`techo-sync--forget-refusal', slice M3c8b's review)."
          (refusal (techo-sync--forget-refusal record))
          (read (and (file-readable-p file)
                     (condition-case nil (techo-sync--node-read record file) (error nil))))
-         (held (plist-get (plist-get (techo-sync--node-project record (or (plist-get read :text) ""))
-                                     :value)
-                          :id))
+         (held (or (techo-sync--pair-given-new record (or (plist-get read :text) ""))
+                   (plist-get (plist-get (techo-sync--node-project
+                                          record (or (plist-get read :text) ""))
+                                         :value)
+                              :id)))
          (enrolled (member (file-truename file) (techo-sync-field :enrolled))))
     (cond
      (refusal (techo-sync--log 'user "%s" refusal))
@@ -19729,8 +19989,8 @@ already; enrol it to send it as a new Note" name)))))
 nothing was changed" name why)
           (techo-sync--event
            (lambda () (techo-sync--forget-2 file record enrolled
-                                           (format "%s has a new ID, %s, and is no longer \
-synced; enrol it to send it as a new Note" name id))))))))))
+                                           (format "%s has a new %s, %s, and is no longer \
+synced; enrol it to send it as a new Note" name (techo-sync--id-line-name record) id))))))))))
 
 (defun techo-sync--reviewed (record before decision mark)
   "Return RECORD, its step from state BEFORE taken, with the review it is in.
@@ -26196,8 +26456,11 @@ a node kept here can still be re-keyed.  `rekey' is not offered for a
 node that is itself a re-key's new node
 \(`:rekey-of', O, set on N's record at its birth, slice M3e2): its
 drawer holds `TECHO_ID' N already, and a re-key of a re-key, a chain,
-is not built (D1 does not cover it).  Nor for a node whose content
-type is not Org (`techo-sync--rekey-typed-p'): a node Emacs makes is
+is not built (D1 does not cover it).  Nor for one enrolled beside its own
+Org ID (`:org-id', decision B8, slice M4b4): its drawer holds a TECHO_ID
+too, and `techo-sync--pair-again-words' says how it is sent again.
+Nor for a node whose content type is not Org
+\(`techo-sync--rekey-typed-p'): a node Emacs makes is
 `text/org' (`techo-note-save-refusal').
 
 Never on a node our own purge deleted (D5, slice M3e4): purged from
@@ -26214,7 +26477,7 @@ is kept here, and nothing of it is offered.  Pure."
                   (and (eq (plist-get record :state) 'dead) (plist-get record :write-not-found))))
          nil)
         ((not (techo-sync--unsent-p record)) nil)
-        (t (append (and (not (plist-get record :rekey-of)) (not (techo-sync--rekey-typed-p record))
+        (t (append (and (not (techo-sync--own-org-id record)) (not (techo-sync--rekey-typed-p record))
                         '(rekey))
                    (and (not (techo-sync-kept-local-p record)) '(keep))))))
 
@@ -26391,6 +26654,20 @@ Pure."
               (plist-get record :rekey-of))
     "its body is not Org, and Emacs makes Org nodes only"))
 
+(defun techo-sync--pair-again-words (record)
+  "Return how RECORD's node, deleted for good, is sent as a new one; or nil.
+Only for a node beside its own Org ID, which is not re-keyed (decision
+B8): forgotten with its TECHO_ID line there, then without it, its Org ID
+is no node's, and an enrolment gives it a new one.  A heading in an
+archive file (`:source'), where nothing is enrolled, goes back to its
+Task file between the two.  Nil too when its body is not Org, which no
+create sends.  Pure; slice M4b4."
+  (and (plist-get record :org-id) (not (techo-sync--rekey-typed-p record))
+       (format "To send it as a new node: M-x techo-sync-forget first, then %stake its TECHO_ID \
+line out, then M-x techo-sync-enrol%s, and save"
+               (if (plist-get record :source) "move it back to its Task file, " "")
+               (if (plist-get record :source) " there" ""))))
+
 (defun techo-sync--choice-words (record)
   "Return what RECORD's node is told of its choice, or nil when it has none.
 Offered (`techo-sync-rekey-offer'): its text is kept, nothing of it is
@@ -26402,7 +26679,12 @@ offered still.  Pure; slice M3e2."
            (if (memq 'rekey offer)
                "it is kept here only, and nothing of it is sent: M-x techo-rekey sends it as a \
 new node (k in M-x techo-missing)"
-             "it is kept here only, and nothing of it is sent"))
+             (concat "it is kept here only, and nothing of it is sent"
+                     (and (techo-sync--pair-again-words record) ".  ")
+                     (techo-sync--pair-again-words record))))
+          ((and (equal offer '(keep)) (techo-sync--pair-again-words record))
+           (concat "its text is kept here, and nothing of it is sent: M-x techo-keep-local keeps \
+it here only (l in M-x techo-missing).  " (techo-sync--pair-again-words record)))
           ((equal offer '(rekey keep))
            "its text is kept here, and nothing of it is sent: M-x techo-rekey sends it as a \
 new node, and M-x techo-keep-local keeps it here only (k or l in M-x techo-missing)")
@@ -26457,6 +26739,9 @@ Pure; slice M3e2."
 node is re-keyed or kept here only" name))
           ((not (techo-sync--unsent-p record))
            (format "%s holds nothing the server never took, so there is nothing to keep or send" name))
+          ((techo-sync--pair-again-words record)
+           (format "%s is not re-keyed, for it has an Org ID of its own.  %s" name
+                   (techo-sync--pair-again-words record)))
           (t (format "%s cannot be sent as a new node: %s" name
                      (techo-sync--rekey-unmade-why record))))))
 
@@ -28422,7 +28707,10 @@ the trash brings it back; what its record holds
 Org is restored as a source block (slice M3d2).  Pure."
   (let* ((name (plist-get facts :name)) (record (plist-get facts :record))
          (away (and (not (and (plist-get facts :anyway) (eq (plist-get facts :dir) 'empty)))
-                    (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where))))
+                    ;; Held for its IDs, a directory made again ends nothing (slice M4b4).
+                    (or (and record (techo-sync--held-away-words
+                                     record (plist-get facts :dir) nil "restore it again"))
+                        (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where)))))
          (buffer (car (plist-get facts :buffers)))
          (hold (and record (techo-sync--restore-hold record))))
     (cond ((null record) (format "%s is not a Note Techo syncs: there is nothing to restore" name))
@@ -28940,12 +29228,15 @@ words of their own (slice M2d1)."
 (defun techo-sync--gone-file-words (record)
   "Return the words of RECORD's enrolled file gone from disk, and the way out.
 Its directory not there, empty or not to be looked in: that, and how to
-go on (`techo-sync--dir-words').  Its record holding the Note: what
+go on (`techo-sync--dir-words'); held for its IDs, what ends that
+\(`techo-sync--held-away-words', slice M4b4).  Its record holding the Note: what
 holds it, and the way out (`techo-sync--restore-hold').  Else the
 restore, and the list."
   (let* ((file (plist-get record :file)) (name (file-name-nondirectory file))
          (dir (file-name-directory file))
-         (away (techo-sync--dir-words (techo-sync--dir-status dir) (abbreviate-file-name dir)))
+         (status (techo-sync--dir-status dir))
+         (away (or (techo-sync--held-away-words record status)
+                   (techo-sync--dir-words status (abbreviate-file-name dir))))
          (hold (techo-sync--restore-hold record)))
     (cond (away (format "the file of an enrolled Note, %s, is gone: %s" name away))
           (hold (format "the file of an enrolled Note, %s, is gone, and it cannot be restored \

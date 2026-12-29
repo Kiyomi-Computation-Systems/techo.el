@@ -174,7 +174,8 @@ close-out under **Close-outs**, newest first.
   node deleted for good is no carrier. **M4a is done.** M4b1 (2026-12-29): the
   pair, pure. M4b2 (2026-12-29): enrolment in the shell. M4b2b
   (2026-12-29): a held original away is not gone. M4b3
-  (2026-12-29): links. **Next:** M4b4, the ways out.
+  (2026-12-29): links. M4b4 (2026-12-29): the ways out. **Next:**
+  M4b5, promotion.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -306,6 +307,66 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b4: the ways out (2026-12-29)
+
+- **Forget waits for the pair.** A node with both IDs is
+  forgotten only where one drawer holds both, in the file as
+  saved and in every buffer of it, read whole; `C-u` does not
+  pass it. N on a line outside the node's drawer does not
+  count. Other enrolled files and the archives are searched,
+  saved and in their buffers, for the node's text with its
+  line lost. A blank text is no node's text, so a node whose
+  file is gone is forgotten from its own buffer
+  ([body-contract.md](body-contract.md), "Identity").
+- **The refusal's advice** says to put the lines back and
+  save only where the Org `ID` still stands in the text, and
+  says that the save sends the text. Otherwise: move the
+  text aside, then forget.
+- **Attach takes any pair enrolment takes.** One read; any
+  difference goes to a review, nothing sent. It does not get
+  round the stale-copy rule.
+- **The identity review writes the new ID into `TECHO_ID`,**
+  and `techo-rekey` is not offered for a pair.
+- **Purged elsewhere (B8):** forget, take the `TECHO_ID`
+  line out, enrol, save; an archived Task goes back to its
+  Task file first. One new node.
+- **A copy (R5)** is told to take `TECHO_ID` out and change
+  its `ID` value.
+- **Round trip:** a Task heading with a pair forgotten and
+  attached again. 919 checks; one breakage more:
+  forty-three.
+- **Eleven mutants,** each a guard on which text is the
+  node's; all killed.
+- **Review, two fix rounds, one re-check.** No text lost at
+  any point. The review found forget allowed with N on any
+  line of the file (a second node followed) and advice that
+  could put another text over N. The re-check found one
+  more in this slice: a pair whose file was gone could not
+  be forgotten with `M-x`, and the advice there would have
+  sent an empty body. The last round had no reviewer pass:
+  one guard, two tests, one mutant.
+- **Limits, in body-contract.md, "Limits (M4b4)":** a file
+  renamed outside Techo that also lost its `TECHO_ID` line
+  is forgotten under its old name, and enrolling the new
+  name makes a second node; a copy with both lines beside an
+  original that lost `TECHO_ID` is forgotten as the node,
+  and with the copy then deleted, enrolling the original
+  makes a second node (its text is kept); O changed beside N
+  while O alone stands in another file: the advice puts N in
+  two files, both blocked, nothing sent.
+- **Wrong in the brief:** R5's remedy (take `TECHO_ID` out)
+  left O in the file twice.
+- **Recording:** the quick record once showed one of the four
+  equivalent survivors "killed only by an error"; the
+  gate's own run, alone on the machine, shows four
+  survivors as before. Taken as a timeout under load.
+- **The gate, each part exit 0, 46 minutes:** `make
+  check-slice` 1,506 s (2,457 tests; shell 1,962 of 1,966
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 177 s, 919 checks; the 0k and trash trips one in
+  two 976 s (69 and 81 points); the tags trip one in two
+  117 s (22 points).
 
 ### M4 slice M4b3: links (2026-12-29)
 
