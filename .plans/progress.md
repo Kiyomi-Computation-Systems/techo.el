@@ -170,7 +170,8 @@ close-out under **Close-outs**, newest first.
   M4a5 (2026-12-28): the editor and `C-c C-q`. M4a6
   (2026-12-28): the bulk command, pure. M4a7 (2026-12-28): the bulk
   command in the shell. M4a8 (2026-12-28): the rewrite and the
-  record's end. **Next:** M4a9, the exit.
+  record's end. M4a9 (2026-12-28): M4a's exit. **Next:** M4a10, a
+  node deleted for good is no carrier; then M4b.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -302,6 +303,48 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4a9: M4a's exit (2026-12-28)
+
+- **No production code.** Records, one rule and one round-trip
+  step.
+- **`techo-tags-resume` had no round-trip phase.** Now
+  `techo-e2e-tags-resume`: a key revoked on the server stops a
+  rename with a real `401`; a login alone does not start it;
+  `techo-tags-resume` does, with one rename; the record ends.
+  903 checks; one breakage more: thirty-eight.
+- **Coverage** ([milestones.md](milestones.md#exit-coverage)):
+  M4a's commands have rows, and the rule that holds them
+  takes M4a (T10). Only the editor is driven by its key; the
+  other commands are called as functions.
+- **T3's editor ask was never built** (strip or send as
+  typed, asked in the editor). The owner accepted it as
+  recorded, 2026-12-28.
+- **F7 in body-contract.md** named T6; it is T5, and
+  `C-c C-c` goes through `org-ctrl-c-ctrl-c-hook`.
+- **Every limit and open item of M4a still true is in one
+  place:** [tags.md](tags.md#where-m4a-stands), 53 items in
+  five groups. Close-outs below keep their own lists as
+  history.
+- **Found by the new step, confirmed at review, not fixed
+  here:** a node the server has deleted for good, a re-keyed
+  one too, whose given-up write has an unproven tag, leaves a
+  request that never settles. A bulk command then says done
+  but its record stays, and every later command waits. The
+  step runs before the re-key phase for this reason. **M4a10
+  fixes it** (the owner's word, 2026-12-28).
+- **Six questions on the guide for the owner,** none
+  blocking: what `left` 0 means; a refused name with no
+  carrier; paging of `GET /v1/tags`; the invisible
+  characters' list; a server put back on an earlier Techo; a
+  late rename after a later one was answered.
+- **Review:** the step is sound and no text is at risk; its
+  record corrections are applied.
+- **The exit's run, each part exit 0, 60 minutes:** `make check-slice` 1,543 s (2,341 tests; shell 1,930 of 1,934 mutants killed, store 75 of 75, queue 428 of 429); the round trip 178 s, 903 checks; the 0k and trash trips one in two 1,072 s (68 and 80 points); the tags trip whole 242 s (43 points); the merge trip one in three 542 s (44 points). 3,577 s in all: at the hour's edge, 340 s over M4a8's run with one round-trip step added and no product code changed. Not traced.
+- **After it, not gating:** the 0k and trash trips whole,
+  `make check-e2e-breakages BASELINE=0` and
+  `make check-tag-normalization`. Their results go in
+  M4a10's close-out.
 
 ### M4 slice M4a8: the rewrite, and the record's end (2026-12-28)
 

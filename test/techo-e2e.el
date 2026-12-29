@@ -1263,6 +1263,78 @@ on no node.  The Note is then forgotten."
     (techo-sync-forget file)
     (techo-e2e-poll)))
 
+(defun techo-e2e-tags-resume ()
+  "Check that `techo-tags-resume' alone restarts a rename a `401' stopped (M4a9).
+resume.org is held here, a node of the other device's is not; both have
+the tag `resold'.  The other device revokes this client's key, so the
+rename's first call meets the server's own `401' and it stops.  Nothing
+more of it is sent, and a login alone leaves it stopped, polled and
+pushed (M4a7).  Resumed, one call goes, both nodes and the file have
+`resnew', and the command is over.  The Note is then forgotten."
+  (let* ((body "* one\n") (id (techo-e2e-new-note "resume.org" (concat "#+title: Resume\n" body)))
+         (file (techo-e2e-file "resume.org"))
+         (other (techo-sync-uuid (+ 5 (truncate (* 1000 (float-time))))))
+         (tags (lambda () (mapcar (lambda (one) (append (alist-get 'tags (techo-e2e-node one)) nil))
+                                  (list id other))))
+         (stands (lambda () (mapcar (lambda (one) (list (plist-get one :phase) (plist-get one :why)))
+                                    (techo-sync-field :tag-commands))))
+         (settle (lambda () (techo-e2e-poll) (techo-sync-push) (techo-e2e-wait)))
+         (mark nil) (wire nil))
+    (techo-e2e-check "resume: the other device makes a node"
+      (eql (plist-get (techo-e2e-other "PUT" (concat "/v1/nodes/" other)
+                                       '((kind . "note") (title . "Elsewhere") (body . "x\n")
+                                         (content_type . "text/org") (tags . ["resold" "stay"]))
+                                       '(("If-None-Match" . "*")))
+                      :status)
+           201))
+    (techo-e2e-edit id "Resume" body nil ["mine" "resold"])
+    (techo-e2e-poll)
+    (techo-e2e-check "resume: the file holds the old name before"
+      (string-search ":TECHO_TAGS: [\"mine\",\"resold\"]\n" (techo-e2e-bytes file))
+      (techo-e2e-bytes file))
+    (techo-e2e-check "resume: the other device revokes this client's key"
+      (eql (plist-get (techo-e2e-other "POST" (format "/v1/keys/%s/revoke" (techo-sync-field :key-id)))
+                      :status)
+           200))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-command "every node" #'techo-tags-rename "resold" "resnew")
+    (techo-e2e-wait)
+    (techo-e2e-check "resume: the rename's call meets a 401, and it is stopped"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/tags/rename" 401)))
+           (equal (funcall stands) '((stalled unauthorized))))
+      (techo-e2e-since mark) (techo-sync-field :tag-commands))
+    (setq wire (techo-e2e-wire))
+    (funcall settle)
+    (techo-e2e-check "resume: stopped, it sends nothing more, and no tag is changed"
+      (and (null (techo-e2e-wire-since wire))
+           (equal (funcall stands) '((stalled unauthorized)))
+           (equal (funcall tags) '(("mine" "resold") ("resold" "stay"))))
+      (techo-e2e-wire-since wire) (techo-sync-field :tag-commands) (funcall tags))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-check "resume: a login signs in" (eq (techo-e2e-login-again) 'signed-in))
+    (funcall settle)
+    ;; The new key revokes the dead one again, as after any revoke elsewhere.
+    (techo-e2e-check "resume: after the login alone it is still stopped, and not sent"
+      (and (equal (techo-e2e-changes-since mark)
+                  '(("POST" "/v1/login" 201) ("POST" "/v1/keys/ID/revoke" 200)))
+           (equal (funcall stands) '((stalled unauthorized)))
+           (equal (funcall tags) '(("mine" "resold") ("resold" "stay"))))
+      (techo-e2e-since mark) (techo-sync-field :tag-commands) (funcall tags))
+    (setq mark (techo-e2e-mark))
+    (techo-tags-resume)
+    (techo-e2e-wait)
+    (techo-e2e-poll)
+    (techo-e2e-check "resume: resumed, one call goes, and the command is over"
+      (and (equal (techo-e2e-changes-since mark) '(("POST" "/v1/tags/rename" 200)))
+           (null (techo-sync-field :tag-commands)))
+      (techo-e2e-since mark) (techo-sync-field :tag-commands))
+    (techo-e2e-check "resume: the new name is on the node held here, on the other, and in the file"
+      (and (equal (funcall tags) '(("mine" "resnew") ("resnew" "stay")))
+           (string-search ":TECHO_TAGS: [\"mine\",\"resnew\"]\n" (techo-e2e-bytes file)))
+      (funcall tags) (techo-e2e-bytes file))
+    (techo-sync-forget file)
+    (techo-e2e-poll)))
+
 (defun techo-e2e-merge-tags ()
   "Check a tag added here offline and another added there: both are kept.
 The Note holds the tag `fruit'.  The proxy fails one request, so the
@@ -6967,6 +7039,9 @@ No poll timer: the round trip polls by hand."
     ;; Slice M4a7: a tag renamed and removed on every node.
     (techo-e2e-bulk-tags)
     (techo-e2e-rewrite)
+    ;; Slice M4a9: a stopped command resumed.  Before any phase that leaves a write
+    ;; whose tags may be any name's: a command watches such a one, and is not over.
+    (techo-e2e-tags-resume)
     ;; Slice M4a2: the metadata write.
     (techo-e2e-metadata)
     (techo-e2e-given-up)

@@ -64,7 +64,7 @@ write.
 | [techo-sync.el](../techo-sync.el) | The shell: facts, effects, steps, the wire, saves, enrolment, login, the feed |
 | [techo-http.el](../techo-http.el) | One transport interface; url.el and curl behind it; what may be sent, and redaction |
 | [techo-note.el](../techo-note.el) | A Note file to a node value and back; strict UTF-8; the worker's write |
-| [techo-tags.el](../techo-tags.el) | What a tag's word is, and the merge by name (slice M4a1); pure |
+| [techo-tags.el](../techo-tags.el) | What a tag's word is, the merge by name (slice M4a1), and the bulk command's core (M4a6); pure |
 | [techo-store.el](../techo-store.el) | The records in SQLite (slice M1a, [store.md](store.md)): the floors, one transaction wrapper, one write path, reads through a cursor |
 | [techo-sync-test.el](../test/techo-sync-test.el), [techo-http-test.el](../test/techo-http-test.el), [techo-note-test.el](../test/techo-note-test.el), [techo-tags-test.el](../test/techo-tags-test.el) | Unit specs: a fake transport for the shell, url.el against a loopback server written in Emacs; part of `make test` |
 | [techo-store-test.el](../test/techo-store-test.el) | The store's specs, and the shell on it against a fake server, the round trip killed at every commit; part of `make test` |
@@ -2722,8 +2722,8 @@ asked for or a lifecycle wish is not written. Its line comes back once it rests.
 
 **What differs from the design notes**
 
-- [tags.md](tags.md#normalization-compatibility) wants a write whenever
-  normalization changes the spelling. The server also sorts.
+- [tags.md](tags.md#canonical-identity-and-acknowledgments) wanted a write whenever
+  normalization changes the spelling, order included. The server also sorts.
   [body-contract.md](body-contract.md#tags) forbids rewriting an unchanged line.
   The code follows both: another spelling is written, whole and in the server's
   order; another order alone, or a tag typed twice, is left as typed.
@@ -2965,7 +2965,7 @@ A failed ask starts no client-wide wait and spends none of the node's budget. It
 not made again for that node till its head is read.
 
 **The account's tags.** `M-x techo-sync-refresh-tags` (the editor calls
-`techo-sync--tags-refresh`, and the bulk command will) reads `GET /v1/tags`, every page, in
+`techo-sync--tags-refresh`, and so do the bulk commands' prompts) reads `GET /v1/tags`, every page, in
 the pump, after any Note owed or due a request and after the feed's page. Each
 `next` must be after the one before, by code point ("Your tags, in order"): else a
 faulty server could keep the read going for ever, and the read ends. The last page
@@ -3325,7 +3325,8 @@ they come from the live checkout.
 ## Production differs
 
 Where the code differs from an owner decision, a design or a model, as of
-M3e9. Each goes with the slice named ([milestones.md](milestones.md));
+M4a. Where the bulk command differs from its model is in
+[tags.md](tags.md#the-core-in-elisp-m4a6). Each goes with the slice named ([milestones.md](milestones.md));
 "None named" says no slice is to remove it.
 
 | Decision | The code | Slice |
@@ -3346,6 +3347,9 @@ M3e9. Each goes with the slice named ([milestones.md](milestones.md));
 | After a restore, a held write whose node is not as it was is merged, as after a `412` ([restore-mark.md](restore-mark.md)) | It goes to the review `restored`, never a merge (the owner, M2b5) | Closed (M2b5) |
 | Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |
 | A re-key's `[[id:N]]` opens its file (D1) | Only `[[id:O]]`, Org's own `ID`, opens it; a promotion out of a re-keyed Note is refused, and so is its file renamed, till it is renamed back (M3e2) | M4b; the rename, none named |
+| Native tags on a managed heading are shown in a face that says they are local (F7) | No face | M4c, with the marks |
+| The editor asks the server for a stored form (T3, [milestones.md](milestones.md#m4a-tags)) | It reads the account's tags again, and asks nothing about a word. An unproven word is asked about after a `412`, and before a bulk command. Accepted by the owner, 2026-12-28 | None named |
+| A missing `TECHO_TAGS` is restored ([body-contract.md](body-contract.md#tags)) | Only one the person took out, and only where the server's list is not empty (the owner, T1). While a request is given up, taking it out is an edit (M4a2) | None named |
 
 ## The restore mark
 
@@ -3522,13 +3526,15 @@ decide each Note's step; around them:
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-kills` (host): three trips, each killed after each of its
+- `make check-e2e-kills` (host): four trips, each killed after each of its
   commits, file writes and moves, and at each answer to an applied write
   before it is taken, with each transport, and finished ([store.md](store.md)):
   slice 0k's (28 points); the local trash's (56, a held edit and its release among them, and a kill between a move's
   two names among them, and a restore of a file the other device edited
   meanwhile; 84 since M3e2, a re-key's intent, write, acknowledgement
-  and new node's create and a keep-local among them); and the merge trip's (67, a merge into an archived Note among them). The merge trip's end works out
+  and new node's create and a keep-local among them); the merge trip's (67, a merge into an archived Note among them; 133 since
+  2026-12-23); and the `tags` trip's (43, a folded tag, a line put back and a bulk rename, M4a2
+  and M4a8). The merge trip's end works out
   the file's bytes and the server's title and body itself, and wants
   the revision and the feed's items to show no write went twice. Each
   of the person's saves leaves a marker, so a run that finishes the
@@ -3540,7 +3546,7 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): thirty-seven deliberate breakages (the
+- `make check-e2e-breakages` (host): thirty-eight deliberate breakages (the
   twenty-eight that were a shell mutant's change byte for byte were cut
   on 2026-12-20; some named below are among them), each
   of which the round trip fails: a wrong `If-Match`, no body in the
