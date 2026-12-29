@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1942 mutants: 1938 killed, 4 survived.
+1954 mutants: 1950 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1934 met only the tests the previous record names for them, and one of
+1946 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2080 tests.
+Baseline: `shell-ert` 2118 tests.
 
 ## Survivors
 
@@ -330,7 +330,7 @@ Baseline: `shell-ert` 2080 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 84 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 86 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -1719,6 +1719,18 @@ Baseline: `shell-ert` 2080 tests.
 | `pair-v7-id-given-a-second-id` | `techo-note.el` | killed | shell-ert: `note-test-enrolment-completes-a-managed-node-s-ids`, `note-test-enrolment-gives-one-id-where-one-will-do` (its recorded tests, run alone) |
 | `pair-enrolment-unread-back` | `techo-note.el` | killed | shell-ert: `note-test-an-enrolled-org-id-is-refused`, `note-test-contact-enrolled-and-made-with-an-empty-block`, `note-test-enrolment-refuses-what-would-not-read-as-the-node` (its recorded tests, run alone) |
 | `pair-late-drawer-left-in-the-body` | `techo-note.el` | killed | shell-ert: `note-test-enrolment-refuses-a-drawer-below-its-place`, `note-test-enrolment-refuses-what-would-not-read-as-the-node` (its recorded tests, run alone) |
+| `pair-drawer-inside-another-left` | `techo-note.el` | killed | shell-ert: `note-test-enrolment-refuses-a-drawer-hidden-by-another` (its recorded tests, run alone) |
+| `pair-new-node-though-a-record-has-the-org-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-never-gets-a-node-whose-original-is-there`, `sync-test-a-heading-s-lost-techo-id-goes-back`, `sync-test-a-purged-pair-is-no-pair-of-its-file` (its recorded tests, run alone) |
+| `pair-second-file-takes-the-node` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-never-gets-a-node-whose-original-is-there`, `sync-test-a-record-s-own-file-is-looked-in-though-not-enrolled`, `sync-test-an-org-id-enrolled-in-another-file-is-refused` (its recorded tests, run alone) |
+| `pair-record-s-id-not-the-file-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s`, `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-401-leaves-the-poll-to-local-work` (its recorded tests, run alone) |
+| `pair-lost-at-the-hand-off` | `techo-sync.el` | killed | shell-ert: `sync-test-a-buffer-with-a-pair-is-said-to-hold-its-note`, `sync-test-a-changed-pair-sends-nothing`, `sync-test-a-copy-never-gets-a-node-whose-original-is-there` (its recorded tests, run alone) |
+| `pair-changed-in-a-file-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-changed-pair-sends-nothing`, `sync-test-a-held-pair-s-step-does-not-go`, `sync-test-a-node-held-for-its-ids-is-not-deleted` (its recorded tests, run alone) |
+| `pair-changed-in-a-heading-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-s-lost-techo-id-goes-back`, `sync-test-a-node-held-for-its-ids-is-not-deleted`, `sync-test-a-synced-task-s-changed-pair-is-judged` (its recorded tests, run alone) |
+| `pair-taken-where-the-org-id-is-a-node` | `techo-sync.el` | killed | shell-ert: `sync-test-which-pair-is-taken` (its recorded tests, run alone) |
+| `pair-copy-taken-with-its-original-there` | `techo-sync.el` | killed | shell-ert: `sync-test-a-conflict-is-settled-only-under-the-lock`, `sync-test-a-copy-never-gets-a-node-whose-original-is-there`, `sync-test-a-copy-of-a-note-blocks-both` (its recorded tests, run alone) |
+| `pair-archived-read-with-no-pair` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archived-pair-s-own-keyword-is-held` (its recorded tests, run alone) |
+| `pair-held-and-its-edit-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-pair-s-step-does-not-go` (its recorded tests, run alone) |
+| `enrol-inserts-one-span` | `techo-sync.el` | killed | shell-ert: `sync-test-an-org-id-enrolled-in-another-file-is-refused`, `sync-test-an-org-roam-file-enrols-under-its-own-id` (its recorded tests, run alone) |
 | `pair-unknown-taken-under-an-index` | `techo-note.el` | killed | shell-ert: `note-test-an-unknown-pair-reads-only-when-asked-for` (its recorded tests, run alone) |
 | `rekey-task-status-from-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-makes-the-new-node-from-the-latest-save` (its recorded tests, run alone) |
 | `rekey-create-before-the-acknowledgment` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rekey-cut-by-a-kill-is-finished-at-the-open`, `sync-test-a-rekey-recovery-never-writes-over-another-techo-id`, `sync-test-a-rekey-recovery-writes-only-where-the-first-write-would` (its recorded tests, run alone) |

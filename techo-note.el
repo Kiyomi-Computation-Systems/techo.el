@@ -33,8 +33,8 @@
 ;;   passes for a re-keyed node's file.  Since slice M4b1 an enrolment
 ;;   that asks for it takes a file's or a heading's own Org ID and adds
 ;;   `TECHO_ID' (`techo-note--drawer-identity'), and a projection under
-;;   `:any-pair' reads the pair; the shell asks for neither yet.  A
-;;   parent is read
+;;   `:any-pair' reads the pair.  The shell enrols so since slice M4b2,
+;;   and puts such a node's pair in its `:index'.  A parent is read
 ;;   and written since slice M3b3.  Since slice M3d3 the three link
 ;;   properties are read into the value as sets of node IDs
 ;;   (`techo-note--links'), and never written.  Since slice M3d1 a body
@@ -850,8 +850,12 @@ Checked after every contract rule.  A file node's and a heading's
 alike (slice M3c2).  A content type that is not Org is in the slice
 since M3d1: its body is one source block (`techo-note--block-body').
 Links are since M3d3: read into the value (`techo-note--links'), which
-the shell sends as link steps since M3d4."
-  (let ((techo-id (funcall get "TECHO_ID")))
+the shell sends as link steps since M3d4.  An INDEX entry (N) says that
+N alone is no node: its Org ID is gone from beside it (slice M4b2)."
+  (let ((techo-id (funcall get "TECHO_ID"))
+        (known (and (consp index) (assoc org-id index))))
+    (when (and (member techo-id '(nil "")) known (null (cdr known)))
+      (techo-note--refuse 'outside-slice "ID"))
     (unless (member techo-id '(nil "" "[]"))
       (unless (if (eq index 'any)
                   (techo-note--unknown-pair-p org-id techo-id)
@@ -915,11 +919,12 @@ TECHO_PARENT names; a value at the top level has none (slice M3b3).
 CONFIG is a plist; its `:index', a re-key index of (OLD . NEW) pairs,
 lets a drawer holding `ID' OLD and `TECHO_ID' NEW read as node NEW
 \(`techo-note--rekeyed-p', slice M3e1); any other TECHO_ID, and every
-one with no index, is `outside-slice'.  With no `:index', a CONFIG
-whose `:any-pair' is non-nil takes a pair not known yet, `TECHO_ID' N
-beside any other `ID' O, and the answer is (:value VALUE :org-id O),
-VALUE the node N's (slice M4b1): the caller judges the pair.  From
-`techo-body-project'."
+one with no index, is `outside-slice', and so is an `ID' alone that the
+index has as (ID), a pair that lost its Org ID (slice M4b2).  With
+no `:index', a CONFIG whose `:any-pair' is non-nil takes a pair not
+known yet, `TECHO_ID' N beside any other `ID' O, and the answer is
+\(:value VALUE :org-id O), VALUE the node N's (slice M4b1): the caller
+judges the pair.  From `techo-body-project'."
   (catch 'techo-note-refused
     (let ((doc (techo-note--parse text)) (index (techo-note--config-index config)))
       (append (list :value (techo-note--value doc index))
@@ -1263,7 +1268,7 @@ that already starts with a drawer."
               "\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
               (apply #'concat lines)))))
 
-(defun techo-note--drawer-identity (drawer id)
+(defun techo-note--drawer-identity (drawer id &optional back)
   "Return (DRAWER . NODE-ID), DRAWER with enrolment's ID line, or refuse.
 NODE-ID is the node's ID then; ID is the one offered.  One rule, a
 file's and a heading's alike (decision 1, slice M4b1):
@@ -1275,14 +1280,19 @@ file's and a heading's alike (decision 1, slice M4b1):
 A blank TECHO_ID counts as none.  Where it is not filled the node
 would read as having no ID, so it is refused, `property-invalid', the
 detail its key: the line is the person's to take out.
-Whether the drawer then reads is the projection's to say.  Pure."
+BACK non-nil: ID is the node's already, its TECHO_ID line lost, so the
+line goes in beside any `ID' O but ID itself, a version 7 one too
+\(slice M4b2).  Whether the drawer then reads is the projection's to say.  Pure."
   (let ((org-id (techo-note--drawer-get drawer "ID"))
-        (techo-id (techo-note--drawer-get drawer "TECHO_ID")))
+        (techo-id (techo-note--drawer-get drawer "TECHO_ID"))
+        (own nil))
+    ;; The node's by itself: not when the node is known to be another.
+    (setq own (and (techo-note-v7-p org-id) (or (not back) (equal org-id id))))
     (cond ((not (member techo-id '(nil ""))) (cons drawer techo-id))
-          ((and techo-id (or (member org-id '(nil "")) (techo-note-v7-p org-id)))
+          ((and techo-id (or (member org-id '(nil "")) own))
            (techo-note--refuse 'property-invalid "TECHO_ID"))
           ((member org-id '(nil "")) (cons (techo-note--drawer-set drawer "ID" id) id))
-          ((techo-note-v7-p org-id) (cons drawer org-id))
+          (own (cons drawer org-id))
           (techo-id (cons (techo-note--drawer-set drawer "TECHO_ID" id) id))
           (t (cons (list :begin (plist-get drawer :begin)
                          :entries
@@ -1296,22 +1306,24 @@ Whether the drawer then reads is the projection's to say.  Pure."
                          :end (plist-get drawer :end))
                    id)))))
 
-(defun techo-note--drawer-enrolled (drawer id properties)
+(defun techo-note--drawer-enrolled (drawer id properties &optional back)
   "Return (DRAWER . NODE-ID): DRAWER with each line enrolment gives, or refuse.
 The ID's (`techo-note--drawer-identity', which takes ID), then each of
 PROPERTIES, (KEY . VALUE) with TECHO_KIND first, that DRAWER lacks, at
 its end.  A DRAWER with a TECHO_KIND is a managed node's: it gains the
 ID's line alone, for a tags line it lacks says nothing, and an empty
 one would empty the node's.  One that lacks no ID line, or is of
-another kind, is `outside-slice', the detail `managed'.  Pure; slice
-M4b1."
+another kind, is `outside-slice', the detail `managed'.  BACK non-nil:
+the node ID is made already, so for the same reason a DRAWER with no
+TECHO_KIND gains that line and the ID's, no more (slice M4b2).  Pure;
+slice M4b1."
   (let* ((kind (techo-note--drawer-get drawer "TECHO_KIND"))
-         (identity (techo-note--drawer-identity drawer id))
+         (identity (techo-note--drawer-identity drawer id back))
          (new (car identity)))
     (if kind
         (when (or (eq new drawer) (not (equal kind (cdar properties))))
           (techo-note--refuse 'outside-slice 'managed))
-      (setq new (techo-note--drawer-completed new properties)))
+      (setq new (techo-note--drawer-completed new (if back (list (car properties)) properties))))
     (cons new (cdr identity))))
 
 (defun techo-note--drawer-completed (drawer properties)
@@ -1323,14 +1335,16 @@ M4b1."
 
 (defun techo-note--refuse-late-drawer (lines)
   "Refuse LINES when a property drawer is in them that Org does not read.
-LINES start where a node's drawer goes, and hold none there that is
-read: after a file's comment head, or a heading's planning line.  All
+LINES start where a node's drawer goes, after a file's comment head or
+a heading's planning line, and hold none there that is read; or right
+after the node's own drawer (slice M4b2).  All
 that is no prose is passed over, a byte order mark and a CR ending a
 line too: blank, comment, keyword, planning and clock lines, and a
 drawer that ends before any heading.  A `:PROPERTIES:' line next is
 the person's: with a new drawer put above it, the node would have
-their `ID' in its body.  `drawer-invalid', the detail
-`drawer-not-first'.  Slice M4b1."
+their `ID' in its body.  So is one inside a drawer passed over, which
+has no end of its own, or is a stray `:END:' (slice M4b2).
+`drawer-invalid', the detail `drawer-not-first'.  Slice M4b1."
   (let ((rest (mapcar (lambda (line) (string-remove-suffix "\r" (techo-note--bare line))) lines))
         (going t))
     (when rest (setcar rest (string-remove-prefix "\ufeff" (car rest))))
@@ -1344,10 +1358,37 @@ their `ID' in its body.  `drawer-invalid', the detail
                (setq rest (cdr rest)))
               ((techo-note--match "\\`[ \t]*:[-_[:alnum:]]+:[ \t]*\\'" line)
                (let ((end (techo-note--drawer-end rest)))
-                 (if (and end (not (seq-some #'techo-note--heading-level (seq-take rest end))))
-                     (setq rest (nthcdr (1+ end) rest))
-                   (setq going nil))))
+                 (if (or (null end) (seq-some #'techo-note--heading-level (seq-take rest end)))
+                     (setq going nil)
+                   (techo-note--refuse-inner-drawer (seq-take rest end))
+                   (setq rest (nthcdr (1+ end) rest)))))
               (t (setq going nil)))))))
+
+(defun techo-note--refuse-inner-drawer (lines)
+  "Refuse LINES, a drawer's but its end, when a `:PROPERTIES:' line is in them.
+Not the first: the drawer has no end of its own, and what ends it is a
+property drawer's Org does not read.  Slice M4b2."
+  (when (seq-some (lambda (line)
+                    (techo-note--match techo-note--properties-re
+                                       (string-remove-suffix "\r" (techo-note--bare line)) t))
+                  (cdr lines))
+    (techo-note--refuse 'drawer-invalid 'drawer-not-first)))
+
+(defun techo-note-drawer-ids (text &optional heading)
+  "Return the IDs in the own drawer of TEXT's node, as they stand, or nil.
+\(:id ID :org-id O :techo-id N :kind KIND): O its `ID', N its TECHO_ID,
+KIND its TECHO_KIND, each nil when absent or blank; ID the node's, N or
+else O.  TEXT is a file node's whole text or, HEADING non-nil, a
+heading's subtree.  Nil with no drawer, or one the contract refuses.
+Nothing else of the node is judged.  Pure; slice M4b2."
+  (let* ((found (catch 'techo-note-refused (techo-note--node-drawer text heading)))
+         (drawer (plist-get found :drawer))
+         (get (lambda (key) (let ((value (techo-note--drawer-get drawer key)))
+                              (and (not (equal value "")) value))))
+         (org-id (funcall get "ID")) (techo-id (funcall get "TECHO_ID")))
+    (and drawer
+         (list :id (or techo-id org-id) :org-id org-id :techo-id techo-id
+               :kind (funcall get "TECHO_KIND")))))
 
 (defun techo-note--enrolled-read (read id)
   "Return READ, an enrolled text's projection, when it is the node ID's.
@@ -1356,7 +1397,7 @@ Else refuse, by READ's own rule when it has one."
         ((equal (plist-get (plist-get read :value) :id) id) read)
         (t (techo-note--refuse 'unrepresentable :changed))))
 
-(defun techo-note-file-enrol-text (text id &optional kind)
+(defun techo-note-file-enrol-text (text id &optional kind back)
   "Enrol TEXT, an Org file's: (:text NEW :id NODE-ID :org-id O), or a refusal.
 KIND is \"note\", the default, \"project\" or \"journal\".  TEXT's own
 property drawer is taken, org-roam's properties in it kept: it gains
@@ -1365,15 +1406,17 @@ version 7 one) and, when it lacks them, its TECHO_KIND and
 TECHO_CONTENT_TYPE (`techo-note--drawer-enrolled').  A TEXT with none
 gets one after its comment head.  Every other byte stays, but that a
 comment ending TEXT gets a newline.  `:org-id' is there only for a
-pair, O its `ID' beside the TECHO_ID NODE-ID.
+pair, O its `ID' beside the TECHO_ID NODE-ID.  BACK non-nil: ID is a
+node's TEXT has lost the TECHO_ID line of, which goes back whatever O
+is, with the TECHO_KIND line alone (slice M4b2).  A caller takes the
+`:id' given, never the ID it passed.
 
 NEW projects to the node NODE-ID, a pair not known yet taken
 \(`techo-note-project').  Else nothing is given but (:refused RULE
 :detail DETAIL): a drawer Org does not read, `drawer-invalid'; one with
 `ID' twice, `property-invalid'; a node managed already, its IDs whole,
 `outside-slice' (`managed'); or the rule the projection refuses it by.
-The shell calls `techo-note-enrol-text', which refuses any drawer,
-until slice M4b2.  Pure; slice M4b1."
+Pure; slice M4b1."
   (catch 'techo-note-refused
     (let* ((lines (techo-note--lines text))
            (skip (cl-loop for line in lines
@@ -1384,17 +1427,21 @@ until slice M4b2.  Pure; slice M4b1."
                                              (techo-note--bare (car rest)) t)))
            (drawer (if own
                        (plist-get (techo-note--node-drawer text nil) :drawer)
-                     (techo-note--refuse-late-drawer rest)
                      (list :begin ":PROPERTIES:\n" :entries nil :end ":END:\n")))
            (enrolled (techo-note--drawer-enrolled
                       drawer id (list (cons "TECHO_KIND" (or kind "note"))
-                                      (cons "TECHO_CONTENT_TYPE" "text/org"))))
-           (new (concat (techo-note--normal-body head) (techo-note--drawer-render (car enrolled))
-                        (substring text (+ (length head)
-                                           (if own (length (techo-note--drawer-render drawer)) 0)))))
-           (read (techo-note--enrolled-read (techo-note-project new '(:any-pair t)) (cdr enrolled))))
-      (append (list :text new :id (cdr enrolled))
-              (and (plist-get read :org-id) (list :org-id (plist-get read :org-id)))))))
+                                      (cons "TECHO_CONTENT_TYPE" "text/org"))
+                      back)))
+      (when own (techo-note--refuse-inner-drawer (techo-note--lines (techo-note--drawer-render drawer))))
+      (let* ((after (substring text (+ (length head)
+                                       (if own (length (techo-note--drawer-render drawer)) 0))))
+             (new (progn (techo-note--refuse-late-drawer (techo-note--lines after))
+                         (concat (techo-note--normal-body head)
+                                 (techo-note--drawer-render (car enrolled)) after)))
+             (read (techo-note--enrolled-read (techo-note-project new '(:any-pair t))
+                                              (cdr enrolled))))
+        (append (list :text new :id (cdr enrolled))
+                (and (plist-get read :org-id) (list :org-id (plist-get read :org-id))))))))
 
 (defun techo-note--id-key (keys)
   "Return the property holding the node's ID among KEYS, ((KEY . VALUE) ...).
@@ -2925,8 +2972,10 @@ PAIR non-nil: an Org ID is taken as `techo-note-file-enrol-text' takes
 a file's, a blank one filled and a pair kept, `:org-id' in the answer
 for a pair (`techo-note--drawer-enrolled', slice M4b1).  A managed
 heading that lacks only that line gains it, and nothing else, no
-block either.  With PAIR nil, what the shell passes until slice M4b2
-and a promotion until M4b5, an Org ID is refused.  After
+block either.  PAIR `back': ID is the node's already, its TECHO_ID line
+lost, and goes back as that function's BACK puts one (slice M4b2).
+With PAIR nil, what a promotion passes until M4b5, an Org ID is
+refused.  After
 `techo-note-enrol-text'."
   (catch 'techo-note-refused
     (let ((lines (and (<= 0 start) (< start (length text))
@@ -2951,20 +3000,23 @@ and a promotion until M4b5, an Org ID is refused.  After
               (techo-note--refuse 'drawer-invalid))
             (setq old (mapcar #'techo-note--normal-body (seq-take rest (1+ end)))
                   rest (nthcdr (1+ end) rest))))
-        (when (and pair (not old)) (techo-note--refuse-late-drawer rest))
         (let* ((drawer (if old (techo-note--drawer-parse old)
                          (list :begin ":PROPERTIES:\n" :entries nil :end ":END:\n")))
                (managed (techo-note--drawer-get drawer "TECHO_KIND"))
                (properties (list (cons "TECHO_KIND" (or kind "task")) (cons "TECHO_TAGS" "[]")
                                  (cons "TECHO_CONTENT_TYPE" "text/org")))
-               (enrolled (cond (pair (techo-note--drawer-enrolled drawer id properties))
+               (enrolled (cond (pair (techo-note--drawer-enrolled drawer id properties
+                                                                  (eq pair 'back)))
                                (managed (techo-note--refuse 'outside-slice 'managed))
                                (t (cons (techo-note--drawer-completed
                                          drawer (cons (cons "ID" id) properties))
                                         (or (techo-note--drawer-get drawer "ID") id))))))
+          (when pair
+            (techo-note--refuse-inner-drawer old)
+            (techo-note--refuse-late-drawer rest))
           (let* ((new (concat (substring text 0 start) (apply #'concat (reverse meta))
                               (techo-note--drawer-render (car enrolled)) (apply #'concat rest)))
-                 (new (if (and (equal kind "contact") (not managed))
+                 (new (if (and (equal kind "contact") (not managed) (not (eq pair 'back)))
                           (techo-note--contact-enrolled new start)
                         new))
                  (nodes (techo-note-file-nodes new))
@@ -3341,16 +3393,18 @@ For a node in an archive file alone (slice M3e7).  Pure."
   (or (equal a b)
       (equal (techo-note--archive-plain a) (techo-note--archive-plain b))))
 
-(defun techo-note-archive-keyword (text start end context own)
+(defun techo-note-archive-keyword (text start end context own &optional config)
   "Return the keyword from START to END of TEXT that its source does not know.
 TEXT is an archive file's, START and END a managed heading's subtree
 there; CONTEXT is the source's, which it is read by, OWN TEXT's own.
 Org gives the archive buffer OWN's keywords: one of them that CONTEXT
 does not have, set there, reads as the title's first word.  Return
-that word; nil when the heading reads alike under both.  Pure; slice
-M3e7."
+that word; nil when the heading reads alike under both.  CONFIG is the
+projection's (`techo-note-heading-project'): a pair reads under it
+alone (slice M4b2).  Pure; slice M3e7."
   (let* ((title (lambda (context)
-                  (plist-get (plist-get (techo-note-heading-project text start end context) :value)
+                  (plist-get (plist-get (techo-note-heading-project text start end context config)
+                                        :value)
                              :title)))
          (here (funcall title context))
          (there (and here (funcall title own)))

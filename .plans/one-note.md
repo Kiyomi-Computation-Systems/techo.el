@@ -100,7 +100,9 @@ combining sequence in every title and body.
    all asks for the password. The store keeps the cursor, so the feed's
    end is not read again (M1a).
 3. **Enrol.** `M-x techo-sync-enrol` checks the file first; then puts a
-   drawer with a new version 7 ID after the comment lines. Nothing is
+   drawer with a new version 7 ID after the comment lines. A drawer of the
+   file's own, org-roam's say, is kept, its `ID` too, and gains `TECHO_ID`
+   (M4b2; [body-contract.md](body-contract.md#identity)). Nothing is
    sent.
 4. **The first save.** `after-save-hook` reads the file's bytes,
    projects them and feeds `capture` (`empty` → `queued`). The mark is
@@ -934,8 +936,10 @@ Pure code in `techo-note.el`; the shell does not call it yet.
   body any such line is refused.
 - **Enrolment** (`techo-note-heading-enrol-text`) adds the drawer
   after the planning line and returns the ID used: the heading's
-  own v7 `ID` when it has one. Refused, nothing written: an Org
-  ID that is not v7 (M4b's), a heading already managed, one
+  own v7 `ID` when it has one. Any other Org ID stays, `TECHO_ID`
+  beside it (M4b2; a promotion still refuses it, M4b5). Refused,
+  nothing written: a heading already managed (one that lacks only
+  its `TECHO_ID` line gains it), one
   inside a managed heading or holding one, and any heading whose
   projection would be refused.
 - **`closed`** (`techo-note-heading-closed`): the `CLOSED:` time in
@@ -1952,9 +1956,9 @@ at point, or `k` and `l` on its row of `M-x techo-missing`.
   - A file deleted while its re-key is not finished: the intent waits
     for the file to be put back under its name, and nothing abandons
     it; a forget and a keep wait for it too.
-  - A re-keyed Note's file renamed is refused, `outside-slice`, till
-    it is renamed back: the new name has no record to read its pair
-    from. A re-keyed Task refiled into another Task file follows.
+  - A re-keyed Note's file renamed was refused, `outside-slice`, till
+    it was renamed back. Since M4b2 the record follows the file, as it
+    does a re-keyed Task refiled into another Task file.
   - `techo-sync-retry`'s guard on a held node's links has no test of
     its own: no link step goes for a held node anyway
     (`techo-sync--link-due` asks `techo-sync--may-step-p`).
@@ -3346,7 +3350,7 @@ M4a. Where the bulk command differs from its model is in
 | Decide asks the queue's rebase (M3a's plan) | Decide has its own rebase of the parent (M3b3b) and of a Task's status (M3c6), and never calls the core's; the seam gates dispatch | None named |
 | After a restore, a held write whose node is not as it was is merged, as after a `412` ([restore-mark.md](restore-mark.md)) | It goes to the review `restored`, never a merge (the owner, M2b5) | Closed (M2b5) |
 | Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |
-| A re-key's `[[id:N]]` opens its file (D1) | Only `[[id:O]]`, Org's own `ID`, opens it; a promotion out of a re-keyed Note is refused, and so is its file renamed, till it is renamed back (M3e2) | M4b; the rename, none named |
+| A re-key's `[[id:N]]` opens its file (D1) | Only `[[id:O]]`, Org's own `ID`, opens it; a promotion out of a re-keyed Note is refused, while its file renamed is followed, as any node's (since M4b2) | M4b; the rename, none named |
 | Native tags on a managed heading are shown in a face that says they are local (F7) | No face | M4c, with the marks |
 | The editor asks the server for a stored form (T3, [milestones.md](milestones.md#m4a-tags)) | It reads the account's tags again, and asks nothing about a word. An unproven word is asked about after a `412`, and before a bulk command. Accepted by the owner, 2026-12-28 | None named |
 | A missing `TECHO_TAGS` is restored ([body-contract.md](body-contract.md#tags)) | Only one the person took out, and only where the server's list is not empty (the owner, T1). While a request is given up, taking it out is an edit (M4a2) | None named |
@@ -3546,7 +3550,7 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): thirty-nine deliberate breakages (the
+- `make check-e2e-breakages` (host): forty-one deliberate breakages (the
   twenty-eight that were a shell mutant's change byte for byte were cut
   on 2026-12-20; some named below are among them), each
   of which the round trip fails: a wrong `If-Match`, no body in the

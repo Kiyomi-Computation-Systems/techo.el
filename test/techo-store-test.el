@@ -534,7 +534,8 @@ From its heading to the next section's, as the file holds them now."
   '(techo-note-read techo-note-project techo-note-inject techo-note-write
     techo-note-replace-and-write techo-note-heading-project techo-note-heading-inject
     techo-note-splice techo-note-node-hash techo-note-node-bytes techo-note-file-nodes
-    techo-note-file-context techo-note-enrol-text techo-note-heading-enrol-text
+    techo-note-file-context techo-note-enrol-text techo-note-file-enrol-text
+    techo-note-heading-enrol-text techo-note-heading-new-id techo-note-drawer-ids
     techo-note-heading-forget-text techo-note-heading-closed techo-note-heading-closed-line-p
     techo-note-wontdo-text techo-note-new-id techo-note-create techo-note-local-text-p
     techo-note-heading-local-text-p techo-note-promote-cut techo-note-promote-intent

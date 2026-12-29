@@ -655,6 +655,17 @@ ON CONFLICT (id) DO UPDATE SET record = excluded.record" (list id text))))))
   "Return the node IDs of every record in STORE, sorted."
   (mapcar #'car (techo-store--rows store "SELECT id FROM records ORDER BY id")))
 
+(defun techo-store-ids-holding (store string)
+  "Return the node IDs of STORE's records that hold STRING somewhere, sorted.
+In any string of the record, as `techo-store--print' writes one: what
+finds a record by an ID that is not its key, without reading them all.
+The caller reads each and judges it (slice M4b2)."
+  (mapcar #'car (techo-store--rows
+                 store (concat "SELECT id FROM records WHERE instr(record, "
+                               (techo-store--literal
+                                (substring (techo-store--print string) 1 -1))
+                               ") > 0 ORDER BY id"))))
+
 ;;;; The server's links and heads (slice M3d5)
 
 ;; What the feed showed of the server's links and of each node

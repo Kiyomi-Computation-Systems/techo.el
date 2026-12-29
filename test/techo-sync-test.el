@@ -48038,6 +48038,837 @@ And say why the parent is not there."
           (should (string-match-p (concat "parent, Plans, .*" why)
                                   (car (techo-sync--tag-wait-why child)))))))))
 
+;;;; A node beside its own Org ID (slice M4b2)
+
+(defconst techo-sync-test-org-id "1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11"
+  "An Org ID as `org-id' and org-roam make one, version 4.")
+(defconst techo-sync-test-org-id-7 "019ae000-0000-7000-8000-0000000000f7"
+  "An Org ID of version 7, a node of its own by itself.")
+
+(defun techo-sync-test-roam (&optional org-id lines body)
+  "Return an org-roam file's text: ORG-ID, the version 4 one by default.
+LINES follow its ID line in the drawer; BODY its title."
+  (concat ":PROPERTIES:\n:ID: " (or org-id techo-sync-test-org-id) "\n" (or lines "")
+          ":ROAM_ALIASES: a\n:END:\n#+title: Shopping\n" (or body "* apples\n")))
+
+(defun techo-sync-test-pair-text (&optional org-id body id)
+  "Return the text of `techo-sync-test-roam', enrolled: ORG-ID and ID.
+ID is `techo-sync-test-id' by default; BODY as there."
+  (techo-sync-test-roam org-id (concat ":TECHO_ID: " (or id techo-sync-test-id) "\n")
+                        body))
+
+(defun techo-sync-test-enrol-as (file id &optional point)
+  "Visit FILE as on disk, enrol it at POINT's text, a string, offered ID; save it.
+Return the user error that refused it, or nil.  The save reaches the
+shell as a person's does."
+  (setq techo-sync-log nil)
+  (with-current-buffer (find-file-noselect file)
+    (unwind-protect
+        (progn
+          (revert-buffer t t t)
+          (goto-char (point-min))
+          (when point (search-forward point))
+          (cl-letf (((symbol-function 'techo-sync-uuid) (lambda (&optional _) id)))
+            (condition-case why (prog1 nil (techo-sync-enrol nil (point)))
+              (:success (let ((after-save-hook (list #'techo-sync--after-save))
+                              (make-backup-files nil))
+                          (set-buffer-modified-p t)
+                          (save-buffer)
+                          nil))
+              (user-error (cadr why)))))
+      (set-buffer-modified-p nil)
+      (kill-buffer))))
+
+(defun techo-sync-test-pair-made (&optional org-id file)
+  "Enrol an org-roam file, n.org or FILE, with ORG-ID; answer its create.
+Return the create."
+  (let ((file (or file "n.org")))
+    (techo-sync-test-write-file "other.org" "#+title: Mine\n")
+    (techo-sync-test-write-file file (techo-sync-test-roam org-id))
+    (should-not (techo-sync-test-enrol-as file techo-sync-test-id))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))))
+
+(defun techo-sync-test-ids-of (text)
+  "Return the ID and TECHO_ID lines of TEXT, in order."
+  (seq-filter (lambda (line) (string-match-p "\\`:\\(TECHO_\\)?ID:" line)) (split-string text "\n")))
+
+(defun techo-sync-test-pair-lines (&optional org-id id)
+  "Return the two lines of the pair ORG-ID and ID, each with its default."
+  (list (concat ":ID: " (or org-id techo-sync-test-org-id))
+        (concat ":TECHO_ID: " (or id techo-sync-test-id))))
+
+(ert-deftest techo-sync-test-an-org-roam-file-enrols-under-its-own-id ()
+  "An org-roam file keeps its drawer, and is created once under a node ID.
+The TECHO_ID goes beside its ID, its other lines whole (T1: a property
+follows the ID), the record holds O, and the create names N alone.  The
+person is told once that links by O open here only (B3)."
+  (techo-sync-test-session
+    (let ((create (techo-sync-test-pair-made)) (text (techo-sync-test-bytes "n.org")))
+      (should (equal (plist-get create :url) (techo-sync-test-node-url)))
+      (should-not (string-search techo-sync-test-org-id (plist-get create :body)))
+      (should (equal text (concat ":PROPERTIES:\n:ID: " techo-sync-test-org-id "\n:TECHO_ID: "
+                                  techo-sync-test-id "\n:ROAM_ALIASES: a\n:TECHO_KIND: note\n"
+                                  ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                  "#+title: Shopping\n* apples\n")))
+      (should (= 1 (techo-sync-test-told "open here only")))
+      (should (equal (list (plist-get (techo-sync-test-record) :org-id)
+                           (plist-get (techo-sync-test-record) :rekey-of)
+                           (techo-store-ids techo-sync--store) techo-sync-test-wire)
+                     (list techo-sync-test-org-id nil (list techo-sync-test-id) nil)))
+      ;; Its own save, a second time: nothing new, and no second telling.
+      (should-not (techo-sync-test-enrol-as "n.org" techo-sync-test-other-id))
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                           (techo-sync-test-told "open here only"))
+                     (list text nil 0))))))
+
+(ert-deftest techo-sync-test-an-org-id-heading-enrols-under-its-own-id ()
+  "A TODO with an Org ID of its own is a Task, both lines in its drawer."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (techo-sync-test-write-file "t.org" (concat "* TODO Milk\n:PROPERTIES:\n:ID: "
+                                                techo-sync-test-org-id "\n:CLIENT: Maya\n:END:\n"))
+    (should-not (techo-sync-test-enrol-as "t.org" techo-sync-test-task-a "Milk"))
+    (should (= 1 (techo-sync-test-told "open here only")))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk")))
+    (let ((text (techo-sync-test-bytes "t.org")))
+      (should (equal text (concat "* TODO Milk\n:PROPERTIES:\n:ID: " techo-sync-test-org-id
+                                  "\n:TECHO_ID: " techo-sync-test-task-a "\n:CLIENT: Maya\n"
+                                  ":TECHO_KIND: task\n:TECHO_TAGS: []\n"
+                                  ":TECHO_CONTENT_TYPE: text/org\n:END:\n")))
+      (should (equal (list (plist-get (techo-sync-record techo-sync-test-task-a) :org-id)
+                           techo-sync-test-wire)
+                     (list techo-sync-test-org-id nil))))))
+
+(ert-deftest techo-sync-test-a-plain-file-enrols-as-it-did ()
+  "A new file with a title and no drawer gets one, its ID the node's.
+No TECHO_ID, no `:org-id', and nothing said of links."
+  (techo-sync-test-session
+    (techo-sync-test-write-file "n.org" "#+title: Shopping\n* apples\n")
+    (should-not (techo-sync-test-enrol-as "n.org" techo-sync-test-id))
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (plist-member (techo-sync-test-record) :org-id)
+                         (techo-sync-test-told "open here only") (length techo-sync-test-wire))
+                   (list (techo-sync-test-text) nil 0 1)))))
+
+(ert-deftest techo-sync-test-a-misplaced-drawer-is-not-enrolled ()
+  "A drawer Org does not read as the node's is refused, and nothing is written.
+Each would leave its ID in the body, sent as text."
+  (let ((drawer (concat ":PROPERTIES:\n:ID: " techo-sync-test-org-id "\n:END:\n")))
+    (dolist (text (list (concat "\n" drawer) (concat "#+title: T\n" drawer)
+                        (concat ":LOGBOOK:\n- x\n:END:\n" drawer)
+                        (string-replace "\n" "\r\n" (concat "#+title: T\n" drawer))
+                        (concat ":PROPERTIES:\n:CLIENT: M\n:END:\n" drawer)))
+      (techo-sync-test-session
+        (techo-sync-test-write-file "n.org" text)
+        (let ((bytes (techo-sync-test-bytes "n.org")))
+          (should (equal (list text (stringp (techo-sync-test-enrol-as "n.org" techo-sync-test-id)))
+                         (list text t)))
+          (should (equal (list (techo-sync-test-bytes "n.org") (techo-store-ids techo-sync--store)
+                               (techo-sync-field :enrolled) techo-sync-test-wire)
+                         (list bytes nil nil nil))))))
+    (dolist (rest (list (concat "\n" drawer)
+                        (concat "SCHEDULED: <2026-12-01 Tue>\nDEADLINE: <2026-12-02 Wed>\n" drawer)))
+      (techo-sync-test-session
+        (techo-sync-test-task-file)
+        (techo-sync-test-write-file "t.org" (concat "* TODO Milk\n" rest))
+        (should (techo-sync-test-enrol-as "t.org" techo-sync-test-task-a "Milk"))
+        (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire)
+                       (list (concat "* TODO Milk\n" rest) nil)))))))
+
+(ert-deftest techo-sync-test-a-drawer-under-a-coding-techo-refuses-is-sent-nowhere ()
+  "A drawer first in a file of CR LF ends, or with a BOM, is the one drawer kept.
+Emacs shows neither, so the drawer is read in its place: no second one
+goes above it, and the save, whose bytes hold them, sends nothing."
+  (dolist (coding '(utf-8-dos utf-8-with-signature-unix))
+    (techo-sync-test-session
+      (let ((coding-system-for-write coding))
+        (write-region (techo-sync-test-roam) nil "n.org" nil 'silent))
+      (should-not (techo-sync-test-enrol-as "n.org" techo-sync-test-id))
+      (should (= 1 (techo-sync-test-told "file-encoding")))
+      (should (equal (list coding techo-sync-test-wire (techo-store-ids techo-sync--store)
+                           (with-temp-buffer (insert (techo-sync-test-bytes "n.org"))
+                                             (how-many ":PROPERTIES:" (point-min))))
+                     (list coding nil nil 1))))))
+
+(ert-deftest techo-sync-test-a-techo-id-line-blank-or-twice-is-said-so ()
+  "The words for `property-invalid' fit a blank line and one given twice."
+  (dolist (lines (list ":TECHO_ID:\n" (concat ":TECHO_ID: " techo-sync-test-id "\n:TECHO_ID: "
+                                              techo-sync-test-other-id "\n")))
+    (techo-sync-test-session
+      (techo-sync-test-write-file "n.org" (techo-sync-test-roam techo-sync-test-org-id-7 lines))
+      (let ((why (techo-sync-test-enrol-as "n.org" techo-sync-test-other-id)))
+        (should (techo-sync-test-said "blank, or there are two" why))
+        (should-not techo-sync-test-wire)))))
+
+(ert-deftest techo-sync-test-enrolled-undone-and-enrolled-again-is-one-node ()
+  "Enrolled and saved, the enrolment undone and saved, enrolled again: one node.
+The TECHO_ID line gone, nothing is sent, made or deleted (R8), a server
+version stays out of the file (R7), and enrolling again puts the same N
+back, whatever ID was offered (R1).  Then a save syncs.  O a version 4
+ID, and a version 7 one, which alone reads as a node (T2)."
+  (dolist (org-id (list techo-sync-test-org-id techo-sync-test-org-id-7))
+    (techo-sync-test-session
+      (techo-sync-test-write-file "n.org" (techo-sync-test-pair-text org-id))
+      (should-not (techo-sync-test-enrol-as "n.org" techo-sync-test-other-id))
+      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+      (let* ((made (techo-sync-test-bytes "n.org"))
+             (undone (string-replace (concat ":TECHO_ID: " techo-sync-test-id "\n") "" made)))
+        (setq techo-sync-log nil)
+        (techo-sync-test-save undone)
+        (should (= 1 (techo-sync-test-told "identity-changed")))
+        (should (equal (list org-id techo-sync-test-wire (techo-store-ids techo-sync--store))
+                       (list org-id nil (list techo-sync-test-id))))
+        ;; A server version is held off the file; nothing is trashed.
+        (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+        (while techo-sync-test-wire (techo-sync-test-reply (techo-sync-test-read-answer)))
+        (should (equal (techo-sync-test-bytes "n.org") undone))
+        (should-not (techo-sync-test-puts))
+        (should-not (techo-sync-test-enrol-as "n.org" techo-sync-test-other-id))
+        (should (equal (techo-sync-test-ids-of (techo-sync-test-bytes "n.org"))
+                       (techo-sync-test-pair-lines org-id)))
+        (while techo-sync-test-wire
+          (let ((request (car (car techo-sync-test-wire))))
+            (should (string-search techo-sync-test-id (plist-get request :url)))
+            (should (equal (plist-get request :method) "GET"))
+            (techo-sync-test-reply (techo-sync-test-read-answer))))
+        (techo-sync-poll)
+        (should (equal (list (techo-store-ids techo-sync--store)
+                             (plist-get (techo-sync-test-record) :id-changed)
+                             (plist-get (techo-sync-test-record) :missing))
+                       (list (list techo-sync-test-id) nil nil)))))))
+
+(ert-deftest techo-sync-test-a-heading-s-lost-techo-id-goes-back ()
+  "A Task's TECHO_ID line deleted: its Task is held, and enrolling restores it.
+Nothing is created under O, or under a new ID, and no trash is sent."
+  (dolist (org-id (list techo-sync-test-org-id techo-sync-test-org-id-7))
+    (techo-sync-test-session
+      (techo-sync-test-task-file)
+      (let ((text (concat "* TODO Milk\n:PROPERTIES:\n:ID: " org-id "\n:TECHO_ID: "
+                          techo-sync-test-task-a "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n"
+                          ":TECHO_CONTENT_TYPE: text/org\n:END:\n")))
+        (techo-sync-test-save text "t.org")
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk")))
+        (setq techo-sync-log nil)
+        (techo-sync-test-save (string-replace (concat ":TECHO_ID: " techo-sync-test-task-a "\n")
+                                              "" text)
+                              "t.org")
+        (should (equal (list org-id techo-sync-test-wire (techo-store-ids techo-sync--store)
+                             (techo-sync-test-told "identity-changed"))
+                       (list org-id nil (list techo-sync-test-task-a) 1)))
+        (should-not (techo-sync-test-enrol-as "t.org" techo-sync-test-task-b "Milk"))
+        (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                             (plist-get (techo-sync-record techo-sync-test-task-a) :missing)
+                             (plist-get (techo-sync-record techo-sync-test-task-a) :id-changed))
+                       (list text nil nil nil)))))))
+
+(ert-deftest techo-sync-test-a-changed-pair-sends-nothing ()
+  "Either ID of a pair edited, with the body: nothing is sent, no node is made.
+The file keeps the edit, no server version is written into it, and the
+two lines put back, the next save is sent as the node's (R7)."
+  (let ((pair (techo-sync-test-pair-text)))
+    (dolist (edit (list (list (concat ":ID: " techo-sync-test-org-id)
+                              (concat ":ID: " techo-sync-test-org-id-7))
+                        (list (concat ":TECHO_ID: " techo-sync-test-id)
+                              (concat ":TECHO_ID: " techo-sync-test-other-id))
+                        (list (concat ":ID: " techo-sync-test-org-id "\n") "")
+                        (list (concat ":ID: " techo-sync-test-org-id "\n:TECHO_ID: ")
+                              ":ID: ")))
+      (techo-sync-test-session
+        (techo-sync-test-pair-made)
+        (let* ((mine (string-replace "* apples" "* mine" (techo-sync-test-bytes "n.org")))
+               (text (string-replace (car edit) (cadr edit) mine)))
+          (setq techo-sync-log nil)
+          (techo-sync-test-save text)
+          (should (equal (list edit techo-sync-test-wire (techo-store-ids techo-sync--store)
+                               (techo-sync-test-told "identity-changed"))
+                         (list edit nil (list techo-sync-test-id) 1)))
+          (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+          (while techo-sync-test-wire (techo-sync-test-reply (techo-sync-test-read-answer)))
+          (should (equal (techo-sync-test-bytes "n.org") text))
+          (techo-sync-push)
+          (should-not (techo-sync-test-puts))
+          (techo-sync-test-save mine)
+          (should-not (plist-get (techo-sync-test-record) :id-changed))
+          (should (equal (techo-sync-test-ids-of (techo-sync-test-bytes "n.org"))
+                         (techo-sync-test-ids-of pair))))))))
+
+(ert-deftest techo-sync-test-which-pair-is-taken ()
+  "The pair table, at a save and an enrolment, of a file and of a Task.
+A pair nobody knows is taken; O another node's, beside another
+TECHO_ID, is not, nor one whose O is a node here; N a node's here with
+another Org ID, or none, is not; N not version 7, or N = O, is refused."
+  (let ((o techo-sync-test-org-id) (o7 techo-sync-test-org-id-7)
+        (n techo-sync-test-task-a) (m techo-sync-test-task-b))
+    (pcase-dolist (`(,shape ,how) '((file save) (heading save) (file enrol) (heading enrol)))
+      (dolist (row `((nil ,o ,n t)
+                     (nil ,o7 ,n t)
+                     ((:id ,m :org-id ,o) ,o ,n nil)
+                     ((:id ,o7) ,o7 ,n nil)
+                     ((:id ,o7 :rekeyed ,n) ,o7 ,n t)
+                     ((:id ,o7 :rekeyed ,m) ,o7 ,n nil)
+                     ((:id ,n :org-id ,o7) ,o ,n nil)
+                     ((:id ,n) ,o ,n nil)
+                     (nil ,o ,o nil)
+                     (nil ,o7 ,o7 nil)))
+        (techo-sync-test-session
+          (pcase-let* ((`(,record ,org-id ,id ,taken) row)
+                       (heading (eq shape 'heading))
+                       (file (if heading "t.org" "n.org"))
+                       (text (concat (if heading "* TODO Milk\n" "")
+                                     ":PROPERTIES:\n:ID: " org-id "\n:TECHO_ID: " id
+                                     "\n:TECHO_KIND: " (if heading "task" "note")
+                                     "\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\n")))
+            (when heading (techo-sync-test-task-file))
+            (unless heading
+              (when (eq how 'save)
+                (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))))
+            (when record
+              (techo-store-put-record
+               techo-sync--store (plist-get record :id)
+               (append record (list :file (expand-file-name "gone.org") :machine 'sync :state 'idle)
+                       (and heading '(:shape heading)))))
+            (if (eq how 'save) (techo-sync-test-save text file)
+              (techo-sync-test-write-file file text)
+              (let ((why (techo-sync-test-enrol-as file techo-sync-test-other-id
+                                                   (and heading "Milk"))))
+                ;; A heading managed already goes to its save, which refuses it.
+                (should (equal (list row shape (and (null why)
+                                                    (= 0 (techo-sync-test-told "was not sent"))))
+                               (list row shape taken)))))
+            (let ((now (techo-sync-record id)))
+              (should (equal (list shape row (and techo-sync-test-wire t)) (list shape row taken)))
+              (should (equal (techo-sync-test-bytes file) text))
+              (when taken
+                (should (equal (list row (plist-get now :org-id) (plist-get now :rekey-of))
+                               (if (plist-get record :rekeyed) (list row nil org-id)
+                                 (list row org-id nil))))))))))))
+
+(ert-deftest techo-sync-test-killed-at-an-enrolment-makes-one-node ()
+  "Cut at each step of an enrolment, the file's own N is the one created (R2).
+Killed before the save: nothing on disk, nothing sent.  Saved, the shell
+never told: a fresh session's next save takes the file's N, and so does
+an enrolment, no other minted."
+  (dolist (how '(save enrol))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (techo-sync-test-write-file "r.org" (techo-sync-test-roam))
+      (with-current-buffer (find-file-noselect "r.org")
+        (unwind-protect
+            (cl-letf (((symbol-function 'techo-sync-uuid)
+                       (lambda (&optional _) techo-sync-test-other-id)))
+              (techo-sync-enrol)
+              (should (equal (techo-sync-test-bytes "r.org") (techo-sync-test-roam)))
+              (should-not (techo-sync-record techo-sync-test-other-id))
+              (let ((after-save-hook nil) (make-backup-files nil)) (save-buffer)))
+          (kill-buffer)))
+      (let ((saved (techo-sync-test-bytes "r.org")))
+        (techo-sync-test-reopened)
+        (should-not (techo-sync-record techo-sync-test-other-id))
+        (if (eq how 'save) (techo-sync-saved "r.org")
+          (should-not (techo-sync-test-enrol-as "r.org" techo-sync-test-org-id-7)))
+        (should (equal (list how (techo-sync-test-bytes "r.org")
+                             (plist-get (techo-sync-record techo-sync-test-other-id) :org-id)
+                             (length (techo-store-ids techo-sync--store)))
+                       (list how saved techo-sync-test-org-id 2)))))))
+
+(ert-deftest techo-sync-test-a-server-version-keeps-both-ids ()
+  "A server version written into a node with a pair keeps both its ID lines.
+The body is the server's, and the rest of the drawer as it was; a file
+renamed keeps its record, and its next edit is one replace of N."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+    (while techo-sync-test-wire (techo-sync-test-reply (techo-sync-test-read-answer)))
+    (let ((text (techo-sync-test-bytes "n.org")))
+      (should (string-suffix-p "* bread\n" text))
+      (should (string-search "\n:ROAM_ALIASES: a\n" text))
+      (should (equal (techo-sync-test-ids-of text) (techo-sync-test-pair-lines)))
+      (rename-file "n.org" "m.org")
+      (techo-sync-test-save (string-replace "bread" "rye" text) "m.org")
+      (should (equal (list (techo-store-ids techo-sync--store)
+                           (file-name-nondirectory (plist-get (techo-sync-test-record) :file))
+                           (plist-get (techo-sync-test-record) :org-id)
+                           (length (techo-sync-test-puts)) (length techo-sync-test-wire))
+                     (list (list techo-sync-test-id) "m.org" techo-sync-test-org-id 1 1))))))
+
+(defconst techo-sync-test-org-line (concat ":ID: " techo-sync-test-org-id "\n")
+  "The Org ID's line alone, the TECHO_ID line under it lost.")
+
+(ert-deftest techo-sync-test-an-org-id-enrolled-in-another-file-is-refused ()
+  "While either ID of the original stands in its file, a copy is refused (B7).
+The original named, nothing written into the copy, no second node made:
+whole, its TECHO_ID line lost, its Org ID taken out, or its file not
+read.  With neither ID there, or no file, the text went to the copy:
+enrolling puts N back in it."
+  (dolist (original '(whole lost no-org-id unreadable neither deleted))
+    (techo-sync-test-session
+      (techo-sync-test-pair-made)
+      (techo-sync-test-write-file "copy.org" (techo-sync-test-roam))
+      (let ((whole (techo-sync-test-bytes "n.org")))
+        (pcase original
+          ('lost (techo-sync-test-write-file "n.org" (techo-sync-test-lost whole)))
+          ('no-org-id (techo-sync-test-write-file
+                       "n.org" (string-replace techo-sync-test-org-line "" whole)))
+          ('unreadable (techo-sync-test-write-file "n.org" "#+title: T\r\n"))
+          ('neither (techo-sync-test-write-file "n.org" "#+title: T\n"))
+          ('deleted (delete-file "n.org"))))
+      (let ((why (techo-sync-test-enrol-as "copy.org" techo-sync-test-other-id))
+            (taken (memq original '(neither deleted))))
+        (should (equal (list original (and (techo-sync-test-said "is still in .*n\\.org" why) t)
+                             (techo-sync-test-ids-of (techo-sync-test-bytes "copy.org"))
+                             (techo-store-ids techo-sync--store)
+                             (file-name-nondirectory (plist-get (techo-sync-test-record) :file)))
+                       (if taken
+                           (list original nil (techo-sync-test-pair-lines)
+                                 (list techo-sync-test-id) "copy.org")
+                         (list original t (list (concat ":ID: " techo-sync-test-org-id))
+                               (list techo-sync-test-id) "n.org"))))))))
+
+(ert-deftest techo-sync-test-a-managed-file-with-an-org-id-is-completed ()
+  "A file with Techo's lines and an Org ID, no TECHO_ID, gains that line alone.
+Its TECHO_KIND is the drawer's own, whatever kind a prefix asks for (T4)."
+  (techo-sync-test-session
+    (techo-sync-test-write-file
+     "n.org" (concat ":PROPERTIES:\n:ID: " techo-sync-test-org-id "\n:TECHO_KIND: project\n"
+                     ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Shopping\n"))
+    (should-not (techo-sync-test-enrol-as "n.org" techo-sync-test-id))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (concat ":PROPERTIES:\n:ID: " techo-sync-test-org-id "\n:TECHO_ID: "
+                           techo-sync-test-id "\n:TECHO_KIND: project\n"
+                           ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Shopping\n")))
+    (should (string-search "project" (plist-get (techo-sync-test-request) :body)))))
+
+(ert-deftest techo-sync-test-a-pair-held-stays-held-over-a-restart ()
+  "A pair whose TECHO_ID line is gone is held after a restart and a poll too.
+Nothing is created, replaced or trashed, and the file is as it was; nor
+when the file is deleted meanwhile, over another restart.  Put back
+whole, its save ends the hold."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-write-file "r.org" (techo-sync-test-roam))
+    (should-not (techo-sync-test-enrol-as "r.org" techo-sync-test-other-id))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            201 (techo-sync-test-node techo-sync-test-other-id 1)))
+    (let* ((made (techo-sync-test-bytes "r.org")) (undone (techo-sync-test-roam)))
+      (techo-sync-test-save undone "r.org")
+      (techo-sync-test-reopened)
+      (should (plist-get (techo-sync-record techo-sync-test-other-id) :org-id))
+      (techo-sync-poll)
+      (techo-sync-push)
+      (dolist (entry techo-sync-test-wire)
+        (should (equal (plist-get (car entry) :method) "GET")))
+      (should (equal (list (techo-sync-test-bytes "r.org")
+                           (length (techo-store-ids techo-sync--store))
+                           (and (plist-get (techo-sync-record techo-sync-test-other-id)
+                                           :id-changed) t))
+                     (list undone 2 t)))
+      (delete-file "r.org")
+      (setq techo-sync-test-wire nil)
+      (techo-sync-test-reopened)
+      (techo-sync-poll)
+      (techo-sync-push)
+      (dolist (entry techo-sync-test-wire)
+        (should (equal (plist-get (car entry) :method) "GET")))
+      (should (plist-get (techo-sync-record techo-sync-test-other-id) :id-changed))
+      (techo-sync-test-save made "r.org")
+      (should-not (plist-get (techo-sync-record techo-sync-test-other-id) :id-changed)))))
+
+(ert-deftest techo-sync-test-two-headings-with-one-org-id-are-no-node ()
+  "Two headings of a file with one Org ID: neither is enrolled, nor by turns.
+Which is the copy is the person's to say.  The one enrolled in the
+buffer, its copy pasted after, not saved yet: the copy is refused, by
+the buffer alone, for no record says so (B7)."
+  (techo-sync-test-session
+    (techo-sync-test-task-file)
+    (let* ((drawer (concat "\n:PROPERTIES:\n:ID: " techo-sync-test-org-id "\n:END:\n"))
+           (copy (concat "* TODO Bread" drawer)) (both (concat "* TODO Milk" drawer copy)))
+      (techo-sync-test-write-file "t.org" both)
+      (dolist (title '("Milk" "Bread"))
+        (should (techo-sync-test-said "twice" (techo-sync-test-enrol-as
+                                               "t.org" techo-sync-test-task-a title))))
+      (should (equal (techo-sync-test-bytes "t.org") both))
+      (techo-sync-test-write-file "t.org" (concat "* TODO Milk" drawer))
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect
+            (cl-flet ((enrol (title) (goto-char (point-min)) (search-forward title)
+                             (techo-sync-enrol nil (point))))
+              (enrol "Milk")
+              (goto-char (point-max)) (insert copy)
+              (let ((text (buffer-string)))
+                (should-error (enrol "Bread") :type 'user-error)
+                (should (equal (buffer-string) text))))
+          (set-buffer-modified-p nil)
+          (kill-buffer)))
+      (should-not (or techo-sync-test-wire (techo-store-ids techo-sync--store))))))
+
+(ert-deftest techo-sync-test-a-restored-pair-has-both-ids ()
+  "A file with a pair, deleted here and restored, has both its ID lines."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (delete-file "n.org")
+    (should (techo-restore-local-copy "n.org"))
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 1)))
+    (should (equal (techo-sync-test-ids-of (techo-sync-test-bytes "n.org"))
+                   (techo-sync-test-pair-lines)))))
+
+(defun techo-sync-test-pair-task (body &optional ids title)
+  "Return the subtree of the Task Milk, or TITLE, its body BODY, its pair in it.
+IDS replace its two ID lines."
+  (concat "* TODO " (or title "Milk") "\n:PROPERTIES:\n"
+          (or ids (concat (string-join (techo-sync-test-pair-lines nil techo-sync-test-task-a) "\n")
+                          "\n"))
+          ":TECHO_KIND: task\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\n" body))
+
+(defun techo-sync-test-pair-task-made ()
+  "Make t.org a Task file holding the Task Milk with a pair; answer its create."
+  (techo-sync-test-task-file)
+  (techo-sync-test-save (techo-sync-test-pair-task "Two litres.\n") "t.org")
+  (techo-sync-test-reply (techo-sync-test-echoed
+                          201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk" nil
+                                                         "Two litres.\n"))))
+
+(defun techo-sync-test-lost (text &optional id)
+  "Return TEXT without the TECHO_ID line of ID, `techo-sync-test-id' by default."
+  (string-replace (concat ":TECHO_ID: " (or id techo-sync-test-id) "\n") "" text))
+
+(defun techo-sync-test-kind-now (id)
+  "Return the missing list's kind of node ID now, or nil."
+  (nth 3 (assoc id (techo-sync--missing-now))))
+
+(ert-deftest techo-sync-test-a-copy-never-gets-a-node-whose-original-is-there ()
+  "The original lost its TECHO_ID line: a copy with the Org ID gets no node.
+The edit in the original was never sent, so the copy's text would go
+over the server's.  The enrolment is refused, the original named; the
+original enrolled gets N back, and its own edit goes."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (let ((edited (string-replace "* apples" "* mine"
+                                  (techo-sync-test-lost (techo-sync-test-bytes "n.org")))))
+      (techo-sync-test-save edited)
+      (techo-sync-test-write-file "copy.org" (techo-sync-test-roam))
+      (should (techo-sync-test-said "n\\.org" (techo-sync-test-enrol-as "copy.org"
+                                                                        techo-sync-test-other-id)))
+      (techo-sync-push)
+      (should (equal (list techo-sync-test-wire (techo-sync-test-bytes "copy.org")
+                           (techo-sync-test-bytes "n.org"))
+                     (list nil (techo-sync-test-roam) edited)))
+      (should-not (techo-sync-test-enrol-as "n.org" techo-sync-test-other-id))
+      (should (= 1 (length (techo-sync-test-puts))))
+      (should (string-search "* mine" (plist-get (techo-sync-test-request) :body))))))
+
+(ert-deftest techo-sync-test-two-headings-with-an-org-id-get-no-node-back ()
+  "Two headings of one file have the Org ID, neither the node's: neither gets it.
+Which is the original cannot be told, so nothing is sent; one left, N
+goes back there."
+  (techo-sync-test-session
+    (techo-sync-test-pair-task-made)
+    (let* ((lost (techo-sync-test-pair-task "Mine.\n" techo-sync-test-org-line))
+           (copy (techo-sync-test-pair-task "Old.\n" techo-sync-test-org-line "Copy")))
+      (techo-sync-test-save (concat lost copy) "t.org")
+      (dolist (title '("Milk" "Copy"))
+        (should (techo-sync-test-said "twice" (techo-sync-test-enrol-as
+                                               "t.org" techo-sync-test-task-b title))))
+      (techo-sync-push)
+      (should-not techo-sync-test-wire)
+      ;; Its text is here: never offered to the trash (F4).
+      (should (eq (techo-sync-test-kind-now techo-sync-test-task-a) 'unmanaged))
+      (techo-sync-test-save lost "t.org")
+      (should-not (techo-sync-test-enrol-as "t.org" techo-sync-test-task-b "Milk"))
+      (should (string-search "Mine." (plist-get (techo-sync-test-request) :body))))))
+
+(ert-deftest techo-sync-test-a-whole-copy-beside-its-original-takes-nothing ()
+  "A copy with both IDs, saved while its original is there, takes no node.
+The original lost its TECHO_ID line, or its ID was changed, and holds
+an edit never sent; or it cannot be read.  Both are blocked, as an ID
+in two files is.  The original deleted, or both IDs taken out of it,
+the copy is the node's place."
+  (dolist (how '(lost changed unreadable deleted neither))
+    (techo-sync-test-session
+      (techo-sync-test-pair-made)
+      (let* ((whole (techo-sync-test-bytes "n.org"))
+             (mine (string-replace "* apples" "* mine" whole))
+             (copy (string-replace "* apples" "* copy" whole)))
+        (pcase how
+          ('lost (techo-sync-test-save (techo-sync-test-lost mine)))
+          ('changed (techo-sync-test-save (string-replace techo-sync-test-org-id
+                                                          techo-sync-test-org-id-7 mine)))
+          ('unreadable (techo-sync-test-write-file
+                        "n.org" (string-replace "\n" "\r\n" mine)))
+          ('deleted (delete-file "n.org"))
+          ('neither (techo-sync-test-write-file "n.org" "#+title: Shopping\n* mine\n")))
+        (setq techo-sync-log nil)
+        (techo-sync-test-save copy "copy.org")
+        (techo-sync-push)
+        (if (memq how '(deleted neither))
+            (should (equal (list how (length (techo-sync-test-puts))
+                                 (file-name-nondirectory
+                                  (plist-get (techo-sync-test-record) :file)))
+                           (list how 1 "copy.org")))
+          (should (equal (list how techo-sync-test-wire
+                               (file-name-nondirectory
+                                (plist-get (techo-sync-test-record) :file))
+                               (techo-sync-test-told "n\\.org and copy\\.org"))
+                         (list how nil "n.org" 1)))
+          ;; The original gone since: the copy's next save syncs.
+          (delete-file "n.org")
+          (techo-sync-test-save copy "copy.org")
+          (should (equal (list how (length (techo-sync-test-puts))
+                               (plist-get (techo-sync-test-record) :conflict))
+                         (list how 1 nil))))))))
+
+(ert-deftest techo-sync-test-a-whole-copy-of-a-heading-takes-nothing ()
+  "A Task's copy with both IDs takes no node while its original's Org ID stands.
+In another Task file, its archive file, in the same one, and in one
+save with the original's loss.  The original gone, the copy is the
+Task's place."
+  (dolist (where '(other archive same at-once gone))
+    (techo-sync-test-session
+      (techo-sync-test-pair-task-made)
+      (techo-sync-test-task-file "u.org")
+      (let ((lost (techo-sync-test-pair-task "Mine.\n" techo-sync-test-org-line))
+            (copy (techo-sync-test-pair-task "Two litres.\nOld.\n")))
+        (pcase where
+          ('gone (techo-sync-test-save "" "t.org"))
+          ((or 'other 'archive 'same) (techo-sync-test-save lost "t.org")))
+        (pcase where
+          ((or 'other 'gone) (techo-sync-test-save copy "u.org"))
+          ('archive (techo-sync-test-write-file "t.org_archive" copy)
+                    (techo-sync-test-polled-nothing))
+          (_ (techo-sync-test-save (concat lost copy) "t.org")))
+        ;; The original's file saved again moves nothing either.
+        (when (memq where '(other archive)) (techo-sync-test-save lost "t.org"))
+        (techo-sync-push)
+        (should (equal (list where (length techo-sync-test-wire)
+                             (file-name-nondirectory
+                              (plist-get (techo-sync-record techo-sync-test-task-a) :file)))
+                       (if (eq where 'gone) (list where 1 "u.org") (list where 0 "t.org"))))))))
+
+(ert-deftest techo-sync-test-an-archive-copy-takes-no-held-task ()
+  "A Task held, its TECHO_ID line lost: a whole copy in its archive takes nothing.
+Not at a poll, nor at a save of either file.  The heading gone from its
+own file, the next poll takes it where it is archived."
+  (dolist (by '(poll save))
+    (techo-sync-test-session
+      (techo-sync-test-pair-task-made)
+      (let ((copy (techo-sync-test-pair-task "Two litres.\nOld.\n"))
+            (lost (techo-sync-test-pair-task "Mine.\n" techo-sync-test-org-line)))
+        (techo-sync-test-save lost "t.org")
+        (if (eq by 'poll) (techo-sync-test-write-file "t.org_archive" copy)
+          (techo-sync-test-save copy "t.org_archive")
+          (techo-sync-test-save lost "t.org"))
+        (techo-sync--archives-polled)
+        (techo-sync-push)
+        (should (equal (list by techo-sync-test-wire
+                             (file-name-nondirectory
+                              (plist-get (techo-sync-record techo-sync-test-task-a) :file)))
+                       (list by nil "t.org")))
+        (techo-sync-test-write-file "t.org" "")
+        (techo-sync--archives-polled)
+        (should (equal (file-name-nondirectory
+                        (plist-get (techo-sync-record techo-sync-test-task-a) :file))
+                       "t.org_archive"))))))
+
+(ert-deftest techo-sync-test-an-archived-pair-s-own-keyword-is-held ()
+  "A keyword only the archive file knows, on a Task with a pair, is no title text.
+Its heading is read under its pair, as a plain Task's is under none."
+  (techo-sync-test-session
+    (techo-sync-test-pair-task-made)
+    (write-region "#+TODO: TODO LATER | DONE\n" nil "t.org_archive" nil 'silent)
+    (techo-sync-test-org-archive "Milk")
+    (techo-sync-test-life-reply 'archive "archived" 2)
+    (techo-sync-test-save (string-replace "* TODO Milk" "* LATER Milk"
+                                          (techo-sync-test-text-of "t.org_archive"))
+                          "t.org_archive")
+    (should-not (techo-sync-test-urls))
+    (techo-sync-test-told-once "its keyword LATER is one of t.org_archive's")))
+
+(ert-deftest techo-sync-test-a-buffer-with-a-pair-is-said-to-hold-its-note ()
+  "A file with a pair deleted, its buffer open: a restore says to save it.
+Never to kill it, which would lose its text."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn (delete-file "n.org")
+                 (should-not (techo-restore-local-copy "n.org"))
+                 (should (= 1 (techo-sync-test-told "save it, which brings the file back"))))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-an-unreadable-file-does-not-bar-the-original ()
+  "Another enrolled file that cannot be read bars a copy, never the original.
+N goes back in its record's own file; one that can be read and holds N
+still refuses it."
+  (dolist (other '(unreadable holding))
+    (techo-sync-test-session
+      (techo-sync-test-pair-made)
+      (let ((whole (techo-sync-test-bytes "n.org")))
+        (techo-sync-test-write-file
+         "dos.org" (if (eq other 'holding) whole "#+title: Dos\r\n"))
+        (techo-store-set-field techo-sync--store :enrolled
+                               (cons (file-truename "dos.org") (techo-sync-field :enrolled)))
+        (techo-sync-test-save (techo-sync-test-lost whole))
+        (let ((why (techo-sync-test-enrol-as "n.org" techo-sync-test-other-id)))
+          (should (equal (list other (and (techo-sync-test-said "dos\\.org" why) t)
+                               (equal (techo-sync-test-bytes "n.org") whole))
+                         (list other (eq other 'holding) (eq other 'unreadable)))))
+        ;; To another place, the original gone, one not read may hold it.
+        (when (eq other 'unreadable)
+          (delete-file "n.org")
+          (techo-sync-test-write-file "copy.org" (techo-sync-test-roam))
+          (should (techo-sync-test-said "dos\\.org" (techo-sync-test-enrol-as
+                                                     "copy.org" techo-sync-test-other-id))))))))
+
+(ert-deftest techo-sync-test-a-node-held-for-its-ids-is-not-deleted ()
+  "Held for its IDs, its text in its file: no `deleted' row, so no trash.
+A file and a heading, the TECHO_ID line lost or the Org ID changed.
+The row says the pair's words, and t sends nothing."
+  (dolist (shape '(file heading))
+    (dolist (how '(lost changed))
+      (techo-sync-test-session
+        (let* ((heading (eq shape 'heading))
+               (file (if heading "t.org" "n.org"))
+               (id (if heading techo-sync-test-task-a techo-sync-test-id)))
+          (if heading (techo-sync-test-pair-task-made) (techo-sync-test-pair-made))
+          (let ((whole (techo-sync-test-bytes file)))
+            (techo-sync-test-save (if (eq how 'lost) (techo-sync-test-lost whole id)
+                                    (string-replace techo-sync-test-org-id
+                                                    techo-sync-test-org-id-7 whole))
+                                  file))
+          (let ((row (assoc id (techo-missing))))
+            (unwind-protect
+                (progn
+                  (should (equal (list shape how (nth 3 row)) (list shape how 'unmanaged)))
+                  (should (string-search "identity-changed" (nth 4 row)))
+                  (with-current-buffer techo-missing-buffer
+                    (goto-char (point-min))
+                    (while (not (equal (car (tabulated-list-get-id)) id)) (forward-line 1))
+                    (techo-missing-trash))
+                  (should (equal (list techo-sync-test-wire
+                                       (plist-get (techo-sync-record id) :life))
+                                 '(nil nil))))
+              (kill-buffer techo-missing-buffer))))))))
+
+(ert-deftest techo-sync-test-a-deleted-pair-s-way-back-names-both-ids ()
+  "A Task with a pair deleted: the drawer to put back holds its Org ID too."
+  (techo-sync-test-session
+    (techo-sync-test-pair-task-made)
+    (let ((words (techo-sync--heading-restore-words (techo-sync-record techo-sync-test-task-a))))
+      (dolist (line (techo-sync-test-pair-lines nil techo-sync-test-task-a))
+        (should (string-search line words))))))
+
+(ert-deftest techo-sync-test-a-restore-ends-a-hold-for-its-ids ()
+  "A held file deleted and restored has both IDs again: its next edit goes.
+Deleted, its text is not here: its row is `deleted', and a restore goes."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (techo-sync-test-save (techo-sync-test-lost (techo-sync-test-bytes "n.org")))
+    (delete-file "n.org")
+    (should (eq (techo-sync-test-kind-now techo-sync-test-id) 'deleted))
+    (should (techo-restore-local-copy "n.org"))
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 1)))
+    (should (equal (list (plist-get (techo-sync-test-record) :id-changed)
+                         (plist-get (techo-sync-test-record) :missing))
+                   '(nil nil)))))
+
+(ert-deftest techo-sync-test-a-purged-pair-is-no-pair-of-its-file ()
+  "A node purged from here leaves its file's pairs, which a new node's join."
+  (techo-sync-test-session
+    (let ((file (file-truename "n.org")) (o techo-sync-test-org-id))
+      (dolist (record (list (list :id techo-sync-test-id :org-id o :file file :move '(:state purged)
+                                  :machine 'upload :state 'dead)
+                            (list :id techo-sync-test-other-id :org-id o :file file
+                                  :machine 'upload :state 'idle)))
+        (techo-store-put-record techo-sync--store (plist-get record :id) record))
+      (should (equal (techo-sync--file-rekey-config file)
+                     (list :index (list (cons o techo-sync-test-other-id)
+                                        (list techo-sync-test-other-id)))))
+      ;; Nor has it the Org ID any more: its text is another's.
+      (should (equal (plist-get (techo-sync--org-id-owner o) :id) techo-sync-test-other-id))
+      (techo-store-drop-record techo-sync--store techo-sync-test-other-id)
+      (should-not (techo-sync--org-id-owner o)))))
+
+(ert-deftest techo-sync-test-a-held-pair-s-step-does-not-go ()
+  "A node held with an edit queued behind a request out: nothing more goes.
+Its pair back, the edit goes."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (let* ((whole (techo-sync-test-bytes "n.org"))
+           (first (string-replace "* apples" "* one" whole))
+           (second (string-replace "* apples" "* two" whole)))
+      (techo-sync-test-save first)
+      ;; A second edit, waiting for the first's answer, then the loss.
+      (techo-sync-test-save second)
+      (techo-sync-test-save (techo-sync-test-lost second))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 2 '((body . "* one\n")))))
+      (techo-sync-push)
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-save second)
+      (should (string-search "* two" (plist-get (techo-sync-test-request) :body))))))
+
+(ert-deftest techo-sync-test-a-synced-task-s-changed-pair-is-judged ()
+  "A Task made, its bytes agreed, then its Org ID changed or taken out: held."
+  (dolist (ids (list (concat ":ID: " techo-sync-test-org-id-7 "\n:TECHO_ID: "
+                             techo-sync-test-task-a "\n")
+                     (concat ":ID: " techo-sync-test-task-a "\n")))
+    (techo-sync-test-session
+      (techo-sync-test-pair-task-made)
+      (techo-sync-test-save (techo-sync-test-pair-task "Mine.\n" ids) "t.org")
+      (should (equal (list ids techo-sync-test-wire
+                           (and (plist-get (techo-sync-record techo-sync-test-task-a)
+                                           :id-changed) t)
+                           (techo-sync-test-told "identity-changed"))
+                     (list ids nil t 1))))))
+
+(ert-deftest techo-sync-test-a-renamed-file-s-pair-is-judged-too ()
+  "A file renamed with its Org ID changed is held; put right, it moved, and syncs."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (let ((mine (string-replace "* apples" "* mine" (techo-sync-test-bytes "n.org"))))
+      (delete-file "n.org")
+      (techo-sync-test-save (string-replace techo-sync-test-org-id techo-sync-test-org-id-7 mine)
+                            "m.org")
+      (should-not techo-sync-test-wire)
+      (should (plist-get (techo-sync-test-record) :id-changed))
+      (techo-sync-test-save mine "m.org")
+      (should (equal (list (length (techo-sync-test-puts))
+                           (plist-get (techo-sync-test-record) :id-changed)
+                           (file-name-nondirectory (plist-get (techo-sync-test-record) :file)))
+                     (list 1 nil "m.org"))))))
+
+(ert-deftest techo-sync-test-an-org-id-of-another-shape-is-refused ()
+  "A file is not given a heading's node, nor a heading a file's.
+The original is gone, so its place alone would not refuse it."
+  (techo-sync-test-session
+    (techo-sync-test-pair-task-made)
+    (techo-sync-test-write-file "t.org" "* Notes\n")
+    (techo-sync-test-write-file "n.org" (techo-sync-test-roam))
+    (should (techo-sync-test-said "a heading, not a file"
+                                  (techo-sync-test-enrol-as "n.org" techo-sync-test-id)))
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-roam))))
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (delete-file "n.org")
+    (techo-sync-test-task-file)
+    (let ((text (concat "* TODO Milk\n:PROPERTIES:\n" techo-sync-test-org-line ":END:\n")))
+      (techo-sync-test-write-file "t.org" text)
+      (should (techo-sync-test-said "a file, not a heading"
+                                    (techo-sync-test-enrol-as "t.org" techo-sync-test-task-a
+                                                              "Milk")))
+      (should (equal (techo-sync-test-bytes "t.org") text)))))
+
+(ert-deftest techo-sync-test-a-record-s-own-file-is-looked-in-though-not-enrolled ()
+  "The original in a file enrolled no more still keeps its node from a copy."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (techo-store-set-field techo-sync--store :enrolled nil)
+    (techo-sync-test-write-file "copy.org" (techo-sync-test-roam))
+    (should (techo-sync-test-said "n\\.org" (techo-sync-test-enrol-as
+                                             "copy.org" techo-sync-test-other-id)))
+    (should (equal (techo-sync-test-bytes "copy.org") (techo-sync-test-roam)))))
+
 (provide 'techo-sync-test)
 
 ;;; techo-sync-test.el ends here
