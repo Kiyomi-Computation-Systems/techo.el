@@ -619,22 +619,6 @@ KNOWN are stored tags, FORMS (RAW . STORED), which prove words.  Pure."
          (seq-some (lambda (word) (techo-tags-bulk--may-be-p word (plist-get record :from) proof))
                    tags))))
 
-(defun techo-tags-bulk-added-p (record tags base &optional known forms)
-  "Return non-nil when TAGS, a save's, add what may be RECORD's old name.
-As `techo-tags-bulk-carrier-p' judges a word.  One that BASE, the node's
-stored tags or nil for a create, is proven to have is not added.  KNOWN
-and FORMS prove words.  Pure."
-  (let ((proof (techo-tags-bulk--proof known forms)))
-    (techo-tags-bulk-carrier-p
-     record
-     (and (vectorp tags)
-          (vconcat (seq-remove (lambda (word)
-                                 (seq-some (lambda (stored)
-                                             (techo-tags--stored-alike-p word stored proof))
-                                           base))
-                               tags)))
-     known forms)))
-
 (defun techo-tags-bulk-rewritten (record tags base &optional known forms)
   "Return TAGS, a save's raw words, with RECORD's old name replaced, or nil.
 The new name, as typed, goes in its place, or nothing for a removal.
@@ -652,6 +636,37 @@ frozen.  Pure."
                                      (if (funcall old-p word) (plist-get record :to) word))
                                    tags)
                            #'equal))))))
+
+(defun techo-tags-bulk-mark (record &optional known forms)
+  "Return the mark for a save to follow RECORD, a command with a live 200.
+\(:seq :kind :from :to :forms): all that `techo-tags-bulk-rewritten' reads.
+FORMS are cut to those that prove a word the old name, KNOWN among
+them, so the mark says the same once RECORD is gone and the proof has
+changed.  Pure; slice M4a8."
+  (let* ((proof (techo-tags-bulk--proof known forms)) (from (plist-get record :from))
+         (stored (techo-tags-classify from (mapcar #'cdr proof) proof)))
+    (list :seq (plist-get record :seq) :kind (plist-get record :kind)
+          :from from :to (plist-get record :to)
+          :forms (and (eq (car stored) 'proven)
+                      (seq-uniq (seq-filter (lambda (form) (equal (cdr form) (cdr stored)))
+                                            proof))))))
+
+(defun techo-tags-bulk-marked (marks tags base &optional ack)
+  "Return TAGS, a save's, with every rename set on it followed; or nil.
+MARKS are `techo-tags-bulk-mark''s, applied all at once in the order
+set.  BASE and TAGS as `techo-tags-bulk-rewritten' takes them; ACK is
+what the server took TAGS as, as `techo-tags-stored' takes it: a word
+it covers is there already, and is not added.  Nil when they change
+nothing in all, as a rename and its reverse do: MARKS are then of no
+more use.  Pure; slice M4a8."
+  (when (and marks (vectorp tags))
+    (let ((new tags) (sent (techo-tags-stored tags (append base nil) ack)))
+      (dolist (mark marks)
+        (cl-flet ((made (tags) (techo-tags-bulk-rewritten mark (vconcat tags) base nil
+                                                          (plist-get mark :forms))))
+          (when-let* ((stored (made sent)) (raw (made new)))
+            (setq sent stored new raw))))
+      (and (not (equal new tags)) new))))
 
 ;;; The barrier
 

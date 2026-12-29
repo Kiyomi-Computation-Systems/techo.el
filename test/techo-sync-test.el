@@ -46709,24 +46709,6 @@ Not after one ended, nor after a restart."
     (should (equal (techo-sync-test-body (techo-sync-test-called (techo-sync-test-counted 1)))
                    '((from . "日本") (to . "new"))))))
 
-(ert-deftest techo-sync-test-rename-is-refused-while-a-save-adds-its-old-name ()
-  "Until M4a8, a save here that adds the old name stops a rename.
-Before it is asked, and after, when the save came while it was asked.
-A tag the node had already is none, nor does it stop a removal."
-  (techo-sync-test-session
-    (techo-sync-test-created-with "* apples\n" "[\"fruit\"]")
-    (setq techo-sync--key nil)
-    (techo-sync-test-saying (progn (techo-sync-test-save (techo-sync-test-tagged "[\"fruit\",\"Old\"]"))
-                                   t)
-      (should-not (techo-tags-rename "old" "new"))
-      (should (= (length techo-sync-test-questions) 1))
-      (should-not (techo-tags-rename "old" "new"))
-      (should (= (length techo-sync-test-questions) 1)))
-    (should (= (techo-sync-test-told "\"old\".* is added by a save.*n.org") 2))
-    (should-not (techo-sync-field :tag-commands))
-    (should (techo-sync-test-rename "fruit" "food"))
-    (should (techo-sync-test-saying t (techo-tags-remove "old")))))
-
 (ert-deftest techo-sync-test-tag-command-names-are-asked-first ()
   "Online, names not proven are asked before the question: one tag is not issued.
 No answer, and it is issued without.  Names proven here are not asked."
@@ -47107,6 +47089,7 @@ One named by nobody here holds it too."
              (promotion t :promotion (:value (:title "a") :capture "/n/t.org"))
              (props-held t :review (:reason props-held)) (merge t :state merging)
              (merge t :state merging :behind (:revision 4 :why "Why"))
+             (rewrite t :tag-rewrites ((:kind rename :from "old" :to "new")))
              (facts t :waiting (:event dispatch :facts nil :why "Why"))
              (moving t :waiting (:event dispatch :facts (of-before) :why "Why"))
              (behind t :state fetching :machine odd :behind (:revision 4 :why "Why"))
@@ -47150,17 +47133,6 @@ One named by nobody here holds it too."
     (techo-sync-poll)
     (techo-sync-test-called (techo-sync-test-counted 0))
     (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))
-
-(ert-deftest techo-sync-test-rename-is-refused-while-a-save-may-add-its-old-name ()
-  "A word not proven to be another tag stops a rename, as it makes a carrier."
-  (pcase-dolist (`(,from ,word) '(("old" "Ｏｌｄ") ("é" "É") ("old" "OLD") ("old" "old")))
-    (techo-sync-test-session
-      (techo-sync-test-created-with "* apples\n" "[]")
-      (setq techo-sync--key nil)
-      (techo-sync-test-save (techo-sync-test-tagged (format "[\"%s\"]" word)))
-      (should (equal (list word (techo-sync-test-rename from "new")) (list word nil)))
-      (should (= (techo-sync-test-told "may be it, is added by a save.*n.org") 1))
-      (should-not (techo-sync-field :tag-commands)))))
 
 (ert-deftest techo-sync-test-tag-command-error-stops-no-pump ()
   "An error in any code of the commands stops neither a note nor the feed.
@@ -47236,6 +47208,630 @@ Nor the store's opening.  It is told once."
       (should (equal (techo-sync-test-commands :phase :carriers) `((finished (,rid)))))
       (techo-sync-test-reply (techo-sync-test-end-page 0))
       (should (techo-sync-field :tag-commands)))))
+
+;;;; The rewrite of a save the renamed tag is in (slice M4a8)
+
+(defun techo-sync-test-called-over (text &optional file kind)
+  "Issue a rename of `old' to `New'; save TEXT while its call is out.
+Or a removal, KIND `removed'.  In FILE, n.org by default.  The call is
+then the oldest request."
+  (if (eq kind 'removed) (techo-sync-test-remove) (techo-sync-test-rename "old" "New"))
+  (techo-sync-test-save text file)
+  (should (techo-sync-test-call-p (techo-sync-test-request))))
+
+(defun techo-sync-test-tags-sent (sent)
+  "Return the tags of each PUT after the first SENT requests, in order."
+  (mapcar (lambda (put) (alist-get 'tags (techo-sync-test-body put)))
+          (techo-sync-test-puts-since sent)))
+
+(ert-deftest techo-sync-test-rewrite-follows-the-first-200 ()
+  "A save that adds the old name while the call is out goes with the new one.
+Or with none, for a removal.  Until the 200 nothing is changed; with it
+nothing of the save goes till the file says so.  The other tags and the
+body stay, and the old name typed again later goes as typed."
+  (dolist (kind '(renamed removed))
+    (dolist (made '(t nil))
+      (techo-sync-test-session
+        (when made (techo-sync-test-created-with "* apples\n" "[\"fruit\"]"))
+        (let ((sent (length techo-sync-test-sent))
+              (typed (techo-sync-test-tagged "[\"fruit\",\"Old\"]" "* pears\n"))
+              (want (if (eq kind 'removed) "[\"fruit\"]" "[\"fruit\",\"New\"]")))
+          (techo-sync-test-called-over typed nil kind)
+          (should-not (plist-get (techo-sync-test-record) :tag-rewrites))
+          (techo-sync-test-called (techo-sync-test-counted 0 nil kind))
+          (should (plist-get (techo-sync-test-record) :tag-rewrites))
+          (techo-sync--pump)
+          (should (equal (list kind made (techo-sync-test-bytes "n.org")
+                               (techo-sync-test-tags-sent sent))
+                         (list kind made typed nil)))
+          (setq techo-sync-log nil)
+          (techo-sync--lines-timer)
+          (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-tagged want "* pears\n")))
+          (should (= (techo-sync-test-told "the tag \"old\" was re") 1))
+          (techo-sync-test-reply (techo-sync-test-end-page 0))
+          (should (equal (techo-sync-test-tags-sent sent) (list (json-parse-string want))))
+          (techo-sync-test-reply
+           (techo-sync-test-echoed (if made 200 201)
+                                   (techo-sync-test-node
+                                    techo-sync-test-id (if made 2 1)
+                                    `((body . "* pears\n")
+                                      (tags . ,(json-parse-string (downcase want)))))))
+          (should-not (plist-get (techo-sync-test-record) :tag-rewrites))
+          ;; The person's new word.
+          (techo-sync-test-save typed)
+          (techo-sync--lines-timer)
+          (should (equal (techo-sync-test-bytes "n.org") typed))
+          (should (equal (car (last (techo-sync-test-tags-sent sent))) ["fruit" "Old"])))))))
+
+(ert-deftest techo-sync-test-rewrite-of-a-task-changes-its-own-line ()
+  "A Task's line alone is changed, and its sibling's save is not taken for it."
+  (techo-sync-test-session
+    (techo-sync-test-tasks-created)
+    (let* ((sent (length techo-sync-test-sent))
+           (parts (split-string (techo-sync-test-bytes "t.org") "TECHO_TAGS: \\[\\]"))
+           (typed (concat (nth 0 parts) "TECHO_TAGS: []" (nth 1 parts) "TECHO_TAGS: [\"old\"]"
+                          (nth 2 parts))))
+      (techo-sync-test-called-over typed "t.org")
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      ;; Another program's edit of Milk, no save of the person's.
+      (setq typed (string-replace "Two litres." "Three litres." typed))
+      (with-temp-file "t.org" (insert typed))
+      (techo-sync--lines-timer)
+      (should (equal (techo-sync-test-bytes "t.org") (string-replace "\"old\"" "\"New\"" typed)))
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should (equal (techo-sync-test-tags-sent sent) '(["New"]))))))
+
+(ert-deftest techo-sync-test-rewrite-waits-for-an-unsaved-buffer ()
+  "Unsaved edits: nothing is written or sent, and the person is told once.
+Nor is a refused save retried.  Saved, the line alone changes, in the
+buffer too, and the edits go with it."
+  (dolist (state '(idle refused))
+    (techo-sync-test-session
+      (techo-sync-test-created-with "* apples\n" "[]")
+      (let ((typed (techo-sync-test-tagged "[\"old\"]")) (sent nil) (buffer nil))
+        (when (eq state 'refused)
+          (techo-sync-test-save typed)
+          (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request")))))
+        (setq sent (length techo-sync-test-sent))
+        (techo-sync-test-called-over typed)
+        (setq buffer (techo-sync-test-edited "n.org"))
+        (unwind-protect
+            (progn
+              (techo-sync-test-called (techo-sync-test-counted 0))
+              (setq techo-sync-log nil)
+              (dotimes (_ 2) (techo-sync--lines-timer))
+              (techo-sync-retry "n.org")
+              (techo-sync-test-reply (techo-sync-test-end-page 0))
+              (should (equal (list state (techo-sync-test-bytes "n.org")
+                                   (techo-sync-test-tags-sent sent)
+                                   (techo-sync-test-told "unsaved edits: save it")
+                                   (techo-sync-test-told "goes again"))
+                             (list state typed nil (if (eq state 'refused) 2 1) 0)))
+              (should (string-search "unsaved edits" (techo-sync-behind "n.org")))
+              (with-current-buffer buffer (let ((save-silently t)) (save-buffer)))
+              (techo-sync-saved "n.org")
+              (should (equal (techo-sync-test-tags-sent sent) nil))
+              (techo-sync--lines-timer)
+              (let ((want (techo-sync-test-tagged "[\"New\"]" "* apples\n* unsaved\n")))
+                (should (equal (list (techo-sync-test-bytes "n.org")
+                                     (with-current-buffer buffer (buffer-string))
+                                     (buffer-modified-p buffer))
+                               (list want want nil))))
+              (should (equal (techo-sync-test-tags-sent sent) '(["New"]))))
+          (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-rewrite-waits-for-a-first-200 ()
+  "A save here already when the call goes is left alone until a 200.
+A 503 changes nothing, nor does the command's own refusal."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (let ((typed (techo-sync-test-tagged "[\"old\"]")))
+      ;; Refused, it holds no call.
+      (techo-sync-test-save typed)
+      (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+      (techo-sync-test-rename "old" "New")
+      (dolist (answer (list (techo-sync-test-refusal 503 "unavailable")
+                            (techo-sync-test-refusal 400 "invalid_request")))
+        (unless (techo-sync-test-request) (techo-sync-resume))
+        (techo-sync-test-called answer)
+        (techo-sync--lines-timer)
+        (should-not (plist-get (techo-sync-test-record) :tag-rewrites))
+        (should (equal (techo-sync-test-bytes "n.org") typed))))))
+
+(ert-deftest techo-sync-test-rewrite-keeps-off-what-no-save-took ()
+  "The line another program changed since the save is not written over.
+Nor is anything while Emacs is in the middle of a command: a timer
+tries again, once."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\"]"))
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (let ((other (techo-sync-test-tagged "[\"old\",\"mine\"]")) (buffer nil))
+      (with-temp-file "n.org" (insert other))
+      (techo-sync--lines-timer)
+      (should (equal (techo-sync-test-bytes "n.org") other))
+      (should (= (techo-sync-test-told "changed since its last save") 1))
+      (techo-sync-test-save other)
+      (setq buffer (find-file-noselect "n.org"))
+      (unwind-protect
+          (let ((this-command 'self-insert-command))
+            (techo-sync--lines-timer)
+            (should (equal (techo-sync-test-bytes "n.org") other))
+            (should (timerp techo-sync--lines-armed)))
+        (techo-sync-test-kill buffer))
+      (techo-sync--lines-timer)
+      (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-tagged "[\"New\",\"mine\"]"))))))
+
+(ert-deftest techo-sync-test-rewrite-takes-only-a-proven-added-word ()
+  "A word that only may be the old name goes as typed, and one the base has.
+So does each word when the server refuses the command."
+  (pcase-dolist (`(,base ,tags ,answer) `(("[]" ["Ｏｌｄ"] ,(techo-sync-test-counted 0))
+                                          ("[\"old\"]" ["old" "b"] ,(techo-sync-test-counted 0))
+                                          ("[]" ["old"] ,(techo-sync-test-refusal 400 "invalid_request"))))
+    (techo-sync-test-session
+      (techo-sync-test-created-with "* apples\n" base)
+      (let ((sent (length techo-sync-test-sent))
+            (typed (techo-sync-test-tagged
+                    (decode-coding-string (json-serialize tags) 'utf-8))))
+        (techo-sync-test-called-over typed)
+        (techo-sync-test-called answer)
+        (techo-sync--lines-timer)
+        (should (equal (techo-sync-test-bytes "n.org") typed))
+        (should (equal (techo-sync-test-tags-sent sent) (list tags)))))))
+
+(ert-deftest techo-sync-test-rewrite-leaves-a-frozen-request ()
+  "A PUT frozen with the old name goes again as it was; the save alone follows.
+Its landing late brings one call more, and the save after it says the
+new name.  Meeting a 412 instead, it is merged, and the merge waits for
+the file as any save does."
+  (dolist (landing '(200 412))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[]")
+      (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]" techo-sync-test-fruit))
+      (let* ((put (techo-sync-test-request)) (rid (techo-sync-test-header put "Techo-Request-Id"))
+             (tries 0) (sent nil))
+        (while (and techo-sync-test-wire (< (cl-incf tries) 50))
+          (techo-sync-test-reply '(:error timeout))
+          (techo-sync--pump))
+        (should (eq (plist-get (techo-sync-test-record) :state) 'stalled))
+        (techo-sync-test-rename "old" "New")
+        (techo-sync-test-called (techo-sync-test-counted 0))
+        (should (plist-get (techo-sync-test-record) :tag-rewrites))
+        (techo-sync-test-reply (techo-sync-test-end-page 0))
+        (should (equal (techo-sync-test-commands :phase :carriers :fed) `((finished (,rid) t))))
+        (when (eq landing 200) (techo-sync--lines-timer))
+        (setq sent (length techo-sync-test-sent))
+        (techo-sync-resume "n.org")
+        (should (equal (list (plist-get (techo-sync-test-request) :body)
+                             (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
+                       (list (plist-get put :body) rid)))
+        (if (eq landing 200)
+            (progn
+              (techo-sync-test-reply
+               (techo-sync-test-marked
+                techo-sync-test-m0
+                (techo-sync-test-echoed 200 (techo-sync-test-node
+                                             techo-sync-test-id 2
+                                             `((tags . ["old"]) (body . ,techo-sync-test-fruit))))))
+              (should-not (plist-get (techo-sync-test-record) :tag-rewrites))
+              (should (equal (cdr (techo-sync-test-tags-sent sent)) '(["New"])))
+              (techo-sync-test-reply
+               (techo-sync-test-echoed 200 (techo-sync-test-node
+                                            techo-sync-test-id 3
+                                            `((tags . ["new"]) (body . ,techo-sync-test-fruit)))))
+              (should (= (techo-sync-test-calls) 2)))
+          (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+          (techo-sync-test-head-read 2 '((tags . ["home"])))
+          (techo-sync--pump)
+          (should (equal (length (techo-sync-test-tags-sent sent)) 1))
+          (techo-sync--lines-timer)
+          (techo-sync--pump)
+          (should (equal (sort (append (car (last (techo-sync-test-tags-sent sent))) nil) #'string<)
+                         '("New" "home"))))))))
+
+(ert-deftest techo-sync-test-rewrite-mark-goes-with-its-create ()
+  "A create out before the command, the old name saved after it left.
+Answered, its node's next write waits for the file all the same."
+  (techo-sync-test-session
+    (let ((techo-sync-backoff 1000))
+      (let ((techo-sync--key nil)) (techo-sync-test-rename "old" "New"))
+      (techo-sync-test-save (techo-sync-test-tagged "[\"a\"]"))
+      (techo-sync-test-reply '(:error timeout))
+      (techo-sync-test-save (techo-sync-test-tagged "[\"a\",\"old\"]"))
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (techo-sync-test-record) :retry-at nil))
+      (techo-sync--pump)
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1 '((tags . ["a"])))))
+      (should (eq (plist-get (techo-sync-test-record) :machine) 'upload))
+      (should (equal (techo-sync-test-tags-sent 0) '(["a"] ["a"])))
+      (techo-sync--lines-timer)
+      (should (equal (techo-sync-test-tags-sent 0) '(["a"] ["a"] ["a" "New"]))))))
+
+(ert-deftest techo-sync-test-rewrite-is-kept-with-the-200-or-not-at-all ()
+  "An error after the marks are set, before the commit, keeps neither."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\"]"))
+    (let ((marked (symbol-function 'techo-sync--rewrites-marked)))
+      (cl-letf (((symbol-function 'techo-sync--rewrites-marked)
+                 (lambda (command) (funcall marked command) (error "Broken"))))
+        (techo-sync-test-called (techo-sync-test-counted 0))))
+    (should-not (plist-get (techo-sync-test-record) :tag-rewrites))
+    (should (equal (techo-sync-test-commands :taken) '((nil))))))
+
+(ert-deftest techo-sync-test-rewrite-survives-a-kill ()
+  "Killed with the mark set, before the file is written, or after it.
+Opened again, the file is made to follow, once, and one PUT goes, with
+the new name."
+  (dolist (cut '(marked before after))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\"]"))
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (unless (eq cut 'marked)
+        (should (techo-sync-test-killed-in (if (eq cut 'before) 'techo-note-write
+                                             'techo-sync--rewrite-done)
+                  (techo-sync--lines-timer)))
+        (should (plist-get (plist-get (techo-sync-test-record) :intent) :rewrite)))
+      (techo-sync-test-reopened)
+      (should (equal (list cut (and (plist-get (techo-sync-test-record) :tag-rewrites) t))
+                     (list cut (not (eq cut 'after)))))
+      (techo-sync-test-key-again)
+      (techo-sync--pump)
+      (should (equal (list cut (techo-sync-test-tags-sent 0))
+                     (list cut (and (eq cut 'after) '(["New"])))))
+      (techo-sync--lines-timer)
+      (techo-sync--pump)
+      (should (equal (list cut (techo-sync-test-bytes "n.org")
+                           (plist-get (techo-sync-test-record) :intent)
+                           (techo-sync-test-tags-sent 0))
+                     (list cut (techo-sync-test-tagged "[\"New\"]") nil '(["New"])))))))
+
+(ert-deftest techo-sync-test-rewrite-to-a-name-the-lists-refuse-goes ()
+  "The server took the new name, so the save it is put in is not held for it."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (let ((sent (length techo-sync-test-sent)) (heart (string #x2764 #xfe0f)))
+      (let ((techo-sync--key nil))
+        (cl-letf (((symbol-function 'techo-sync--read-refused) (lambda (&rest _) 'typed)))
+          (techo-sync-test-rename "old" heart)))
+      (techo-sync--pump)
+      (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]"))
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (techo-sync--lines-timer)
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should (equal (techo-sync-test-tags-sent sent) (list (vector heart)))))))
+
+(defun techo-sync-test-old-stalled (&optional tags)
+  "Make n.org, then save it with TAGS, `old' alone by default: its PUT stalls."
+  (techo-sync-test-created-with techo-sync-test-fruit "[]")
+  (techo-sync-test-save (techo-sync-test-tagged (or tags "[\"old\"]") techo-sync-test-fruit))
+  (let ((tries 0))
+    (while (and techo-sync-test-wire (< (cl-incf tries) 50))
+      (techo-sync-test-reply '(:error timeout))
+      (techo-sync--pump)))
+  (should (eq (plist-get (techo-sync-test-record) :state) 'stalled)))
+
+(defun techo-sync-test-old-merged (mark &rest fields)
+  "Stall a PUT with `old', rename `old' when MARK, then merge it after a 412.
+The head's FIELDS are as `techo-sync-test-head-read' takes them, its tag
+`home' with them.  The lines due are written.  With no MARK the merge
+keeps `old'."
+  (techo-sync-test-old-stalled)
+  (when mark
+    (techo-sync-test-rename "old" "New")
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (techo-sync-test-reply (techo-sync-test-end-page 0)))
+  (techo-sync-resume "n.org")
+  (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+  (techo-sync-test-head-read 2 (cons '(tags . ["home"]) fields))
+  (techo-sync--pump)
+  (techo-sync--lines-timer)
+  (techo-sync--pump)
+  (should (equal (list mark (and (string-search "\"New\"" (techo-sync-test-bytes "n.org")) t))
+                 (list mark mark))))
+
+(ert-deftest techo-sync-test-rewrite-with-no-file-changes-the-save ()
+  "With its file gone, or in the local trash, the save's own tags follow.
+It goes then as any edit does, and nothing waits for a file.  While a
+buffer on the gone file has unsaved edits, its save is waited for."
+  (dolist (where '(gone buffer trash))
+    (techo-sync-test-session
+      (techo-sync-test-created-with "* apples\n" "[]")
+      (let ((sent (length techo-sync-test-sent)) (buffer nil)
+            (typed (techo-sync-test-tagged "[\"old\"]" "* pears\n")))
+        (techo-sync-test-called-over typed)
+        (when (eq where 'buffer) (setq buffer (techo-sync-test-edited "n.org")))
+        (techo-sync-test-called (techo-sync-test-counted 0))
+        (if (eq where 'trash)
+            (techo-store-put-record techo-sync--store techo-sync-test-id
+                                    (plist-put (techo-sync-test-record) :trash '(:from "/n.org")))
+          (with-temp-file "other.txt" (insert "x"))
+          (delete-file "n.org"))
+        (techo-sync--lines-timer)
+        (techo-sync-test-reply (techo-sync-test-end-page 0))
+        (when buffer
+          (should-not (techo-sync-test-tags-sent sent))
+          (should (string-search "unsaved edits: save it"
+                                 (techo-sync--restore-hold (techo-sync-test-record))))
+          (techo-sync-test-kill buffer)
+          (techo-sync--lines-timer))
+        (should-not (plist-get (techo-sync-test-record) :tag-rewrites))
+        (should (equal (list where (techo-sync-test-tags-sent sent)) (list where '(["New"]))))
+        (if (eq where 'trash)
+            (should (equal (techo-sync-test-bytes "n.org") typed))
+          (should-not (file-exists-p "n.org")))))))
+
+(ert-deftest techo-sync-test-rewrite-waits-for-an-absent-drive ()
+  "A file whose directory is absent or empty is away, not deleted.
+The save waits, and the words say why; the file back, its own line is
+changed, and a later save of its text alone sends the new name."
+  (dolist (how '(absent empty))
+    (techo-sync-test-session
+      (techo-sync-test-created-with "* apples\n" "[]")
+      (let* ((sent (length techo-sync-test-sent)) (dir (directory-file-name default-directory))
+             (away (concat dir ".away")))
+        (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\"]" "* pears\n"))
+        (rename-file dir away)
+        (unwind-protect
+            (progn
+              (when (eq how 'empty) (make-directory dir))
+              (techo-sync-test-called (techo-sync-test-counted 0))
+              (dotimes (_ 2) (techo-sync--lines-timer))
+              (techo-sync-test-reply (techo-sync-test-end-page 0))
+              (should (equal (list how (techo-sync-test-tags-sent sent)) (list how nil)))
+              (should (plist-get (techo-sync-test-record) :tag-rewrites))
+              (should (= (techo-sync-test-told "unmounted\\?): mount it again") 1))
+              (let ((words (techo-sync--restore-hold (techo-sync-test-record))))
+                (should (string-search "mount it again" words))
+                (should-not (string-search "restore-local-copy" words))))
+          (when (file-directory-p dir) (delete-directory dir t))
+          (rename-file away dir))
+        (techo-sync--lines-timer)
+        (should (equal (list how (techo-sync-test-tags-sent sent)) (list how '(["New"]))))
+        (should (equal (techo-sync-test-bytes "n.org")
+                       (techo-sync-test-tagged "[\"New\"]" "* pears\n")))))))
+
+(ert-deftest techo-sync-test-rewrite-words-are-true-where-they-are-said ()
+  "What a node waits for is said as things are: nothing is promised that is held."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\"]"))
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (cl-flet ((says (yes no)
+                (let ((words (techo-sync--rewrite-words (techo-sync-test-record))))
+                  (should (string-search yes words))
+                  (when no (should-not (string-search no words))))))
+      (says "at the next poll" nil)
+      (let ((buffer (techo-sync-test-edited "n.org")))
+        (unwind-protect (says "unsaved edits: save it" "next poll")
+          (techo-sync-test-kill buffer)))
+      (with-temp-file "n.org" (insert (techo-sync-test-tagged "[\"old\",\"b\"]")))
+      (says "changed since its last save" "next poll")
+      (with-temp-file "other.txt" (insert "x"))
+      (delete-file "n.org")
+      (says "its file is gone, so its edit follows at the next poll" "TECHO_TAGS line"))))
+
+(ert-deftest techo-sync-test-rewrite-marks-are-spent-together-once ()
+  "A rename and its reverse leave no mark, and a word typed later stays.
+Though the buffer was unsaved through both, and the save goes as it was."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (let ((sent (length techo-sync-test-sent)) (buffer nil)
+          (typed (techo-sync-test-tagged "[\"old\",\"New\"]" "* apples\n* unsaved\n")))
+      (techo-sync-test-rename "old" "New")
+      (techo-sync-test-rename "New" "old")
+      (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]"))
+      (setq buffer (techo-sync-test-edited "n.org"))
+      (unwind-protect
+          (progn
+            (techo-sync-test-called (techo-sync-test-counted 0))
+            (should (plist-get (techo-sync-test-record) :tag-rewrites))
+            (techo-sync-test-reply (techo-sync-test-end-page 0))
+            (techo-sync-test-called (techo-sync-test-counted 0))
+            (should-not (plist-get (techo-sync-test-record) :tag-rewrites))
+            (should (equal (techo-sync-test-tags-sent sent) '(["old"]))))
+        (techo-sync-test-kill buffer))
+      (techo-sync-test-save typed)
+      (techo-sync--lines-timer)
+      (should (equal (techo-sync-test-bytes "n.org") typed)))))
+
+(ert-deftest techo-sync-test-rewrite-keeps-a-merge-s-undo ()
+  "The merge a rename's rewrite follows can be undone, as with no rename."
+  (dolist (mark '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-old-merged mark)
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 200 (techo-sync-test-node
+                                    techo-sync-test-id 3
+                                    `((tags . ,(if mark ["home" "new"] ["home" "old"]))
+                                      (body . ,techo-sync-test-fruit)))))
+      (when (and techo-sync-test-wire (not mark)) (ert-fail "a request is left"))
+      (techo-sync-undo-merge "n.org")
+      (should (equal (list mark (techo-sync-test-bytes "n.org")
+                           (and (plist-get (techo-sync-test-record) :review) t))
+                     (list mark (techo-sync-test-tagged "[\"old\"]" techo-sync-test-fruit) t))))))
+
+(ert-deftest techo-sync-test-rewrite-asks-for-no-unarchive ()
+  "An archived node stays where it is, as with no rename: nobody edited it."
+  (dolist (mark '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-old-merged mark '(state . "archived"))
+      (should (equal (list mark (plist-get (techo-sync-test-record) :life)) (list mark nil))))))
+
+(ert-deftest techo-sync-test-rewrite-leaves-a-refused-save-refused ()
+  "Its tags follow, and it goes when the person retries it, not by itself."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (techo-sync-test-save (techo-sync-test-tagged "[\"old\"]"))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-rename "old" "New")
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (techo-sync--lines-timer)
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-tags-sent sent)
+                           (plist-get (techo-sync-test-record) :state))
+                     (list (techo-sync-test-tagged "[\"New\"]") nil 'refused)))
+      (techo-sync-retry "n.org")
+      (should (equal (techo-sync-test-tags-sent sent) '(["New"]))))))
+
+(ert-deftest techo-sync-test-rewrite-leaves-a-held-save-held ()
+  "A save held for a refused word stays held, its line changed all the same.
+A create too, which nothing judges again before it goes."
+  (dolist (made '(t nil))
+    (techo-sync-test-session
+      (when made (techo-sync-test-created-with "* apples\n" "[]"))
+      (let ((sent (length techo-sync-test-sent)) (heart (string #x2764 #xfe0f)))
+        (techo-sync-test-called-over (techo-sync-test-tagged (format "[\"old\",\"%s\"]" heart)))
+        (should (techo-sync-precheck-hold (techo-sync-test-record)))
+        (techo-sync-test-called (techo-sync-test-counted 0))
+        (techo-sync--lines-timer)
+        (techo-sync-test-reply (techo-sync-test-end-page 0))
+        (should (equal (techo-sync-test-bytes "n.org")
+                       (techo-sync-test-tagged (format "[\"New\",\"%s\"]" heart))))
+        (should (equal (list made (techo-sync-test-tags-sent sent)) (list made nil)))
+        (should (techo-sync-precheck-hold (techo-sync-test-record)))))))
+
+(ert-deftest techo-sync-test-rewrite-ends-a-hold-on-the-name-renamed ()
+  "A save held for the old name itself goes once the rename took it out.
+The link it lists with it, which the hold kept back.  Another refused
+word holds it still, and the words name that one; a hold for its title
+stays."
+  (dolist (kind '(renamed removed))
+    (dolist (made '(t nil))
+      (dolist (rest '(nil word title))
+        (techo-sync-test-session
+          (when made (techo-sync-test-created-with "* apples\n" "[]"))
+          (let* ((sent (length techo-sync-test-sent)) (heart (string #x2764 #xfe0f))
+                 (sun (string #x2600 #xfe0f))
+                 (from (if (eq rest 'title) "old" heart))
+                 (all (append (list from) (and (eq rest 'word) (list sun))))
+                 (case (list kind made rest)))
+            ;; Offline, so that the server is not asked for the word.
+            (let ((techo-sync--key nil))
+              (if (eq kind 'removed) (techo-sync-test-saying t (techo-tags-remove from))
+                (techo-sync-test-rename from "love")))
+            (techo-sync--pump)
+            (techo-sync-test-save
+             (techo-sync-test-related
+              (techo-sync-test-text (and (eq rest 'title) (make-string 1001 ?x)) nil
+                                    (format "[%s]" (mapconcat (lambda (w) (format "\"%s\"" w)) all ",")))))
+            (should (equal (list case (techo-sync-test-hold-rule))
+                           (list case (if (eq rest 'title) 'title-too-long 'tag-refused))))
+            (techo-sync-test-called (techo-sync-test-counted 0 nil kind))
+            (setq techo-sync-log nil)
+            (techo-sync--lines-timer)
+            (techo-sync-test-reply (techo-sync-test-end-page 0))
+            (should (equal (list case (techo-sync-test-hold-rule))
+                           (list case (pcase rest ('word 'tag-refused) ('title 'title-too-long)))))
+            (should (equal (list case (mapcar (lambda (put) (alist-get 'tags (techo-sync-test-body put)))
+                                              ;; A link's PUT has no body.
+                                              (seq-filter (lambda (put) (plist-get put :body))
+                                                          (techo-sync-test-puts-since sent))))
+                           (list case (and (null rest) (if (eq kind 'removed)
+                                                           ;; None on the server either: nothing to send.
+                                                           (and (not made) '([]))
+                                                         '(["love"]))))))
+            (should (equal (list case (and (plist-get (techo-sync-test-record) :edges) t))
+                           (list case (null rest))))
+            (when (eq rest 'word)
+              (should (equal (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :word)
+                             sun)))))))))
+
+(ert-deftest techo-sync-test-rewrite-back-to-what-the-server-has-agrees ()
+  "A removal that leaves what the server holds sends nothing, and holds no change up."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[ \"b\" ]")
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\",\"b\"]") nil 'removed)
+      (techo-sync-test-called (techo-sync-test-counted 0 nil 'removed))
+      (techo-sync--lines-timer)
+      (techo-sync-test-reply (techo-sync-test-end-page 0))
+      (should-not (techo-sync-test-tags-sent sent))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (plist-get record :hash) (plist-get record :agreed-hash)))
+        (should-not (techo-sync-pending-p record))))))
+
+(ert-deftest techo-sync-test-rewrite-recovered-after-a-save-says-nothing ()
+  "A write not synced, then the person's own save: only the intent goes."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\"]"))
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (let ((techo-note-sync-function (lambda (&rest _) (error "Not synced"))))
+      (techo-sync--lines-timer))
+    (should (plist-get (plist-get (techo-sync-test-record) :intent) :rewrite))
+    (techo-sync-test-save (techo-sync-test-tagged "[\"New\"]"))
+    (setq techo-sync-log nil)
+    (techo-sync--recover-intent techo-sync-test-id (techo-sync-test-record))
+    (should-not (plist-get (techo-sync-test-record) :intent))
+    (should (= (techo-sync-test-told "TECHO_TAGS") 0))))
+
+(ert-deftest techo-sync-test-rewrite-keeps-off-a-node-the-person-chose ()
+  "The file of a node kept here only is the person's: no line of it changes."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n" "[]")
+    (let ((typed (techo-sync-test-tagged "[\"old\"]")))
+      (techo-sync-test-called-over typed)
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (cl-letf (((symbol-function 'techo-sync--rekey-held) (lambda (_) 'kept)))
+        (techo-sync--lines-timer)
+        (should-not (techo-sync--rewrite-words (techo-sync-test-record))))
+      (should (equal (techo-sync-test-bytes "n.org") typed)))))
+
+(ert-deftest techo-sync-test-rewrite-mark-goes-with-a-re-key ()
+  "The new node made from the same text has the same rename to follow."
+  (techo-sync-test-session
+    (let ((old "0197a3b0-0000-7000-8000-0000000000aa"))
+      (techo-sync-test-created-with "* apples\n" "[]")
+      (techo-sync-test-called-over (techo-sync-test-tagged "[\"old\"]"))
+      (techo-sync-test-called (techo-sync-test-counted 0))
+      (let* ((text (techo-sync-test-rekeyed-text (techo-sync-test-tagged "[\"old\"]")
+                                                 techo-sync-test-id old))
+             (record (plist-put (copy-sequence (techo-sync-test-record))
+                                :intent (list :rekey t :new old))))
+        (with-temp-file "n.org" (insert text))
+        (techo-store-put-record techo-sync--store techo-sync-test-id record)
+        (techo-sync--rekey-acknowledge techo-sync-test-id text
+                                       (techo-sync--node-hash record text))
+        (should (plist-get (techo-sync-record old) :tag-rewrites))
+        (should-not (techo-sync--due-event (techo-sync-record old)))))))
+
+(ert-deftest techo-sync-test-tag-command-ended-and-left-is-dropped ()
+  "A command whose end was not carried out is dropped when it is found.
+One that still watches a request is not."
+  (techo-sync-test-session
+    (techo-sync-test-old-given-up)
+    (techo-sync-test-rename)
+    (techo-sync-test-called (techo-sync-test-counted 0))
+    (techo-sync-test-reply (techo-sync-test-end-page 0))
+    (let ((left (car (techo-sync-field :tag-commands))))
+      (should (and (plist-get left :fed) (plist-get left :carriers)))
+      (techo-store-set-field techo-sync--store :tag-commands
+                             (list left (thread-first (copy-sequence left) (plist-put :seq 99)
+                                                      (plist-put :carriers nil))))
+      (techo-sync--pump)
+      (should (equal (techo-sync-field :tag-commands) (list left))))))
+
+(ert-deftest techo-sync-test-tag-command-names-the-parent-waited-for ()
+  "A create that waits on its parent holds the command: the words name both.
+And say why the parent is not there."
+  (techo-sync-test-session
+    (let ((child '(:id "c" :machine create :state queued :save (:parent "p") :file "/n/c.org")))
+      (pcase-dolist (`(,parent ,why)
+                     '(((:state refused) "refused") ((:state queued) "not on the server yet")
+                       ((:state queued :stopped "Why") "stopped: Why")
+                       ((:machine upload :state idle :base (:state "trashed")) "trash")))
+        (techo-store-put-record techo-sync--store "p"
+                                (append parent '(:id "p" :machine create :save (:title "Plans")
+                                                     :file "/n/p.org")))
+        (cl-letf (((symbol-function 'techo-sync--tag-wait-reason) (lambda (_) 'waiting)))
+          (should (string-match-p (concat "parent, Plans, .*" why)
+                                  (car (techo-sync--tag-wait-why child)))))))))
 
 (provide 'techo-sync-test)
 

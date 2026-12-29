@@ -9,8 +9,8 @@ M4a3 the hold of a refused word, its mark and its strip
 stored form and the account's tags ([one-note.md](one-note.md#asking-the-server-m4a4));
 since M4a5 the tag editor and its keys ([one-note.md](one-note.md#the-tag-editor-m4a5));
 since M4a6 [the bulk command's pure core](#the-core-in-elisp-m4a6), and since M4a7
-[its commands and its calls](#the-command-in-the-shell-m4a7); the rewrite of the saves
-here is M4a8 ([milestones.md](milestones.md#m4a-tags)). Creation, upload,
+[its commands and its calls](#the-command-in-the-shell-m4a7); since M4a8 [the rewrite of
+the saves here](#the-rewrite-m4a8). Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
 probes](org-tag-boundary.md) are checked; full Unicode normalization parity
@@ -406,7 +406,9 @@ as an unsent addition or a create, has it replaced by `to` as typed, or
 dropped for a removal. The transaction changes the stored local save. A
 node whose buffer is modified at that moment gets a durable "rewrite owed"
 mark; when that buffer is next saved, the same replacement is applied to
-its tags before the save is recorded, and the mark is cleared. Until the
+its tags before the save is recorded, and the mark is cleared (built
+otherwise: [the rewrite](#the-rewrite-m4a8) takes that save as it is, sends
+nothing of it, and then writes the line). Until the
 first 200 nothing local is rewritten: a step frozen before it holds `from`
 and is a carrier (H). So a 400 leaves no rewritten save. A frozen request
 is never rewritten. A save that holds `from` where its base does too is
@@ -575,6 +577,8 @@ documents the record, each event's data and each effect.
 | `techo-tags-bulk-barrier` | the work that holds the first call; the `dispatch` event asks it |
 | `techo-tags-bulk-carrier-p` | whether a request's tags may carry the old name |
 | `techo-tags-bulk-rewritten` | a save's tags with the old name replaced (M4a8) |
+| `techo-tags-bulk-mark` | the mark the first live `200` leaves on such a save (M4a8) |
+| `techo-tags-bulk-marked` | what the marks, applied together, make of a save's tags (M4a8) |
 | `techo-tags-bulk-ended-p` | whether the record may go |
 | `techo-tags-bulk-words` | what the person is told |
 
@@ -707,11 +711,8 @@ the server refuses one tag for both names. A new name Techo refuses is mended, s
 typed or dropped, as in the editor. The command is judged before the question and again
 in the event that keeps it.
 
-**Until M4a8 a rename is refused while a save here adds what may be the old name,** and the
-words name the nodes: the save would bring the name back. A word may be it unless the two
-are proven to be two tags, as for a carrier (`techo-tags-bulk-added-p`): offline, `Ｏｌｄ`
-stops a rename of `old`. So does any new word while the old name itself is not proven. The `(rewrite)` effect does nothing yet but
-a line in the log. **M4a8 gives it its body**, and takes this refusal out.
+A save here that adds the old name stops no rename: [the rewrite](#the-rewrite-m4a8)
+takes care of it. (M4a7 refused such a rename.)
 
 **A call** goes from the pump, on a free wire, after every node's request that may go
 (`techo-sync--tag-commands-turn`). So never in the client-wide wait. Its record is
@@ -746,6 +747,7 @@ is timed. `techo-sync--tag-wait-reason` names the first that applies, in this or
 | `stopped` | stopped, or handed off | no: a resume |
 | `settle` | its base in doubt after a restore | yes: a poll reads it, and may end what is below |
 | `offered` | deleted for good, the re-key's choice due | no: the choice |
+| `rewrite` | its file is to follow an earlier command first (M4a8) | yes: tried at every save and poll |
 | `limit` | its save past a limit, or with a refused word | no: a save, or "send as typed" |
 | `context` | it reads otherwise for its file's settings | no: a save |
 | `props-held` | that review alone | yes: a later version of the server's ends it |
@@ -755,7 +757,7 @@ is timed. `techo-sync--tag-wait-reason` names the first that applies, in this or
 | `refused`, `stalled`, `dead` | the state of its request | no: a save, a retry, a resume or a login |
 | `held` | its base in the server's trash | no: an untrash, a save or a resume |
 | `orphaned` | its parent lost | no: another parent |
-| `waiting` | its parent, or a promoted Task, not created yet | yes |
+| `waiting` | its parent, or a promoted Task, not created yet, or its parent in the trash | yes; the words name the parent, and say why it is not there (M4a8) |
 | `behind` | a newer version to be read first | yes: a poll reads it |
 | `unknown` | anything else | yes |
 
@@ -775,14 +777,15 @@ changes it. `techo-tags-resume` asks nothing.
 
 **Limits**
 
-- A node that waits for the person does not hold the command. Resumed, saved or resolved
-  after the call, it sends its edit, which can bring the name back. So can one held for the
-  server's trash that another device took out of it: it goes once the feed shows that.
+- A node that waits for the person does not hold the command. Its edit goes after it, and
+  if it adds the old name it is rewritten first (M4a8). One whose server version had the
+  name, in a review the person ends by keeping the file, does bring it back.
 - A node in two files, or a heading gone, with an edit not sent, holds the command till the
   person mends it: a poll may find it mended already, so it is not taken as theirs alone.
 - A re-key not finished at the issue makes a new node, which the command never noted.
-- A save made after the issue that adds the old name is not held, nor is one that adds a
-  tag being removed: it can bring the name back until M4a8.
+- A save made after the issue that adds the old name, or a tag being removed, is not held.
+  Before the first `200` it goes at once and the command finds it there, or it is rewritten
+  (M4a8). After it, it is the person's new word.
 - A node of `:before` saved again before it comes to rest holds the first call longer.
 - A watched request another write replaced, or whose node was forgotten, is taken as
   landed: one call more. A forgotten one that lands after that call keeps the old name.
@@ -795,6 +798,118 @@ changes it. `techo-tags-resume` asks nothing.
 
 **Checked** by `techo-sync-test-tag-command-*`, each answer through the transport, by the
 round trip (`techo-e2e-bulk-tags`), and by the mutants `tag-` under M4a7.
+
+### The rewrite (M4a8)
+
+[techo-sync.el](../techo-sync.el), "The rewrite of a save a renamed tag is in". One rule
+for every case:
+
+> At no time after a command's first live `200` does this client send a write, not frozen
+> before that `200`, that adds a word proven to be the old name on a node it held a pending
+> save for at that `200`.
+
+**The mark.** The commit that records the first live `200` marks each node whose latest save
+adds the old name: its base lacks it, or it is a create (`techo-sync--rewrites-marked`). The
+mark is one more entry of `:tag-rewrites` on the node's record: the names, the kind, and the
+stored forms that prove a word the old name, as they were then (`techo-tags-bulk-mark`). So it
+needs neither the command's record nor the account's tags again. It goes with the record from
+create to upload, and to the new node of a re-key.
+
+**While it stands** nothing new is made from that save (`techo-sync--rewrite-holds-p`): no
+create or replace is frozen, and no refused save is retried. A request frozen before goes
+again byte for byte. It is a carrier, and its landing owes one more call.
+
+**The file** is written as a [metadata write](one-note.md) is, its `TECHO_TAGS` line alone,
+from the bytes the last save took: soon after the `200`, after each save, at each poll and at
+the session's opening. The intent is `(:rewrite t :before HASH :after HASH)`. The commit that
+acknowledges it gives the latest save the same tags, and clears every mark
+(`techo-sync--rewrite-taken`). A new name the lists refuse is marked to go as typed: the
+server took it.
+
+| The file | Then |
+|---|---|
+| in no buffer, or in one with nothing unsaved | written, the buffer too; the person is told |
+| in a buffer with unsaved edits | nothing is written or sent; the person is told once to save it. Their save is taken, still nothing goes, and then the line alone is changed |
+| changed on disk since its last save, read-only, in two buffers | nothing is written or sent; told once, with why |
+| away: its directory is absent, empty or not to be looked in | nothing is written or sent; told once, with why. Back, it is written as any file |
+| deleted from a directory that is there, with no unsaved buffer on it, or in the local trash | no file is written. The latest save's own tags are changed, in the commit that finds this, and the node goes on as one with no mark |
+| gone, a buffer on it with unsaved edits | as an unsaved buffer. Killed instead of saved, it is as gone |
+| Emacs is in the middle of a command | tried again in `techo-sync-pending-retry` seconds |
+
+Every wait says which of these it is (`techo-sync--rewrite-words`), judged as it is said.
+
+**The marks' end.** A node's marks are applied together, in the order set, once, to one save,
+and go in that commit. They go unused, all of them, as soon as together they change nothing
+of the latest save (`techo-sync--rewrites-kept`): the word is out of it, a carrier landed so
+the base has it, or a second rename took back the first. No mark is kept for a later save, so
+a name typed later is a new word.
+
+**It is no save of the person's.** The rewrite changes the tags of the pending save, and
+nothing else. What a save does (`techo-sync--save-events`), and whether the rewrite does it:
+
+| A person's save | The rewrite |
+|---|---|
+| makes its value the latest, with its hash | the tags and the hash; body, title, parent, dates and status stay |
+| moves the generation on, drops a tag acknowledgment that is not of its tags | yes: a request out is an older save's |
+| makes a refused save go again | no: it stays refused, and a retry sends the new tags |
+| is judged for the limits and the parent, and told | only a save held for a refused word that the marks took out, by the save's own judgement (`techo-sync--prechecked`): the hold ends, and the links it kept back go, or it names the next one. A refused word's hold ends only by the person's act (M4a4), and their rename is that act. Any other hold stays, and none is made. The dispatch of an upload judges it, as always |
+| drops a merge's undo record when it differs from the merge | no: the record holds the merge with the new tags, so it can be undone |
+| takes an archived node out of the archive | no |
+| sends an edit held for the server's trash (`:untrashed`) | no |
+| asks for a move, a Task command, link changes | no: it holds none |
+| ends a wait for a promoted Task, an ID in two files, a heading missing or held for its context | no |
+| takes a new file name, a new kind or ID, or stops for one | no |
+| in a stop or a review, is kept there | yes, the tags alone: the stop and the review stay |
+| makes local text the agreed bytes | only when the save is then what the server holds, at rest |
+| says again what holds the node (a refused move, a trash, a choice due) | no: it says one line, that the tags followed |
+| wakes a merge that waits | by the pump, as after any commit |
+
+**A word that only may be the old name** is never rewritten: `Ｏｌｄ`, not asked about, in a
+rename of `old`. It goes as typed. Frozen before the command finished, its request is watched,
+and its landing brings one more call. Sent later, it stays, and brings the name back if the
+server stores it so. The person renames again.
+
+**Cancelled after its first `200`**, a command marks nothing more, and the marks it set stand:
+the server took the names, and the rule above holds for them. One refused never had a `200`.
+
+**An ended command** left in the store by an error between the feed's record and `(ended)` is
+dropped at the next turn (`techo-sync--tag-commands-swept`). The core says what is ended: no
+carrier open, and the feed past the last call.
+
+**A kill**, by what is committed:
+
+| After | At the next session |
+|---|---|
+| the `200` is on the wire, not taken | no mark; the command calls again |
+| the `200` and its marks | the file is written |
+| the intent | the file has the old bytes: the intent is retired, the write is made again |
+| the file | it has the new bytes: synced, then the save follows, once |
+
+**Limits**
+
+- The old name saved again by the person while the command still calls, on a node with no
+  mark, goes as typed, and a later call of the same command may rename it.
+- A re-key of a node whose server version had the old name makes a new node with it.
+- A Task being promoted at the `200` has no record yet, so no mark: its create has the old
+  name if the TODO had.
+- A node forgotten loses its mark. Enrolled again, its file is sent as it is.
+- Reverted instead of saved, a buffer's file waits for the next poll.
+- A command cancelled while its first call is out marks nothing: its record is gone when the
+  `200` comes. A save pending then goes with the old name, and brings it back.
+- A file that was gone and is put back still has the old name, and so has a buffer left open
+  on it. The server's next version is written over it; saved first, it goes as typed.
+- A file deleted at the `200` and later put back with its old bytes, from a backup say, is
+  taken as agreed: nothing is said, and its next save sends the old name.
+- With `a→b` and `b→c` both waiting on an unsaved buffer, a `b` the person types themselves
+  becomes `c`.
+- A merge undone puts back the text from before it, its old name too. Kept, it goes as typed.
+- The write not synced to disk, then another Task of that file saved before the next poll:
+  that save takes the new line as an edit of the person's.
+
+**Checked** by `techo-sync-test-rewrite-*` and `techo-tags-test-bulk-marks-*`, by the round trip
+(`techo-e2e-rewrite`), by the `tags` kill trip (`techo-e2e-kills-rename`), and by the mutants
+`rewrite-` and `tag-command-dropped-with-a-carrier-open`. The kill trip's end counts the copies
+the server kept of its note: two, whatever the kill, so a doubled write fails it.
 
 ## Product choices
 

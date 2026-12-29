@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1920 mutants: 1916 killed, 4 survived.
+1934 mutants: 1930 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1912 met only the tests the previous record names for them, and one of
+1926 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2037 tests.
+Baseline: `shell-ert` 2061 tests.
 
 ## Survivors
 
@@ -330,7 +330,7 @@ Baseline: `shell-ert` 2037 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 83 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 84 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -1619,7 +1619,7 @@ Baseline: `shell-ert` 2037 tests.
 | `link-held-back-sent-before-its-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again` (its recorded tests, run alone) |
 | `restored-file-asks-every-link-to-go` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-file-asks-to-unlink-nothing` (its recorded tests, run alone) |
 | `link-only-save-holds-the-next-feed-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
-| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` and 58 more |
+| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` and 59 more |
 | `forget-leaves-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-forgotten-node-sends-no-link` (its recorded tests, run alone) |
 | `hand-off-drops-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it`, `sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go` (its recorded tests, run alone) |
 | `hand-off-drops-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create` (its recorded tests, run alone) |
@@ -1953,11 +1953,25 @@ Baseline: `shell-ert` 2037 tests.
 | `tag-call-past-a-hold-not-known-here` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-holds-unless-only-the-person-ends-it` (its recorded tests, run alone) |
 | `tag-call-with-no-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-after-a-restore-goes-with-the-new-mark`, `sync-test-tag-command-asks-once-and-is-kept-before-its-call` (its recorded tests, run alone) |
 | `tag-call-before-its-record-commits` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-asks-once-and-is-kept-before-its-call`, `sync-test-tag-command-not-committed-sends-nothing` (its recorded tests, run alone) |
-| `tag-rename-while-a-save-adds-its-name` | `techo-sync.el` | killed | shell-ert: `sync-test-rename-is-refused-while-a-save-adds-its-old-name`, `sync-test-rename-is-refused-while-a-save-may-add-its-old-name` (its recorded tests, run alone) |
-| `tag-rename-past-a-word-that-may-be-its-name` | `techo-sync.el` | killed | shell-ert: `sync-test-rename-is-refused-while-a-save-may-add-its-old-name` (its recorded tests, run alone) |
 | `tag-command-typed-for-another-store` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-prompt-outlives-no-store` (its recorded tests, run alone) |
 | `tag-stalled-write-not-watched` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-watches-a-stalled-write` (its recorded tests, run alone) |
 | `tag-commands-share-a-place-in-the-queue` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-ends-once-the-feed-is-past-it`, `sync-test-tag-command-error-stops-no-pump`, `sync-test-tag-command-prompt-outlives-no-store` (its recorded tests, run alone) |
 | `tag-answer-skips-the-sync` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-after-a-restore-goes-with-the-new-mark` (its recorded tests, run alone) |
 | `tag-write-given-up-not-watched` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-error-stops-no-pump`, `sync-test-tag-command-watches-a-write-that-may-bring-the-name-back`, `sync-test-tag-requests-are-those-not-settled` (its recorded tests, run alone) |
 | `tag-write-landed-late-brings-no-sweep` | `techo-sync.el` | killed | shell-ert: `sync-test-tag-command-watches-a-write-that-may-bring-the-name-back` (its recorded tests, run alone) |
+| `rewrite-before-the-first-200` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-waits-for-a-first-200` (its recorded tests, run alone) |
+| `rewrite-of-a-frozen-request` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-leaves-a-frozen-request` (its recorded tests, run alone) |
+| `rewrite-node-sent-while-marked` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-back-to-what-the-server-has-agrees`, `sync-test-rewrite-follows-the-first-200`, `sync-test-rewrite-keeps-a-merge-s-undo` (its recorded tests, run alone) |
+| `rewrite-node-retried-while-marked` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-waits-for-an-unsaved-buffer` (its recorded tests, run alone) |
+| `rewrite-mark-lost-at-a-restart` | `techo-sync.el` | killed | shell-ert: `sync-test-a-write-cut-and-then-changed-is-dropped-at-open`, `sync-test-a-write-cut-before-its-acknowledgement-is-acknowledged-at-open`, `sync-test-a-write-cut-before-the-file-is-retired-at-open` (its recorded tests, run alone) |
+| `rewrite-mark-dropped-at-the-hand-off` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-mark-goes-with-its-create` (its recorded tests, run alone) |
+| `rewrite-mark-outlives-its-word` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-marks-are-spent-together-once` (its recorded tests, run alone) |
+| `rewrite-mark-dropped-at-a-re-key` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-mark-goes-with-a-re-key` (its recorded tests, run alone) |
+| `rewrite-drops-a-merge-s-undo` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-keeps-a-merge-s-undo` (its recorded tests, run alone) |
+| `rewrite-of-a-file-the-person-keeps` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-keeps-off-a-node-the-person-chose` (its recorded tests, run alone) |
+| `rewrite-of-a-file-on-an-absent-drive` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-waits-for-an-absent-drive` (its recorded tests, run alone) |
+| `rewrite-hold-outlives-its-word` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-ends-a-hold-on-the-name-renamed` (its recorded tests, run alone) |
+| `rewrite-ends-a-hold-unjudged` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-ends-a-hold-on-the-name-renamed` (its recorded tests, run alone) |
+| `rewrite-over-bytes-no-save-took` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-keeps-off-what-no-save-took`, `sync-test-rewrite-words-are-true-where-they-are-said` (its recorded tests, run alone) |
+| `rewrite-recovered-as-the-feed-s` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-survives-a-kill` (its recorded tests, run alone) |
+| `tag-command-dropped-with-a-carrier-open` | `techo-sync.el` | killed | shell-ert: `sync-test-rewrite-leaves-a-frozen-request`, `sync-test-tag-command-answers`, `sync-test-tag-command-ended-and-left-is-dropped` (its recorded tests, run alone) |

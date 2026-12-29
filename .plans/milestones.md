@@ -909,8 +909,9 @@ for tags, IDs, moves and reviews.
     against the model with no difference.
   - M4a7, done 2026-12-28: the four commands, the call in the
     pump.
-  - M4a8: the rewrite, and
-    the record's end. M4a9: the exit.
+  - M4a8, done 2026-12-28: the rewrite of the saves here, and the
+    tags kill trip across a command.
+  - M4a9: the exit.
 
 ### M4b. IDs and links through Org
 

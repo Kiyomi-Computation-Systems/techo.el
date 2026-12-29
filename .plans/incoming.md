@@ -424,8 +424,9 @@ and body-contract.md's three-way prose merge do the merging, 0i the write.
 - **A bulk command's `tags` items** ([tags.md](tags.md#the-bulk-command))
   are remote tag changes through the same rows: the base holds `from`, the
   target `to`. A node with "rewrite owed" sits in a modified buffer, so it
-  waits; the save hook rewrites its tags before the save is recorded, and
-  the merge then meets `to` on both sides. The command is done locally
+  waits; its tags line is changed right after its save is taken, with
+  the mark kept meanwhile (M4a8), and the merge then meets `to` on both
+  sides. The command is done locally
   once the consumed seq reaches the `/changes/latest` seq read after its
   last answer. A carrier's landing seen in the feed owes the sweep
   (operations.md H).

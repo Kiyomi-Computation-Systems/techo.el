@@ -60,9 +60,10 @@ finishes the trip checks: the writes in order, each conditional on a revision
 the client had been shown, and each lost answer replayed. A fourth (slice
 M4a2, TECHO_E2E_KILL_TRIP=tags) saves a Note with a tag the server folds, then
 takes its tags line out: the stored spelling, then the line, is written into the
-file, and nothing is sent for either. Every trip also has
-a kill point at each answer to a PUT the server applied, before the client
-takes it. Each trip runs for each transport, and its wall time is printed.
+file, and nothing is sent for either; and (slice M4a8) renames a tag that a save
+not sent yet adds: the call, its answer, the mark, the file's line, the feed.
+Every trip also has a kill point at each answer to a PUT the server applied, and
+to a tag's rename, before the client takes it. Each trip runs for each transport, and its wall time is printed.
 --script also keeps the node log, so a script can run a kill trip whole.
 
 --sample N (slice M3c7, a gate-time measure) runs every Nth kill point of a

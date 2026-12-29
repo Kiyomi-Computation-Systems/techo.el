@@ -111,7 +111,8 @@
 ;; settle read takes the server's version; killed after each commit and
 ;; write, and with each applied write's answer lost.  Its fourth trip
 ;; (`techo-e2e-kills-tags-trip', slice M4a2) writes a tag's stored
-;; spelling back, then a line taken out.  The harness's
+;; spelling back, then a line taken out, and has a save follow a tag's
+;; rename (`techo-e2e-kills-rename', slice M4a8).  The harness's
 ;; proxy logs the Note's node requests across the kill; the end checks
 ;; the order of the writes in it, and the bytes and the revision.
 ;;
@@ -152,7 +153,9 @@
 ;; A tag on every node (slice M4a7): renamed on bulk.org, held here, and
 ;; on two nodes that are not; removed from them, after a save made before
 ;; it; and a rename the server fails, cancelled, that is sent no more
-;; (`techo-e2e-bulk-tags').
+;; (`techo-e2e-bulk-tags').  A save here that adds the old name while the
+;; rename is out goes with the new one, and a write that lands with it
+;; after the rename ended is renamed too (`techo-e2e-rewrite', slice M4a8).
 ;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
@@ -1171,6 +1174,92 @@ more.  The Note is then forgotten."
            (equal (alist-get 'body (techo-e2e-node id)) (concat body "* two\n"))
            (null (techo-sync-field :tag-commands)))
       (funcall tags) (techo-e2e-bytes file) (techo-sync-field :tag-commands))
+    (techo-sync-forget file)
+    (techo-e2e-poll)))
+
+(defun techo-e2e-tagged-save (file tags line)
+  "Give FILE, a Note's, the TAGS, a JSON array's text, and LINE last; save it."
+  (with-current-buffer (find-file-noselect file)
+    (techo-e2e-set-property "TECHO_TAGS" tags)
+    (goto-char (point-max))
+    (insert line)
+    (save-buffer)
+    (kill-buffer)))
+
+(defun techo-e2e-rewrite ()
+  "Check a save with a tag's old name, made around its rename (slice M4a8).
+Saved while the rename's call is out, it is sent once, with the new
+name.  Then a PUT with an old name, failed and held here till the next
+rename is done, lands after it: one call more is made, and the name is
+on no node.  The Note is then forgotten."
+  (let* ((id (techo-e2e-new-note "rw.org" (concat "#+title: Rewrite\n* one " techo-e2e-scripts "\n")))
+         (file (techo-e2e-file "rw.org")) (mark nil)
+         (other (techo-sync-uuid (+ 3 (truncate (* 1000 (float-time))))))
+         (writes (lambda () (seq-remove (lambda (one) (equal (car one) "GET")) (techo-e2e-since mark))))
+         (tags (lambda (id) (append (alist-get 'tags (techo-e2e-node id)) nil))))
+    (techo-e2e-check "rewrite: the other device makes a node"
+      (eql (plist-get (techo-e2e-other "PUT" (concat "/v1/nodes/" other)
+                                       '((kind . "note") (title . "Elsewhere") (body . "x\n")
+                                         (content_type . "text/org") (tags . ["rwone"]))
+                                       '(("If-None-Match" . "*")))
+                      :status)
+           201))
+    (techo-e2e-poll)
+    ;; Saved while the call is out.
+    (techo-e2e-control "hold" '((method . "POST") (prefix . "/v1/tags/rename")))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-command "every node" #'techo-tags-rename "rwone" "rwtwo")
+    (techo-e2e-tagged-save file "[\"keep\",\"RWone\"]" "* two\n")
+    (techo-e2e-control "release")
+    (techo-e2e-wait)
+    (techo-e2e-poll)
+    (techo-e2e-check "rewrite: one call, then one PUT, with the new name"
+      (and (equal (funcall writes) '(("POST" "/v1/tags/rename" 200) ("PUT" "/v1/nodes/ID" 200)))
+           (equal (funcall tags id) '("keep" "rwtwo")) (equal (funcall tags other) '("rwtwo"))
+           (string-search "* two\n" (alist-get 'body (techo-e2e-node id))))
+      (funcall writes) (funcall tags id) (funcall tags other))
+    (techo-e2e-check "rewrite: the file says so, its other tag and its lines kept"
+      (and (string-search ":TECHO_TAGS: [\"keep\",\"rwtwo\"]\n" (techo-e2e-bytes file))
+           (string-suffix-p (concat techo-e2e-scripts "\n* two\n") (techo-e2e-bytes file))
+           (null (techo-sync-field :tag-commands))
+           (null (plist-get (techo-sync-record id) :tag-rewrites)))
+      (techo-e2e-bytes file) (techo-sync-field :tag-commands))
+    ;; A PUT that lands after the rename is done.
+    (techo-e2e-control "fail" '((method . "PUT") (prefix . "/v1/nodes/") (count . 1) (status . 503)
+                                (retry_after . 1)))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-tagged-save file "[\"keep\",\"rwtwo\",\"rwlate\"]" "* three\n")
+    (with-timeout (30 (signal 'techo-e2e-failed (list "rewrite" 'never-failed)))
+      (while (not (techo-sync-down)) (accept-process-output nil 0.02)))
+    (techo-sync--stop id "held by the round trip")
+    (techo-e2e-command "every node" #'techo-tags-rename "rwlate" "rwend")
+    (with-timeout (30 (signal 'techo-e2e-failed (list "rewrite" 'never-called)))
+      (while (not (assoc "POST" (funcall writes))) (accept-process-output nil 0.02)))
+    (techo-e2e-poll)
+    (techo-e2e-check "rewrite: done, the rename is kept while that PUT may land"
+      (equal (mapcar (lambda (one) (list (plist-get one :phase) (length (plist-get one :carriers))))
+                     (techo-sync-field :tag-commands))
+             '((finished 1)))
+      (techo-sync-field :tag-commands) (funcall writes))
+    (techo-sync-resume file)
+    (techo-e2e-wait)
+    (techo-e2e-poll)
+    (techo-e2e-check "rewrite: it landed as it was, and one call more was made"
+      (and (equal (seq-count (lambda (one) (equal one '("POST" "/v1/tags/rename" 200)))
+                             (funcall writes))
+                  2)
+           (equal (seq-take (funcall writes) 3)
+                  '(("PUT" "/v1/nodes/ID" 503) ("POST" "/v1/tags/rename" 200)
+                    ("PUT" "/v1/nodes/ID" 200)))
+           (null (techo-sync-field :tag-commands)))
+      (funcall writes) (techo-sync-field :tag-commands))
+    (techo-e2e-check "rewrite: the old name is nowhere, and the save is whole"
+      (and (equal (funcall tags id) '("keep" "rwend" "rwtwo"))
+           (not (string-search "rwlate" (techo-e2e-bytes file)))
+           (string-suffix-p "* two\n* three\n" (techo-e2e-bytes file))
+           (string-suffix-p "* two\n* three\n" (alist-get 'body (techo-e2e-node id)))
+           (not (techo-sync-pending-p (techo-sync-record id))))
+      (funcall tags id) (techo-e2e-bytes file) (techo-sync-record id))
     (techo-sync-forget file)
     (techo-e2e-poll)))
 
@@ -6877,6 +6966,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-merge-tag-taken-off)
     ;; Slice M4a7: a tag renamed and removed on every node.
     (techo-e2e-bulk-tags)
+    (techo-e2e-rewrite)
     ;; Slice M4a2: the metadata write.
     (techo-e2e-metadata)
     (techo-e2e-given-up)
@@ -7000,7 +7090,7 @@ PUT; a link's `DELETE' answered 204 is one too (slice M3d4); so are a
 trash's and an untrash's `POST', and a node's `DELETE' answered 204
 \(slice M3e4); an archive's and an unarchive's `POST' (slice M3e7);
 and a folder's move-children call answered 200 (slice
-M3e5)."
+M3e5), and a tag's rename (slice M4a8)."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -7023,6 +7113,9 @@ M3e5)."
                            (or (and (or (equal (plist-get request :method) "PUT")
                                         (and (equal (plist-get request :method) "POST")
                                              (or (string-suffix-p "/move" (plist-get request :url))
+                                                 ;; A tag's rename (slice M4a8).
+                                                 (string-suffix-p "/v1/tags/rename"
+                                                                  (plist-get request :url))
                                                  ;; A Task command (slice M3c6).
                                                  (string-suffix-p "/done"
                                                                   (plist-get request :url))
@@ -7059,7 +7152,11 @@ whose request was out at the kill waits one.  Nor the client-wide wait
   (let ((deadline (+ (float-time) 120)))
     (while (or (techo-sync-busy-p) (techo-sync-down)
                (cl-some (lambda (retry) (and retry (> retry (float-time))))
-                        (cons (plist-get (techo-store-sync techo-sync--store) :retry-at)
+                        (append
+                              (list (plist-get (techo-store-sync techo-sync--store) :retry-at))
+                              ;; A tag command's backoff (slice M4a8).
+                              (mapcar (lambda (command) (plist-get command :retry-at))
+                                      (techo-sync-field :tag-commands))
                               (mapcar (lambda (id)
                                         (let ((record (techo-sync-record id)))
                                           (and (not (plist-get record :stopped))
@@ -9465,11 +9562,76 @@ the server, edited elsewhere" (nth 2 l)))
   (techo-sync-poll)
   (techo-e2e-kills-wait))
 
+(defun techo-e2e-kills-rename-id ()
+  "Return the ID in kren.org's drawer, or nil."
+  (let ((file (techo-e2e-file "kren.org")))
+    (and (file-exists-p file)
+         (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+
+(defun techo-e2e-kills-rename ()
+  "Rename a tag, and save kren.org with its old name while the call is out.
+Once, slice M4a8: the issue, the call and its answer, the mark that
+commits with it, the file's line written, its PUT, and the page that
+ends the command.  Killed before the save, it is issued again; killed
+between the save and the call's answer, the save goes first, and the
+rename finds it on the server."
+  (let ((file (techo-e2e-file "kren.org"))
+        (marker (expand-file-name "renamed" (techo-e2e-getenv "DIR"))))
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region techo-e2e-kills-tags-body nil file nil 'silent)))
+    (unless (and (techo-e2e-kills-rename-id) (techo-sync-record (techo-e2e-kills-rename-id)))
+      (techo-e2e-kills-visit #'techo-sync-enrol file))
+    (techo-e2e-kills-tags-settle)
+    (unless (file-exists-p marker)
+      (techo-e2e-command "every node" #'techo-tags-rename "killold" "killnew")
+      (techo-e2e-kills-visit (lambda ()
+                               (techo-e2e-set-property "TECHO_TAGS" "[\"keep\",\"killold\"]")
+                               (write-region "saved\n" nil marker nil 'silent))
+                             file))
+    (techo-e2e-kills-tags-settle)
+    (techo-e2e-kills-tags-settle)))
+
+(defun techo-e2e-kills-rename-end ()
+  "Check the rename's end: the new name on the server and in kren.org, once.
+Its file whole, the command over, no mark and nothing owed."
+  (let* ((file (techo-e2e-file "kren.org")) (id (techo-e2e-kills-rename-id))
+         (record (techo-sync-record id)) (node (techo-e2e-node id)))
+    (techo-e2e-check "kills: kren.org is whole, with the new name"
+      (equal (techo-e2e-bytes file)
+             (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n"
+                     ":TECHO_TAGS: [\"keep\",\"killnew\"]\n:END:\n" techo-e2e-kills-tags-body))
+      (techo-e2e-bytes file))
+    (techo-e2e-check "kills: its node has the new name, and the command is over"
+      (and (equal (alist-get 'tags node) ["keep" "killnew"]) (null (techo-sync-field :tag-commands)))
+      node (techo-sync-field :tag-commands))
+    (techo-e2e-check "kills: kren.org is at rest and agreed, no mark left"
+      (and (eq (plist-get record :state) 'idle)
+           (equal (plist-get record :agreed-hash) (plist-get record :hash))
+           (not (techo-sync-local-edit-p record))
+           (not (seq-some (lambda (key) (plist-get record key))
+                          '(:tag-rewrites :intent :behind :review :stopped :settle :owed))))
+      record)
+    ;; However it was killed: a rename keeps no copy, a second write would.
+    (let ((copies (alist-get 'items (techo-http-json
+                                     (techo-e2e-other "GET" (format "/v1/nodes/%s/revisions" id))))))
+      (techo-e2e-check "kills: the server took kren.org's create and one write, and no more"
+        (= (length copies) 2)
+        copies node))
+    ;; Run whole, the save was marked: it went once, after the call.
+    (unless (file-exists-p (expand-file-name "killed" (techo-e2e-getenv "DIR")))
+      (techo-e2e-check "kills: the trip, run whole, made the save follow the rename"
+        (equal (last (seq-remove (lambda (one) (equal (car one) "GET")) (techo-e2e-since 0)) 3)
+               '(("PUT" "/v1/nodes/ID" 201) ("POST" "/v1/tags/rename" 200)
+                 ("PUT" "/v1/nodes/ID" 200)))
+        (techo-e2e-since 0)))))
+
 (defun techo-e2e-kills-tags-trip ()
   "The tags trip (slice M4a2), each step done again unless it is done.
 Log in; ktags.org is enrolled and saved with the tag `Work', which
 creates it, and the stored spelling, `work', is written back; its
-TECHO_TAGS line is taken out, once, and put back."
+TECHO_TAGS line is taken out, once, and put back.  Then a tag's rename
+\(`techo-e2e-kills-rename')."
   (let ((file (techo-e2e-kills-tags-file))
         (marker (expand-file-name "tags-out" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
@@ -9499,7 +9661,8 @@ TECHO_TAGS line is taken out, once, and put back."
                                (techo-e2e-set-property "TECHO_TAGS" nil)
                                (write-region "saved\n" nil marker nil 'silent))
                              file))
-    (techo-e2e-kills-tags-settle)))
+    (techo-e2e-kills-tags-settle)
+    (techo-e2e-kills-rename)))
 
 (defun techo-e2e-kills-tags-end ()
   "Check the tags trip's end: the file whole, the server unchanged, all at rest.
@@ -9508,9 +9671,9 @@ node is at revision 1, its create its one change, so no PUT followed
 either write; nothing of it is owed or undecided."
   (let* ((file (techo-e2e-kills-tags-file)) (id (techo-e2e-kills-tags-id))
          (record (techo-sync-record id)) (node (techo-e2e-node id))
-         (items (append (alist-get 'items (techo-http-json
-                                           (techo-e2e-other "GET" "/v1/changes?limit=100")))
-                        nil)))
+         (items (seq-filter (lambda (item) (equal (alist-get 'id item) id))
+                            (alist-get 'items (techo-http-json
+                                               (techo-e2e-other "GET" "/v1/changes?limit=100"))))))
     (techo-e2e-check "kills: ktags.org is whole, its tags as stored"
       (equal (techo-e2e-bytes file)
              (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n"
@@ -9550,7 +9713,8 @@ with the kill points passed and exit 0, or the failure and exit 1."
            ;; Slice M3e5.
            (techo-e2e-kills-folder-end))
           ("merge" (techo-e2e-kills-merge-trip) (techo-e2e-kills-merge-end))
-          ("tags" (techo-e2e-kills-tags-trip) (techo-e2e-kills-tags-end))
+          ("tags" (techo-e2e-kills-tags-trip) (techo-e2e-kills-tags-end)
+           (techo-e2e-kills-rename-end))
           (_ (techo-e2e-kills-trip) (techo-e2e-kills-end)))
         ;; Slice M3d5: whatever the trip, the store's links are the server's.
         (techo-e2e-kills-edges-end)

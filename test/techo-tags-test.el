@@ -1024,15 +1024,24 @@ the person's new word, and goes as typed."
       (should (equal (list tags (and (techo-tags-bulk-carrier-p record tags known forms) t))
                      (list tags want))))))
 
-(ert-deftest techo-tags-test-bulk-what-a-save-adds ()
-  "A save adds the old name by a word that may be it and that its base lacks."
-  (let ((record (techo-tags-test-bulk-issue)) (wide (string #xff2f #xff4c #xff44)))
-    (pcase-dolist (`(,tags ,base ,forms ,want)
-                   `((["old"] nil nil t) (["OLD"] ["a"] nil t) (["old"] ["old"] nil nil)
-                     (["Old" "a"] ["old"] nil nil) ([,wide] ["a"] nil t) ([,wide] ["old"] nil t)
-                     ([,wide] ["old"] ((,wide . "old")) nil) ([,wide] nil ((,wide . "x")) nil)
-                     (["a"] nil nil nil) ([] nil nil nil) (nil nil nil nil)))
-      (should (equal (list tags base (and (techo-tags-bulk-added-p record tags base nil forms) t))
+(ert-deftest techo-tags-test-bulk-marks-keep-their-own-proof ()
+  "A mark replaces what its command would, with no list but its own.
+Not a word the base has, or the server took.  Two are taken in order,
+and a rename with its reverse asks for nothing."
+  (let* ((nihon (string #x65e5 #x672c)) (forms `((,nihon . "old") ("x" . "y")))
+         (rename (techo-tags-test-bulk-issue))
+         (mark (techo-tags-bulk-mark rename '("a" "old") forms))
+         (back (techo-tags-bulk-mark '(:seq 9 :kind rename :from "New" :to "old") nil nil)))
+    (should (equal (plist-get mark :forms) `(("old" . "old") (,nihon . "old"))))
+    (pcase-dolist (`(,marks ,tags ,base ,ack ,want)
+                   `(((,mark) [,nihon "x"] nil nil ["New" "x"])
+                     ((,mark) ["x"] nil nil nil)
+                     ((,mark) [,nihon] ["old"] nil nil)
+                     ((,mark) :keep nil nil nil)
+                     ((,mark ,back) [,nihon] nil nil ["old"])
+                     ((,mark ,back) ["old"] nil nil nil)
+                     ((,mark) [,nihon "b"] ["b" "c"] ([,nihon "b"] . ("b" "c")) nil)))
+      (should (equal (list tags base (techo-tags-bulk-marked marks tags base ack))
                      (list tags base want))))))
 
 (ert-deftest techo-tags-test-bulk-carrier-that-did-not-apply-owes-nothing ()
