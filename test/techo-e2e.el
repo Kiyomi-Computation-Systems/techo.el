@@ -3633,7 +3633,9 @@ is edited here, by one replace, and by the other device, whose version
 a poll writes into the text.  A fresh Emacs with a session opens each by
 a link to either ID, no file scanned (slice M4b3).  After a restart, one
 more edit of each goes to the same node.  Both lines of each are there at
-the end, with the drawer's others.  Then both are forgotten."
+the end, with the drawer's others.  The Task is then forgotten and
+attached again (slice M4b4): one read, its text as it was, and a later
+edit goes to the same node, no other made.  Then both are forgotten."
   (let* ((note-org (nth 0 techo-e2e-org-ids)) (task-org (nth 1 techo-e2e-org-ids))
          (file (techo-e2e-write "roam.org"
                                 (concat ":PROPERTIES:\n:ID: " note-org "\n:ROAM_ALIASES: larder\n"
@@ -3698,6 +3700,30 @@ the end, with the drawer's others.  Then both are forgotten."
            (equal (techo-e2e-pair-id file note-org) id)
            (equal (techo-e2e-pair-id tasks task-org) task-id))
       (techo-e2e-since mark) (techo-e2e-bytes file) (techo-e2e-bytes tasks))
+    ;; Forgotten, then attached by the pair in its drawer (slice M4b4).
+    (let ((before (string-replace ":TECHO_KIND: task\n" "" (techo-e2e-bytes tasks))))
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-forget-heading tasks "Rye")
+      (techo-e2e-check "org IDs: the Task forgotten keeps both lines; nothing is sent"
+        (and (null (techo-sync-record task-id)) (null (techo-e2e-since mark))
+             (equal (techo-e2e-bytes tasks) before))
+        (techo-e2e-since mark) (techo-e2e-bytes tasks))
+      (techo-e2e-attach tasks "Rye")
+      ;; Its TECHO_KIND line is back, last in the drawer.
+      (techo-e2e-check "org IDs: attached again it rests: one read, its text as it was"
+        (and (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200)))
+             (string-search "\n:TECHO_KIND: task\n" (techo-e2e-bytes tasks))
+             (equal (string-replace ":TECHO_KIND: task\n" "" (techo-e2e-bytes tasks)) before)
+             (null (plist-get (techo-sync-record task-id) :review)))
+        (techo-e2e-since mark) (techo-e2e-bytes tasks) (techo-sync-record task-id)))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks tasks (lambda () (goto-char (point-max)) (insert "And flour.\n")))
+    (techo-e2e-check "org IDs: attached, a later edit goes to the same node, and no other is made"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+           (equal (alist-get 'body (techo-e2e-node task-id)) "Their loaf.\nAnd buns.\nAnd flour.\n")
+           (equal (techo-e2e-pair-id tasks task-org) task-id)
+           (memql (techo-e2e-status task-org) '(400 404)))
+      (techo-e2e-since mark) (techo-e2e-bytes tasks) (techo-sync-record task-id))
     ;; Forgotten, as the other phases' are: a later one counts the Notes at rest.
     (techo-sync-forget file)
     (techo-e2e-in-tasks tasks (lambda () (search-forward "Rye") (techo-sync-forget tasks nil (point))))

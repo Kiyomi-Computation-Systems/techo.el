@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1955 mutants: 1951 killed, 4 survived.
+1966 mutants: 1962 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1947 met only the tests the previous record names for them, and one of
+1958 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2149 tests.
+Baseline: `shell-ert` 2177 tests.
 
 ## Survivors
 
@@ -1731,6 +1731,17 @@ Baseline: `shell-ert` 2149 tests.
 | `pair-copy-taken-with-its-original-away` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-original-away-is-said-so`, `sync-test-a-held-original-away-keeps-its-node`, `sync-test-a-held-original-gone-gives-its-node` (its recorded tests, run alone) |
 | `pair-archived-read-with-no-pair` | `techo-sync.el` | killed | shell-ert: `sync-test-an-archived-pair-s-own-keyword-is-held` (its recorded tests, run alone) |
 | `pair-held-and-its-edit-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-pair-s-step-does-not-go` (its recorded tests, run alone) |
+| `pair-re-key-offered` | `techo-sync.el` | killed | shell-ert: `sync-test-a-pair-purged-elsewhere-is-kept-or-sent-as-one-new-node`, `sync-test-a-pair-s-line-put-back-after-a-purge-is-not-sent-to-a-re-key`, `sync-test-an-archived-pair-purged-is-sent-again-from-its-task-file` (its recorded tests, run alone) |
+| `pair-new-id-in-the-id-line` | `techo-note.el` | killed | shell-ert: `note-test-a-pair-s-new-id-is-its-techo-id`, `sync-test-a-pair-forgotten-and-enrolled-ends-in-identity` (its recorded tests, run alone) |
+| `pair-copy-attached-as-the-original` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-of-a-pair-not-taken-is-refused` (its recorded tests, run alone) |
+| `pair-forgotten-with-its-techo-id-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere`, `sync-test-a-held-pair-away-is-not-forgotten`, `sync-test-a-lost-heading-in-an-unsaved-buffer-is-found` (its recorded tests, run alone) |
+| `pair-forgotten-lost-on-disk` | `techo-sync.el` | killed | shell-ert: `sync-test-a-pair-with-its-techo-id-lost-is-not-forgotten` (its recorded tests, run alone) |
+| `pair-forgotten-lost-in-the-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere`, `sync-test-a-pair-whose-file-is-gone-is-forgotten-from-its-buffer`, `sync-test-a-pair-with-its-techo-id-lost-is-not-forgotten` (its recorded tests, run alone) |
+| `pair-node-id-on-any-line-counts` | `techo-sync.el` | killed | shell-ert: `sync-test-a-node-id-out-of-its-drawer-says-no-node` (its recorded tests, run alone) |
+| `pair-forgotten-held-and-away` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-pair-away-is-not-forgotten` (its recorded tests, run alone) |
+| `pair-forgotten-its-text-in-another-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere`, `sync-test-a-lost-heading-in-an-unsaved-buffer-is-found`, `sync-test-a-lost-pair-offered-as-gone-is-not-forgotten` (its recorded tests, run alone) |
+| `pair-forgotten-its-text-in-another-file-s-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere`, `sync-test-a-lost-heading-in-an-unsaved-buffer-is-found` (its recorded tests, run alone) |
+| `pair-forgotten-a-blank-buffer-taken-as-named` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere` (its recorded tests, run alone) |
 | `enrol-inserts-one-span` | `techo-sync.el` | killed | shell-ert: `sync-test-an-org-id-enrolled-in-another-file-is-refused`, `sync-test-an-org-roam-file-enrols-under-its-own-id` (its recorded tests, run alone) |
 | `pair-unknown-taken-under-an-index` | `techo-note.el` | killed | shell-ert: `note-test-an-unknown-pair-reads-only-when-asked-for` (its recorded tests, run alone) |
 | `rekey-task-status-from-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-makes-the-new-node-from-the-latest-save` (its recorded tests, run alone) |
@@ -1880,7 +1891,7 @@ Baseline: `shell-ert` 2149 tests.
 | `attach-of-an-id-held-elsewhere` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-judged-again-at-its-answer`, `sync-test-an-attach-is-refused-before-its-read`, `sync-test-an-attach-of-a-heading-missing-here-is-refused` (its recorded tests, run alone) |
 | `attach-past-a-file-not-read` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-refused-before-its-read` (its recorded tests, run alone) |
 | `attach-over-unsaved-edits` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-is-judged-again-at-its-answer`, `sync-test-an-attach-is-refused-before-its-read` (its recorded tests, run alone) |
-| `attach-by-a-techo-id-not-ours` | `techo-sync.el` | killed | shell-ert: `sync-test-a-re-keyed-heading-is-attached-by-its-new-id` (its recorded tests, run alone) |
+| `attach-by-a-techo-id-not-ours` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-of-a-pair-not-taken-is-refused` (its recorded tests, run alone) |
 | `attach-in-an-archive-of-no-known-source` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-in-an-archive-file-is-attached-by-its-source` (its recorded tests, run alone) |
 | `attach-guesses-past-the-source-named` | `techo-sync.el` | killed | shell-ert: `sync-test-a-heading-in-an-archive-file-is-attached-by-its-source` (its recorded tests, run alone) |
 | `attach-on-a-replaced-database` | `techo-sync.el` | killed | shell-ert: `sync-test-an-attach-with-no-answer-keeps-nothing` (its recorded tests, run alone) |

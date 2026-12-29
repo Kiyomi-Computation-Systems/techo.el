@@ -112,6 +112,9 @@ BREAKAGES = (
      "  (if (and (hash-table-p org-id-locations) (< 0 (hash-table-count org-id-locations)))\n"
      "      org-id-locations\n",
      "  (if t\n      \"broken\"\n"),
+    # M4b4: a pair attached as a plain node: its record has no Org ID, and its text is not its node's.
+    (SYNC, 'org-id-of-an-attach-not-kept', "                             (techo-sync--pair-mark ids)))))))",
+     "                             nil))))))"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.
