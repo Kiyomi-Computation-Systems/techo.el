@@ -307,8 +307,8 @@ def rule_live_buffer_twins(record=None):
 
 LANDING = '## Where each kind and command lands'
 COVERAGE = '### Exit coverage'
-# A row's slices, one of them in M0 (0a to 0l) to M3.
-PLACED = re.compile(r'\b(?:0[a-l]|M[0-3][a-z]?\d*[a-z]?)\b')
+# A row's slices, one of them in M0 (0a to 0l) to M3, or M4a.  M4b and M4c join at their own exits (T10).
+PLACED = re.compile(r'\b(?:0[a-l]|M[0-3][a-z]?\d*[a-z]?|M4a\d*[a-z]?)\b')
 TICKED = re.compile(r'`([^`]+)`')
 # Elisp that calls nothing: strings, comments, and the characters that would open one.
 NO_CODE = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*|\?\\.|\?[";]', re.S)
@@ -349,7 +349,7 @@ def reached(forms, start):
 
 
 def rule_coverage(plan=None, e2e=None):
-    """Each kind and command placed in M0 to M3 has its phase of `make check-e2e` (D14, slice M3e10).
+    """Each kind and command placed in M0 to M4a has its phase of `make check-e2e` (D14, slice M3e10; T10, M4a9).
 
     milestones.md's "Exit coverage" table has a line or more for each such
     row, each `name` in the row's own cell among them. A line names one
@@ -376,7 +376,7 @@ def rule_coverage(plan=None, e2e=None):
             continue
         row, part, calls, phase = cells
         if row not in landing:
-            bad('coverage', where, f'"{row}" is no row placed in M0 to M3')
+            bad('coverage', where, f'"{row}" is no row placed in M0 to M4a')
         named.setdefault(row, set()).update(TICKED.findall(part + calls))
         if phase == '**open**':
             bad('coverage', where, f'"{row}" is open: no phase drives it')

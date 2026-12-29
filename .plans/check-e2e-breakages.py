@@ -98,6 +98,8 @@ BREAKAGES = (
     (SYNC, 'rewrite-file-never-written', '          (techo-sync--rewrite-write id)\n', ''),
     (SYNC, 'tag-late-write-not-watched', '                            :requests (techo-sync--tag-requests-for record))',
      '                            :requests nil)'),
+    # M4a9: a rename a 401 stopped, resumed.
+    (SYNC, 'tag-resume-that-changes-nothing', "(techo-sync--tag-command-step record 'resume)", "(ignore record)"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

@@ -19,6 +19,8 @@ PLAN = """## Where each kind and command lands
 |---|---|
 | `toy-trash`, `toy-purge` | M3e |
 | `toy-tags` | M4a |
+| `toy-ids` | M4b |
+| `toy-status` | M4c |
 
 ## M3, the queue
 
@@ -29,6 +31,7 @@ PLAN = """## Where each kind and command lands
 | Note | made | `save-buffer` | `techo-e2e-make` |
 | `toy-trash`, `toy-purge` | `toy-trash` | `toy-trash` | `techo-e2e-away` |
 | `toy-trash`, `toy-purge` | `toy-purge` | `toy-purge` | `techo-e2e-purge` |
+| `toy-tags` |  | `toy-tags` | `techo-e2e-tags` |
 
 ## M4
 """
@@ -47,13 +50,17 @@ E2E = """(defun techo-e2e-save ()
 (defun techo-e2e-purge ()
   (toy-purge file))
 
+(defun techo-e2e-tags ()
+  (toy-tags "a"))
+
 (defun techo-e2e-kills-away ()
   (toy-trash file))
 
 (defun techo-e2e-run ()
   (techo-e2e-make)
   (techo-e2e-away)
-  (techo-e2e-purge))
+  (techo-e2e-purge)
+  (techo-e2e-tags))
 """
 
 
@@ -97,8 +104,18 @@ class CoverageTests(unittest.TestCase):
                         '`techo-e2e-make` |\n| Notes | made |')
 
     def test_a_row_of_a_later_milestone_needs_no_line(self):
-        self.assertFalse([f for f in self.failures() if 'toy-tags' in f])
-        self.assert_one('"`toy-tags`" has no line', '| M4a |', '| M3e |')
+        self.assertFalse([f for f in self.failures() if 'toy-ids' in f or 'toy-status' in f])
+        self.assert_one('"`toy-ids`" has no line', '| M4b |', '| M3e |')
+
+    def test_a_row_of_m4a_with_no_line_fails(self):
+        # M4a's rows joined the table at its own exit (T10).
+        self.assert_one('"`toy-tags`" has no line', '| `toy-tags` |  | `toy-tags` | `techo-e2e-tags` |\n', '')
+
+    def test_a_line_for_a_row_of_m4b_or_m4c_is_rejected(self):
+        # They join at their own exits.
+        for row in '`toy-ids`', '`toy-status`':
+            self.assert_one(f'"{row}" is no row placed', '| `toy-tags` |  |',
+                            f'| {row} |  | `toy-tags` | `techo-e2e-tags` |\n| `toy-tags` |  |')
 
     def test_a_command_its_phase_never_calls_fails(self):
         # In techo-e2e-make's docstring and comment only.

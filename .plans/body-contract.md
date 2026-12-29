@@ -41,7 +41,7 @@ Their laws, checked on every fixture:
 | D7, non-Org content (Reported) | Decision 7: a read-only source block ([content types](#a-body-that-is-not-org)). |
 | D10, prose conflicts (Reported) | Decision 4: a three-way line merge on projected bodies, so clock churn never conflicts ([prose merge](#prose-merge)). |
 | T2, tags cleared by Org commands (Reproduced) | A missing `TECHO_TAGS` is restored; an empty value clears ([tags](#tags)). |
-| T6, native tag tools (Reported; reproduced here) | `C-c C-q` edits Techo tags in a managed node; native tags are local text ([tags](#tags)). |
+| T6, native tag tools (Reported; reproduced here) | `C-c C-q` edits a node's Techo tags on its own heading, or before a file's first one; native tags are local text ([tags](#tags)). |
 | L5, links through Org (Reproduced) | Org `ID`s are registered with `org-id`; a `TECHO_ID` resolves through the index ([identity](#identity)). |
 | L10, final newline and coding (Reproduced) | What the client writes is UTF-8, Unix line ends, a final newline; a file Emacs would read otherwise is refused ([bytes](#writing-bytes)). |
 
@@ -321,12 +321,20 @@ Native tags are not Techo tags. Three rules are this contract's (T2, T6):
   contract refines tags.md, whose malformed-JSON rule now excludes the
   empty value; the tag prototype `org-tags.el` still reads it invalid,
   and the production reader follows this contract.
-- **`C-c C-q` in a managed node edits its Techo tags.** The client's
-  minor mode remaps `org-set-tags-command` there (also reached by `C-c
-  C-c` on a heading) to the tag editor: completion from the account's
-  tags, the JSON written for the user. Outside a managed node, and through
-  `org-set-tags` or the agenda, native tags are set as always; on a
-  managed heading they are local text, shown in a face that says so.
+- **`C-c C-q` on a node's own tags edits its Techo tags:** on a Task's or
+  a Contact's own heading, and before a Note's, a Project's or a Journal's
+  first one (F7, as T5 narrows it; the owner, 2026-12-27). On a heading
+  inside a node it stays Org's, and so with a prefix argument;
+  `M-x techo-set-tags` works anywhere in a node. The client's minor mode,
+  `techo-mode`, remaps `org-set-tags-command` there to the tag editor:
+  completion from the account's tags, the JSON written for the user. The
+  remap does not catch `C-c C-c`, for Org calls that command by name: a
+  function on `org-ctrl-c-ctrl-c-hook` does, on such a heading where Org
+  would set tags, and on a node's own `TECHO_TAGS` line
+  ([the table](one-note.md#the-tag-editor-m4a5)). Outside a managed node,
+  and through `org-set-tags` or the agenda, native tags are set as always;
+  on a managed heading they are local text, to be shown in a face that
+  says so (not built: M4c, with the marks).
   Org's tag searches see native tags only; `techo-tags-view` searches
   Techo tags. Flagged, F7.
 
@@ -925,7 +933,7 @@ Each is built as recommended.
 | F4 | What `org-refile` means | Location only; a move is a `TECHO_PARENT` change | Refiling into a Project's file sets the parent: location becomes membership, though a Project's file body is its description |
 | F5 | A managed heading inside another node's text | Refused for the outer node | Kept as text like local-only text, so both sync; costs a rule for incoming text placed after it |
 | F6 | Missing `TECHO_MENTIONS` (since M3d0), `TECHO_RELATED`, `TECHO_BLOCKS` | No edges; written only when not empty | Tags' rule: always written, a missing line restored |
-| F7 | `C-c C-q` in a managed node | Remapped to the Techo tag editor; native tags stay local | Native as always, with a warning when a managed node's native tags change |
+| F7 | `C-c C-q` in a managed node | Remapped to the Techo tag editor on a node's own heading and before a file's first one; Org's on a heading inside a node (T5, 2026-12-27); native tags stay local | Native as always, with a warning when a managed node's native tags change |
 | F8 | An incoming trash of a node with no local edits | Move its text, with its local-only text, out of the managed file into a local trash file beside it, so the agenda stops showing it; an untrash moves it back | Leave it in place, marked trashed: simpler, but the agenda shows a trashed Task's deadline |
 | F9 | A status with no keyword to show it | Add `CANCELLED` to the capture file's `#+TODO:` at enrolment, with consent | Refuse every incoming `WONTDO` until the user configures one |
 | F10 | `TECHO_CONTENT_TYPE` on every node | Always written, `text/org` included, so a deleted line is told from an Org node and restored | Written only for another type, and a missing line judged against the store's agreed type alone: a cleaner drawer, but the text no longer says what it is |

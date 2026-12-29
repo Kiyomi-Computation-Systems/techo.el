@@ -50,7 +50,10 @@ server pin in [server_pin.py](server_pin.py). And:
 | Archive and unarchive (`org-archive-subtree`) | M3e |
 | `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | M3e |
 | Re-key or keep local after a purge (`techo-rekey`, `techo-keep-local`) | M3e |
-| The tag editor, `C-c C-q`, bulk rename and remove | M4a |
+| The tag editor (`techo-set-tags`, `C-c C-q`) | M4a |
+| `techo-sync-refresh-tags` | M4a |
+| A refused tag's ways out (`techo-sync-strip-tag`, `techo-sync-send-tag-as-typed`) | M4a |
+| `techo-tags-rename`, `techo-tags-remove`, `techo-tags-resume`, `techo-tags-cancel` | M4a |
 | `techo-status`, `techo-tags-view`, the marks in a buffer | M4c |
 
 ## M1, the durable foundation
@@ -788,7 +791,8 @@ kind.
 
 ### Exit coverage
 
-One line or more for each row placed in M0 to M3 (D14). The phase is a
+One line or more for each row placed in M0 to M3 (D14), and in M4a (T10).
+M4b's and M4c's rows join at their own exits. The phase is a
 function of [techo-e2e.el](../test/techo-e2e.el) that the round trip
 reaches; the calls are what it calls to drive the row: a command, or
 the round trip's own function for a step that is a plain save. `make
@@ -806,6 +810,14 @@ Its limits:
 - A move is driven by writing the file and calling the save's handler,
   not by a buffer's save; the merge kill trip saves one in a buffer.
 - A `prose` review is resolved here by keeping the file only.
+- The tag editor is driven on a Task's heading alone. The phase answers its
+  prompt itself, so no key typed there is tried, nor is `C-c C-c`.
+- Only the editor is driven by its key. The other tag commands are
+  called as functions: a rename and a removal get their names as
+  arguments, so their prompts never run, and their one question is
+  answered by a stub.
+- The rule counts a line's Part and Calls cells together, so
+  `techo-set-tags` passes by being named in its Part cell.
 
 | Row | Part | Calls | Phase |
 |---|---|---|---|
@@ -842,6 +854,12 @@ Its limits:
 | `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | a folder's purge | `techo-purge`, `techo-sync-resolve` | `techo-e2e-folder-purge` |
 | `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | the missing list's `t` (M3e9b) | `techo-missing-trash` | `techo-e2e-missing-trash` |
 | Re-key or keep local after a purge (`techo-rekey`, `techo-keep-local`) |  | `techo-rekey`, `techo-keep-local` | `techo-e2e-rekey` |
+| The tag editor (`techo-set-tags`, `C-c C-q`) | the key `C-c C-q` on a Task's heading, which runs `techo-set-tags`; then saved | `call-interactively`, `save-buffer` | `techo-e2e-task-tagged` |
+| `techo-sync-refresh-tags` |  | `techo-sync-refresh-tags` | `techo-e2e-merge-tag-taken-off` |
+| A refused tag's ways out (`techo-sync-strip-tag`, `techo-sync-send-tag-as-typed`) | sent as typed, a `400`; stripped, and accepted | `techo-sync-send-tag-as-typed`, `techo-sync-strip-tag`, `save-buffer` | `techo-e2e-refused-word` |
+| `techo-tags-rename`, `techo-tags-remove`, `techo-tags-resume`, `techo-tags-cancel` | a rename and a removal, on nodes held here and not; a cancel after a `503` | `techo-tags-rename`, `techo-tags-remove`, `techo-tags-cancel` | `techo-e2e-bulk-tags` |
+| `techo-tags-rename`, `techo-tags-remove`, `techo-tags-resume`, `techo-tags-cancel` | a rename that a save not sent yet follows | `techo-tags-rename`, `save-buffer` | `techo-e2e-rewrite` |
+| `techo-tags-rename`, `techo-tags-remove`, `techo-tags-resume`, `techo-tags-cancel` | a rename a `401` stopped, resumed after a login (M4a9) | `techo-tags-rename`, `techo-tags-resume` | `techo-e2e-tags-resume` |
 
 ## M4, tags and Org tooling
 
@@ -851,25 +869,48 @@ for tags, IDs, moves and reviews.
 
 ### M4a. Tags
 
-- **Delivers:** the tag classifier (proven, refused, unproven) and the
-  U+FE0F strip offered, never silent ([tags.md](tags.md#proven-refused-unproven));
-  a preview, so a tag the server folds costs no needless replace. The
-  Techo tag editor, with `C-c C-q` remapped in a managed node (F7). The
-  guarded metadata write that restores a missing `TECHO_TAGS`,
-  `TECHO_CONTENT_TYPE` or Contact block. The bulk rename and removal on
-  the feed's `tags` items with its step budget, and tags.md's unmodelled
-  bounds: saves after the rewrite, a server refusing the new name in a
-  node write, the record's end.
-- **Done when:** `日本` added offline syncs without review through
-  `make check-e2e`; a tag set with `C-c C-q` reaches the server; a bulk
-  rename survives a kill.
+- **Delivered,** in a user's words ([docs/tags.md](../docs/tags.md)):
+  - **Tags set without touching JSON.** `C-c C-q` on a node's own tags
+    opens the Techo tag editor, with completion from the account's tags.
+    It works offline, and changes the buffer only.
+  - **Told early about a tag Techo cannot take.** The save is held, the
+    words name the character, and `❤` is offered for `❤️`, never silently.
+  - **The tag as Techo keeps it.** `Work` becomes `work` in the file once
+    the server has stored it.
+  - **Fewer questions.** Tags changed on two devices merge by name. The
+    person is asked only when neither the client nor the server's answer
+    can tell what a word is, or the result passes 50.
+  - **No line lost by accident.** A `TECHO_TAGS` or `TECHO_CONTENT_TYPE`
+    line, or a Contact's block, taken out comes back. `[]` clears the tags.
+  - **A tag renamed or removed everywhere,** `techo-tags-rename` and
+    `techo-tags-remove`: issued offline too, through a kill, cancelled or
+    resumed. A save not sent yet that adds the old name follows.
+- **Done when,** and what shows it:
+  - `日本` added offline while the other device adds another tag: both on
+    the server and in the file, no review (`techo-e2e-merge-tags`). With
+    the server's tags unchanged it synced without review before M4a, so
+    that alone proved nothing.
+  - A tag set with `C-c C-q` and saved reaches the server
+    (`techo-e2e-task-tagged`).
+  - A bulk rename killed at each commit, file write and applied answer
+    ends with the old name on neither the server nor the file: the `tags`
+    kill trip.
+- **A folded tag cost more than a needless replace:** its acknowledgment
+  also kept the server's newer versions out of the file, till M4a2 (T12).
+- **The bulk command's unmodelled bounds** (item 32): saves after the
+  rewrite and the record's end are held by ERT and the kill trip, not by a
+  model. The third, a server refusing the new name in a node write, is
+  excluded by the guide: a stored form is "exactly what a write, or a
+  rename's `to`, would store".
 - Items 14, 15 (the remap, the tag editor), 32, 36 (tags with no preview).
 - **Planned and decided** (the owner, 2026-12-27), nine slices:
   - T1: only a line the person took out comes back.
   - T2: the server's spelling is written into the file; a difference
     in order alone is left.
   - T3: the client asks for a stored form after a `412` with an
-    unproven word, in the editor, and before a bulk command.
+    unproven word, in the editor, and before a bulk command. The editor's
+    ask was not built, accepted by the owner on 2026-12-28
+    ([one-note.md](one-note.md#production-differs)).
   - T4: completion from `GET /v1/tags`, kept.
   - T5: on a heading inside a Note, `C-c C-q` stays Org's (this
     narrows F7).
@@ -886,9 +927,9 @@ for tags, IDs, moves and reviews.
     merge by name; `日本` added offline beside a peer's tag merges
     with no review (`techo-e2e-merge-tags`).
   - M4a2, done 2026-12-27: the metadata write (T1, T2, T12) and the
-    fourth kill trip, `tags`: 21 points, about two minutes, part of
-    `KILL_TRIPS=all`. A tags line taken out while a request is given
-    up is still an edit (the owner, 2026-12-27).
+    fourth kill trip, `tags`: 21 points, about two minutes (43, under
+    four, since M4a8), part of `KILL_TRIPS=all`. A tags line taken out
+    while a request is given up is still an edit (the owner, 2026-12-27).
   - M4a2b, done 2026-12-27 (the owner asked for it): the give-up
     lookup sent from rest. A given-up ID with nothing pending no
     longer holds a node once the server shows it changed; a node
@@ -911,7 +952,14 @@ for tags, IDs, moves and reviews.
     pump.
   - M4a8, done 2026-12-28: the rewrite of the saves here, and the
     tags kill trip across a command.
-  - M4a9: the exit.
+  - M4a9, the exit, done 2026-12-28: no production code. A round-trip step for
+    `techo-tags-resume`, which no phase ran. M4a's rows in the
+    [coverage table](#exit-coverage) with the rule that holds them (T10),
+    the records brought up to date, and every limit still true in one
+    place ([tags.md](tags.md#where-m4a-stands)). Its run is a slice's gate
+    with the merge trip at one in three (T11). After it, not gating: the 0k
+    and trash trips whole, `make check-e2e-breakages BASELINE=0` and
+    `make check-tag-normalization`.
 
 ### M4b. IDs and links through Org
 

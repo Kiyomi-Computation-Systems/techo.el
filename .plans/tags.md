@@ -55,7 +55,7 @@ Read with [Org format](org-format.md), [sync](sync.md),
 | Concurrent changes to tags | Merge additions and removals by canonical tag name; review a result over the server cap |
 | Account-wide commands | A separate durable operation, with repeated server steps and ordinary per-node reconciliation |
 
-Implement the node format and node sync before exposing account-wide commands.
+The node format and node sync came first, then the account-wide commands (M4a).
 
 ## What the local Org probe established
 
@@ -107,9 +107,11 @@ Journal, and in the managed heading's own drawer for a Task or Contact:
 - Native Org tags are not the source of the server's `tags` member. Keep
   them intact when applying incoming Techo metadata. Their broader transport
   in the Org body belongs to the body serializer's design.
-- The tag editor works on a list with completion from the local index. Users
+- The tag editor works on a list, with completion from the account's tags as last
+  read and those of the nodes held here (T4). Users
   need not edit JSON. Editing the property by hand remains possible offline.
-- New captures default to `[]`. Imported server nodes store the canonical
+- Enrolment writes no `TECHO_TAGS` line: a new node without one has no tags, and
+  none is put into every file (T1). Imported server nodes store the canonical
   array returned by the server. `[]` explicitly clears the set.
 - A missing property on an existing managed node means keep its agreed tags,
   not clear them. If no agreed tags are known, omit the field on a replace
@@ -151,6 +153,8 @@ Slice 0g sharpens this into [three classes](#proven-refused-unproven).
 A matching successful response is authoritative: record its returned node,
 including tags and revision, as the base. If normalization changes the local
 spelling, prepare a guarded metadata write using the incoming-write protocol.
+A list that differs from the server's in order alone, or types a tag twice, is
+left as typed ([body-contract.md](body-contract.md#tags); T2).
 Persist the submitted-local/accepted-remote correspondence with that base
 so an unchanged local spelling does not queue an echo upload before the file
 write. Recheck the latest local generation and unsaved buffer before writing;
@@ -403,12 +407,12 @@ client never folds a name to send it. Nothing local changes yet.
 the command's first live 200: the server has then taken the names. Every
 local save whose tags add a word proven to be `from`, one its base lacks,
 as an unsent addition or a create, has it replaced by `to` as typed, or
-dropped for a removal. The transaction changes the stored local save. A
-node whose buffer is modified at that moment gets a durable "rewrite owed"
-mark; when that buffer is next saved, the same replacement is applied to
-its tags before the save is recorded, and the mark is cleared (built
-otherwise: [the rewrite](#the-rewrite-m4a8) takes that save as it is, sends
-nothing of it, and then writes the line). Until the
+dropped for a removal. The transaction does not change the stored save: that
+is the file's own text, and the next save would put the old name back. It
+marks the node (T7). A marked node sends nothing new until its file holds the
+new name; one whose buffer is modified waits for the person's save, which is
+taken as it is, and then the line is written ([the rewrite](#the-rewrite-m4a8)).
+Until the
 first 200 nothing local is rewritten: a step frozen before it holds `from`
 and is a carrier (H). So a 400 leaves no rewritten save. A frozen request
 is never rewritten. A save that holds `from` where its base does too is
@@ -452,9 +456,9 @@ meet a healthy loop, and the person's resume continues it (G4).
 comes as a feed item, op `tags`, whose `node` head carries the stored tags;
 incoming (0h, [incoming.md](incoming.md#applying-a-node)) applies it as a remote tag change through the per-node merge,
 B holding `from` and R the new name. A node with unsent edits gets a 412 on
-its next write and merges the same way (0c). After the last answer the
-client reads `GET /v1/changes/latest`; the command is done locally once the
-feed is applied through that `seq`. Counts are shown, never summed: a lost
+its next write and merges the same way (0c). The command is done locally once
+the feed is applied through the `latest.seq` of a page asked for after the last
+answer; no read of `GET /v1/changes/latest` is made for it (M4a6). Counts are shown, never summed: a lost
 reply hides work done.
 
 **What finished promises.** The client relies on the guide's "call it
@@ -470,6 +474,9 @@ the loop finished; a save from a buffer with no "rewrite owed" mark that
 adds `from` after the rewrite is the person's new word and goes as typed.
 Cancel promises nothing of the server: what was changed stays changed, and
 rewritten saves stay rewritten (G3).
+
+**A server refusing `to` in a node write** was a bound here. The guide excludes
+it: a stored form "is exactly what a write, or a rename's `to`, would store".
 
 **A late call after the reverse command** (known, not closed; M4a6's review). A call that
 timed out, or was out at a cancel, may still run. If the reverse command ran in between,
@@ -552,11 +559,10 @@ mark judged as before). The five explorations have no restore: a server
 restored mid-loop is a bound here, and the operation queue's restore run
 holds a tag command's call again with the new mark only by its named spec.
 
-Bounds, not modelled: saves after the rewrite (the "rewrite owed" mark);
-a server refusing `to` in a node write; a server that takes the names on
-one call and refuses them on a later one (the table's 400 row holds there
-too: Refused, rewrites stay, as after cancel); the record's end, which
-waits on 0h's feed ([incoming.md](incoming.md#applying-a-node)); more than three messages on the wire at once; a
+Bounds, not modelled: saves after the rewrite (the mark) and the record's end,
+which ERT and the `tags` kill trip hold since M4a8; a server that takes the
+names on one call and refuses them on a later one (the table's 400 row holds
+there too: Refused, rewrites stay, as after cancel); more than three messages on the wire at once; a
 resend while a copy of the same request is still out, more than once. Our
 writes apply when served, so the server's change never bumps a node we
 then write and no 412 of that kind arises; 0c's merge after it is the tag
@@ -831,7 +837,8 @@ server took it.
 | in no buffer, or in one with nothing unsaved | written, the buffer too; the person is told |
 | in a buffer with unsaved edits | nothing is written or sent; the person is told once to save it. Their save is taken, still nothing goes, and then the line alone is changed |
 | changed on disk since its last save, read-only, in two buffers | nothing is written or sent; told once, with why |
-| away: its directory is absent, empty or not to be looked in | nothing is written or sent; told once, with why. Back, it is written as any file |
+| away: its directory is absent or empty | nothing is written or sent; told once, with why. Back, it is written as any file |
+| in a directory that cannot be read | nothing is written or sent; the write fails at each poll, and only the log says so |
 | deleted from a directory that is there, with no unsaved buffer on it, or in the local trash | no file is written. The latest save's own tags are changed, in the commit that finds this, and the node goes on as one with no mark |
 | gone, a buffer on it with unsaved edits | as an unsaved buffer. Killed instead of saved, it is as gone |
 | Emacs is in the middle of a command | tried again in `techo-sync-pending-retry` seconds |
@@ -981,57 +988,131 @@ Learning that a held word is stored does not send it: the person is told, and
 saves. A stored form or tag kept here is not promised for an earlier Techo, after a
 downgrade ([the limit](one-note.md#asking-the-server-m4a4)).
 
-## Implementation and verification backlog
+## Where M4a stands
 
-The [first model pass](tag-verification.md) completes the create/upload and
-incoming/bootstrap extensions and pure reconciliation interface below. The
-mutation evidence is separate from the original baseline. The [boundary
-pass](org-tag-boundary.md) adds direct property parsing, guarded buffer writes,
-actual save/promotion crash probes and measured normalization compatibility.
-The [incoming-write pass](incoming-write-verification.md) now checks the real
-file-write/base-ack crash boundaries and a live HTTP case. Next is the complete
-node projection and guarded reconciliation application; full Unicode candidate
-normalization remains disabled.
+The limits and open items of M4a1 to M4a8 still true on 2026-12-28, each once.
+None is fixed here. "Probed" was run that day; the rest rests on the code or on the
+slice's own record, not run again. The design's backlog is done; full Unicode
+normalization stays disabled in the client, and the server is asked instead.
 
-1. The functional-core model interfaces and per-name merge are checked. The
-   direct-property parser is prototyped; production implementation remains pending.
-   Keep account-wide commands after node tag support and preserve earlier
-   evidence with its original bounds.
-2. Complete for the prototypes: direct file/heading properties, inherited
-   tags, unusual names, malformed values and sibling preservation. The actual
-   server comparison records the supported ASCII proof domain and Unicode
-   mismatches; it does not establish full Unicode parity.
-3. Complete in the first model pass: create/upload content plus tags, with
-   named traces for tag-only edits; normalization on 201/200; newer tag edits
-   after dispatch;
-   lost responses; remote rename/removal; tags restored from history; and a
-   tag-only occupied-ID mismatch. Include the create-to-upload handoff.
-4. Complete for the models: incoming/bootstrap with tag-only revisions that
-   have no historical snapshot, a metadata write racing a local save, and a
-   restart on each side
-   of the modeled file/SQLite acknowledgment. Actual local-save recovery and
-   promotion probes now carry tags. Remote incoming write/ack persistence is
-   checked in the combined probe, with its projection and concurrency limits.
-5. Done in slice 0g's [bulk model](#the-model): lost replies, late copies,
-   restart, a growing `left`, the queue's barrier and sweep, cancel. Account
-   changes are 0f's scope rule; local freshness after completion is the
-   feed's (0h, [incoming.md](incoming.md#applying-a-node)).
-6. For each new assertion, break the specific property in a scratch copy,
-   observe that named assertion fail for that reason, restore and rerun.
-   Record mutants and bounds alongside the new results. Old state counts are
-   not evidence for the extended models.
+### Can bring a renamed or removed tag back
 
-## Resume checklist
+1. A review ended by keeping the file, on a node whose server version had the name.
+2. A call timed out or cancelled that runs late, after the reverse command: up to 500
+   nodes ([above](#the-bulk-command)).
+3. A word that only may be the old name (`Ｏｌｄ`), not asked about, sent after the
+   command finished.
+4. A command cancelled while its first call is out, whose `200` then comes: no save is
+   marked.
+5. A file gone at the `200`, put back with its old bytes, or a buffer left open on it:
+   its next save sends the old name.
+6. A merge undone: the text from before it, its old name too.
+7. A re-key of a node whose server version had the name, or one not finished at the
+   issue: a new node, made with the old name. A marked node's re-key carries its mark.
+8. A TODO being promoted at the `200`: its create carries the name it had.
+9. A node forgotten: its mark goes, and a request of it that lands after the last call
+   is not swept.
+10. The server restored to a backup older than a finished command: it is not made again.
+11. A server put back on an earlier Techo, where a kept stored form or listed tag may
+    not hold: one tag a peer removed can come back.
+12. Outside this client: another device adds it, or restores an old revision (the guide).
 
-- Read the current server [tag contract](../../techo/docs/api.md#tags) and
-  [pure rules](../../techo/src/techo/tags.sls); recheck its branch and revision.
-- Follow the accepted decisions above and the evidence in org-tag-boundary.md.
-  Resume with the complete node projection and reconciliation application;
-  do not enable the Unicode normalization candidate as an authority.
-- Preserve the existing untracked planning files; do not reset or replace them.
-- Run original model checks as a baseline, then report new bounds separately.
-- The feed contract is decided ([feed-contract.md](feed-contract.md)); the
-  incoming design is [incoming.md](incoming.md).
+### Holds something until a person acts
+
+1. A marked node sends nothing while its file has unsaved edits, changed on disk since
+   its last save, is read-only, is open in two buffers, or its directory is away.
+2. A node in two files, or its heading gone, with an edit not sent holds the first call.
+3. So does a create whose parent is refused or in the trash. The words name the parent.
+4. A request whose fate is never learnt keeps its command, and those after it, waiting
+   till cancelled. So does a proxy that strips the mark from the feed's pages. Probed
+   (M4a9's review): any node purged on the server, a re-keyed one too, with a given-up
+   write whose tag is not proven leaves such a request. The command says "done" and
+   stays; every later command waits on the same request, so cancelling one does not
+   cure the next. The rule that would close it, not built: a record whose node is
+   deleted for good is no carrier, as the guide says its id is never a node again.
+14. A `props-held` review holds a command's first call until it is resolved or a later
+   version of the server comes.
+15. A request that may have landed stays so marked until its node's next dispatch
+   (M4a2b's close-out; not looked at again in the code).
+5. A command a `401` stopped is not resumed by the login: `techo-tags-resume`.
+6. A tag on more than about 25,000 nodes stalls every 50 calls, till resumed.
+7. A refused word's hold, once the word is found stored: the person saves. When only the
+   node's base came to hold it, they are told at the next tags answer or start.
+8. A re-keyed Note's word, marked "as typed" before, is held again.
+9. A request given up, with nothing pending, holds its node till the server's copy moves
+   or another edit is sent. After a restore it can take one more change there.
+10. After a restore's `base-mark-stale` stop and a resume, the edit goes only once saved
+    again.
+11. A review `tags` that asking would have spared: the server could not be asked, the
+    word was saved while the head's read was out, or respelling another tag dropped its
+    acknowledgment.
+12. A Task forgotten and enrolled again: the editor starts from no tags, and the save
+    ends in an `identity` review. No tag leaves the server.
+13. A node that does not read: the editor waits till it is mended.
+
+### Words that mislead, or are not said
+
+1. "Is sent as typed", when the file cannot be read or a Task file's settings changed on
+   disk: the save waits for the next one, or the command again.
+2. The editor's "its latest save changes its tags, and is not sent yet", when the tag is
+   only stored in another form (`É` as `é`) and its line is taken out, unsaved. Probed.
+   Saving the file ends it.
+3. "Save it to send it" of a word found stored, though a stop or a review also stands.
+4. A marked file in a directory that cannot be searched: the write fails at each poll,
+   and only the log says so. Probed.
+5. A marked file whose directory is empty: `techo-sync-behind` names
+   `techo-restore-local-copy`, which then refuses for the edit not sent. Probed.
+6. A held save that adds a link, its file deleted, its hold ended by a rename: it goes
+   without the link, unsaid.
+7. A size limit's hold ended by a moved base or a create's hand-off, on a Task or a
+   Contact: a link of that save is never sent, or one taken out is, unsaid.
+
+### Tests
+
+1. The editor's prompt is answered by the round trip, not typed, and `C-c C-c` is in no
+   phase. Vertico, Ivy and Helm were not tried.
+2. The ask for a stored form, the editor and a command's resume are in no kill trip.
+   ERT on a disk store holds the form's commit.
+3. The spec that a latest save drops its marks sees only a literal `plist-put`.
+4. "At rest" has a mutant for an edit pending alone (M4a1), and the give-up rule's
+   `:attempt` and `:in-flight` have none (M4a2b).
+5. The store's and the queue's mutant sites are looked for only by their runs, late in
+   the gate.
+6. Seen once, not explained: the harness's restore timed out under a load of 23 (M4a2b).
+7. Not reproduced: restart tests failing alone (M4a2), as each of the 1,746 sync and
+   store tests passes alone in the container; and
+   `techo-sync-test-links-writes-no-file-changes-no-record-sends-nothing` failing among
+   the tag tests (M4a8), in three selections tried.
+
+### None of these
+
+1. The old name typed anew while the command still calls, on a node with no mark, may be
+   renamed by a later call.
+2. With `a→b` and `b→c` both waiting on an unsaved buffer, a `b` the person types becomes
+   `c`.
+3. A rewrite not synced to disk, then another Task of that file saved: the new line is
+   taken as the person's edit.
+4. A merge with one word respelled writes the whole tag line as stored, sorted. `É` and
+   `é` count as two of the 50 where the server was not asked.
+5. A Contact's block typed, saved unsent and taken out comes back empty. A restored line
+   goes last in its drawer. Props a block cannot hold exactly are not put back.
+6. A `PUT` freed by an untrash, out at a restore, goes again to the node in the trash
+   (M4a2c, open).
+7. "As typed" sends the file as it is on disk, changed outside Emacs or not, without a
+   buffer's unsaved edits.
+8. Three older paths that take a file (an archive poll, a refused create's answer, a
+   promotion's end) can end a hold whose word is proven. Reasoned, not probed.
+9. Under `fido-mode` a candidate moved to without typing is not taken. Org's speed key
+   `:` and Lisp callers set Org's tags.
+10. `techo-sync--url` leaves `+` as it is in the feed's cursor and the links' `after`:
+    harmless at the pin, where neither holds one.
+11. Small costs: one timeout for an ask with no answer; one `PUT` for `É` retyped `é`;
+    two polls to settle a request given up; a longer wait when a node the command waits
+    for is saved again; a reverted buffer's file waits for a poll.
+12. Records an earlier build kept: a number from before a restore stays till the feed
+    starts again, a create queued with a refused word goes, and a node already behind
+    waits for its next change. The build before M4a2c fails on such a number in a store
+    written since.
 
 ## Baseline run
 

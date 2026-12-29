@@ -1,4 +1,24 @@
-# Tags on every node
+# Tags
+
+## On one note
+
+| Command | What it does |
+|---|---|
+| `C-c C-q` | sets the tags of the Task or Contact whose heading you are on, or of a note, above its first heading |
+| `M-x techo-set-tags` | the same, from anywhere in it |
+| `M-x techo-sync-refresh-tags` | reads your account's tags again, to offer them |
+| `M-x techo-sync-strip-tag` | mends a tag from an emoji picker: `❤️` becomes `❤` |
+| `M-x techo-sync-send-tag-as-typed` | sends a tag Techo refuses anyway; the server decides |
+
+- Type a tag to add it. Type one it has to take it out. Press return on nothing to stop.
+- Only the buffer changes. Save to send.
+- Setting tags works offline.
+- On any other heading `C-c C-q` sets Org's own tags, as always.
+- Some tags Techo cannot take, such as one with an invisible character. Your save is then
+  kept in the file and not sent, and you are told why. Change the tag and save, or use one
+  of the last two commands. After `techo-sync-strip-tag`, save.
+
+## On every note
 
 These commands change a tag across your whole account, on notes you do not hold
 in Emacs too.
