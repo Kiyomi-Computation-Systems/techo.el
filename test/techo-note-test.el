@@ -6230,9 +6230,9 @@ the Org ID itself."
                            (techo-note-heading-new-id task at (car case) (cadr case)))
                      (make-list 2 '(:refused unrepresentable :detail :changed)))))))
 
-(ert-deftest techo-note-test-the-shell-s-enrolment-takes-no-pair-yet ()
-  "What the shell and a promotion call goes on refusing an Org ID.
-Until M4b2 and M4b5: a heading's enrolment not asked for a pair, a
+(ert-deftest techo-note-test-what-is-not-asked-for-a-pair-refuses-one ()
+  "An enrolment not asked for a pair refuses an Org ID, and so does a promotion.
+A promotion until M4b5: a heading's enrolment not asked for a pair, a
 file's old enrolment, and a promotion out of a Note with a pair or of a
 TODO with an Org ID."
   (let* ((n techo-note-test-pair-new) (o (car techo-note-test-pair-org-ids))
@@ -6250,6 +6250,96 @@ TODO with an Org ID."
     (should (equal (funcall rule (techo-note-promote-cut (concat plain "* TODO T\n" drawer)
                                                          (length plain) "" n))
                    (list 'id-not-v7 o)))))
+
+(ert-deftest techo-note-test-enrolment-refuses-a-drawer-hidden-by-another ()
+  "A property drawer Org does not read, below another drawer, is refused too.
+A second one below the node's own; one below a drawer with no end,
+which reads as that drawer's lines; one below a stray `:END:', the
+same.  Its `ID' would stay in the body (slice M4b2).  A log drawer or a
+clock below the node's own is no such thing, and a node managed already
+says so first."
+  (let* ((n techo-note-test-pair-new) (o (car techo-note-test-pair-org-ids))
+         (own ":PROPERTIES:\n:CLIENT: Maya\n:END:\n")
+         (drawer (concat ":PROPERTIES:\n:ID: " o "\n:END:\n"))
+         (log ":LOGBOOK:\n- Note taken\n:END:\n")
+         (clock "CLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n"))
+    (dolist (top '("" "* TODO T\n"))
+      (dolist (rest (list (concat own drawer "x\n") (concat own "\n#+title: T\n" drawer)
+                          (concat own log drawer) (concat drawer clock own)
+                          (concat ":PROPERTIES:\n:CLIENT: Maya\n" drawer)
+                          (concat ":LOGBOOK:\n- Note taken\n" drawer)
+                          (concat own ":LOGBOOK:\n" drawer)
+                          (concat ":END:\n" drawer) (concat own ":END:\n\n" drawer)))
+        (should (equal (list top rest (techo-note-test-pair-refused (concat top rest)))
+                       (list top rest '(drawer-invalid drawer-not-first)))))
+      (dolist (rest (list (concat drawer log "x\n") (concat drawer clock "x\n") (concat drawer log clock)
+                          (concat drawer "x\n" own)))
+        (should (equal (list top rest (plist-get (techo-note-test-pair-enrol (concat top rest)) :id))
+                       (list top rest n))))
+      (should (equal (techo-note-test-pair-refused
+                      (concat top ":PROPERTIES:\n:ID: " n "\n:TECHO_KIND: "
+                              (if (equal top "") "note" "task") "\n:END:\n" drawer))
+                     '(outside-slice managed))))))
+
+(ert-deftest techo-note-test-an-id-put-back-goes-beside-any-org-id ()
+  "An ID put back is TECHO_ID whatever the Org ID is, a version 7 one too.
+The pair a re-key made elsewhere has such an O: taken for the node's,
+it would be another node (slice M4b2).  The node is there already, so
+its TECHO_KIND comes back and nothing else: an empty tags line, a type
+or a block would say it has none.  A TECHO_ID there is never written over."
+  (let ((n techo-note-test-pair-new) (v7 (techo-note-test-id "bb")))
+    (dolist (o (cons v7 techo-note-test-pair-org-ids))
+      (dolist (case '(("" "note") ("* TODO T\n" "task") ("* Ada\n" "contact")))
+        (let* ((top (concat (car case) ":PROPERTIES:\n:ID: " o "\n")) (kind (cadr case))
+               (back (lambda (text)
+                       (if (equal (car case) "") (techo-note-file-enrol-text text n kind 'back)
+                         (techo-note-heading-enrol-text text 0 n kind 'back))))
+               (want (list :text (concat top ":TECHO_ID: " n "\n:TECHO_KIND: " kind "\n:END:\nx\n")
+                           :id n :org-id o)))
+          (dolist (rest (list ":END:\nx\n" (concat ":TECHO_KIND: " kind "\n:END:\nx\n")
+                              (concat ":TECHO_ID:\n:TECHO_KIND: " kind "\n:END:\nx\n")
+                              (concat ":TECHO_ID: " n "\n:END:\nx\n")))
+            (should (equal (list o kind rest (funcall back (concat top rest)))
+                           (list o kind rest want))))
+          (should (equal (plist-get (funcall back (concat top ":TECHO_ID: " (techo-note-test-id "f3")
+                                                          "\n:END:\nx\n"))
+                                    :id)
+                         (techo-note-test-id "f3"))))))))
+
+(ert-deftest techo-note-test-a-node-s-own-ids-are-read-as-they-stand ()
+  "The IDs and the kind of a node's own drawer, blank ones as none.
+A file's or a heading's; nil with no drawer, or one the contract
+refuses (slice M4b2)."
+  (let ((n techo-note-test-pair-new) (o (car techo-note-test-pair-org-ids)))
+    (dolist (heading '(nil t))
+      (let ((read (lambda (&rest lines)
+                    (techo-note-drawer-ids (concat (if heading "* TODO T\nDEADLINE: <2026-12-01 Tue>\n" "# c\n")
+                                                   ":PROPERTIES:\n" (apply #'concat lines) ":END:\nx\n")
+                                           heading))))
+        (should (equal (funcall read ":ID: " o "\n:TECHO_ID: " n "\n:TECHO_KIND: task\n")
+                       (list :id n :org-id o :techo-id n :kind "task")))
+        (should (equal (funcall read ":ID: " o "\n:TECHO_ID:\n") (list :id o :org-id o :techo-id nil :kind nil)))
+        (should (equal (funcall read ":ID:\n") '(:id nil :org-id nil :techo-id nil :kind nil)))
+        (should-not (funcall read ":ID: " o "\n:ID: " o "\n"))))
+    (should-not (techo-note-drawer-ids "x\n"))
+    (should-not (techo-note-drawer-ids "* T\nx\n" t))))
+
+(ert-deftest techo-note-test-an-index-can-say-an-id-alone-is-no-node ()
+  "An index entry (N) refuses N as the `ID' with no TECHO_ID beside it.
+What the store knows of a pair is both lines: one that lost its Org ID
+is not read, nor written into (slice M4b2).  An index of (O . N) alone, a
+re-key's, reads it as before."
+  (let* ((n techo-note-test-pair-new) (o (car techo-note-test-pair-org-ids))
+         (index (list (cons o n) (list n)))
+         (alone (techo-note-test-rekey-note (concat ":ID: " n)))
+         (pair (techo-note-test-rekey-note (concat ":ID: " o) (concat ":TECHO_ID: " n)))
+         (value (plist-get (techo-note-project alone) :value)))
+    (should (equal (techo-note-project alone (list :index index)) '(:refused outside-slice :detail "ID")))
+    (should (plist-get (techo-note-inject alone (plist-put (copy-sequence value) :title "New") nil
+                                          (list :index index))
+                       :refused))
+    (should (equal (plist-get (techo-note-project alone (list :index (list (cons o n)))) :value) value))
+    (should (equal (plist-get (techo-note-project pair (list :index index)) :value) value))))
 
 ;;;; Archive files, pure (slice M3e6)
 

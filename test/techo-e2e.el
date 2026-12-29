@@ -1707,8 +1707,8 @@ the title, the body or the request's limit puts nothing on the wire,
 in the shell's log nor the proxy's, is held and said once, and `M-x
 techo-sync-behind' says why; one at it lands, the request at 2 MiB as
 the proxy measures it.  A save of 51 tags, a tag of 257 characters,
-or U+0000 is not taken, and an ID not version 7 is not enrolled:
-nothing goes either.  Its Notes are then forgotten."
+or U+0000 is not taken, and a TECHO_ID not version 7 is not enrolled
+\(an Org ID may be any, slice M4b2): nothing goes either.  Its Notes are then forgotten."
   (let* ((grin (string #x1F600)) (results nil)
          (note (lambda (title body &rest more)
                  (append `((kind . "note") (title . ,title) (body . ,body)
@@ -1835,11 +1835,12 @@ is within that limit\\'" size)))
         (let ((coding-system-for-write 'no-conversion)) (write-region bytes nil file nil 'silent)))
       (let ((nv (techo-e2e-file "nv.org")) (mark (techo-e2e-mark)) (wire (techo-e2e-wire)))
         (let ((coding-system-for-write 'utf-8-unix))
-          (write-region (concat ":PROPERTIES:\n:ID: " (techo-sync-uuid) "\n:TECHO_KIND: note\n"
+          (write-region (concat ":PROPERTIES:\n:ID: " (techo-sync-uuid) "\n:TECHO_ID: "
+                                (techo-sync-uuid) "\n:TECHO_KIND: note\n"
                                 ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Not seven\n")
                         nil nv nil 'silent))
         (with-current-buffer (find-file-noselect nv)
-          (techo-e2e-check "limits: an ID not version 7 is not enrolled, and nothing goes"
+          (techo-e2e-check "limits: a node ID not version 7 is not enrolled, and nothing goes"
             (and (condition-case problem (progn (techo-sync-enrol) nil)
                    (user-error (string-match-p "id-not-v7" (cadr problem))))
                  (not (member (file-truename nv) (techo-sync-field :enrolled)))
@@ -3571,6 +3572,92 @@ the server"))))
     (techo-sync-forget file)))
 
 ;;;; Projects and Journals as files, at the top level (slice M3b2)
+
+;;;; A node beside its own Org ID (slice M4b2)
+
+(defconst techo-e2e-org-ids '("5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2a01"
+                              "5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2a02")
+  "The Org IDs of the phase's file and heading, version 4 as Org makes them.")
+
+(defun techo-e2e-pair-id (file org-id)
+  "Return the node ID beside ORG-ID in FILE, or nil when it is not there once."
+  (let ((bytes (techo-e2e-bytes file)))
+    (and (= 1 (techo-e2e-count (concat ":ID: " org-id "\n") bytes))
+         (string-match (concat "^:ID: " org-id "\n:TECHO_ID: \\([0-9a-f-]+\\)\n") bytes)
+         (let ((id (match-string 1 bytes)))
+           (and (= 1 (techo-e2e-count id bytes)) id)))))
+
+(defun techo-e2e-org-ids ()
+  "A file and a heading that have an Org ID already (slice M4b2).
+roam.org, an org-roam file's drawer, version 4 `ID' and ROAM_ALIASES,
+is enrolled as a Note, and a TODO of roamtasks.org with an Org ID as a
+Task: each is created once, under the node ID put beside its own.  Each
+is edited here, by one replace, and by the other device, whose version
+a poll writes into the text.  After a restart, one more edit of each
+goes to the same node.  Both lines of each are there at the end, with
+the drawer's others.  Then both are forgotten."
+  (let* ((note-org (nth 0 techo-e2e-org-ids)) (task-org (nth 1 techo-e2e-org-ids))
+         (file (techo-e2e-write "roam.org"
+                                (concat ":PROPERTIES:\n:ID: " note-org "\n:ROAM_ALIASES: larder\n"
+                                        ":END:\n#+title: Roam " techo-e2e-scripts "\n* one\n")))
+         (tasks (techo-e2e-write "roamtasks.org"
+                                 (concat "* TODO Rye\n:PROPERTIES:\n:ID: " task-org
+                                         "\n:CLIENT: Maya\n:END:\nOne loaf.\n")))
+         (mark (techo-e2e-mark)) (id nil) (task-id nil))
+    (techo-e2e-in-tasks file #'techo-sync-enrol)
+    (techo-e2e-enrol-tasks tasks)
+    (techo-e2e-in-tasks tasks (lambda () (techo-e2e-enrol-heading "Rye")))
+    (setq id (techo-e2e-pair-id file note-org) task-id (techo-e2e-pair-id tasks task-org))
+    (techo-e2e-check "org IDs: a file and a heading are created once each, a node ID beside each's own"
+      (and id task-id
+           (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201) ("PUT" "/v1/nodes/ID" 201)))
+           (equal (alist-get 'body (techo-e2e-node id)) "* one\n")
+           (equal (alist-get 'body (techo-e2e-node task-id)) "One loaf.\n"))
+      (techo-e2e-since mark) (techo-e2e-bytes file) (techo-e2e-bytes tasks))
+    (techo-e2e-check "org IDs: the server has no node under either Org ID"
+      ;; An ID not version 7 is refused there, or found nowhere.
+      (cl-every (lambda (org-id) (memql (techo-e2e-status org-id) '(400 404))) techo-e2e-org-ids)
+      (mapcar #'techo-e2e-status techo-e2e-org-ids))
+    ;; Edited here.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda () (goto-char (point-max)) (insert "* two\n")))
+    (techo-e2e-in-tasks tasks (lambda () (goto-char (point-max)) (insert "And rolls.\n")))
+    (techo-e2e-check "org IDs: an edit of each is one replace of its node"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200) ("PUT" "/v1/nodes/ID" 200)))
+           (equal (alist-get 'body (techo-e2e-node id)) "* one\n* two\n")
+           (equal (alist-get 'body (techo-e2e-node task-id)) "One loaf.\nAnd rolls.\n"))
+      (techo-e2e-since mark))
+    ;; Edited by the other device.
+    (techo-e2e-edit id (concat "Roam " techo-e2e-scripts) "* theirs\n")
+    (techo-e2e-edit-task task-id "Rye" "Their loaf.\n" '((status . "TODO")))
+    (techo-e2e-poll)
+    (techo-e2e-check "org IDs: the other device's edits are written in, both IDs and the drawer kept"
+      (and (string-suffix-p "\n* theirs\n" (techo-e2e-bytes file))
+           (string-search "\n:ROAM_ALIASES: larder\n" (techo-e2e-bytes file))
+           (string-suffix-p "\nTheir loaf.\n" (techo-e2e-bytes tasks))
+           (string-search "\n:CLIENT: Maya\n" (techo-e2e-bytes tasks))
+           (equal (techo-e2e-pair-id file note-org) id)
+           (equal (techo-e2e-pair-id tasks task-org) task-id))
+      (techo-e2e-bytes file) (techo-e2e-bytes tasks))
+    ;; A later session: the store knows each pair.
+    (techo-sync-reset)
+    (techo-e2e-check "org IDs: a later session signs in" (eq (techo-sync-login) 'signed-in))
+    (techo-e2e-wait)
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda () (goto-char (point-max)) (insert "* three\n")))
+    (techo-e2e-in-tasks tasks (lambda () (goto-char (point-max)) (insert "And buns.\n")))
+    (techo-e2e-check "org IDs: after a restart each edit goes to the same node, both IDs there"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200) ("PUT" "/v1/nodes/ID" 200)))
+           (equal (alist-get 'body (techo-e2e-node id)) "* theirs\n* three\n")
+           (equal (alist-get 'body (techo-e2e-node task-id)) "Their loaf.\nAnd buns.\n")
+           (equal (techo-e2e-pair-id file note-org) id)
+           (equal (techo-e2e-pair-id tasks task-org) task-id))
+      (techo-e2e-since mark) (techo-e2e-bytes file) (techo-e2e-bytes tasks))
+    ;; Forgotten, as the other phases' are: a later one counts the Notes at rest.
+    (techo-sync-forget file)
+    (techo-e2e-in-tasks tasks (lambda () (search-forward "Rye") (techo-sync-forget tasks nil (point))))
+    (techo-e2e-check "org IDs: forgotten, neither is synced"
+      (cl-notany #'techo-sync-record (list id task-id)))))
 
 (defun techo-e2e-folder-text (id kind title &optional at)
   "Return a KIND file's text for node ID with TITLE: its drawer, title and body.
@@ -7095,6 +7182,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-retry-and-cancel)
     (techo-e2e-read-back)
     (techo-e2e-identity)
+    ;; Slice M4b2: a file and a heading with an Org ID of their own.
+    (techo-e2e-org-ids)
     (techo-e2e-folders)
     (techo-e2e-parents)
     (techo-e2e-moved-elsewhere)
@@ -7275,11 +7364,18 @@ FILE is kill.org unless given."
     (save-buffer)
     (kill-buffer)))
 
-(defun techo-e2e-kills-id ()
-  "Return the ID in kill.org's drawer, or nil."
+(defconst techo-e2e-kills-org-id "5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2a03"
+  "The Org ID of kill.org, an org-roam file (slice M4b2).")
+
+(defun techo-e2e-kills-value ()
+  "Return kill.org's value as its bytes hold it, or nil: its pair is taken."
   (let ((file (techo-e2e-file "kill.org")))
     (and (file-exists-p file)
-         (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+         (plist-get (techo-note-project (techo-e2e-bytes file) '(:any-pair t)) :value))))
+
+(defun techo-e2e-kills-id ()
+  "Return the node ID in kill.org's drawer, or nil."
+  (plist-get (techo-e2e-kills-value) :id))
 
 (defun techo-e2e-kills-contacts-file ()
   "Return the path of the 0k trip's Contact file (slice M3d8)."
@@ -7379,7 +7475,8 @@ added there once"
 
 (defun techo-e2e-kills-trip ()
   "The round trip of slice 0k, each step done again unless it is done.
-Log in; enrol kill.org and save it, which creates it; add a line and
+Log in; enrol kill.org, an org-roam file with an Org ID of its own
+\(slice M4b2), and save it, which creates it; add a line and
 save, which replaces it; a Task file, ktasks.org, enrolled, its one
 heading enrolled and saved, which creates its Task, then a line added
 and saved, which replaces it (slice M3c4); a Contact file,
@@ -7418,7 +7515,9 @@ pages (slice M3d5)."
     (make-directory (file-name-directory file) t)
     (unless (file-exists-p file)
       (let ((coding-system-for-write 'utf-8-unix))
-        (write-region (concat "#+title: Shopping " techo-e2e-scripts "\n* apples\n")
+        (write-region (concat ":PROPERTIES:\n:ID: " techo-e2e-kills-org-id
+                              "\n:ROAM_ALIASES: larder\n:END:\n#+title: Shopping "
+                              techo-e2e-scripts "\n* apples\n")
                       nil file nil 'silent)))
     (techo-e2e-kills-visit #'techo-sync-enrol)
     (techo-e2e-kills-wait)
@@ -7994,8 +8093,7 @@ the feed's end; and no write of this session met a 412."
                                            (techo-e2e-other "GET" "/v1/changes?limit=100")))
                         nil))
          (latest (techo-http-json (techo-e2e-other "GET" "/v1/changes/latest")))
-         (value (plist-get (techo-note-project (techo-e2e-bytes (techo-e2e-file "kill.org")))
-                           :value))
+         (value (techo-e2e-kills-value))
          (record (techo-sync-record id))
          ;; Slice M3c8b: the promotion's Note and Task.
          (promoted (techo-e2e-kills-promotion-end items))
@@ -8007,6 +8105,12 @@ the feed's end; and no write of this session met a 412."
          (contact-arrived (techo-e2e-kills-contact-arrival-end))
          ;; Slice M3e7: the Task archived and moved back.
          (shelved (techo-e2e-kills-archive-end items)))
+    ;; Slice M4b2: one node ID put beside its Org ID, whatever was cut.
+    (techo-e2e-check "kills: kill.org has its Org ID as it was, and its node's once beside it"
+      (and id (equal id (techo-e2e-pair-id (techo-e2e-file "kill.org") techo-e2e-kills-org-id))
+           (equal (plist-get record :org-id) techo-e2e-kills-org-id)
+           (string-search "\n:ROAM_ALIASES: larder\n" (techo-e2e-bytes (techo-e2e-file "kill.org"))))
+      id record (techo-e2e-bytes (techo-e2e-file "kill.org")))
     ;; Slice M3d4: kill.org's link to its Task.
     (techo-e2e-kills-links-end id task-id items)
     (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"

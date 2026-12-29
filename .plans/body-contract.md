@@ -302,16 +302,52 @@ is refused too. A heading whose text ends at its heading line, planning
 line or drawer, with no newline, gains one; a file gains one only after a
 comment that ends it.
 
-Not caught (M4b1; no command reaches it yet): a second drawer below the
-node's own, one below a drawer with no end, and one below a stray
-`:END:`. Org reads none of them, and their `ID` stays in the body.
+So is a second drawer below the node's own, one below a drawer with no
+end, and one below a stray `:END:` (M4b2): Org reads none of them, and
+their `ID` would stay in the body.
+
+The shell enrols so (M4b2). The node ID N is made once, into the text;
+its record takes N, and the Org ID O as `:org-id`, from the text at the
+first save. Enrolment asks the store before it makes an ID. A node here
+that has O: the same N goes back, whatever O is, where no enrolled file
+holds N. To another place than its record's own file it goes only when
+that file, read now, has neither N nor O on an ID line; one that cannot
+be read counts as having them, and one not there, its drive away
+included, counts as gone (a limit: a held original on an absent drive
+loses its node to a copy, and the server takes the copy's text). A record follows its text to another file
+by the same rule: else both are blocked, as an ID in two files is. At
+enrolment, and in a Task file's save, O stands once in one text: twice,
+neither is taken. Refused, the original is
+named. Another file that cannot be read never bars the original. The two
+lines are judged at
+each save that changed the text, and at enrolment:
+
+| The text's pair | |
+| --- | --- |
+| N's record has this O | taken |
+| N's record has another O, or none; or N's line, or O's, is gone | `identity-changed`: held |
+| no record of N; O is a node here, not re-keyed as N | refused |
+| no record of N; O is another node's Org ID | refused |
+| none of these | taken; O kept in the first save's commit |
+
+Held: Techo sends, makes and trashes nothing by itself, and writes no
+server version into the text, until a save shows both lines again, or a
+restore writes them. A lost `TECHO_ID` line goes back by enrolling again.
+The missing list shows the node as `unmanaged`, its text here, and offers
+no trash; its file or heading gone since, it is `deleted`. A file whose
+whole drawer is gone is not held: it is "not sent".
+
+Limits (M4b2). Both lines replaced by one new `ID`, saved, then enrolled:
+a second node; the first stays missing, never trashed. N put back for a
+node purged elsewhere meanwhile ends at `techo-rekey`, which refuses a
+pair until M4b4.
 
 A value written into text with another ID or
 kind is refused (`identity-mismatch`), and a save that changed the kind,
 the `ID` or the `TECHO_ID` against the agreed node is a local refusal
 (`identity-changed`) that blocks the node. A re-key writes the same form:
-`ID` O kept, `TECHO_ID: N` added; until M4b the shell takes a `TECHO_ID`
-only for the pair a re-key row names (D1,
+`ID` O kept, `TECHO_ID: N` added, and its record names O as `:rekey-of`,
+never as `:org-id` too (D1,
 [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
 
 **Links resolve through Org (L5).** Org's `ID`s go to `org-id`: the

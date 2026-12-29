@@ -34,7 +34,7 @@ FILES = (('techo-machine.el', 'techo-queue.el', STORE, HTTP, NOTE, TAGS, SYNC) +
 ERT = 'shell-ert'
 
 ENROL_EVENT = '    ;; In an event, so under the lock, and before the buffer changes: a\n    ;; lock lost leaves the buffer as it was.\n    (techo-sync--event\n     (lambda ()\n       (unless (techo-sync--enrolled-p (file-truename file))\n         (techo-store-set-field techo-sync--store :enrolled\n                                (cons (file-truename file)\n                                      (techo-sync-field :enrolled))))))\n'
-ENROL_INSERT = '    (unless (equal new text)\n      (let ((at (or (cl-mismatch text new) (length text))))\n        (save-excursion\n          (goto-char (1+ at))\n          (insert (substring new at (+ at (- (length new) (length text))))))))\n'
+ENROL_INSERT = '    ;; A drawer taken gains lines in two places (slice M4b2).\n    (unless (equal new text) (techo-sync--change-buffer text new))\n'
 
 MUTANTS = (
     # The Note file: the Org contract's port, the bytes and the worker's write.
@@ -350,8 +350,8 @@ MUTANTS = (
      '           nil)'),
     (SYNC, 'sync-resume-keeps-the-stop', '                   (plist-put :stopped nil)\n',
      '                   (plist-put :stopped (plist-get record :stopped))\n'),
-    (SYNC, 'sync-copy-replaces-the-record', '                (techo-sync--holds-id-p (plist-get same-id :file)',
-     '                (and nil (techo-sync--holds-id-p (plist-get same-id :file))'),
+    (SYNC, 'sync-copy-replaces-the-record', '                (techo-sync--own-file-holds-p same-id))',
+     '                nil)'),
     (SYNC, 'sync-move-is-a-new-note', "          ((and same-id (not (equal (plist-get same-id :file) truename)))\n           ;; The Note's file moved",
      "          ((and nil same-id (not (equal (plist-get same-id :file) truename)))\n           ;; The Note's file moved"),
     # The feed.
@@ -960,8 +960,8 @@ MUTANTS = (
     (SYNC, 'blocked-dropped-without-the-lock',
      '    (unless (eq reason (plist-get record :blocked))\n      (techo-sync--check-lock)\n',
      '    (unless (eq reason (plist-get record :blocked))\n      (when reason (techo-sync--check-lock))\n'),
-    (SYNC, 'acknowledgement-keeps-the-block', '                   (plist-put :blocked nil)\n                               (plist-put :hash hash)\n',
-     '                   (plist-put :hash hash)\n'),
+    (SYNC, 'acknowledgement-keeps-the-block', '                   (plist-put :blocked nil)\n                               ;; A restored',
+     '                   ;; A restored'),
     (SYNC, 'blocked-not-named-at-the-open',
      "         (when (plist-get record :blocked)\n           (techo-sync--log 'user",
      "         (when nil\n           (techo-sync--log 'user"),
@@ -3057,8 +3057,8 @@ MUTANTS = (
     (SYNC, 'older-save-sent-under-a-held-one', '         (hold (plist-get record :prechecked))\n         (events\n',
      '         (hold (plist-get record :prechecked))\n         (value (if hold old value)) (hold nil)\n         (record (plist-put record :prechecked nil))\n         (events\n'),
     (SYNC, 'hold-not-kept-at-a-capture',
-     '              (techo-sync--prechecked\n               (techo-sync--lines-noted\n                (list :id id :file truename',
-     '              (prog1\n               (techo-sync--lines-noted\n                (list :id id :file truename'),
+     '              (techo-sync--prechecked\n               (techo-sync--lines-noted\n                (append (list :id id :file truename',
+     '              (prog1\n               (techo-sync--lines-noted\n                (append (list :id id :file truename'),
     (SYNC, 'hold-not-judged-at-the-freeze', '                   (techo-sync--freeze-held id record event)))\n',
      '                   nil))\n'),
     (SYNC, 'hold-dropped-at-the-hand-off', "            :prechecked (plist-get created :prechecked)\n            :machine 'upload :state (plist-get techo-machine-upload :initial)\n", "            :machine 'upload :state (plist-get techo-machine-upload :initial)\n"),
@@ -3206,7 +3206,7 @@ MUTANTS = (
      '         (problem (or (techo-sync-restore-problem (plist-put (techo-sync--restore-facts file record anyway) :buffers nil))'),
     (SYNC, 'restore-ignores-a-buffer-not-the-note', '          (buffer\n           (format "%s is open in buffer %s, which does not hold',
      '          (nil\n           (format "%s is open in buffer %s, which does not hold'),
-    (SYNC, 'restore-says-save-to-any-buffer', '                                               (techo-sync--holds-note-p\n                                                buffer (plist-get record :id))))',
+    (SYNC, 'restore-says-save-to-any-buffer', '                                               (techo-sync--holds-note-p buffer record)))',
      '                                               t))'),
     (SYNC, 'restore-dropped-when-sent', '          (techo-sync--send (techo-sync-get-request id)\n                            (format "restore %s"',
      '          (setq techo-sync--restoring (delq entry techo-sync--restoring))\n          (techo-sync--send (techo-sync-get-request id)\n                            (format "restore %s"'),
@@ -3674,9 +3674,9 @@ MUTANTS = (
      "          ((techo-sync--enrolled-p truename)\n           (user-error \"Techo: %s is enrolled already, as a Note's file",
      "          (nil\n           (user-error \"Techo: %s is enrolled already, as a Note's file"),
     (SYNC, 'local-trash-moves-a-task-s-file', "          ((techo-sync--heading-p record) nil)\n", ''),
-    (SYNC, 'task-twice-in-a-file-sent', "     ((plist-get node :twice)\n", "     (nil\n"),
+    (SYNC, 'task-twice-in-a-file-sent', "     ((or (plist-get node :twice)\n", "     ((or nil\n"),
     (SYNC, 'task-copy-in-another-file-taken',
-     "           (techo-sync--holds-id-p (plist-get record :file) id))\n      ;; Decision J9, across files",
+     "           (techo-sync--own-file-holds-p record))\n      ;; Decision J9, across files",
      "           nil)\n      ;; Decision J9, across files"),
     # M3c4's review: forget in a Task file never un-enrols it while it holds Tasks; a Task gone from its
     # file sends nothing; an ID edited in place is no new Task; a context change alone sends no Task.
@@ -4429,7 +4429,7 @@ MUTANTS = (
      '                (and agreed (equal value (cdr agreed))))'),
     # M4b1: re-pointed; a managed heading completed with its TECHO_ID gets no block.
     (NOTE, 'contact-enrolled-without-a-block',
-     '(new (if (and (equal kind "contact") (not managed))\n', '(new (if (and (equal kind "contact") nil)\n'),
+     '(new (if (and (equal kind "contact") (not managed) (not (eq pair \'back)))\n', '(new (if (and (equal kind "contact") nil)\n'),
     # M3d8: Contact files in the shell.  M3d7's seven guard mutants went with the guard.
     (SYNC, 'contact-props-rebuilt-from-the-members-known',
      '      (or props (make-hash-table)))))\n\n(defun techo-sync--replace-props',
@@ -4605,12 +4605,44 @@ MUTANTS = (
      """(cond ((not (member techo-id '(nil ""))) (cons drawer techo-id))""",
      '(cond ((ignore techo-id) (cons drawer techo-id))'),
     (NOTE, 'pair-v7-id-given-a-second-id',
-     '((techo-note-v7-p org-id) (cons drawer org-id))', '((ignore org-id) (cons drawer org-id))'),
+     '(own (cons drawer org-id))', '((ignore own) (cons drawer org-id))'),
     (NOTE, 'pair-enrolment-unread-back',
      "  (cond ((plist-get read :refused) (throw 'techo-note-refused read))\n", '  (cond (read)\n'),
     # The person's own drawer, where Org does not read it, is not left in the body under a new one.
     (NOTE, 'pair-late-drawer-left-in-the-body',
-     "(techo-note--refuse 'drawer-invalid 'drawer-not-first))", '(setq going nil))'),
+     "line t)\n               (techo-note--refuse 'drawer-invalid 'drawer-not-first))", 'line t)\n               (setq going nil))'),
+    # M4b2: enrolment in the shell.  One node for one Org ID, N the file's, and a pair not the
+    # node's sends nothing.
+    (NOTE, 'pair-drawer-inside-another-left',
+     "    (techo-note--refuse 'drawer-invalid 'drawer-not-first)))", '    nil))'),
+    (SYNC, 'pair-new-node-though-a-record-has-the-org-id',
+     "           when (and (equal (techo-sync--own-org-id record) org-id)", '           when (and nil (equal (techo-sync--own-org-id record) org-id)'),
+    (SYNC, 'pair-second-file-takes-the-node',
+     "      (setq place (techo-sync--org-id-place owner text truename))\n", ''),
+    (SYNC, 'pair-record-s-id-not-the-file-s',
+     '           (let ((id (plist-get value :id)))\n             (techo-store-put-record\n              techo-sync--store id\n              ;; A first save',
+     '           (let ((id (techo-sync-uuid)))\n             (techo-store-put-record\n              techo-sync--store id\n              ;; A first save'),
+    (SYNC, 'pair-lost-at-the-hand-off', ':rekey-of :rekeyed :org-id :kept-local\n', ':rekey-of :rekeyed :kept-local\n'),
+    (SYNC, 'pair-changed-in-a-file-sent', "          ((and known (plist-get judged :why))\n", '          ((and nil known)\n'),
+    (SYNC, 'pair-changed-in-a-heading-sent',
+     '                 judged (techo-sync--pair-judged ids))\n           (plist-get judged :why))',
+     '                 judged (techo-sync--pair-judged ids))\n           nil)'),
+    (SYNC, 'pair-taken-where-the-org-id-is-a-node',
+     "          ((and paired origin (not (equal (plist-get origin :rekeyed) paired))) 'node))))", '          (nil origin))))'),
+    # The review: a copy takes no node while the original, a line of its pair lost, is in its own file;
+    # an archived pair is read under its pair; and a node held for its IDs sends nothing queued.
+    (SYNC, 'pair-copy-taken-with-its-original-there',
+     '    (and (or (plist-get found :unreadable)\n             (seq-some (lambda (id) (and id',
+     '    (and nil (or (plist-get found :unreadable)\n             (seq-some (lambda (id) (and id'),
+    (SYNC, 'pair-archived-read-with-no-pair',
+     ' own\n                                          (techo-sync--rekey-config record))', ' own)'),
+    (SYNC, 'pair-held-and-its-edit-sent', '(plist-put :missing t) (plist-put :id-changed id)',
+     '(plist-put :id-changed id)'),
+    # One span put in as enrolment did until M4b2: a drawer that gains lines in two places is broken.
+    (SYNC, 'enrol-inserts-one-span', '    (unless (equal new text) (techo-sync--change-buffer text new))\n',
+     '    (unless (equal new text)\n      (let ((at (or (cl-mismatch text new) (length text))))\n'
+     '        (save-excursion\n          (goto-char (1+ at))\n'
+     '          (insert (substring new at (+ at (- (length new) (length text))))))))\n'),
     (NOTE, 'pair-unknown-taken-under-an-index',
      '(cond ((plist-member config :index) (plist-get config :index))',
      '(cond ((and (not (plist-get config :any-pair)) (plist-get config :index)))'),
@@ -5215,7 +5247,7 @@ MUTANTS = (
     # record made meanwhile; an archive file's enrolment with no record there.
     (SYNC, 'attach-appends-beside-an-unsaved-copy', '                     (techo-sync--attach-unsaved-copy id))))\n', '                     nil)))\n'),
     (SYNC, 'attach-missing-not-judged-again', '  (let ((problem (plist-get (techo-sync--attach-judged id nil) :problem)))', '  (let ((problem nil))'),
-    (SYNC, 'missing-list-trashes-a-heading-here', '          ((and (not there) (plist-get facts :unmanaged))', '          ((and nil (not there) (plist-get facts :unmanaged))'),
+    (SYNC, 'missing-list-trashes-a-heading-here', '          ((plist-get facts :unmanaged)\n           (cons', '          ((and nil (plist-get facts :unmanaged))\n           (cons'),
     (SYNC, 'attach-of-half-a-node', "                (cl-every (lambda (key) (stringp (alist-get key json))) '(kind state title body))\n                (not (eq (alist-get 'props json :null) :null))))",
      '                ))'),
     (SYNC, 'attach-in-a-file-with-a-drawer', '     ((techo-sync--file-drawer-p text)\n      (list :problem (techo-sync--task-file-drawer-words name)))\n     ((techo-sync--attach-buffers',

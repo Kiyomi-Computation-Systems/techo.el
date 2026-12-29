@@ -102,6 +102,10 @@ BREAKAGES = (
     (SYNC, 'tag-resume-that-changes-nothing', "(techo-sync--tag-command-step record 'resume)", "(ignore record)"),
     # M4a10: the write a re-keyed node left given up, watched for ever.
     (SYNC, 'tag-deleted-node-s-write-watched', "                  (unless (techo-sync--deleted-for-good-p record)\n", "                  (unless nil\n"),
+    # M4b2: a pair whose record forgets its Org ID, so its node is not its file's; a heading's.
+    (SYNC, 'org-id-not-kept-by-its-record', "                        (techo-sync--pair-mark ids))\n", "                        nil)\n"),
+    (SYNC, 'org-id-of-a-heading-not-kept', "                      mark)\n              (plist-get read :text) facts)",
+     "                      nil)\n              (plist-get read :text) facts)"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

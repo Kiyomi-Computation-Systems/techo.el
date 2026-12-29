@@ -9,6 +9,13 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Changed
 
+- `M-x techo-sync-enrol` takes a file or a heading that already has an
+  Org `ID`, an org-roam file too. It keeps its `ID`, so your links to it
+  still open, and gains a `TECHO_ID` line. Links by the Org `ID` open
+  here only. If the `TECHO_ID` line is lost, enrol again: the same one
+  comes back. A property drawer that is not where Org reads it is
+  refused, and you are told.
+
 - The client no longer supports a Techo from before request IDs and
   restore marks: the server's guide describes none. It asks no question
   before a Note's first save, and it sends no write until it has read

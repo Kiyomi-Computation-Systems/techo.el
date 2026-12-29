@@ -172,7 +172,8 @@ close-out under **Close-outs**, newest first.
   command in the shell. M4a8 (2026-12-28): the rewrite and the
   record's end. M4a9 (2026-12-28): M4a's exit. M4a10 (2026-12-28): a
   node deleted for good is no carrier. **M4a is done.** M4b1 (2026-12-29): the
-  pair, pure. **Next:** M4b2, enrolment in the shell.
+  pair, pure. M4b2 (2026-12-29): enrolment in the shell. **Next:**
+  M4b2b, a held original away is not gone; then M4b3, links.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -304,6 +305,73 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b2: enrolment in the shell (2026-12-29)
+
+- **A file or heading with its own Org `ID` can be
+  enrolled, and keeps it** ([body-contract.md](body-contract.md),
+  "Identity"). N is made once, into the text; the record
+  takes N, and O as `:org-id`, from the text at the first
+  save. No new intent, no new worker write.
+- **N goes back:** enrolment asks the store first. A node
+  here that has O, its N standing nowhere, gets the same N.
+- **A lost or changed ID line holds the node:** nothing is
+  sent, created or trashed by Techo, and no server version
+  is written into the text. A save showing both lines again
+  ends the hold.
+- **The same O a second time is refused,** naming the other
+  file (B7). The person is told once that links by the Org
+  ID open here only (B3).
+- **The shell takes M4b1's functions:** a drawer below its
+  place is refused, M4b1's three shapes too; a file's
+  enrolment no longer inserts one span.
+- **Round trip:** `techo-e2e-org-ids`, a file with an
+  org-roam drawer and a Task heading with a v4 `ID`. 915
+  checks; two breakages more: forty-one. The 0k kill trip's
+  `kill.org` starts with an org-roam drawer.
+- **Review, one fix round, one re-check.** Found (probed):
+  - A stale copy took a node whose original was still there,
+    and the copy's text went to the server over it: by
+    enrolment, by a save, and with N still in the original.
+    Now a node goes to another place only when its own file,
+    read now, has neither ID. This covers plain nodes too.
+  - An archived Task with a pair, its keyword from the
+    archive file's own list, was sent with the keyword in
+    its title. Every projection of a record's node now takes
+    its config; promotion's do not yet (M4b5), and promotion
+    of a pair is still refused.
+  - One unreadable enrolled file barred the original, with
+    words that told the person to give it a new ID.
+  - A held heading was listed as deleted, and could be
+    trashed with its unsent text here.
+  - Twelve of seventeen guards removed in memory passed the
+    first shell tests, which were written after the code.
+    Each guard on text has a test now.
+- **Changed for re-keyed nodes:** a lost or changed ID line
+  holds and ends by itself, where it stopped; a renamed
+  re-keyed file follows its node. The M3e close-out below
+  says otherwise and is history.
+- **With O twice in one Task file, neither heading is
+  enrolled.** The first was, before.
+- **Limits, in body-contract.md:**
+  - A held original on an absent drive loses its node to a
+    copy, and the server takes the copy's text. **M4b2b
+    fixes it** (the owner's word, 2026-12-29).
+  - Both lines replaced by one new `ID`, saved, then
+    enrolled: a second node.
+  - N put back for a node purged elsewhere ends at
+    `techo-rekey`, which refuses a pair (M4b4).
+  - Forget leaves both lines; forget after the `TECHO_ID`
+    line is lost, then enrol, makes a second node (M4b4).
+  - CRLF or a byte order mark is refused at the save, not at
+    enrolment.
+- **The gate, each part exit 0, 46 minutes:** `make
+  check-slice` 1,515 s (2,398 tests; shell 1,950 of 1,954
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 176 s, 915 checks; the 0k and trash trips one in
+  two 958 s (68 and 80 points); the tags trip one in two
+  117 s (22 points). The new mutants' tests were recorded
+  before it, 1,229 s.
 
 ### M4 slice M4b1: the pair, pure (2026-12-29)
 
