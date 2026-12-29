@@ -3546,7 +3546,7 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): thirty-eight deliberate breakages (the
+- `make check-e2e-breakages` (host): thirty-nine deliberate breakages (the
   twenty-eight that were a shell mutant's change byte for byte were cut
   on 2026-12-20; some named below are among them), each
   of which the round trip fails: a wrong `If-Match`, no body in the

@@ -960,6 +960,8 @@ for tags, IDs, moves and reviews.
     with the merge trip at one in three (T11). After it, not gating: the 0k
     and trash trips whole, `make check-e2e-breakages BASELINE=0` and
     `make check-tag-normalization`.
+  - M4a10, done 2026-12-28: a node deleted for good is no carrier of a
+    tag command.
 
 ### M4b. IDs and links through Org
 
