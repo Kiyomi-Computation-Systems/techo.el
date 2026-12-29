@@ -29,6 +29,12 @@
          (eval-when-compile
            (expand-file-name "../techo-note.el" techo-note-test-directory)))
 
+;; Org's ID table is the suite's, never a person's (R12, slice M4b3):
+;; Org's archive puts IDs in it.
+(require 'org-id)
+(setq org-id-locations-file (expand-file-name "techo-no-such-directory/org-id-locations"
+                                              temporary-file-directory))
+
 ;; The prototype, to hold the port to.  Its names are techo-body-*.
 (load (expand-file-name "../.plans/body-contract.el" techo-note-test-directory)
       nil t)

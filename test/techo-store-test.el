@@ -51,6 +51,12 @@
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-store-test-directory)))
 
+;; Org's ID table is the suite's, never a person's (R12, slice M4b3): a
+;; rescan outside a session of these specs has no directory to save it in.
+(require 'org-id)
+(setq org-id-locations-file (expand-file-name "techo-no-such-directory/org-id-locations"
+                                              temporary-file-directory))
+
 (defmacro techo-store-test-in-dir (&rest body)
   "Run BODY with `dir' a fresh directory, removed afterwards."
   (declare (indent 0) (debug t))
@@ -787,6 +793,9 @@ The commits are counted, and a run can be killed at one."
   (declare (indent 0) (debug t))
   `(let* ((dir (file-name-as-directory (make-temp-file "techo-store-trip" t)))
           (default-directory dir)
+          ;; Org's ID table, empty, and its file, this directory's (slice M4b3).
+          (org-id-locations-file (expand-file-name "org-id-locations" dir))
+          (org-id-locations nil) (org-id-files nil) (org-id--locations-checksum nil)
           (techo-data-directory (expand-file-name "data" dir))
           (techo-http-transport #'techo-store-test-transport)
           (techo-note-sync-function #'ignore)

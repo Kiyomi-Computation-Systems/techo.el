@@ -368,14 +368,76 @@ the `ID` or the `TECHO_ID` against the agreed node is a local refusal
 never as `:org-id` too (D1,
 [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
 
-**Links resolve through Org (L5).** Org's `ID`s go to `org-id`: the
-shell (0i) adds the managed files to `org-id-extra-files`, so a lookup
-that misses rescans them, and calls `org-id-add-location` for each `ID`
-it writes (a promotion, a capture, an incoming node). A `TECHO_ID` cannot
-be found that way: Org searches the file for an `ID` property, so
-registering the v7 ID does nothing ([trap](traps.md)). The client
-resolves a `TECHO_ID` through its own index, hooked into `org-id`'s
-lookup, so `[[id:V7]]` from another client opens the heading.
+**Links resolve through Org (L5).** Built in M4b3. Each value of an `ID`
+line goes into Org's own table by `org-id-add-location`, as its node's
+record is made or its file changes: a first save, an arrival, an attach,
+a promotion, a re-key, a rename, a refile, an archive, a move to the local
+trash and back. Nothing else of Org's is touched: no entry is taken out,
+and `org-id-extra-files` is the person's option; Org rescans the files its
+table names without it. With `org-id-track-globally` nil nothing goes in.
+An error there is logged and stops no save.
+
+At a session's open, each live node whose file is there goes in too, when
+Org's table has no entry for it or one naming a file that is gone: a node
+enrolled before M4b3, or one Emacs was killed before Org saved. An entry
+naming a file that exists is never replaced: the file may have been
+renamed while Emacs was closed. No file of a node is read, and each is
+looked for once. An error is logged. A quit stops it after the ID under
+way, and the session is open; the next open puts in the rest.
+
+Org's table is loaded only to put an ID in. What is lacking is judged on a
+copy read for that alone: Org saves a loaded table when Emacs exits, over
+what another Emacs saved since.
+
+Nothing goes in, at a save or at the open, while the table's file has
+text and Org loads no ID from it, as one cut short: Org would save this
+session's few entries over it. Nor while Org has loaded an empty table and
+another Emacs has saved IDs in the file since. Either is logged once a
+session, and the file is not read again until its time or size changes. A
+blank file, or the `nil` Org writes for an empty table, holds nothing to
+lose.
+
+A `TECHO_ID` cannot be found that way: Org searches the file for an `ID`
+property, so registering N does nothing ([trap](traps.md)). While a
+session is open, advice on `org-id-find` answers first, for a node ID
+whose record has an Org ID beside it (enrolled so, or re-keyed), so
+`[[id:N]]` from another client opens the file or heading. It looks for
+the `TECHO_ID` line in a buffer visiting the record's file, unsaved or
+narrowed too, else on disk, and returns what Org would. Of two entries
+with N, it takes the one whose `ID` is the record's O, else the first. It comes before
+Org's lookup, which on a miss scans every file it knows and rewrites its
+table. Every other ID goes to Org, and so does one the lookup does not
+find, or fails on.
+
+The lookup only reads: one read of the record on the session's own
+connection, which no transaction holds up, and the file. It opens no
+session, and asks nothing of the scope's lock.
+
+Limits (M4b3):
+
+- With no session open, `[[id:N]]` is Org's "Cannot find entry";
+  `[[id:O]]` opens.
+- An exported HTML link reaches the right file but not the heading, by
+  either ID, unless `org-html-prefer-user-labels` is on: then by O only.
+  With no session open, exporting a file that holds `[[id:N]]` stops with
+  "Unable to resolve link", unless `org-export-with-broken-links` is set.
+- `org-lint` and completion of stored links ask `org-id-find-id-file`,
+  which the lookup does not cover (A3).
+- In a buffer narrowed away from the node, a followed link stops at the
+  narrowing's edge, by either ID: Org does not widen.
+- After a rename while Emacs was closed, `[[id:O]]` does not open until the
+  file is saved in a session or an Org scan reaches it, whether or not the
+  old name still exists. Nor does it, from another file, with
+  `org-id-track-globally` nil.
+- Org writes its table when Emacs exits and at each scan. With two Emacs
+  sessions, the exit save of one can drop an entry the other saved since.
+  That is Org's own behaviour; Techo loads Org's table only when it has an
+  ID to add. And if another Emacs saves the table while a session's open
+  is judging it, an entry of theirs naming a file that exists can be
+  replaced by the record's own file. A table file made readable again by
+  its mode alone is not looked at again until the session ends.
+- A link by N whose large file the person declines to visit costs one full
+  scan by Org: the lookup has failed, so Org's goes on.
 
 The index maps both IDs to the node. An edge names the node ID: a member
 of a link property is one, or `links-invalid`. A body's `id:` links make
@@ -969,7 +1031,7 @@ warning.
   take the rest (local-boundary.md, "Not done here"); each now has a
   slice in [milestones.md](milestones.md): archive files and
   `org-archive-hook`'s mark (M3e6, M3e7), `org-id` registration and the
-  `TECHO_ID` lookup hook (M4b), the guarded metadata write that restores
+  `TECHO_ID` lookup hook (built, M4b3), the guarded metadata write that restores
   `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block (M4a), the
   read-only source block (M3d), the marks in the buffer (M4c).
 - **0h** ([incoming.md](incoming.md#applying-a-node), [bootstrap.md](bootstrap.md#two-ways-in)): fetching trashed folders above a node (I8); an incoming

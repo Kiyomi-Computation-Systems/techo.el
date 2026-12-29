@@ -975,7 +975,8 @@ for tags, IDs, moves and reviews.
   - M4b1, done 2026-12-29: the pair, pure.
   - M4b2, done 2026-12-29: enrolment in the shell.
   - M4b2b, done 2026-12-29: a held original away is not gone.
-  - M4b3: links. M4b4: the ways out. M4b5: promotion. M4b6: the exit.
+  - M4b3, done 2026-12-29: links.
+  - M4b4: the ways out. M4b5: promotion. M4b6: the exit.
 
 ### M4c. Commands, views and reviews
 

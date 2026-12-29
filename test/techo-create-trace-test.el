@@ -93,6 +93,12 @@
          (eval-when-compile (expand-file-name "techo-sync-trace-test.el"
                                               techo-create-trace-test-directory)))
 
+;; Org's ID table is the suite's, never a person's (R12, slice M4b3): a
+;; rescan outside a session of these specs has no directory to save it in.
+(require 'org-id)
+(setq org-id-locations-file (expand-file-name "techo-no-such-directory/org-id-locations"
+                                              temporary-file-directory))
+
 (defvar techo-create-trace-test-file
   (expand-file-name "traces/create.json" techo-create-trace-test-directory)
   "The models' named traces of the create, each step with its values.")

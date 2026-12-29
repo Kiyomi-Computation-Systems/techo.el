@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2122 tests.
+Baseline: `shell-ert` 2149 tests.
 
 ## Survivors
 

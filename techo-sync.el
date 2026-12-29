@@ -289,6 +289,7 @@
 
 (require 'auth-source)
 (require 'cl-lib)
+(require 'org-id)
 (require 'seq)
 (require 'subr-x)
 (require 'tabulated-list)
@@ -621,6 +622,14 @@ last page is in.")
   "The tag commands finished when the feed's page now taken was asked for.
 \(SEQ . FINISHES) each (`techo-sync--tag-commands-fed', slice M4a7).")
 
+(defvar techo-sync--org-table-told nil
+  "What this session logged of Org's ID table, taking no ID: words, or nil.
+Logged once (`techo-sync--org-table-failed', slice M4b3).")
+
+(defvar techo-sync--org-table-judged nil
+  "The last state of the file of Org's ID table that lets no ID in, or nil.
+\(KEY . WORDS): what the file was, and why (`techo-sync--org-table').")
+
 (defvar techo-sync--fetched-again nil
   "Non-nil while the Task appended is one the person asked for by its ID.
 For its words alone (`techo-sync--arrived-words', slice M3e9).")
@@ -646,6 +655,8 @@ restores asked for go from memory; the save hook goes.  The logs stay."
     ;; Where Org archives a heading is marked no more (slice M3e7).
     (remove-hook 'org-archive-hook #'techo-sync--archived)
     (advice-remove 'org-archive-subtree #'techo-sync--org-archive)
+    ;; An id: link is Org's alone to find (slice M4b3).
+    (advice-remove 'org-id-find #'techo-sync--id-find)
     ;; A restore asked and not done is said (slice M2d2).
     (techo-sync--restores-dropped "the session ended")
     (techo-sync--attaches-dropped "the session ended")
@@ -659,7 +670,8 @@ restores asked for go from memory; the save hook goes.  The logs stay."
           techo-sync--restoring nil techo-sync--arrivals-told nil
           ;; What was asked of tags, and not kept (slice M4a4).
           techo-sync--tags-unasked nil techo-sync--tags-null nil techo-sync--tags-read nil
-          techo-sync--commands-asked nil)
+          techo-sync--commands-asked nil
+          techo-sync--org-table-told nil techo-sync--org-table-judged nil)
     ;; Org's tags keys are Org's again (slice M4a5).
     (techo-sync--modes-settle)
     (unwind-protect
@@ -754,7 +766,9 @@ that fails, the store is closed again and the lock let go.  Then each
 body that is not Org is kept read-only in the buffers of the enrolled
 files, and in each one visited, reverted or put in Org mode again
 while the session is open (`techo-sync--protect', slice M3d2), but
-for Org's export copy of one (`techo-sync--export-unprotected')."
+for Org's export copy of one (`techo-sync--export-unprotected'); and an
+id: link by a node's ID opens (`techo-sync--id-find', slice M4b3).
+Last, Org's ID table gets what it lacks (`techo-sync--ids-to-org')."
   (setq techo-sync--store store techo-sync--lock lock techo-sync--scope account)
   (let ((done nil))
     (unwind-protect
@@ -775,9 +789,13 @@ for Org's export copy of one (`techo-sync--export-unprotected')."
                ;; Where Org archives a heading is marked (slice M3e7).
                (add-hook 'org-archive-hook #'techo-sync--archived)
                (advice-add 'org-archive-subtree :around #'techo-sync--org-archive)
+               ;; An id: link by a node ID beside an Org ID opens (slice M4b3).
+               (advice-add 'org-id-find :before-until #'techo-sync--id-find)
                (techo-sync--protect-all)
                (techo-sync--modes-settle)
                (setq done t)
+               ;; Last: neither an error nor a quit in it ends the session (slice M4b3).
+               (techo-sync--ids-to-org)
                store)
       ;; A lock lost meanwhile closed them already.
       (when (and (not done) (eq techo-sync--store store))
@@ -12027,6 +12045,164 @@ One it was enrolled with (`:org-id'), or a re-key's old node
 \(`:rekey-of').  Pure."
   (or (plist-get record :rekey-of) (plist-get record :org-id)))
 
+(defun techo-sync--id-to-org (id)
+  "Put node ID's Org ID in Org's own ID table, its record's file beside it.
+Its value on the ID line: the node's own, or the Org ID it has beside it
+\(`techo-sync--own-org-id'), by which alone Org finds a pair.  Called
+where a record is made or its file changes, so that an id: link opens
+with no scan (decision B2, slice M4b3).  Only by `org-id-add-location':
+the table is the person's, and nothing is taken out of it.  With
+`org-id-track-globally' nil nothing goes in, nor while Org's saved table
+is not read (`techo-sync--org-table').  That, or an error in it, is
+logged and stops nothing."
+  (let* ((record (techo-store-record techo-sync--store id)) (file (plist-get record :file)))
+    (when (and file org-id-track-globally)
+      (condition-case problem
+          (let ((table (techo-sync--org-table)))
+            (if (stringp table) (techo-sync--org-table-failed table)
+              (org-id-add-location (or (techo-sync--own-org-id record) id) file)))
+        (error (techo-sync--org-table-failed (error-message-string problem)))))))
+
+(defun techo-sync--ids-to-org ()
+  "Put in Org's ID table each live node's Org ID that it lacks, at the open.
+One enrolled before M4b3, or whose table Org had not saved when Emacs was
+killed, opens so.  Only an ID with no entry, or with one naming a file
+not there: any other may be right where the record is not, its file
+renamed while Emacs was closed.  A remote file is not looked for: its
+entry stays.  Nor is one put in for a node whose own file is not there.
+No file is read but Org's table, and each file is looked for once.
+Org's own table is loaded only to put an ID in: Org saves a loaded one as
+Emacs exits, over what another Emacs saved since.  As
+`techo-sync--id-to-org' otherwise.
+Called once the session is whole.  A quit waits till the ID under way is
+in, as one inside Org's load may leave its table half made; then no more
+go in, the next open doing the rest, and it ends the command, never the
+session."
+  (when org-id-track-globally
+    (condition-case problem
+        (let* ((inhibit-quit t) (table (techo-sync--org-table))
+               (ids (techo-store-ids techo-sync--store))
+               (looked (make-hash-table :test 'equal))
+               (there (lambda (file)
+                        (let* ((name (expand-file-name file)) (known (gethash name looked 'no)))
+                          (if (eq known 'no) (puthash name (file-exists-p name) looked) known)))))
+          (if (stringp table) (techo-sync--org-table-failed table)
+            (while (and ids (not quit-flag))
+              (let* ((id (pop ids)) (record (techo-store-record techo-sync--store id))
+                     (file (plist-get record :file))
+                     (org-id (or (techo-sync--own-org-id record) id))
+                     (named (gethash org-id table)))
+                (when (and file (not (techo-sync--retired-p record)) (funcall there file)
+                           (not (and named (or (file-remote-p named) (funcall there named)))))
+                  (org-id-add-location org-id file))))))
+      (error (techo-sync--org-table-failed (error-message-string problem))))))
+
+(defun techo-sync--org-table-failed (words)
+  "Log WORDS, why Org's ID table takes no ID, unless this session logged them last."
+  (unless (equal words techo-sync--org-table-told)
+    (setq techo-sync--org-table-told words)
+    (techo-sync--log 'step "Org's ID table did not take an ID, so an id: link may not open: %s"
+                     words)))
+
+(defun techo-sync--org-table ()
+  "Return Org's ID table to look in, or words: why no ID may go in it.
+None may while its file has text and the table is empty: Org would save
+that over the file, and the person's table with it (R11).  So with a file
+cut short, or one another Emacs saved after Org loaded nothing here.  A
+blank file, or nil, as Org saves an empty table, holds nothing to lose.
+A table not loaded yet is read for this alone, and let go: Org saves
+none it has not loaded.  A file that lets none in is not read again until
+its time or size changes."
+  (if (and (hash-table-p org-id-locations) (< 0 (hash-table-count org-id-locations)))
+      org-id-locations
+    (let* ((attributes (file-attributes (file-truename org-id-locations-file)))
+           (key (list org-id-locations-file (file-attribute-modification-time attributes)
+                      (file-attribute-size attributes) (and org-id-locations t))))
+      (cond
+       ((null attributes) (or org-id-locations (make-hash-table :test 'equal)))
+       ((equal key (car techo-sync--org-table-judged)) (cdr techo-sync--org-table-judged))
+       (t
+        (let* ((text (condition-case nil
+                         (with-temp-buffer
+                           (insert-file-contents org-id-locations-file)
+                           (string-trim (buffer-string)))
+                       (error 'unreadable)))
+               (table (let ((org-id-locations nil) (org-id-files nil) (inhibit-message t))
+                        (org-id-locations-load)
+                        org-id-locations))
+               (sound (< 0 (hash-table-count table))))
+          (if (or (member text '("" "nil")) (and sound (null org-id-locations))) table
+            (cdr (setq techo-sync--org-table-judged
+                       (cons key
+                             (if sound "Org loaded no ID here before `org-id-locations-file' had any"
+                               "Org's saved ID table, `org-id-locations-file', has text Org reads \
+no ID from")))))))))))
+
+(defun techo-sync--id-find (id &optional markerp)
+  "Return where the node ID is, when its ID stands on a TECHO_ID line; or nil.
+Advice on `org-id-find', before Org's own lookup, while a session is
+open (decision B1, slice M4b3): Org finds an entry by its ID line
+alone, and looking for another scans every file it knows and writes its
+table.  Only for a node here with an Org ID beside its own
+\(`techo-sync--own-org-id'); nil leaves any other to Org.  ID and
+MARKERP, and what is returned, are as `org-id-find' has them.
+It only reads: the node's record, by one plain read on the session's
+own connection, which waits for no transaction of this Emacs and, the
+store being in WAL mode, for no writer of another; and its file.  It
+opens no session and asks nothing of the scope's lock.  Any error is
+logged, and leaves the ID to Org (R10)."
+  (condition-case problem
+      (let* ((id (downcase (format "%s" id)))
+             (record (and techo-sync--store (techo-note-v7-p id)
+                          (techo-store-record techo-sync--store id)))
+             (file (plist-get record :file)))
+        (and file (techo-sync--own-org-id record) (techo-sync--id-place id file markerp record)))
+    (error (techo-sync--log 'step "The lookup of an id: link's ID failed, and Org's goes on: %s"
+                            (error-message-string problem))
+           nil)))
+
+(defun techo-sync--id-place (id file markerp record)
+  "Return where FILE has ID as a TECHO_ID, as `org-id-find' does; or nil.
+In a buffer visiting FILE when there is one, as it is now, else on
+disk.  FILE is visited only for a marker, MARKERP non-nil, to a place
+found.  RECORD is the node's (`techo-sync--id-position')."
+  (let ((buffers (techo-note-buffers file)) (org-id (techo-sync--own-org-id record)) (place nil))
+    (if buffers
+        (cl-loop for buffer in buffers
+                 for at = (with-current-buffer buffer (techo-sync--id-position id org-id))
+                 when at return (setq place (cons buffer at)))
+      (when (file-exists-p file)
+        (let ((at (with-temp-buffer
+                    (insert-file-contents file)
+                    (techo-sync--id-position id org-id))))
+          (when at
+            (setq place (cons (and markerp (find-file-noselect file)) at))))))
+    (cond ((null place) nil)
+          (markerp (move-marker (make-marker) (cdr place) (car place)))
+          (t (cons (abbreviate-file-name file) (cdr place))))))
+
+(defun techo-sync--id-position (id org-id)
+  "Return where the entry with ID as its TECHO_ID begins in this buffer; or nil.
+The one whose own `ID' is ORG-ID, else the first: a copy given another
+`ID' may stand above the original.  Found as Org finds an ID line, in
+the whole buffer.  One not in Org mode is left in its mode: a copy of
+its text is read."
+  (if (derived-mode-p 'org-mode)
+      (org-with-wide-buffer
+       (goto-char (point-min))
+       (let ((case-fold-search t) (first nil) (own nil))
+         (while (and (not own) (re-search-forward (org-re-property "TECHO_ID" nil nil id) nil t))
+           (when (org-at-property-p)
+             (let ((at (save-excursion (org-back-to-heading-or-point-min t) (point))))
+               (unless first (setq first at))
+               (when (equal (org-entry-get at "ID") org-id) (setq own at)))))
+         (or own first)))
+    (let ((text (org-with-wide-buffer (buffer-substring-no-properties (point-min) (point-max)))))
+      (with-temp-buffer
+        (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+        (insert text)
+        (techo-sync--id-position id org-id)))))
+
 (defun techo-sync--own-file-holds-p (record)
   "Return non-nil when RECORD's own file, read now, may hold its node still.
 Its node ID or its Org ID stands on any ID line there
@@ -12329,6 +12505,7 @@ its node, in a file renamed too."
              (when (equal (plist-get moved :conflict) truename)
                (setq moved (plist-put moved :conflict nil)))
              (techo-store-put-record techo-sync--store (plist-get value :id) moved)
+             (techo-sync--id-to-org (plist-get value :id))
              (techo-sync--log 'user "%s moved to %s"
                               (techo-sync--name same-id)
                               (file-name-nondirectory file))
@@ -12349,6 +12526,7 @@ its node, in a file renamed too."
                         (techo-sync--pair-mark ids))
                 (plist-get read :text))
                value))
+             (techo-sync--id-to-org id)
              (techo-sync--step id 'capture (list :value value))
              ;; Every member of its link sets is new (slice M3d4, A5).
              (techo-sync--links-saved id value)
@@ -12810,6 +12988,7 @@ its Org ID (`techo-sync--pair-mark', slice M4b2)."
                       mark)
               (plist-get read :text) facts)
              value))
+           (techo-sync--id-to-org id)
            (techo-sync--step id 'capture (list :value value))
            ;; Every member of its link sets is new (slice M3d4, A5).
            (techo-sync--links-saved id value)
@@ -14721,6 +14900,7 @@ the event open."
                               (plist-put :archiving nil) (plist-put :conflict nil))))
     (when drop (setq moved (techo-sync--life-cleared moved)))
     (techo-store-put-record techo-sync--store (plist-get record :id) moved)
+    (techo-sync--id-to-org (plist-get record :id))
     (techo-sync--log 'user "%s moved to %s%s" was (file-name-nondirectory truename)
                      (cond (drop ": its archive, not sent yet, is dropped")
                            ((and (plist-get record :source)
@@ -14841,6 +15021,7 @@ event open."
                                    (plist-put :missing nil))))
           (when (eq step 'take-back) (setq moved (techo-sync--life-cleared moved)))
           (techo-store-put-record techo-sync--store id moved)
+          (techo-sync--id-to-org id)
           (techo-sync--archive-joined truename)
           (techo-sync--log 'user "%s moved to %s%s" (techo-sync--name record)
                            (file-name-nondirectory truename)
@@ -15789,6 +15970,8 @@ of it back.  Return `done', or as a hold returns.  TOLD as
                     :hash (techo-sync--node-hash probe text) :sends 0)
               text)
              task))
+           ;; The link left in the Note opens it (slice M4b3).
+           (techo-sync--id-to-org task-id)
            (techo-sync--step task-id 'capture (list :value task))
            ;; Its own link properties, the person's in the Note till now:
            ;; every member new, as at any enrolment (slice M3d4).
@@ -16844,6 +17027,7 @@ record of ID made meanwhile refuses it: nothing is stored."
                                         :after (techo-sync--arrival-hash text id)
                                         :node node :mark mark :started nil))))
        (techo-store-put-record techo-sync--store id (techo-sync--with-context record text))
+       (techo-sync--id-to-org id)
        (techo-sync--arrival-forget id)))))
 
 (defun techo-sync--arrival-go (id &optional read told)
@@ -17608,6 +17792,7 @@ told once."
          (when (techo-sync-record id) (error "It is synced here already"))
          ;; Its first text here says which lines were there (slice M4a2).
          (techo-store-put-record techo-sync--store id (techo-sync--lines-noted record new))
+         (techo-sync--id-to-org id)
          (techo-sync--arrival-forget id)))
       (unless (equal new text)
         (with-current-buffer buffer
@@ -25870,6 +26055,7 @@ acknowledged) is not sent by itself: the person is told to save it."
                                   (plist-put :unmoved nil)
                                   (plist-put :intent nil)))
        (techo-store-put-record techo-sync--store id record)
+       (techo-sync--id-to-org id)
        (let ((enrolled (techo-sync-field :enrolled)))
          (techo-store-set-field techo-sync--store :enrolled
                                 (if trash (remove from enrolled)
@@ -26502,6 +26688,7 @@ it.  N's create goes once this commits, by the pump.  Its own event."
                         text)))
              (techo-sync--lines-noted made text))
            value))
+         (techo-sync--id-to-org new)
          (techo-sync--step new 'capture (list :value value))
          ;; Every member of its link sets is new, as at enrolment (A5).
          (techo-sync--links-saved new value)
@@ -27351,13 +27538,18 @@ adds later by its name; then by name, then by ID.  Pure."
   "Return the IDs of the nodes among RECORDS whose text links to node ID.
 Each record, not node ID's own, whose latest saved body, its save's or
 else its base's, is Org (`techo-note-org-type-p') and holds an `id:'
-link to it (`techo-sync--body-links-to-p', A9); in RECORDS' order.
-Pure."
-  (cl-loop for other in records
+link to it (`techo-sync--body-links-to-p', A9), by its ID or by the Org
+ID it has beside it, as RECORDS' own record of it says
+\(`techo-sync--own-org-id', slice M4b3); in RECORDS' order.  Pure."
+  (cl-loop with own = (seq-find (lambda (record) (equal (plist-get record :id) id)) records)
+           with ids = (delq nil (list id (techo-sync--own-org-id own)))
+           for other in records
            for value = (or (plist-get other :save) (plist-get other :base))
            unless (equal (plist-get other :id) id)
            when (and (techo-note-org-type-p (techo-sync--file-type other value))
-                     (techo-sync--body-links-to-p (plist-get value :body) id))
+                     (seq-some (lambda (each)
+                                 (techo-sync--body-links-to-p (plist-get value :body) each))
+                               ids))
            collect (plist-get other :id)))
 
 (defun techo-sync-links-rows (record facts)
@@ -27573,7 +27765,8 @@ In a Task file the node is the Task at POSITION, point when
 interactive (`techo-sync--node-at').  Links out: each link FILE's
 node lists, wished for or the server holds, and where it stands; links
 in, from the server, as the feed showed them; and the Notes and Tasks
-held here whose latest saved Org body links to the node by its ID.
+held here whose latest saved Org body links to the node, by its ID or
+the Org ID beside it.
 While a replay is owed the buffer says the links shown may be
 incomplete or out of date; for a node deleted on the server, it says so.
 They go to the buffer `techo-links-buffer' (`techo-links-mode'):

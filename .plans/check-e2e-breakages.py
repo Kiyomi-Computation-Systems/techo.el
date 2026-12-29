@@ -106,6 +106,12 @@ BREAKAGES = (
     (SYNC, 'org-id-not-kept-by-its-record', "                        (techo-sync--pair-mark ids))\n", "                        nil)\n"),
     (SYNC, 'org-id-of-a-heading-not-kept', "                      mark)\n              (plist-get read :text) facts)",
      "                      nil)\n              (plist-get read :text) facts)"),
+    # M4b3: nothing put in Org's ID table, at a save or at a session's open: a link by an Org ID opens
+    # only what Org scans.
+    (SYNC, 'org-id-table-never-told',
+     "  (if (and (hash-table-p org-id-locations) (< 0 (hash-table-count org-id-locations)))\n"
+     "      org-id-locations\n",
+     "  (if t\n      \"broken\"\n"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.
