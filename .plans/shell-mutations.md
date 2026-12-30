@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1966 mutants: 1962 killed, 4 survived.
+1970 mutants: 1966 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1958 met only the tests the previous record names for them, and one of
+1962 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2177 tests.
+Baseline: `shell-ert` 2191 tests.
 
 ## Survivors
 
@@ -1742,6 +1742,10 @@ Baseline: `shell-ert` 2177 tests.
 | `pair-forgotten-its-text-in-another-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere`, `sync-test-a-lost-heading-in-an-unsaved-buffer-is-found`, `sync-test-a-lost-pair-offered-as-gone-is-not-forgotten` (its recorded tests, run alone) |
 | `pair-forgotten-its-text-in-another-file-s-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere`, `sync-test-a-lost-heading-in-an-unsaved-buffer-is-found` (its recorded tests, run alone) |
 | `pair-forgotten-a-blank-buffer-taken-as-named` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blank-buffer-hides-no-lost-text-elsewhere` (its recorded tests, run alone) |
+| `pair-promoted-though-a-node-has-the-org-id` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-makes-no-second-node-for-an-org-id`, `sync-test-promotion-takes-no-org-id-a-node-has` (its recorded tests, run alone) |
+| `pair-promotion-recovered-with-no-pair` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-cases-hold-for-a-pair`, `sync-test-promotion-recovers-a-note-edited-elsewhere` (its recorded tests, run alone) |
+| `pair-promotion-written-though-its-org-id-was-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-promotion-makes-no-second-node-for-an-org-id` (its recorded tests, run alone) |
+| `promote-own-id-twice-in-the-note-taken` | `techo-note.el` | killed | shell-ert: `note-test-promotion-takes-no-org-id-that-stands-elsewhere` (its recorded tests, run alone) |
 | `enrol-inserts-one-span` | `techo-sync.el` | killed | shell-ert: `sync-test-an-org-id-enrolled-in-another-file-is-refused`, `sync-test-an-org-roam-file-enrols-under-its-own-id` (its recorded tests, run alone) |
 | `pair-unknown-taken-under-an-index` | `techo-note.el` | killed | shell-ert: `note-test-an-unknown-pair-reads-only-when-asked-for` (its recorded tests, run alone) |
 | `rekey-task-status-from-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-rekey-makes-the-new-node-from-the-latest-save` (its recorded tests, run alone) |

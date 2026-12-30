@@ -1377,10 +1377,15 @@ by default."
   "Return the Nth managed heading of TEXT, the first by default."
   (nth (or n 0) (techo-note-file-nodes text)))
 
+(defvar techo-note-test-task-config nil
+  "The config `techo-note-test-projected' reads a Task under.
+A promotion's specs name its Task's pair in it (slice M4b5).")
+
 (defun techo-note-test-projected (text &optional n)
   "Return what TEXT's Nth Task projects to: its value, or the rule refusing it."
   (let* ((node (techo-note-test-node text n))
-         (result (techo-note-heading-project text (plist-get node :start) (plist-get node :end))))
+         (result (techo-note-heading-project text (plist-get node :start) (plist-get node :end)
+                                             nil techo-note-test-task-config)))
     (or (plist-get result :refused) (plist-get result :value))))
 
 (defun techo-note-test-injected (text value &optional n zone)
@@ -3643,24 +3648,24 @@ the spacing stays."
 
 ;;;; Promotion, pure (slice M3c8a)
 
-(defconst techo-note-test-promo-note-id "019ae000-0000-7000-8000-000000000001"
+(defvar techo-note-test-promo-note-id "019ae000-0000-7000-8000-000000000001"
   "The probe's Note, `techo-probe-id'.")
 
-(defconst techo-note-test-promo-id "019ae000-0000-7000-8000-000000000002"
+(defvar techo-note-test-promo-id "019ae000-0000-7000-8000-000000000002"
   "The probe's Task, `techo-promo-id': the fresh ID a promotion is given.")
 
-(defconst techo-note-test-promo-drawer
+(defvar techo-note-test-promo-drawer
   (concat ":PROPERTIES:\n:ID: " techo-note-test-promo-note-id "\n:TECHO_KIND: note\n"
           ":TECHO_TAGS: [\"note-only\"]\n:END:\n")
   "The probe's Note's drawer, with Techo tags the Task must not borrow.")
 
-(defconst techo-note-test-promo-prefix
+(defvar techo-note-test-promo-prefix
   (concat techo-note-test-promo-drawer
           "#+title: Meeting\n\n* Work :ancestor:\n:PROPERTIES:\n:TECHO_TAGS: [\"ancestor-only\"]\n"
           ":END:\nOpening remarks, 日本語.\n")
   "The probe's Note up to its TODO, `techo-promo-prefix', Unicode added.")
 
-(defconst techo-note-test-promo-subtree
+(defvar techo-note-test-promo-subtree
   (concat "** TODO Send proofs :press:\nDEADLINE: <2026-12-01 Tue>\n:PROPERTIES:\n:CLIENT: Maya\n"
           ":TECHO_TAGS: [\"press-work\",\"日本\"]\n:END:\nUse crème stock.\n*** Samples\n- [ ] Blue sheet\n")
   "The probe's TODO, `techo-promo-subtree', at level 2 under a plain heading.
@@ -3673,7 +3678,7 @@ nested checklist.")
 (defconst techo-note-test-promo-todos "#+title: TODOs\n* TODO Pay printer\nKeep this local.\n"
   "The probe's capture file, an unrelated TODO in it, `techo-promo-todos'.")
 
-(defconst techo-note-test-promo-note
+(defvar techo-note-test-promo-note
   (concat techo-note-test-promo-prefix techo-note-test-promo-subtree techo-note-test-promo-tail)
   "The probe's Note before the promotion.")
 
@@ -3681,7 +3686,7 @@ nested checklist.")
   (concat "[[id:" techo-note-test-promo-id "][Send proofs]]\n")
   "The line the probe's TODO leaves in its Note.")
 
-(defconst techo-note-test-promo-task
+(defvar techo-note-test-promo-task
   (concat "* TODO Send proofs :press:\nDEADLINE: <2026-12-01 Tue>\n:PROPERTIES:\n:CLIENT: Maya\n"
           ":TECHO_TAGS: [\"press-work\",\"日本\"]\n:ID: " techo-note-test-promo-id "\n"
           ":TECHO_KIND: task\n:TECHO_CONTENT_TYPE: text/org\n:END:\nUse crème stock.\n"
@@ -3694,10 +3699,54 @@ nested checklist.")
         :tags ["press-work" "日本"] :props '((status . "TODO") (deadline . "2026-12-01")))
   "What `techo-note-test-promo-task' projects to.")
 
+(defvar techo-note-test-promo-own "019ae000-0000-7000-8000-0000000000ee"
+  "A v7 ID of a TODO's own, which the fuzz's Notes may link to.")
+
+(defvar techo-note-test-promo-config nil
+  "The config the promotion specs' Note is read under: its pair, or nil.")
+
+(defconst techo-note-test-promo-org-ids '("1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11" . "20261201T101500")
+  "Two Org IDs that are no version 7: a Note's, and a TODO's in it.")
+
+(defun techo-note-test-promo-as (form thunk)
+  "Call THUNK, the promotion specs' texts being as FORM has them (slice M4b5).
+`note': the Note has a pair, an Org ID beside its node's.  `todo': the
+probe's TODO, and the one the random Notes name, has an Org ID, and the
+Task the pair of it and the node's.  `both'."
+  (let* ((note-org (and (memq form '(note both)) (car techo-note-test-promo-org-ids)))
+         (todo-org (and (memq form '(todo both)) (cdr techo-note-test-promo-org-ids)))
+         (note-id techo-note-test-promo-note-id)
+         (techo-note-test-promo-config
+          (and note-org (list :index (list (cons note-org note-id) (list note-id)))))
+         ;; Some specs' TODOs have no Org ID in any form.
+         (techo-note-test-task-config (and todo-org '(:any-pair t)))
+         (techo-note-test-promo-own (or todo-org techo-note-test-promo-own))
+         (paired (lambda (text)
+                   (if note-org
+                       (string-replace (concat ":ID: " note-id "\n")
+                                       (concat ":ID: " note-org "\n:TECHO_ID: " note-id "\n") text)
+                     text)))
+         (techo-note-test-promo-drawer (funcall paired techo-note-test-promo-drawer))
+         (techo-note-test-promo-prefix (funcall paired techo-note-test-promo-prefix))
+         (techo-note-test-promo-subtree
+          (if todo-org
+              (string-replace ":END:\n" (concat ":ID: " todo-org "\n:END:\n")
+                              techo-note-test-promo-subtree)
+            techo-note-test-promo-subtree))
+         (techo-note-test-promo-note (concat techo-note-test-promo-prefix techo-note-test-promo-subtree
+                                             techo-note-test-promo-tail))
+         (techo-note-test-promo-task
+          (if todo-org
+              (string-replace (concat ":ID: " techo-note-test-promo-id "\n")
+                              (concat ":ID: " todo-org "\n:TECHO_ID: " techo-note-test-promo-id "\n")
+                              techo-note-test-promo-task)
+            techo-note-test-promo-task)))
+    (funcall thunk)))
+
 (defun techo-note-test-promo-cut (note start &optional capture)
   "Promote the TODO at START of NOTE into CAPTURE, the probe's by default."
   (techo-note-promote-cut note start (or capture techo-note-test-promo-todos)
-                          techo-note-test-promo-id))
+                          techo-note-test-promo-id nil nil techo-note-test-promo-config))
 
 (defun techo-note-test-promo-rule (cut)
   "Return the refusal CUT is as (RULE DETAIL), or `cut' when it cut."
@@ -3714,8 +3763,9 @@ nested checklist.")
 STARTED non-nil: the write-start marker is set.  Asked twice, it says
 the same."
   (let* ((intent (if started (plist-put (copy-sequence intent) :started t) intent))
-         (step (techo-note-promote-recover intent note capture)))
-    (should (equal (techo-note-promote-recover intent note capture) step))
+         (step (techo-note-promote-recover intent note capture techo-note-test-promo-config)))
+    (should (equal (techo-note-promote-recover intent note capture techo-note-test-promo-config)
+                   step))
     step))
 
 (defun techo-note-test-promo-org-links (text)
@@ -3770,10 +3820,14 @@ Org finds it from the link."
     (should (equal (techo-note-test-projected capture) techo-note-test-promo-value))
     (should (equal (techo-note-test-promo-org-links (plist-get cut :note-after))
                    (list (list "id" techo-note-test-promo-id "Send proofs"))))
-    (should (equal (techo-note-test-promo-org-heading capture techo-note-test-promo-id)
+    ;; Org finds a pair by its Org ID alone.
+    (should (equal (techo-note-test-promo-org-heading
+                    capture (plist-get (techo-note-drawer-ids techo-note-test-promo-task t) :org-id))
                    "* TODO Send proofs :press:"))
     ;; The Note reads as it did, but for the subtree's lines, now the link's.
-    (should (equal (plist-get (techo-note-project (plist-get cut :note-after)) :value)
+    (should (equal (plist-get (techo-note-project (plist-get cut :note-after)
+                                                  techo-note-test-promo-config)
+                              :value)
                    (list :id techo-note-test-promo-note-id :kind "note" :title "Meeting"
                          :body (concat "\n* Work :ancestor:\n:PROPERTIES:\n"
                                        ":TECHO_TAGS: [\"ancestor-only\"]\n:END:\n"
@@ -3969,9 +4023,9 @@ three: two more, as before."
 Each refusal names its reason, and nothing is cut: a heading done or
 won't-do, one with no keyword, a Task already, one inside a Task, one
 holding one, START at no heading line, a Project, a TODO with a parent
-of its own (a promoted Task is top level), a TODO keyword line in it,
-an Org ID that is no v7 UUID (M4b's), a capture file that is a Note, an
-ID the capture file holds already."
+of its own (a promoted Task is top level), a TODO keyword line in it, a
+TECHO_ID of its own, a capture file that is a Note, an ID the capture
+file holds already."
   (let* ((top (concat techo-note-test-promo-drawer "* Work\n"))
          (keywords (concat techo-note-test-promo-drawer techo-note-test-keywords-line "* Work\n"))
          (project (string-replace "TECHO_KIND: note" "TECHO_KIND: project" top))
@@ -3996,7 +4050,8 @@ ID the capture file holds already."
                                   (length top))
                          (funcall rule (concat top "** TODO Send\n#+TODO: TODO | DONE SHUT\n") (length top))
                          (funcall rule (concat top "** TODO Send\n:PROPERTIES:\n"
-                                               ":ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n:END:\n")
+                                               ":ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n"
+                                               ":TECHO_ID: " (techo-note-test-id "8") "\n:END:\n")
                                   (length top))
                          (funcall rule (concat top "** TODO Send\n") (length top) top)
                          (funcall rule (concat top "** TODO Send\n") (length top)
@@ -4006,7 +4061,7 @@ ID the capture file holds already."
                          '(already-managed nil) '(nested-managed nil) '(nested-managed nil)
                          '(not-a-subtree nil) '(not-a-subtree nil) '(not-a-note "project")
                          '(outside-slice "TECHO_PARENT") '(unrepresentable :file-setting)
-                         '(id-not-v7 "1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11") '(not-a-task-file nil)
+                         '(outside-slice "TECHO_ID") '(not-a-task-file nil)
                          (list 'id-taken techo-note-test-promo-id))))
     ;; One file under two names is the shell's to refuse; given one text
     ;; twice, the cut assumes nothing, and the Note is no Task file.
@@ -4198,7 +4253,8 @@ shell's."
          (capture (copy-sequence techo-note-test-promo-todos))
          (start (length techo-note-test-promo-prefix))
          (cut (techo-note-test-promo-cut note start capture))
-         (again (techo-note-promote-cut note start capture (techo-note-test-id "3"))))
+         (again (techo-note-promote-cut note start capture (techo-note-test-id "3") nil nil
+                                        techo-note-test-promo-config)))
     (should (equal (list note capture) (list techo-note-test-promo-note techo-note-test-promo-todos)))
     (should (equal (techo-note-test-promo-cut note start capture) cut))
     (should (equal (mapcar (lambda (key) (string-replace (techo-note-test-id "3") techo-note-test-promo-id
@@ -4427,9 +4483,6 @@ longer reads as the same Note: review."
 
 ;;;; The laws, on random Notes and capture files
 
-(defconst techo-note-test-promo-own "019ae000-0000-7000-8000-0000000000ee"
-  "A v7 ID of a TODO's own, which the fuzz's Notes may link to.")
-
 (defun techo-note-test-promo-heading (level)
   "Return a random heading's own lines at LEVEL stars, for a Note.
 Its line, perhaps a planning line, a drawer and local text, then prose
@@ -4454,7 +4507,8 @@ and perhaps blank lines."
 
 (defun techo-note-test-promo-random-note ()
   "Return a random Note: its drawer, a title, perhaps its keywords, headings."
-  (let ((parts (list (concat ":PROPERTIES:\n:ID: " techo-note-test-promo-note-id "\n:TECHO_KIND: note\n"
+  (let ((parts (list (concat (string-remove-suffix ":TECHO_TAGS: [\"note-only\"]\n:END:\n"
+                                                   techo-note-test-promo-drawer)
                              (seq-random-elt '("" ":TECHO_TAGS: [\"note-only\"]\n")) ":END:\n")
                      (seq-random-elt '("" "#+title: Meeting\n"))
                      (seq-random-elt (list "" "" techo-note-test-keywords-line
@@ -4499,8 +4553,9 @@ and perhaps blank lines."
 Its title, tags, props and ID as they were; its body the same lines
 but for the subtree's, which are now the link's line alone.  Else a
 word for what is wrong."
-  (let* ((was (plist-get (techo-note-project note) :value))
-         (now (plist-get (techo-note-project (plist-get cut :note-after)) :value))
+  (let* ((was (plist-get (techo-note-project note techo-note-test-promo-config) :value))
+         (now (plist-get (techo-note-project (plist-get cut :note-after) techo-note-test-promo-config)
+                         :value))
          (old (techo-note--lines (plist-get was :body)))
          (new (techo-note--lines (plist-get now :body)))
          (link (techo-note--normal-body (plist-get cut :link)))
@@ -4532,14 +4587,17 @@ it.  Else a word for what is wrong."
   (let* ((after (plist-get cut :capture-after)) (at (plist-get cut :task-start))
          (id (plist-get cut :task-id))
          (old (techo-note-file-nodes capture)) (new (techo-note-file-nodes after))
-         (enrolled (plist-get (techo-note-heading-enrol-text note start id) :text))
+         (enrolled (plist-get (techo-note-heading-enrol-text note start id nil t) :text))
          (in-note (plist-get (techo-note-heading-project
                               enrolled start
                               (plist-get (seq-find (lambda (node) (= (plist-get node :start) start))
                                                    (techo-note-file-nodes enrolled))
-                                         :end))
+                                         :end)
+                              nil techo-note-test-task-config)
                              :value))
-         (in-capture (plist-get (techo-note-heading-project after at (length after)) :value)))
+         (in-capture (plist-get (techo-note-heading-project after at (length after) nil
+                                                            techo-note-test-task-config)
+                                :value)))
     (cond ((not (string-prefix-p capture after)) 'bytes)
           ((not (equal (substring after at) (plist-get cut :task))) 'task)
           ((not (and (= (length new) (1+ (length old)))
@@ -4590,7 +4648,7 @@ steps returns the next step, the same each time it is asked."
   (let ((counts nil) (bad nil))
     (dolist (case (techo-note-test-promo-cases "techo-note-promotion" 400))
       (let* ((note (nth 0 case)) (capture (nth 1 case)) (start (nth 2 case))
-             (cut (techo-note-promote-cut note start capture techo-note-test-promo-id))
+             (cut (techo-note-test-promo-cut note start capture))
              (branch (if (plist-get cut :refused)
                          (list (plist-get cut :refused) (plist-get cut :detail))
                        'cut)))
@@ -4601,15 +4659,17 @@ steps returns the next step, the same each time it is asked."
                  (note-after (plist-get cut :note-after))
                  (capture-after (plist-get cut :capture-after))
                  (steps (lambda ()
-                          (list (techo-note-promote-recover intent note capture)
-                                (techo-note-promote-recover marked note capture)
-                                (techo-note-promote-recover marked note capture-after)
-                                (techo-note-promote-recover marked note-after capture-after)))))
+                          (mapcar (lambda (now)
+                                    (techo-note-promote-recover (nth 0 now) (nth 1 now) (nth 2 now)
+                                                                techo-note-test-promo-config))
+                                  (list (list intent note capture) (list marked note capture)
+                                        (list marked note capture-after)
+                                        (list marked note-after capture-after))))))
             (let ((law (techo-note-test-promo-law-a note cut)))
               (when law (push (list 'a law note start capture) bad)))
             (let ((law (techo-note-test-promo-law-b note start capture cut)))
               (when law (push (list 'b law note start capture) bad)))
-            (unless (equal (techo-note-promote-cut note start capture techo-note-test-promo-id) cut)
+            (unless (equal (techo-note-test-promo-cut note start capture) cut)
               (push (list 'c note start capture) bad))
             (unless (and (equal (funcall steps)
                                 (list (list :step 'write-target :text capture-after)
@@ -4687,7 +4747,7 @@ person's, and end, when they finalise, with one Task and one link."
   (let ((counts nil) (bad nil) (ends nil))
     (dolist (case (techo-note-test-promo-cases "techo-note-promotion-recovery" 400))
       (let* ((note (nth 0 case)) (capture (nth 1 case)) (start (nth 2 case))
-             (cut (techo-note-promote-cut note start capture techo-note-test-promo-id)))
+             (cut (techo-note-test-promo-cut note start capture)))
         (unless (plist-get cut :refused)
           (let* ((intent (techo-note-promote-intent cut "todos.org"))
                  (point (nth 3 case))
@@ -4719,10 +4779,10 @@ person's, and end, when they finalise, with one Task and one link."
                           (progn
                             (setq step (techo-note-promote-recover
                                         (if started (plist-put (copy-sequence intent) :started t) intent)
-                                        source target))
+                                        source target techo-note-test-promo-config))
                             (dolist (key (list (list point (plist-get step :step) (plist-get step :reason))
-                                               (list 'note (car (techo-note--promote-source-state intent
-                                                                                                  source)))))
+                                               (list 'note (car (techo-note--promote-source-state
+                                                           intent source techo-note-test-promo-config)))))
                               (setf (alist-get key counts nil nil #'equal)
                                     (1+ (alist-get key counts 0 nil #'equal))))
                             (memq (plist-get step :step) '(write-target write-source))))
@@ -4763,6 +4823,175 @@ person's, and end, when they finalise, with one Task and one link."
     (should (equal bad nil))
     (dolist (end '(finalise review))
       (should (> (cl-count end ends) 20)))))
+
+;;;; Promotion beside an Org ID (slice M4b5)
+
+(ert-deftest techo-note-test-promotion-cases-hold-for-a-pair ()
+  "Each promotion spec again, the Note with a pair, the TODO with an Org ID, both.
+The specs above, run whole on the texts `techo-note-test-promo-as' makes:
+the cut, the interruption table's rows, recovery's other cases, and the
+laws on random texts, those with both alone.  Their TODOs with no
+drawer of their own stay plain in each."
+  (dolist (form '(note todo both))
+    (dolist (test '(cuts-the-probe-s-todo from-level-three-keeps-relative-levels borrows-no-tags
+                    leaves-the-link-where-the-heading-was carries-local-text-and-body-headings
+                    links-any-title appends-to-any-capture-file
+                    reads-the-task-by-the-capture-file-s-keywords reads-local-drawers-in-both-files
+                    counts-stars-in-odd-levels refuses-what-cannot-be-a-task keeps-the-todo-s-own-id
+                    refuses-a-link-the-note-holds recovery-never-takes-an-uncut-note-for-cut
+                    refuses-prose-a-task-would-keep-local a-blank-line-after-the-task-is-no-edit
+                    refuses-a-link-something-above-would-take refuses-file-wide-settings
+                    says-what-becomes-local intent-holds-what-recovery-needs
+                    row-before-the-intent-commits row-after-the-intent-commits
+                    row-after-the-marker-before-the-task-save
+                    row-after-the-task-save-before-the-note-save
+                    row-after-the-note-save-before-finalisation row-during-the-final-transaction
+                    row-after-the-final-commit row-a-second-restart-during-recovery
+                    row-an-edit-to-the-source-or-the-subtree row-the-target-deleted-or-duplicated
+                    row-an-edit-to-a-sibling-heading a-sibling-task-edited-meanwhile
+                    recovery-with-a-file-missing recovery-retires-an-untouched-intent
+                    recovery-refuses-what-the-steps-never-leave recovery-after-the-note-was-edited
+                    laws recovery-keeps-every-edit))
+      (when (or (eq form 'both) (not (memq test '(laws recovery-keeps-every-edit))))
+        (ert-info ((format "%s, %s" form test))
+          (techo-note-test-promo-as
+           form (ert-test-body
+                 (ert-get-test (intern (format "techo-note-test-promotion-%s" test))))))))))
+
+(ert-deftest techo-note-test-promotion-of-a-todo-keeps-its-org-id ()
+  "A TODO's Org ID that is no version 7 stays, the node's beside it (B5).
+The TECHO_ID line goes right after the ID's, in that line's indentation; the
+link names the node, never the Org ID, and so does the Task's value.  A
+blank `ID' is filled, and a blank TECHO_ID beside an Org ID."
+  (let ((top techo-note-test-promo-drawer) (n techo-note-test-promo-id)
+        (org-id (cdr techo-note-test-promo-org-ids)))
+    (dolist (case (list (list (concat "  :ID: " org-id "\n  :CLIENT: Maya\n")
+                              (concat "  :ID: " org-id "\n  :TECHO_ID: " n "\n  :CLIENT: Maya\n"))
+                        (list (concat ":ID: " org-id "\n:TECHO_ID:\n")
+                              (concat ":ID: " org-id "\n:TECHO_ID: " n "\n"))
+                        (list ":ID:\n" (concat ":ID: " n "\n"))))
+      (let* ((cut (techo-note-test-promo-cut
+                   (concat top "* TODO Send\n:PROPERTIES:\n" (car case) ":END:\nBody.\n") (length top))))
+        (should (equal (list (car case) (plist-get cut :task))
+                       (list (car case)
+                             (concat "* TODO Send\n:PROPERTIES:\n" (cadr case)
+                                     ":TECHO_KIND: task\n:TECHO_TAGS: []\n"
+                                     ":TECHO_CONTENT_TYPE: text/org\n:END:\nBody.\n"))))
+        (should (equal (list (plist-get cut :note-after) (plist-get cut :task-id)
+                             (plist-get cut :value))
+                       (list (concat top "[[id:" n "][Send]]\n") n
+                             (list :id n :kind "task" :title "Send" :body "Body.\n"
+                                   :content-type "text/org" :tags []
+                                   :props '((status . "TODO"))))))))))
+
+(ert-deftest techo-note-test-promotion-takes-no-org-id-that-stands-elsewhere ()
+  "An ID the Task would have, standing on another line, is refused: `id-taken'.
+The TODO's Org ID on a line of the Note, its own ID line or its node's,
+in another heading, or in the TODO's own subtree again; on one of the
+capture file, a Task's, a plain heading's, in another case.  And the
+node's ID, the TODO's own, on a TECHO_ID line of the capture file, on
+another ID line of the Note, or in the TODO's own subtree again."
+  (let* ((org-id "1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11") (n techo-note-test-promo-id)
+         (own (techo-note-test-id "bb"))
+         (drawer (lambda (&rest lines)
+                   (concat ":PROPERTIES:\n" (string-join lines "\n") "\n:END:\n")))
+         (line (concat ":ID: " org-id))
+         (todo (concat "* TODO Send\n" (funcall drawer line) "Body.\n"))
+         (top techo-note-test-promo-drawer)
+         (rule (lambda (before after capture &optional text config)
+                 (techo-note-test-promo-rule
+                  (techo-note-promote-cut (concat before (or text todo) after) (length before)
+                                          capture n nil nil config)))))
+    (should (eq (funcall rule top "* Later\n" "* Other\n") 'cut))
+    (dolist (case (list (list (concat top "* A\n" (funcall drawer line)) "" "")
+                        (list top (concat "* B\n" (funcall drawer line)) "")
+                        (list top (concat "** Under\n" (funcall drawer line)) "")
+                        (list top "" (concat "* A\n" (funcall drawer line)))
+                        (list top "" (concat "* A\n" (funcall drawer (upcase line))))
+                        (list top "" (concat "* A\n" (funcall drawer line (concat ":TECHO_ID: " own)
+                                                              ":TECHO_KIND: task")))))
+      (should (equal (list case (apply rule case)) (list case (list 'id-taken org-id)))))
+    ;; The Note's own Org ID.
+    (should (equal (funcall rule (string-replace (concat ":ID: " techo-note-test-promo-note-id)
+                                                 (concat line "\n:TECHO_ID: "
+                                                         techo-note-test-promo-note-id)
+                                                 top)
+                            "" "" nil
+                            (list :index (list (cons org-id techo-note-test-promo-note-id))))
+                   (list 'id-taken org-id)))
+    ;; The TODO's own version 7 ID, a pair's node here already.
+    (should (equal (funcall rule top "" (concat "* A\n" (funcall drawer line (concat ":TECHO_ID: " own)))
+                            (concat "* TODO Send\n" (funcall drawer (concat ":ID: " own))))
+                   (list 'id-taken own)))
+    ;; It on another line of the Note, or in the TODO's own subtree again.
+    (let ((again (concat "* TODO Send\n" (funcall drawer (concat ":ID: " own)))))
+      (should (eq (funcall rule top "* Later\n" "" again) 'cut))
+      (should (equal (list (funcall rule top (concat "* B\n" (funcall drawer (concat ":ID: " own)))
+                                    "" again)
+                           (funcall rule (concat top "* A\n" (funcall drawer line (concat ":TECHO_ID: " own)))
+                                    "" "" again)
+                           (funcall rule top "" "" (concat again "** Under\n"
+                                                           (funcall drawer (concat ":ID: " own)))))
+                     (make-list 3 (list 'id-taken own)))))))
+
+(ert-deftest techo-note-test-promotion-recovery-takes-no-org-id-put-in-meanwhile ()
+  "The TODO's Org ID put in the capture file after the intent: nothing goes in.
+The Note as it was: the intent is retired.  Edited: a review."
+  (techo-note-test-promo-as
+   'both
+   (lambda ()
+     (pcase-let* ((`(,_ . ,intent) (techo-note-test-promo-probe))
+                  (org-id (cdr techo-note-test-promo-org-ids))
+                  (capture (concat techo-note-test-promo-todos "* A copy\n:PROPERTIES:\n:ID: " org-id
+                                   "\n:END:\n")))
+       (should (equal (techo-note-test-promo-step intent techo-note-test-promo-note capture)
+                      (list :step 'retire :reason 'id-taken :detail org-id)))
+       (should (equal (techo-note-test-promo-step intent (concat techo-note-test-promo-note "Edit.\n")
+                                                  capture)
+                      (list :step 'review :reason 'id-taken :detail org-id)))))))
+
+(ert-deftest techo-note-test-promotion-refuses-a-drawer-org-does-not-read ()
+  "A TODO whose ID stands in a drawer Org does not read is not promoted.
+The ID would stay in the Task's body, a new one above it."
+  (let ((top techo-note-test-promo-drawer))
+    (should (equal (techo-note-test-promo-rule
+                    (techo-note-test-promo-cut
+                     (concat top "* TODO Send\n\n:PROPERTIES:\n:ID: 20261201T101500\n:END:\n")
+                     (length top)))
+                   '(drawer-invalid drawer-not-first)))))
+
+(ert-deftest techo-note-test-the-last-task-of-a-capture-file-is-read-under-its-pair ()
+  "The Task before one put at the end is read, not refused, in both readings.
+A check of two refusals checks nothing: no text tells the two apart, as
+only a last newline differs, so its readings are looked at here.  At a
+promotion, its recovery, an arrival and its recovery."
+  (let* ((org-id "20261201T101500") (id (techo-note-test-id "c"))
+         (config (list :index (list (cons org-id id) (list id))))
+         (capture (concat "* TODO Bread\n:PROPERTIES:\n:ID: " org-id "\n:TECHO_ID: " id
+                          "\n:TECHO_KIND: task\n:END:\nA loaf."))
+         (cut (techo-note-promote-cut techo-note-test-promo-note (length techo-note-test-promo-prefix)
+                                      capture techo-note-test-promo-id nil nil nil config))
+         (intent (techo-note-promote-intent cut "todos.org"))
+         (value (techo-note-test-arrival-value))
+         (made (techo-note-arrival-target capture value nil nil config))
+         (arrival (list :task (plist-get made :task) :value (plist-get made :value)))
+         (reads nil)
+         (keep (lambda (read) (push (or (plist-get read :refused) 'read) reads) read)))
+    (advice-add 'techo-note-heading-project :filter-return keep)
+    (unwind-protect
+        (dolist (run (list (lambda () (techo-note-promote-cut
+                                       techo-note-test-promo-note
+                                       (length techo-note-test-promo-prefix)
+                                       capture techo-note-test-promo-id nil nil nil config))
+                           (lambda () (techo-note-promote-recover intent techo-note-test-promo-note
+                                                                  capture nil config))
+                           (lambda () (techo-note-arrival-target capture value nil nil config))
+                           (lambda () (techo-note-arrival-recover arrival capture config))))
+          (setq reads nil)
+          (funcall run)
+          (should (memq 'read reads))
+          (should-not (remq 'read reads)))
+      (advice-remove 'techo-note-heading-project keep))))
 
 ;;;; A Task made on another device (slice M3c8c)
 
@@ -6237,14 +6466,12 @@ the Org ID itself."
                      (make-list 2 '(:refused unrepresentable :detail :changed)))))))
 
 (ert-deftest techo-note-test-what-is-not-asked-for-a-pair-refuses-one ()
-  "An enrolment not asked for a pair refuses an Org ID, and so does a promotion.
-A promotion until M4b5: a heading's enrolment not asked for a pair, a
-file's old enrolment, and a promotion out of a Note with a pair or of a
-TODO with an Org ID."
+  "An enrolment not asked for a pair refuses an Org ID; so does a config with none.
+A heading's enrolment not asked for a pair, a file's old enrolment, and
+a promotion out of a Note with a pair its config does not name."
   (let* ((n techo-note-test-pair-new) (o (car techo-note-test-pair-org-ids))
          (drawer (concat ":PROPERTIES:\n:ID: " o "\n:END:\n"))
          (pair (techo-note-test-rekey-note (concat ":ID: " o) (concat ":TECHO_ID: " n)))
-         (plain (techo-note-test-rekey-note (concat ":ID: " (techo-note-test-id "1"))))
          (rule (lambda (result) (list (plist-get result :refused) (plist-get result :detail)))))
     (should (equal (funcall rule (techo-note-heading-enrol-text (concat "* T\n" drawer) 0 n))
                    (list 'id-not-v7 o)))
@@ -6252,10 +6479,7 @@ TODO with an Org ID."
                    '(id-not-v7 "")))
     (should (equal (funcall rule (techo-note-enrol-text drawer n)) '(outside-slice existing-drawer)))
     (should (equal (funcall rule (techo-note-promote-cut (concat pair "* TODO T\n") (length pair) "" n))
-                   '(not-a-note outside-slice)))
-    (should (equal (funcall rule (techo-note-promote-cut (concat plain "* TODO T\n" drawer)
-                                                         (length plain) "" n))
-                   (list 'id-not-v7 o)))))
+                   '(not-a-note outside-slice)))))
 
 (ert-deftest techo-note-test-enrolment-refuses-a-drawer-hidden-by-another ()
   "A property drawer Org does not read, below another drawer, is refused too.

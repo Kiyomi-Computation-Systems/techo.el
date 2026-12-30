@@ -200,8 +200,8 @@ MUTANTS = (
      "((not (or t (eq (org-element-type paragraph) 'paragraph)"),
     (NOTE, 'promote-file-settings-unchecked', '(when (techo-note--file-settings task)', '(when nil'),
     (NOTE, 'promote-note-id-unchecked',
-     "((not (equal (plist-get (plist-get (techo-note-project note) :value) :id)",
-     "((and nil (equal (plist-get (plist-get (techo-note-project note) :value) :id)"),
+     "((not (equal (plist-get (plist-get (techo-note-project note config) :value) :id)",
+     "((and nil (equal (plist-get (plist-get (techo-note-project note config) :value) :id)"),
     (NOTE, 'promote-edited-law-unchecked',
      "(not (plist-get (catch 'techo-note-refused\n"
      "                                      (techo-note--promote-law note (car at)",
@@ -4673,6 +4673,23 @@ MUTANTS = (
     (SYNC, 'pair-forgotten-a-blank-buffer-taken-as-named',
      "(named (lambda (text) (or (techo-sync--pair-given-new record text)",
      "(named (lambda (text) (or (string-blank-p text) (techo-sync--pair-given-new record text)"),
+    # M4b5: a promotion.  An Org ID a node here has makes no second one, and recovery reads the Note
+    # under its pair.
+    (SYNC, 'pair-promoted-though-a-node-has-the-org-id',
+     "    (and (plist-get judged :why)\n         (or (plist-get judged :owner)",
+     "    (and nil (plist-get judged :why)\n         (or (plist-get judged :owner)"),
+    (SYNC, 'pair-promotion-recovered-with-no-pair',
+     "                                                  (techo-sync--rekey-config record)\n"
+     "                                                  (techo-sync--file-rekey-config capture))))\n",
+     "                                                  nil\n"
+     "                                                  (techo-sync--file-rekey-config capture))))\n"),
+    # The review: recovery writes neither file for an Org ID that became another node's; and the
+    # TODO's own version 7 ID stands once in the Note.
+    (SYNC, 'pair-promotion-written-though-its-org-id-was-taken',
+     "         (owner\n          (techo-sync--promotion-held\n",
+     "         ((and owner (plist-get intent :started))\n          (techo-sync--promotion-held\n"),
+    (NOTE, 'promote-own-id-twice-in-the-note-taken',
+     "(delq nil (list (plist-get enrolled :org-id) id))", "(delq nil (list (plist-get enrolled :org-id)))"),
     # One span put in as enrolment did until M4b2: a drawer that gains lines in two places is broken.
     (SYNC, 'enrol-inserts-one-span', '    (unless (equal new text) (techo-sync--change-buffer text new))\n',
      '    (unless (equal new text)\n      (let ((at (or (cl-mismatch text new) (length text))))\n'

@@ -2974,9 +2974,7 @@ for a pair (`techo-note--drawer-enrolled', slice M4b1).  A managed
 heading that lacks only that line gains it, and nothing else, no
 block either.  PAIR `back': ID is the node's already, its TECHO_ID line
 lost, and goes back as that function's BACK puts one (slice M4b2).
-With PAIR nil, what a promotion passes until M4b5, an Org ID is
-refused.  After
-`techo-note-enrol-text'."
+With PAIR nil an Org ID is refused.  After `techo-note-enrol-text'."
   (catch 'techo-note-refused
     (let ((lines (and (<= 0 start) (< start (length text))
                       (or (= start 0) (eq (aref text (1- start)) ?\n))
@@ -3757,11 +3755,6 @@ the subtree: a copy with a line more or less is none."
       (setq pos (1+ pos)))
     (nreverse found)))
 
-(defun techo-note--id-line-p (text id)
-  "Return non-nil when TEXT has a property line setting ID, any key's case, to ID."
-  (let ((case-fold-search t))
-    (string-match-p (concat "^[ \t]*:ID:[ \t]+" (regexp-quote id) "[ \t]*$") text)))
-
 (defun techo-note--link-problem (text start link id)
   "Return why LINK, the line at START of TEXT, is not ID's link alone, or nil.
 Nil when Org reads it as one `id:' link to ID, the whole line, in a
@@ -3797,13 +3790,14 @@ comments and drawer come before its elements."
   (- (cl-count ?\n text :end start)
      (length (plist-get doc :head)) 2 (length (plist-get (plist-get doc :drawer) :entries))))
 
-(defun techo-note--promote-law (note start subtree link after id)
+(defun techo-note--promote-law (note start subtree link after id &optional index)
   "Refuse AFTER unless it is NOTE read with SUBTREE at START made LINK alone.
 NOTE's head comments and drawer are AFTER's, and its lines, as Org reads
 each, but that the subtree's lines are now the link's line, which is
 body: no text outside the subtree is read otherwise, and none of the
-subtree's stays.  AFTER reads as a Note.  Else `unrepresentable', the
-detail `:note'.  And Org reads LINK as ID's link, standing alone, as
+subtree's stays.  AFTER reads as a Note, under INDEX, its pair's
+\(`techo-note--config-index').  Else `unrepresentable', the detail
+`:note'.  And Org reads LINK as ID's link, standing alone, as
 `techo-note--link-problem' says, or the detail is what that gives."
   (let* ((before (techo-note--parse note))
          (now (catch 'techo-note-refused (techo-note--parse after)))
@@ -3815,7 +3809,7 @@ detail `:note'.  And Org reads LINK as ID's link, standing alone, as
                  (equal (plist-get now :elements)
                         (append (seq-take elements at) (list (cons 'body link))
                                 (nthcdr (+ at (length (techo-note--lines subtree))) elements)))
-                 (not (plist-get (catch 'techo-note-refused (list :value (techo-note--value now)))
+                 (not (plist-get (catch 'techo-note-refused (list :value (techo-note--value now index)))
                                  :refused)))
       (techo-note--refuse 'unrepresentable :note))
     (let ((problem (techo-note--link-problem after start link id)))
@@ -3857,9 +3851,10 @@ those DOC has (`techo-note--parse-heading')."
                            (plist-get (plist-get doc :drawer) :entries))
                  '(properties)))))
 
-(defun techo-note--promote-source (note start task-id context)
+(defun techo-note--promote-source (note start task-id context &optional config)
   "Cut the TODO whose heading line begins at START of NOTE, a Note's text.
-CONTEXT is NOTE's (`techo-note-file-context').  Return a plist:
+CONTEXT is NOTE's (`techo-note-file-context'), CONFIG what it is read
+under, its pair's index (`techo-note-project').  Return a plist:
 :note-id, the Note's ID; :task-id, the Task's, TASK-ID unless the
 heading holds a v7 ID of its own; :title and :value, what the Task
 projects to as NOTE reads it; :start, START; :subtree, the subtree's
@@ -3882,21 +3877,26 @@ refuse, as `techo-note-promote-cut' says."
     (unless (plist-get head :keyword) (techo-note--refuse 'no-keyword))
     (let ((status (techo-note--status (plist-get head :keyword) context)))
       (unless (equal status "TODO") (techo-note--refuse 'not-todo status)))
-    (let ((note-value (techo-note-project note)))
+    (let ((note-value (techo-note-project note config)))
       (unless (equal (plist-get (plist-get note-value :value) :kind) "note")
         (techo-note--refuse 'not-a-note (or (plist-get note-value :refused)
                                             (plist-get (plist-get note-value :value) :kind))))
+      ;; A pair is a node's made already: its Task is no new one (slice M4b5).
+      (when (plist-get (techo-note-drawer-ids (substring note start end) t) :techo-id)
+        (techo-note--refuse 'outside-slice "TECHO_ID"))
       ;; Enrolled where it stands, its blank lines at the end left out:
-      ;; what it reads as in the Note, and its drawer as enrolment writes it.
+      ;; what it reads as in the Note, and its drawer as enrolment writes it,
+      ;; an Org ID kept beside the node's (slice M4b5).
       (let* ((enrolled (techo-note-heading-enrol-text
-                        (concat (substring note 0 content-end) (substring note end)) start task-id))
+                        (concat (substring note 0 content-end) (substring note end)) start task-id
+                        nil t))
              (text (or (plist-get enrolled :text)
                        (techo-note--refuse (plist-get enrolled :refused) (plist-get enrolled :detail))))
              (id (plist-get enrolled :id))
              (node-end (plist-get (seq-find (lambda (node) (= (plist-get node :start) start))
                                             (techo-note-file-nodes text))
                                   :end))
-             (read (techo-note-heading-project text start node-end context))
+             (read (techo-note-heading-project text start node-end context '(:any-pair t)))
              (value (or (plist-get read :value)
                         (techo-note--refuse (plist-get read :refused) (plist-get read :detail))))
              (lines (techo-note--lines (substring text start node-end)))
@@ -3915,13 +3915,13 @@ refuse, as `techo-note-promote-cut' says."
                     (1+ (techo-note--meta-end (vconcat subtree-lines) 0)))))
         ;; A promoted Task is top level (C8).
         (when (plist-get value :parent) (techo-note--refuse 'outside-slice "TECHO_PARENT"))
-        (when (or (equal id (plist-get (plist-get note-value :value) :id))
-                  (techo-note--id-line-p (concat (substring note 0 start) (substring note end)) id))
-          (techo-note--refuse 'id-taken id))
+        ;; Each ID of the Task stands once in the Note, on the TODO's own line.
+        (dolist (one (delq nil (list (plist-get enrolled :org-id) id)))
+          (when (< 1 (techo-note-id-count text one)) (techo-note--refuse 'id-taken one)))
         ;; The link once in the Note, or recovery could take it for cut.
         (when (member (techo-note--bare link) (mapcar #'techo-note--bare (techo-note--lines note)))
           (techo-note--refuse 'link-taken (techo-note--bare link)))
-        (techo-note--promote-law note start subtree link after id)
+        (techo-note--promote-law note start subtree link after id (techo-note--config-index config))
         (list :note-id (plist-get (plist-get note-value :value) :id) :task-id id
               :title (plist-get value :title) :value value :start start :subtree subtree
               :link link :note-after after
@@ -3934,15 +3934,17 @@ refuse, as `techo-note-promote-cut' says."
               :made-local (techo-note--made-local
                            (techo-note--parse-heading (substring text start node-end) context)))))))
 
-(defun techo-note--promote-target (capture task value &optional context local)
+(defun techo-note--promote-target (capture task value &optional context local config)
   "Put TASK at the end of CAPTURE, a Task file's text: (:text NEW :start AT).
 CAPTURE nil is an empty file.  NEW is CAPTURE, a newline ending its last
 line when it has none, a blank line when it ends in none and its end is
 no Task's (there it would join that Task's body), then TASK, from AT.
 CONTEXT is CAPTURE's (`techo-note-file-context').  LOCAL, when given,
 says for each of TASK's lines after its heading, planning line and
-drawer whether it was local text in the Note.  Refused: a CAPTURE that
-is a file node, `not-a-task-file'; one holding VALUE's ID, `id-taken';
+drawer whether it was local text in the Note.  CONFIG names the pairs of
+CAPTURE's nodes, as `techo-note-heading-project' takes them (slice
+M4b5).  Refused: a CAPTURE that is a file node, `not-a-task-file'; one
+holding an ID of TASK's, VALUE's or its Org ID, `id-taken';
 a TASK holding a line Org reads file-wide (`techo-note--file-settings'),
 `unrepresentable' (`:file-setting'); TASK not one whole node at the end
 of NEW, `unrepresentable' (`:not-one-node'); a line LOCAL calls body
@@ -3967,8 +3969,11 @@ by the rule it is refused by in CAPTURE reads alike."
     (when (assoc "TECHO_KIND" (techo-note--file-drawer-properties capture))
       (techo-note--refuse 'not-a-task-file))
     (when (or (seq-find (lambda (node) (equal (plist-get node :id) id)) nodes)
-              (techo-note--id-line-p capture id))
+              (< 0 (techo-note-id-count capture id)))
       (techo-note--refuse 'id-taken id))
+    (let ((org-id (plist-get (techo-note-drawer-ids task t) :org-id)))
+      (when (and org-id (< 0 (techo-note-id-count capture org-id)))
+        (techo-note--refuse 'id-taken org-id)))
     (when (techo-note--file-settings task)
       (techo-note--refuse 'unrepresentable :file-setting))
     (let* ((after (techo-note-file-nodes new)) (node (car (last after))))
@@ -3984,12 +3989,14 @@ by the rule it is refused by in CAPTURE reads alike."
                                 (if (cl-loop for was in local for is in now thereis (and is (not was)))
                                     :local-in-task
                                   :local-in-note)))))
-      (unless (equal (techo-note-heading-project new at (length new) context) (list :value value))
+      (unless (equal (plist-get (techo-note-heading-project new at (length new) context '(:any-pair t))
+                                :value)
+                     value)
         (techo-note--refuse 'unrepresentable :capture))
       (dolist (node open)
-        (let ((now (techo-note-heading-project new (plist-get node :start) at context))
+        (let ((now (techo-note-heading-project new (plist-get node :start) at context config))
               (was (techo-note-heading-project capture (plist-get node :start) (plist-get node :end)
-                                               context)))
+                                               context config)))
           ;; A Contact refused by one rule in both reads no otherwise: a
           ;; title line's detail may differ by the newline NEW put after
           ;; it (M3d7's review).  A Task's refusals are compared whole.
@@ -3999,13 +4006,15 @@ by the rule it is refused by in CAPTURE reads alike."
             (techo-note--refuse 'unrepresentable :sibling)))))
     (list :text new :start at)))
 
-(defun techo-note-promote-cut (note start capture task-id &optional note-context capture-context)
+(defun techo-note-promote-cut (note start capture task-id &optional note-context capture-context
+                                    note-config capture-config)
   "Promote the TODO whose heading line begins at START of NOTE into CAPTURE.
 NOTE is an enrolled Note's text; CAPTURE the capture file's, a Task
 file's, \"\" when it has none; TASK-ID a fresh v7 UUID; NOTE-CONTEXT and
 CAPTURE-CONTEXT the files' (`techo-note-file-context'), read from their
-texts when nil.  START is a character offset, as every offset here.
-Return a plist:
+texts when nil; NOTE-CONFIG and CAPTURE-CONFIG what the nodes of each
+are read under, their pairs' index (`techo-note-project').  START is a
+character offset, as every offset here.  Return a plist:
 
 - :note-after, NOTE with the subtree made one line, :link,
   `[[id:ID][TITLE]]' as Org's link syntax takes TITLE, where the
@@ -4016,10 +4025,11 @@ Return a plist:
 - :task, the subtree at level 1, each of its headings moved up as far,
   enrolled as `techo-note-heading-enrol-text' enrols a heading: a drawer
   after its planning line with its `ID', `TECHO_KIND' task, its own
-  `TECHO_TAGS' or [] and `TECHO_CONTENT_TYPE'; ending in a newline.  Its
-  keyword, priority, native tags, planning line, other properties and
-  local-only text stay as they were, but for the stars.  No
-  `TECHO_PARENT': it is top level (C8).
+  `TECHO_TAGS' or [] and `TECHO_CONTENT_TYPE'; an Org ID that is no v7
+  UUID stays, with `TECHO_ID' TASK-ID beside it (slice M4b5); ending in
+  a newline.  Its keyword, priority, native tags, planning line, other
+  properties and local-only text stay as they were, but for the stars.
+  No `TECHO_PARENT': it is top level (C8).
 - :capture-after, CAPTURE with :task at its end, from :task-start
   \(`techo-note--promote-target').
 - :task-id, TASK-ID, or the heading's own v7 `ID' when it has one, as
@@ -4039,12 +4049,12 @@ line, `not-a-subtree'; a heading managed already, `already-managed';
 inside a managed heading or holding one, `nested-managed'; one with no
 TODO keyword, `no-keyword', or with a done one, `not-todo' (DETAIL
 \"DONE\" or \"WONTDO\"); NOTE no Note, `not-a-note' (DETAIL its kind,
-or the rule refusing it); a TODO with a `TECHO_PARENT', `outside-slice';
-an ID NOTE or CAPTURE holds already, `id-taken'; a line in NOTE that is
-the link's line already, `link-taken' (DETAIL that line); any rule
-enrolling the heading refuses it by (an Org ID that is no v7 UUID,
-`id-not-v7', A1); the link not read as itself where it would go,
-`unrepresentable' (DETAIL `:link', or `:link-joins' when an element
+or the rule refusing it); a TODO with a `TECHO_PARENT' or a `TECHO_ID',
+`outside-slice'; an ID of the Task's, its Org ID too, on another line of
+NOTE or on one of CAPTURE, `id-taken'; a line in NOTE that is the
+link's line already, `link-taken' (DETAIL that line); any rule enrolling
+the heading refuses it by; the link not read as itself where it would
+go, `unrepresentable' (DETAIL `:link', or `:link-joins' when an element
 above would take it, `techo-note--link-problem'); and what
 `techo-note--promote-target' refuses: a line Org reads file-wide,
 `:file-setting'; a line local text in one file and body in the other,
@@ -4052,10 +4062,11 @@ above would take it, `techo-note--link-problem'); and what
 CAPTURE, `:capture': never read again otherwise.  Pure."
   (catch 'techo-note-refused
     (let* ((source (techo-note--promote-source note start task-id
-                                               (or note-context (techo-note-file-context note))))
+                                               (or note-context (techo-note-file-context note))
+                                               note-config))
            (target (techo-note--promote-target capture (plist-get source :task)
                                                (plist-get source :value) capture-context
-                                               (plist-get source :note-local)))
+                                               (plist-get source :note-local) capture-config))
            (after (plist-get source :note-after)))
       (append source
               (list :capture-after (plist-get target :text) :task-start (plist-get target :start)
@@ -4081,8 +4092,9 @@ first write."
         :task (plist-get cut :task) :value (plist-get cut :value)
         :started nil))
 
-(defun techo-note--promote-source-state (intent note)
+(defun techo-note--promote-source-state (intent note &optional config)
   "Return how far INTENT's promotion has gone in NOTE, the Note's text or nil.
+NOTE is read under CONFIG, its pair's index (`techo-note-project').
 \(before TEXT): not cut, TEXT to write; (edited TEXT): not cut, the Note
 edited elsewhere than in the subtree; (cut): cut; (review RULE).  NOTE
 as it was before is cut where it was.  NOTE as it was after is cut.
@@ -4105,7 +4117,7 @@ written."
             (list 'before text)
           '(review source-diverged))))
      ((equal hash (plist-get intent :after)) '(cut))
-     ((not (equal (plist-get (plist-get (techo-note-project note) :value) :id)
+     ((not (equal (plist-get (plist-get (techo-note-project note config) :value) :id)
                   (plist-get intent :note-id)))
       '(review source-diverged))
      (t
@@ -4118,16 +4130,18 @@ written."
                     (not (plist-get (catch 'techo-note-refused
                                       (techo-note--promote-law note (car at) subtree link
                                                                (funcall cut (car at))
-                                                               (plist-get intent :task-id)))
+                                                               (plist-get intent :task-id)
+                                                               (techo-note--config-index config)))
                                     :refused)))
                (list 'edited (funcall cut (car at))))
               (t '(review source-diverged))))))))
 
-(defun techo-note-promote-recover (intent note capture)
+(defun techo-note-promote-recover (intent note capture &optional note-config capture-config)
   "Return what recovery of the promotion INTENT does next.
 INTENT is as `techo-note-promote-intent' made it, :started set once the
 shell set the write-start marker; NOTE and CAPTURE are the Note's and
-the capture file's texts now, nil for a file that is missing.  The
+the capture file's texts now, nil for a file that is missing, read
+under NOTE-CONFIG and CAPTURE-CONFIG as the cut read them.  The
 Task is found by its own ID among CAPTURE's managed headings: one whose
 subtree, but for the blank lines that end it, is INTENT's Task is
 written, even with other headings changed or added after it.
@@ -4165,7 +4179,7 @@ Asked again of the same texts, it says the same.  Pure."
                                (plist-get intent :task))
                         'written)
                        (t 'target-differs)))
-         (source (techo-note--promote-source-state intent note))
+         (source (techo-note--promote-source-state intent note note-config))
          (review (lambda (rule &optional detail) (list :step 'review :reason rule :detail detail))))
     (cond
      ((memq target '(target-twice target-differs)) (funcall review target))
@@ -4176,7 +4190,8 @@ Asked again of the same texts, it says the same.  Pure."
             ((eq (car source) 'cut) (funcall review 'cut-before-target))
             (t (let ((appended (catch 'techo-note-refused
                                  (techo-note--promote-target capture (plist-get intent :task)
-                                                             (plist-get intent :value)))))
+                                                             (plist-get intent :value) nil nil
+                                                             capture-config))))
                  (cond ((not (plist-get appended :refused))
                         (list :step 'write-target :text (plist-get appended :text)))
                        ((eq (car source) 'before)
@@ -4217,7 +4232,7 @@ written, blank lines at their ends aside, as
 
 ;;;; A Task made on another device (slice M3c8c)
 
-(defun techo-note-arrival-target (capture value &optional parent-title zone)
+(defun techo-note-arrival-target (capture value &optional parent-title zone config)
   "Append the Task VALUE, made on another device, to CAPTURE, a Task file's text.
 Return (:text NEW :start AT :task SUBTREE :value TASK).  SUBTREE is a
 new Task heading at level 1, as `techo-note-heading-new' writes VALUE
@@ -4226,10 +4241,11 @@ keyword the status, its planning line the dates, its drawer its ID,
 kind, tags, content type and parent.  NEW is CAPTURE with SUBTREE at
 its end, from AT, as a promotion puts a Task there
 \(`techo-note--promote-target'); TASK what SUBTREE projects to there.
-CAPTURE nil is an empty file.  Or (:refused RULE :detail DETAIL), as
-those refuse it: a status no keyword of CAPTURE shows, a body holding
-local syntax or a line that sets how the file's nodes read, a title
-Org cannot hold; a CAPTURE with a drawer of its own,
+CAPTURE nil is an empty file; CONFIG names its nodes' pairs, as
+`techo-note--promote-target' takes it.  Or (:refused RULE :detail
+DETAIL), as those refuse it: a status no keyword of CAPTURE shows, a
+body holding local syntax or a line that sets how the file's nodes
+read, a title Org cannot hold; a CAPTURE with a drawer of its own,
 `not-a-task-file'; one with VALUE's ID on any property line,
 `id-taken'; SUBTREE not one Task reading as itself at CAPTURE's end,
 `unrepresentable' (`:file-setting', `:not-one-node', `:capture'); the
@@ -4245,19 +4261,21 @@ planning line, its block holding its props (slice M3d8b).  Pure."
       (let* ((task (plist-get new :text))
              (read (techo-note-heading-project task 0 (length task) context)))
         (when (plist-get read :refused) (throw 'techo-note-refused read))
-        (let ((target (techo-note--promote-target capture task (plist-get read :value) context)))
+        (let ((target (techo-note--promote-target capture task (plist-get read :value) context
+                                                  nil config)))
           (list :text (plist-get target :text) :start (plist-get target :start)
                 :task task :value (plist-get read :value)))))))
 
-(defun techo-note-arrival-recover (intent capture)
+(defun techo-note-arrival-recover (intent capture &optional config)
   "Return what recovery of the arrival INTENT does next, CAPTURE its file's text.
 INTENT holds :task, the Task's subtree as it is appended, :value, what
 it projects to, its ID among it, and :started, the write-start marker,
 set just before the capture file's write.  CAPTURE nil: no file is at
-its name.  The Task is found by its ID among CAPTURE's managed
-headings, as a promotion's is (`techo-note-promote-recover'): one whose
-subtree, but for the blank lines that end it, is INTENT's :task is
-written, whatever else in CAPTURE changed.  Return:
+its name; CONFIG names its nodes' pairs.  The Task is found by its ID
+among CAPTURE's managed headings, as a promotion's is
+\(`techo-note-promote-recover'): one whose subtree, but for the blank
+lines that end it, is INTENT's :task is written, whatever else in
+CAPTURE changed.  Return:
 
 - (:step acknowledge): there, once, as written;
 - (:step append :text NEW): absent, the marker not set: NEW is CAPTURE
@@ -4287,7 +4305,8 @@ Asked again of the same texts, it says the same.  Pure."
      ((plist-get intent :started) '(:step drop :reason target-missing))
      ((null capture) '(:step hold))
      (t (let ((appended (catch 'techo-note-refused
-                          (techo-note--promote-target capture (plist-get intent :task) value))))
+                          (techo-note--promote-target capture (plist-get intent :task) value nil nil
+                                                      config))))
           (if (plist-get appended :refused)
               (list :step 'retire :reason (plist-get appended :refused)
                     :detail (plist-get appended :detail))

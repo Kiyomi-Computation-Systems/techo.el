@@ -16,8 +16,10 @@ Note round trip against a disposable server (`make check-e2e`).
   open. If the `TECHO_ID` line is lost, enrol again: the same one
   comes back. `M-x techo-sync-forget` waits until that line is back,
   so a second node is not made by mistake, and
-  `M-x techo-sync-attach` takes such a file or heading. A property drawer that is not where Org reads it is
-  refused, and you are told.
+  `M-x techo-sync-attach` takes such a file or heading. A TODO with
+  its own Org `ID`, or in a Note with one, can be promoted to a Task:
+  it keeps that `ID`. A property drawer that is not where Org reads it
+  is refused, and you are told.
 
 - The client no longer supports a Techo from before request IDs and
   restore marks: the server's guide describes none. It asks no question

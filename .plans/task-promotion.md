@@ -13,7 +13,7 @@ Promotion moves the selected TODO subtree from a Note into the configured captur
 
 1. Prepare the extracted Task and the replacement link using the same UUIDv7. Commit an intent to SQLite containing the source Note ID, the before/after source text and the exact promoted Task subtree with its assigned ID.
 2. Before the first write to the capture file, persist a marker that the write is starting. Append the prepared Task to the current capture text. A crash here leaves two copies of the prose, both recoverable. An active intent reserves the affected nodes. Production save hooks and reindexing must respect that reservation before dispatching sync work.
-3. Replace the original subtree with its link and save the Note. On recovery, compare the source Note with the prepared versions and locate the target by its direct Org ID. A single matching subtree completes the destination step even if other headings have changed. Preserve both files for review if the Task differs, the ID is duplicated, or it is absent after the write-start marker. Once that marker commits, a missing Task could be an intentional deletion. This includes the narrow crash window before the first file write.
+3. Replace the original subtree with its link and save the Note. On recovery, compare the source Note with the prepared versions and locate the target by its node ID (`TECHO_ID`, else `ID`), in its own drawer. A single matching subtree completes the destination step even if other headings have changed. Preserve both files for review if the Task differs, the ID is duplicated, or it is absent after the write-start marker. Once that marker commits, a missing Task could be an intentional deletion. This includes the narrow crash window before the first file write.
 4. In one SQLite transaction, enqueue the Task create and Note update and retire the intent. This publishes local sync work. Server delivery, including subsequent graph edge publication, is a separate step.
 
 **Production** runs this protocol since M3c8b (2026-12-21):
@@ -25,6 +25,14 @@ twins of the local boundary's promotion specs are the
 probe sends to review: an edit to the source Note elsewhere than
 the promoted subtree. The rule and its limits are in
 [one-note.md](one-note.md#promotion-pure-m3c8a).
+
+**Org IDs (M4b5).** The Note may have an Org ID beside its node's, and
+so may the TODO. The steps, the intent and recovery are the same. The
+Task keeps the TODO's Org ID and gains `TECHO_ID`; the link names the
+node ID, which is in the intent before either file is written. An Org ID
+that is another node's here is refused before the intent. It is judged
+again before every step: if it became one since, the promotion is held in
+review and neither file is written from there.
 
 ## Process-crash results
 
@@ -44,7 +52,7 @@ Run `emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-prom
 | After the Task save, with the target deleted or its ID duplicated | Preserve the current capture file and source TODO. Require review. | Both cases passed |
 | After the intent commit or after the Task save, with an edit to a sibling heading | Preserve the sibling edit and finish with one Task and one working link. | Both cases passed |
 
-The normal path was recovered twice in each fixture. The checks require exactly one extracted Task, one link resolvable by Org ID lookup, one queued create and one queued update. They check the TODO state, tags, deadline, custom property, Unicode body and nested checklist, including relative heading levels after extraction. A second TODO with the same title stays in the source and an unrelated TODO stays in the capture file.
+The normal path was recovered twice in each fixture. The checks require exactly one extracted Task, one link resolvable by Org ID lookup (the fixture's Task has one `ID`, its node's; a pair's link names `TECHO_ID`, which opens only while a session is open, through the lookup of M4b3), one queued create and one queued update. They check the TODO state, tags, deadline, custom property, Unicode body and nested checklist, including relative heading levels after extraction. A second TODO with the same title stays in the source and an unrelated TODO stays in the capture file.
 
 The tagged fixture also preserves direct `TECHO_TAGS`, including Unicode,
 through every interruption. A separate missing-property case confirms that

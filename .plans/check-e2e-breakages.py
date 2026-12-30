@@ -115,6 +115,9 @@ BREAKAGES = (
     # M4b4: a pair attached as a plain node: its record has no Org ID, and its text is not its node's.
     (SYNC, 'org-id-of-an-attach-not-kept', "                             (techo-sync--pair-mark ids)))))))",
      "                             nil))))))"),
+    # M4b5: a promoted Task is read with no pair, so its promotion is held in review, never made.
+    (SYNC, 'org-id-of-a-promoted-task-not-kept',
+     "         (mark (techo-sync--pair-mark ids))\n         (probe", "         (mark (progn (ignore ids) nil))\n         (probe"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

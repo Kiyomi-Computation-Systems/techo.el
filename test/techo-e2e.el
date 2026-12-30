@@ -3573,8 +3573,9 @@ the server"))))
 ;;;; A node beside its own Org ID (slice M4b2)
 
 (defconst techo-e2e-org-ids '("5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2a01"
-                              "5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2a02")
-  "The Org IDs of the phase's file and heading, version 4 as Org makes them.")
+                              "5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2a02"
+                              "5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2a03")
+  "The Org IDs of the phase's file, heading and TODO, version 4 as Org makes them.")
 
 (defun techo-e2e-pair-id (file org-id)
   "Return the node ID beside ORG-ID in FILE, or nil when it is not there once."
@@ -3635,8 +3636,13 @@ a link to either ID, no file scanned (slice M4b3).  After a restart, one
 more edit of each goes to the same node.  Both lines of each are there at
 the end, with the drawer's others.  The Task is then forgotten and
 attached again (slice M4b4): one read, its text as it was, and a later
-edit goes to the same node, no other made.  Then both are forgotten."
+edit goes to the same node, no other made.  A TODO of roam.org with an
+Org ID is then promoted into roamtasks.org (slice M4b5): its Task is
+created once, then the Note replaced, each file keeps both its IDs, a
+link by either ID opens the Task, and its next edit goes to its node.
+Then all three are forgotten."
   (let* ((note-org (nth 0 techo-e2e-org-ids)) (task-org (nth 1 techo-e2e-org-ids))
+         (todo-org (nth 2 techo-e2e-org-ids))
          (file (techo-e2e-write "roam.org"
                                 (concat ":PROPERTIES:\n:ID: " note-org "\n:ROAM_ALIASES: larder\n"
                                         ":END:\n#+title: Roam " techo-e2e-scripts "\n* one\n")))
@@ -3724,11 +3730,56 @@ edit goes to the same node, no other made.  Then both are forgotten."
            (equal (techo-e2e-pair-id tasks task-org) task-id)
            (memql (techo-e2e-status task-org) '(400 404)))
       (techo-e2e-since mark) (techo-e2e-bytes tasks) (techo-sync-record task-id))
-    ;; Forgotten, as the other phases' are: a later one counts the Notes at rest.
-    (techo-sync-forget file)
-    (techo-e2e-in-tasks tasks (lambda () (search-forward "Rye") (techo-sync-forget tasks nil (point))))
-    (techo-e2e-check "org IDs: forgotten, neither is synced"
-      (cl-notany #'techo-sync-record (list id task-id)))))
+    ;; A TODO with an Org ID, promoted out of a Note with a pair into a file
+    ;; that ends in a Task with one (slice M4b5).
+    (techo-e2e-in-tasks file (lambda ()
+                               (goto-char (point-max))
+                               (insert "* TODO Oats\n:PROPERTIES:\n:ID: " todo-org
+                                       "\n:CLIENT: Maya\n:END:\nRolled.\n* four\n")))
+    (let ((techo-capture-file tasks) (since (techo-e2e-wire-count)) (oats nil))
+      (techo-e2e-check "org IDs: a TODO with an Org ID is promoted out of a Note with a pair"
+        (eq (techo-e2e-promote file "Oats") 'done))
+      (techo-e2e-wait)
+      (setq oats (techo-e2e-pair-id tasks todo-org))
+      (techo-e2e-check "org IDs: the Task's create, then the Note's replace, and nothing else"
+        (and oats
+             (equal (techo-e2e-wire-puts since)
+                    (list (list (concat "/v1/nodes/" oats) 201) (list (concat "/v1/nodes/" id) 200)))
+             (memql (techo-e2e-status todo-org) '(400 404)))
+        (techo-e2e-wire-puts since) (techo-e2e-bytes tasks))
+      (techo-e2e-check "org IDs: the link names the node; each file keeps all its IDs"
+        (and (string-suffix-p (concat "\n* three\n[[id:" oats "][Oats]]\n* four\n")
+                              (techo-e2e-bytes file))
+             (equal (alist-get 'body (techo-e2e-node id))
+                    (concat "* theirs\n* three\n[[id:" oats "][Oats]]\n* four\n"))
+             (equal (alist-get 'body (techo-e2e-node oats)) "Rolled.\n")
+             (string-search "\n:CLIENT: Maya\n" (techo-e2e-subtree tasks oats))
+             (equal (techo-e2e-pair-id file note-org) id)
+             (equal (techo-e2e-pair-id tasks task-org) task-id))
+        (techo-e2e-bytes file) (techo-e2e-bytes tasks))
+      (techo-sync-reset)
+      (let ((opened (techo-e2e-links-opened (list todo-org oats)))
+            (at (list (file-truename tasks) "* TODO Oats")))
+        (techo-e2e-check "org IDs: a fresh Emacs opens the promoted Task by either ID, with no scan"
+          (equal opened (list (list at at) 0))
+          opened))
+      (techo-e2e-check "org IDs: signed in once more" (eq (techo-sync-login) 'signed-in))
+      (techo-e2e-wait)
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-in-tasks tasks (lambda () (goto-char (point-max)) (insert "And bran.\n")))
+      (techo-e2e-check "org IDs: the promoted Task's next edit is one replace of its node"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'body (techo-e2e-node oats)) "Rolled.\nAnd bran.\n")
+             (equal (techo-e2e-pair-id tasks todo-org) oats))
+        (techo-e2e-since mark) (techo-e2e-bytes tasks) (techo-sync-record oats))
+      ;; Forgotten, as the other phases' are: a later one counts the Notes at rest.
+      (techo-sync-forget file)
+      (dolist (title '("Rye" "Oats"))
+        (techo-e2e-in-tasks tasks (lambda ()
+                                    (search-forward title)
+                                    (techo-sync-forget tasks nil (point)))))
+      (techo-e2e-check "org IDs: forgotten, none is synced"
+        (cl-notany #'techo-sync-record (list id task-id oats))))))
 
 (defun techo-e2e-folder-text (id kind title &optional at)
   "Return a KIND file's text for node ID with TITLE: its drawer, title and body.
@@ -7840,21 +7891,28 @@ DELETE under another, each with the mark and no `If-Match'."
 (defconst techo-e2e-kills-errand (concat "Kill errand " techo-e2e-scripts)
   "The title of the TODO the 0k trip promotes.")
 
+(defconst techo-e2e-kills-promotion-org-ids '("5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2b01"
+                                              "5b7a1c1e-6a4e-4c39-8d6b-6f1f6f0f2b02")
+  "The Org IDs of kpromo.org and of the TODO promoted out of it (slice M4b5).")
+
 (defun techo-e2e-kills-promotion ()
   "The 0k trip's promotion (slice M3c8b), each step done again unless it is done.
-kpromo.org, holding a TODO, is enrolled and saved, which creates it;
-then the TODO is promoted into kcapture.org, missing, which is
-enrolled as a Task file first, F9's question answered no.  A kill
-after the intent's commit is carried on by recovery at the store's
-open; one between the write-start marker and the capture file's write
-leaves a review, which the person drops with `techo-promote-abandon'
-before promoting again."
+kpromo.org, with an Org ID and a TODO that has one (slice M4b5), is
+enrolled and saved, which creates it; then the TODO is promoted into
+kcapture.org, missing, which is enrolled as a Task file first, F9's
+question answered no.  A kill after the intent's commit is carried on by
+recovery at the store's open; one between the write-start marker and the
+capture file's write leaves a review, which the person drops with
+`techo-promote-abandon' before promoting again."
   (let ((file (techo-e2e-kills-promote-file))
         (techo-capture-file (techo-e2e-kills-capture-file)))
     (unless (file-exists-p file)
       (let ((coding-system-for-write 'utf-8-unix))
-        (write-region (concat "#+title: Kill promotion\nBefore.\n* TODO " techo-e2e-kills-errand
-                              "\nA line of it.\n* After\n")
+        (write-region (concat ":PROPERTIES:\n:ID: " (nth 0 techo-e2e-kills-promotion-org-ids)
+                              "\n:END:\n#+title: Kill promotion\nBefore.\n* TODO "
+                              techo-e2e-kills-errand "\n:PROPERTIES:\n:ID: "
+                              (nth 1 techo-e2e-kills-promotion-org-ids)
+                              "\n:END:\nA line of it.\n* After\n")
                       nil file nil 'silent)))
     (unless (techo-sync--record-of-file file)
       (techo-e2e-kills-visit #'techo-sync-enrol file))
@@ -7881,13 +7939,16 @@ before promoting again."
 
 (defun techo-e2e-kills-promotion-end (items)
   "Check the end of the 0k trip's promotion (slice M3c8b), ITEMS the feed's.
-One Task in kcapture.org, its heading once; the link in kpromo.org once,
-and the TODO gone from it; on the server the Task made once, and the
-Note made once and replaced once, after the Task's create; both at
-rest, agreed."
+One Task in kcapture.org, its heading once, its Org ID kept beside its
+node's; the link in kpromo.org once, naming the node, its own two IDs
+there, and the TODO gone from it (slice M4b5); on the server the Task
+made once, and the Note made once and replaced once, after the Task's
+create; both at rest, agreed."
   (let* ((file (techo-e2e-kills-promote-file))
          (capture (techo-e2e-kills-capture-file))
-         (note-id (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))
+         (note-org (nth 0 techo-e2e-kills-promotion-org-ids))
+         (task-org (nth 1 techo-e2e-kills-promotion-org-ids))
+         (note-id (techo-e2e-pair-id file note-org))
          (task-ids (techo-e2e-task-ids capture))
          (task-id (car task-ids))
          (link (concat "[[id:" task-id "][" techo-e2e-kills-errand "]]\n"))
@@ -7899,10 +7960,13 @@ rest, agreed."
                                                            items))))
          (note (techo-sync-record note-id)) (task (techo-sync-record task-id)))
     (techo-e2e-check "kills: one Task promoted, one link, the TODO gone from the Note"
-      (and (= 1 (length task-ids))
+      (and (= 1 (length task-ids)) note-id
+           (equal (techo-e2e-pair-id capture task-org) task-id)
+           (equal (list (plist-get note :org-id) (plist-get task :org-id)) (list note-org task-org))
            (string-suffix-p (concat "\n#+title: Kill promotion\nBefore.\n" link "* After\n") text)
            (not (string-search techo-e2e-kills-errand (string-replace link "" text)))
-           (string-prefix-p (concat "* TODO " techo-e2e-kills-errand "\n:PROPERTIES:\n:ID: " task-id)
+           (string-prefix-p (concat "* TODO " techo-e2e-kills-errand "\n:PROPERTIES:\n:ID: "
+                                    task-org "\n:TECHO_ID: " task-id "\n")
                             (techo-e2e-subtree capture task-id)))
       task-ids text (techo-e2e-bytes capture))
     (techo-e2e-check "kills: the Task made once, the Note made once and replaced once, after it"
