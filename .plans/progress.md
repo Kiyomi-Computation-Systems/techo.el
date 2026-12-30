@@ -174,8 +174,8 @@ close-out under **Close-outs**, newest first.
   node deleted for good is no carrier. **M4a is done.** M4b1 (2026-12-29): the
   pair, pure. M4b2 (2026-12-29): enrolment in the shell. M4b2b
   (2026-12-29): a held original away is not gone. M4b3
-  (2026-12-29): links. M4b4 (2026-12-29): the ways out. **Next:**
-  M4b5, promotion.
+  (2026-12-29): links. M4b4 (2026-12-29): the ways out. M4b5
+  (2026-12-29): promotion. **Next:** M4b6, the exit.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -307,6 +307,65 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b5: promotion (2026-12-29)
+
+- **A TODO promotes out of a Note with a pair,** and a TODO
+  with its own Org `ID` keeps it and gains `TECHO_ID: N` as
+  the new Task (B5). Same states, intent and recovery as a
+  plain promotion ([task-promotion.md](task-promotion.md)).
+  The link left behind names N.
+- **N is minted once,** into the intent before either file
+  is written. Where the capture file must be enrolled first
+  the cut is made again; the first N was written nowhere.
+- **Refused before anything is written:** O a node here or
+  another record's Org ID; O or N another open promotion's;
+  O or N on another ID line of the Note, or anywhere in the
+  capture file.
+- **O is judged again at the top of every promotion step.**
+  Taken meanwhile, the promotion is held in review, that
+  step writes neither file, and it goes on by itself once
+  the other node is gone.
+- **Every projection of a recorded node now takes its
+  config** (M4b2's rule): the promotion's source, state, law
+  and the capture file's last Task had none. One exception
+  left, `techo-sync--file-drawer-p`, which asks only whether
+  a Techo drawer is there.
+- **Plain TODOs change too:** a blank `ID` line is filled; a
+  drawer Org does not read, and a v7 ID repeated in the
+  TODO's own subtree, are refused with words.
+- **Kill trip:** the 0k trip's `kpromo.org` has a pair and
+  its TODO an Org ID; 137 points, as before. **Round trip:**
+  a TODO with an Org ID promoted out of an org-roam Note.
+  927 checks; one breakage more: forty-four.
+- **Four mutants,** all killed.
+- **Review, one fix round, one re-check.** No high or
+  medium finding: at every state and kill point run, one
+  node, one N, O kept, the text once. Fixed: recovery wrote
+  both files for a promotion it then held; one test gap.
+- **Limits, in body-contract.md, "Limits (M4b5)":** the
+  link replaced by one by O, or deleted, before the Task's
+  create is answered (order only); a v7 `ID` in upper case
+  taken as an Org ID; a promotion once dropped by itself is
+  now held until abandoned; one review message untrue after
+  the Task is deleted while held; O not judged in the
+  record's own transaction (a remote file only); B3 untold
+  after a kill.
+- **A test that fails under load, not fixed:**
+  `techo-sync-test-links-writes-no-file-changes-no-record-sends-nothing`
+  failed under the equivalent mutant
+  `dead-stored-key-sent-again` in two quick recordings run
+  beside other work. The mutant alone, twice: survived. The
+  gate's own run is the record.
+- **Not run to the end by the review:** a create or replace
+  that landed with its answer lost; the kill trips cover it.
+- **The gate, each part exit 0, 51 minutes** (`make
+  check-slice` five minutes over the last slices', not
+  traced)**:** `make check-slice` 1,835 s (2,471 tests; shell 1,966 of 1,970
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 178 s, 927 checks; the 0k and trash trips one in
+  two 957 s (68 and 81 points); the tags trip one in two
+  112 s (21 points).
 
 ### M4 slice M4b4: the ways out (2026-12-29)
 

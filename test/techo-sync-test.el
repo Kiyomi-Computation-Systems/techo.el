@@ -129,9 +129,16 @@ FIELDS, an alist, change it."
 (defconst techo-sync-test-id "019ae000-0000-7000-8000-000000000001"
   "The Note's ID in these specs.")
 
+(defvar techo-sync-test-note-org-id nil
+  "The Org ID `techo-sync-test-text' has beside the Note's node ID, or nil.")
+
 (defun techo-sync-test-text (&optional title body tags)
-  "Return the Note file's text with TITLE, BODY and TAGS, a JSON array's text."
-  (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: note\n"
+  "Return the Note file's text with TITLE, BODY and TAGS, a JSON array's text.
+Its ID lines a pair when `techo-sync-test-note-org-id' is set."
+  (concat ":PROPERTIES:\n"
+          (if techo-sync-test-note-org-id (concat ":ID: " techo-sync-test-note-org-id "\n:TECHO_ID: ")
+            ":ID: ")
+          techo-sync-test-id "\n:TECHO_KIND: note\n"
           (if tags (concat ":TECHO_TAGS: " tags "\n") "")
           ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: "
           (or title "Shopping") "\n"
@@ -28727,7 +28734,7 @@ again, as for any edit.  No move is sent."
 (defvar techo-sync-test-served-nodes nil
   "The promotion specs' fake server: an alist (ID . NODE), as it answers each.")
 
-(defconst techo-sync-test-plumber "* TODO Call the plumber\nAbout the sink.\n"
+(defvar techo-sync-test-plumber "* TODO Call the plumber\nAbout the sink.\n"
   "The TODO n.org holds, in these specs.")
 
 (defun techo-sync-test-plumber-body (&optional todo after)
@@ -28739,9 +28746,16 @@ again, as for any edit.  No move is sent."
 TITLE is the plumber's by default."
   (concat "[[id:" (or id techo-sync-test-promoted) "][" (or title "Call the plumber") "]]\n"))
 
+(defvar techo-sync-test-todo-org-id nil
+  "The Org ID of the plumber's TODO, kept by its Task, or nil.")
+
 (defun techo-sync-test-promoted-task (&optional id title body)
-  "Return the Task TITLE, ID, BODY, as a promotion puts it at the end of t.org."
-  (concat "* TODO " (or title "Call the plumber") "\n:PROPERTIES:\n:ID: "
+  "Return the Task TITLE, ID, BODY, as a promotion puts it at the end of t.org.
+The plumber's a pair when `techo-sync-test-todo-org-id' is set."
+  (concat "* TODO " (or title "Call the plumber") "\n:PROPERTIES:\n"
+          (if (and techo-sync-test-todo-org-id (null title))
+              (concat ":ID: " techo-sync-test-todo-org-id "\n:TECHO_ID: ")
+            ":ID: ")
           (or id techo-sync-test-promoted)
           "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
           (or body "About the sink.\n")))
@@ -29314,7 +29328,7 @@ Task, named part by part."
                     capture-contacts capture-a-trash capture-dir unreadable open-here open-there write-open
                     id-synced id-promoted changed not-a-task-file not-a-subtree already-managed
                     nested-managed
-                    no-keyword not-todo not-a-note outside-slice id-taken link-taken id-not-v7))
+                    no-keyword not-todo not-a-note outside-slice id-taken link-taken org-id-synced))
          (details '(:link :link-joins :file-setting :local-in-task :local-in-note :capture
                           :sibling :not-one-node :note))
          (words (append (mapcar (lambda (reason) (techo-sync--not-promoted-words reason "A" "B"))
@@ -29681,9 +29695,17 @@ Note's edit goes once, and the Task can be forgotten."
                                             (equal write (list techo-sync-test-promoted 'create)))
                                           (techo-sync-test-node-writes)))
                          (list case 1 (if (eq case 'refused) 1 0))))
+          (when (and techo-sync-test-todo-org-id (eq case 'missing))
+            ;; Its Org ID, put back in n.org, stands without its node's: no
+            ;; forget (slice M4b4), until that line is taken out.
+            (techo-sync-test-forget-task title)
+            (should (techo-sync-record techo-sync-test-promoted))
+            (techo-sync-test-save-buffer "n.org" (concat ":ID: " techo-sync-test-todo-org-id "\n") ""))
           (techo-sync-test-forget-task title)
-          (should (equal (list case (techo-sync-record techo-sync-test-promoted))
-                         (list case nil))))))))
+          ;; A pair whose TECHO_ID line was edited is never forgotten so: its
+          ;; lines go back first (slice M4b4).
+          (should (equal (list case (and (techo-sync-record techo-sync-test-promoted) t))
+                         (list case (and techo-sync-test-todo-org-id (eq case 'id-changed))))))))))
 
 (ert-deftest techo-sync-test-a-note-with-a-promotion-open-is-not-forgotten ()
   "A forget, or a cancel, of a Note a promotion out of it is open on is refused.
@@ -50524,6 +50546,281 @@ none, the first."
               (when visited (find-file-noselect "t.org"))
               (should (equal (list visited (techo-sync-test-id-found techo-sync-test-task-a))
                              (list visited (list "t.org" line)))))))))))
+
+;;;; Promotion beside an Org ID (slice M4b5)
+
+(defconst techo-sync-test-todo-org "20261201T101500"
+  "The Org ID of the plumber's TODO, a timestamp's as org-roam may make one.")
+
+(defun techo-sync-test-promoting-as (form thunk)
+  "Call THUNK, the promotion specs' texts being as FORM has them.
+`note': n.org has a pair, an Org ID beside its node's.  `todo': the
+plumber's TODO has an Org ID, and its Task the pair of it and the
+node's.  `both'; nil, neither."
+  (let* ((techo-sync-test-note-org-id (and (memq form '(note both)) techo-sync-test-org-id))
+         (techo-sync-test-todo-org-id (and (memq form '(todo both)) techo-sync-test-todo-org))
+         (techo-sync-test-plumber
+          (if techo-sync-test-todo-org-id
+              (concat "* TODO Call the plumber\n:PROPERTIES:\n:ID: " techo-sync-test-todo-org-id
+                      "\n:END:\nAbout the sink.\n")
+            techo-sync-test-plumber))
+         (techo-sync-test-new-ids nil))
+    (funcall thunk)))
+
+(ert-deftest techo-sync-test-promotion-cases-hold-for-a-pair ()
+  "Each promotion spec again, the Note with a pair, the TODO with an Org ID, both.
+The specs of slice M3c8b, run whole on the texts
+`techo-sync-test-promoting-as' makes: a kill at each step and what
+recovery makes of it, the reservation, the waits, the reviews and the
+abandons: the same states, intent and recovery as a plain Note's."
+  (dolist (form '(note todo both))
+    (dolist (test '(a-todo-is-promoted-into-the-capture-file
+                    promotion-keeps-the-subtree-on-the-server-till-the-task-s-201
+                    promotion-s-note-waits-for-the-task-s-create
+                    a-refused-task-create-keeps-the-note-unsent
+                    promotion-survives-a-kill-at-each-step
+                    promotion-refuses-one-file-under-two-names
+                    promotion-never-destroys-a-dirty-capture-buffer
+                    promotion-reviews-a-stale-capture-buffer
+                    promotion-follows-the-recorded-capture-target
+                    promotion-syncs-before-it-commits
+                    promotion-reserves-both-nodes-and-resumes-a-queued-edit
+                    promotion-lets-a-sibling-task-sync promotion-takes-an-edit-saved-during-it
+                    promotion-holds-the-feed-out-of-its-note promotion-refusals-say-why
+                    promotion-into-a-capture-file-not-enrolled promotion-of-two-todos-from-one-note
+                    promotion-from-a-note-whose-create-is-not-answered
+                    promotion-leaves-the-last-task-agreed promotion-is-not-made-as-something-else
+                    promotion-never-writes-over-a-capture-file-it-cannot-read
+                    promotion-is-abandoned-from-each-review
+                    a-promoted-task-is-not-forgotten-while-its-note-waits
+                    a-note-whose-link-is-gone-no-longer-waits
+                    an-edit-keeping-the-link-still-waits-for-the-task
+                    each-task-state-a-note-waits-on-is-said
+                    a-note-with-a-promotion-open-is-not-forgotten
+                    an-abandoned-promotion-s-link-waits-for-its-task
+                    a-promotion-defers-to-a-newer-auto-save
+                    abandon-of-a-retitled-link-leaves-the-note-waiting
+                    abandon-keeps-a-text-in-neither-file-in-a-file
+                    a-note-with-a-promotion-open-is-not-restored
+                    abandon-waits-while-a-file-cannot-be-read))
+      (ert-info ((format "%s, %s" form test))
+        (techo-sync-test-promoting-as
+         form (ert-test-body (ert-get-test (intern (format "techo-sync-test-%s" test)))))))))
+
+(ert-deftest techo-sync-test-promotion-of-a-pair-sends-what-a-plain-one-does ()
+  "The two requests of a promotion are a plain one's, whatever Org IDs there are.
+The Task's create, under its node's ID, and the Note's replace, whose
+link names that ID: URL, conditions and body, byte for byte.  Neither
+Org ID is in them."
+  (let ((sent (lambda (form)
+                (techo-sync-test-promoting-as
+                 form
+                 (lambda ()
+                   (techo-sync-test-promoting
+                     (techo-sync-test-promote)
+                     (techo-sync-test-serve-nodes)
+                     (mapcar (lambda (request)
+                               (list (plist-get request :url) (plist-get request :body)
+                                     (techo-sync-test-header request "If-None-Match")
+                                     (techo-sync-test-header request "If-Match")))
+                             (last (seq-filter (lambda (request)
+                                                 (equal (plist-get request :method) "PUT"))
+                                               techo-sync-test-sent)
+                                   2))))))))
+    (let ((plain (funcall sent nil)))
+      (should (string-suffix-p techo-sync-test-promoted (nth 0 (car plain))))
+      (should (string-search (concat "[[id:" techo-sync-test-promoted "]") (nth 1 (cadr plain))))
+      (dolist (form '(note todo both))
+        (should (equal (list form (funcall sent form)) (list form plain)))))))
+
+(ert-deftest techo-sync-test-a-promoted-pair-is-one-node-from-then-on ()
+  "The Task made of a TODO with an Org ID keeps both: one record, one node.
+Its record has the Org ID, which Org's table finds it by, and not the
+node's; the person is told once that links by it open here only (B3).
+A save unchanged sends nothing; an edit is a replace of the same node.
+Killed after its intent's commit, recovery ends with the same node ID
+and tells the same."
+  (dolist (killed '(nil t))
+    (techo-sync-test-promoting-as
+     'both
+     (lambda ()
+       (techo-sync-test-promoting
+         (setq techo-sync-log nil techo-sync-test-new-ids (list techo-sync-test-promoted
+                                                                techo-sync-test-promoted-2))
+         (if (not killed)
+             (techo-sync-test-promote)
+           (techo-sync-test-promote-killed 'techo-sync--promotion-commit 1 'after)
+           (techo-sync-test-carried-on))
+         (techo-sync-test-serve-nodes)
+         (techo-sync-test-promotion-ended)
+         (let ((task (techo-sync-record techo-sync-test-promoted)))
+           (should (equal (list killed (plist-get task :org-id) (plist-get task :rekey-of)
+                                (plist-get (techo-sync-test-record) :org-id)
+                                (techo-sync-test-table-finds techo-sync-test-todo-org)
+                                (gethash techo-sync-test-promoted org-id-locations)
+                                (techo-sync-test-told "links by that ID open here only"))
+                          (list killed techo-sync-test-todo-org nil techo-sync-test-org-id
+                                '("t.org" "* TODO Call the plumber") nil 1))))
+         (techo-sync-test-save-buffer "t.org")
+         (techo-sync-test-save-buffer "n.org")
+         (should-not techo-sync-test-wire)
+         (techo-sync-test-save-buffer "t.org" "the sink" "the bath")
+         (techo-sync-test-serve-nodes)
+         (should (equal (seq-drop (techo-sync-test-node-writes) 3)
+                        (list (list techo-sync-test-promoted 'replace)))))))))
+
+(ert-deftest techo-sync-test-promotion-recovers-a-note-edited-elsewhere ()
+  "The Note edited outside its TODO while the promotion is cut short: finished.
+By another program, after the capture file's write: only the TODO's
+bytes become the link, and the edit stays.  So for each form."
+  (dolist (form '(nil note todo both))
+    (techo-sync-test-promoting-as
+     form
+     (lambda ()
+       (techo-sync-test-promoting
+         (techo-sync-test-promote-killed 'techo-sync--promote-write 1 'after)
+         (kill-buffer (find-buffer-visiting "n.org"))
+         (techo-sync-test-write-file
+          "n.org" (techo-sync-test-text nil (techo-sync-test-plumber-body nil "* Later, more\n")))
+         (techo-sync-test-carried-on)
+         (should (equal (list form (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
+                              (plist-get (techo-sync-test-record) :promotion)
+                              (techo-sync-test-node-writes))
+                        (list form (techo-sync-test-cut-note "* Later, more\n")
+                              (techo-sync-test-promoted-task) nil
+                              (list (list techo-sync-test-id 'create)
+                                    (list techo-sync-test-promoted 'create)
+                                    (list techo-sync-test-id 'replace))))))))))
+
+(ert-deftest techo-sync-test-promotion-takes-no-org-id-a-node-has ()
+  "The TODO's Org ID is a node's here, or another promotion's: refused, in words.
+Before the cut, nothing written, stored or minted into a file: the Org
+ID of another file's node, or of a re-keyed one; a node's own ID; a
+version 7 `ID' that is another node's Org ID; the Org ID of the Task an
+open promotion is making.  And one that stands twice in the Note, or in
+the capture file."
+  (dolist (case '(org-id rekey-of node own-7 promotion twice capture))
+    (techo-sync-test-promoting-as
+     'todo
+     (lambda ()
+       (let ((org-id (if (eq case 'own-7) techo-sync-test-org-id-7 techo-sync-test-todo-org))
+             (other "019ae000-0000-7000-8000-0000000000ff")
+             (after (concat "* Later\n:PROPERTIES:\n:ID: " techo-sync-test-todo-org "\n:END:\n")))
+         (let ((techo-sync-test-plumber (string-replace techo-sync-test-todo-org org-id
+                                                        techo-sync-test-plumber)))
+           (techo-sync-test-promoting
+             (let ((made (lambda (&rest fields)
+                           (techo-store-put-record
+                            techo-sync--store other
+                            (append (list :id other :file (file-truename "o.org")) fields))))
+                   (words (techo-sync--not-promoted-words 'org-id-synced org-id "o.org")))
+               (pcase case
+                 ((or 'org-id 'own-7) (funcall made :org-id org-id))
+                 ('rekey-of (funcall made :rekey-of org-id))
+                 ('node (techo-store-put-record techo-sync--store org-id
+                                                (list :id org-id :file (file-truename "o.org"))))
+                 ('promotion
+                  (funcall made :promotion
+                           (list :capture (file-truename "p.org") :task-id other
+                                 :task (string-replace techo-sync-test-promoted other
+                                                       (techo-sync-test-promoted-task))))
+                  (setq words (techo-sync--not-promoted-words 'id-promoted org-id)))
+                 ('twice
+                  (techo-sync-test-save (techo-sync-test-text
+                                         nil (techo-sync-test-plumber-body nil after)))
+                  (techo-sync-test-serve-nodes)
+                  (setq words (techo-sync--not-promoted-words 'id-taken org-id)))
+                 ('capture (techo-sync-test-write-file "t.org" after)
+                           (setq words (techo-sync--not-promoted-words 'id-taken org-id))))
+               (ert-info ((symbol-name case)) (techo-sync-test-not-promoted words))))))))))
+
+(ert-deftest techo-sync-test-promotion-makes-no-second-node-for-an-org-id ()
+  "The Org ID given to another node while the promotion is open: nothing is made.
+A copy of the TODO enrolled elsewhere, Emacs killed with the intent
+stored, with the Task written, or with the Note cut too: recovery writes
+neither file from there, makes no record, sends nothing, and says which
+node has the ID and what stands where.  That node gone from here, the
+promotion ends as any other, in one node."
+  (let ((other "019ae000-0000-7000-8000-0000000000ff") (seen nil))
+    (dolist (case '((techo-sync--promotion-commit 1 "; nothing was written.")
+                    (techo-sync--promote-write 1 "; t.org holds the Task.  Nothing of it was sent.")
+                    (techo-sync--promote-write 2 "; t.org holds the Task, and n.org the link to it.  \
+Nothing of it was sent.")))
+      (techo-sync-test-promoting-as
+       'both
+       (lambda ()
+         (techo-sync-test-promoting
+           (techo-sync-test-promote-killed (nth 0 case) (nth 1 case) 'after)
+           (techo-store-put-record techo-sync--store other
+                                   (list :id other :file (file-truename "o.org") :shape 'file
+                                         :org-id techo-sync-test-todo-org))
+           (let ((before (list (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org"))))
+             (dotimes (_ 2) (techo-sync--recover-intents))
+             (let ((held (plist-get (plist-get (techo-sync-test-record) :promotion) :held)))
+               (push (list (equal before (list (techo-sync-test-bytes "n.org")
+                                               (techo-sync-test-bytes "t.org")))
+                           (techo-sync-record techo-sync-test-promoted) techo-sync-test-wire
+                           (and (stringp held) (string-search "Org ID is o.org's by now" held) t)
+                           (and (stringp held) (string-search (nth 2 case) held) t))
+                     seen)))
+           (techo-store-drop-record techo-sync--store other)
+           (techo-sync-test-carried-on)
+           (techo-sync-test-promotion-ended)))))
+    ;; (Files as they were, no record, no request, the owner, what stands where.)
+    (should (equal (nreverse seen) (make-list 3 '(t nil nil t t))))))
+
+(ert-deftest techo-sync-test-promotion-out-of-a-re-keyed-note ()
+  "A re-keyed Note, which has two IDs as a pair has, is promoted out of alike.
+The Task's create, then the new node's replace."
+  (techo-sync-test-session
+    (techo-sync-test-buffers-killed
+      (let ((techo-capture-file (expand-file-name "t.org")) (techo-sync-test-served-nodes nil))
+        (techo-sync-test-purged-with-edit
+         'feed (techo-sync-test-text nil (techo-sync-test-plumber-body)))
+        (techo-rekey "n.org")
+        (techo-sync-test-serve-nodes)
+        (techo-sync-test-task-file)
+        (techo-sync-test-write-file "t.org" "")
+        (let ((new (techo-sync-test-new-node)) (before (length (techo-sync-test-node-writes))))
+          (cl-letf (((symbol-function 'techo-sync--new-uuid) (lambda () techo-sync-test-promoted)))
+            (should (eq (techo-sync-test-promote) 'done)))
+          (techo-sync-test-serve-nodes)
+          (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org")
+                               (seq-drop (techo-sync-test-node-writes) before))
+                         (list (techo-sync-test-rekeyed-text (techo-sync-test-cut-note)
+                                                             techo-sync-test-id new)
+                               (techo-sync-test-promoted-task)
+                               (list (list techo-sync-test-promoted 'create)
+                                     (list new 'replace))))))))))
+
+(ert-deftest techo-sync-test-the-last-task-of-the-capture-file-is-read-under-its-pair ()
+  "The Task that ends t.org has a pair: it is read under it, never refused.
+At a promotion, carried on by its recovery, and as a Task made
+elsewhere arrives: a check of two refusals would check nothing."
+  (dolist (how '(promotion recovery arrival))
+    (techo-sync-test-promoting
+      (let ((last (string-remove-suffix
+                   "\n" (techo-sync-test-pair-task "A loaf.\n"
+                                                   (string-join (techo-sync-test-pair-lines
+                                                                 nil (concat techo-sync-test-task-b "\n"))
+                                                                "\n")
+                                                   "Bread")))
+            (refused nil))
+        (techo-sync-test-save last "t.org")
+        (techo-sync-test-serve-nodes)
+        (should (techo-sync-record techo-sync-test-task-b))
+        (when (eq how 'recovery)
+          (techo-sync-test-promote-killed 'techo-sync--promotion-commit 1 'after))
+        (let ((keep (lambda (read) (when (plist-get read :refused) (push read refused)) read)))
+          (advice-add 'techo-note-heading-project :filter-return keep)
+          (unwind-protect
+              (pcase how
+                ('promotion (techo-sync-test-promote))
+                ('recovery (techo-sync--recover-intents))
+                ('arrival (techo-sync-test-milk-arrives)))
+            (advice-remove 'techo-note-heading-project keep)))
+        (should (equal (list how refused) (list how nil)))
+        (should (string-prefix-p (concat last "\n* TODO ") (techo-sync-test-bytes "t.org")))))))
 
 (provide 'techo-sync-test)
 

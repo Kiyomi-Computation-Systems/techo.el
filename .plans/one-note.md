@@ -937,7 +937,7 @@ Pure code in `techo-note.el`; the shell does not call it yet.
 - **Enrolment** (`techo-note-heading-enrol-text`) adds the drawer
   after the planning line and returns the ID used: the heading's
   own v7 `ID` when it has one. Any other Org ID stays, `TECHO_ID`
-  beside it (M4b2; a promotion still refuses it, M4b5). Refused,
+  beside it (M4b2; a promoted TODO's too, M4b5). Refused,
   nothing written: a heading already managed (one that lacks only
   its `TECHO_ID` line gains it), one
   inside a managed heading or holding one, and any heading whose
@@ -1246,10 +1246,21 @@ Pure code in `techo-note.el`; the shell calls it since M3c8b.
   with its drawer. Keyword, priority, native tags, planning,
   `CLOSED:`, its own properties and local text travel byte for
   byte but for the stars. No `TECHO_PARENT` (C8). The TODO's own
-  v7 `ID` is kept, so the Task's ID is the cut's `:task-id`.
+  v7 `ID` is kept, so the Task's ID is the cut's `:task-id`. Any
+  other Org ID stays, the new node ID beside it as `TECHO_ID`,
+  and the link names the node (M4b5).
+- **The Note and the capture file are read under their nodes'
+  pairs** (M4b5): `NOTE-CONFIG` and `CAPTURE-CONFIG`, in the cut,
+  in recovery and at an arrival. A Note enrolled beside an Org
+  ID, or re-keyed, is promoted out of as any other; its own lines
+  stay.
 - **Refused, by name:** no keyword, done or won't-do; already or
-  nested managed; not in a Note; the link line already in the
-  Note (`link-taken`); and `unrepresentable` when the Task would
+  nested managed; not in a Note; a TODO that has a `TECHO_ID`
+  (`outside-slice`), or a drawer Org does not read
+  (`drawer-invalid`); an ID of the Task's, its Org ID too, on
+  another ID line of the Note, on a second one in the TODO's own
+  subtree, or on any of the capture file (`id-taken`); the link line already in the Note
+  (`link-taken`); and `unrepresentable` when the Task would
   read otherwise in the capture file (`:capture`), when a line
   is local text in one reading and body in the other
   (`:local-in-task`, `:local-in-note`), when the link would join
@@ -1260,11 +1271,11 @@ Pure code in `techo-note.el`; the shell calls it since M3c8b.
   is a Task: native tags, the priority, `CLOSED:`, a repeater, a
   range's end, its own properties. In a Note they were body. The
   shell tells the person (M3c8b).
-- **The intent** (`techo-note-promote-intent`): both IDs, the
-  capture file, the Note's hashes before and after, the cut's
-  start, subtree and link, the Task's text and value, and the
-  write-start marker. The after-text is rebuilt from these, not
-  stored.
+- **The intent** (`techo-note-promote-intent`): both nodes' IDs
+  (an Org ID is read from the Task's text), the capture file, the
+  Note's hashes before and after, the cut's start, subtree and
+  link, the Task's text and value, and the write-start marker.
+  The after-text is rebuilt from these, not stored.
 - **Recovery** (`techo-note-promote-recover`) decides the next
   step from the two texts as they are: `write-target`,
   `write-source`, `finalise`, `retire` or `review`. The Task is
@@ -1297,8 +1308,10 @@ it is not one.
   promotion on either file; a file blocked or with a newer
   auto-save (`techo-sync--write-blocked`, the check every worker
   write shares); a Note not at rest, but for a create not yet
-  answered (A11); a record already holding the Task's ID; and
-  every refusal of the cut.
+  answered (A11); a record already holding the Task's ID; its
+  Org ID a node's here, or another node's Org ID, or either ID
+  the Task's of another open promotion (M4b5); and every refusal
+  of the cut.
 - **The protocol** ([task-promotion.md](task-promotion.md)): the
   intent on the Note's record (`:promotion`) in one event before
   any write; the marker before the capture file's first write;
@@ -1340,7 +1353,13 @@ it is not one.
   disk, and abandon is refused when it cannot be. Refused too
   while either file cannot be read.
 - **Told at promotion:** what of the TODO no longer syncs as a
-  Task (`:made-local`).
+  Task (`:made-local`); and once, as its record is made, that
+  links by an Org ID it kept open here only (B3, M4b5).
+- **The TODO's Org ID** (M4b5) is the new record's `:org-id`,
+  and goes into Org's table. It is judged again before every step
+  of the promotion: another node's by then, the promotion is held
+  in review, that step writes neither file, and nothing is sent.
+  It goes on by itself once that node is forgotten.
 - **Known:** one promotion per Note until its Task's create is
   answered; two devices promoting one TODO make two Tasks; a
   write that fails after the marker is a review; the Task before
@@ -1948,8 +1967,6 @@ at point, or `k` and `l` on its row of `M-x techo-missing`.
 - **Known:**
   - `[[id:N]]`, another client's link, opens the file only while a
     session is open (M4b3).
-  - A promotion out of a re-keyed Note is refused, `outside-slice`:
-    the promotion's projections take no index.
   - N purged in turn is offered keep-local alone (no chains).
   - O alive again after a restore stays apart: its items are passed
     over, so its later changes never reach this device.
@@ -3351,7 +3368,7 @@ M4a. Where the bulk command differs from its model is in
 | Decide asks the queue's rebase (M3a's plan) | Decide has its own rebase of the parent (M3b3b) and of a Task's status (M3c6), and never calls the core's; the seam gates dispatch | None named |
 | After a restore, a held write whose node is not as it was is merged, as after a `412` ([restore-mark.md](restore-mark.md)) | It goes to the review `restored`, never a merge (the owner, M2b5) | Closed (M2b5) |
 | Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |
-| A re-key's `[[id:N]]` opens its file (D1) | It does while a session is open (M4b3). A promotion out of a re-keyed Note is refused; its file renamed is followed, as any node's (M4b2) | The promotion, M4b5 |
+| A re-key's `[[id:N]]` opens its file (D1) | It does while a session is open (M4b3). A promotion out of a re-keyed Note goes as any other (M4b5); its file renamed is followed, as any node's (M4b2) | None named |
 | A re-key for every Dead node with unsent text (D1) | Not for one enrolled beside its own Org ID (B8): it is kept here, or forgotten, its `TECHO_ID` line taken out, and enrolled again (M4b4) | None named |
 | Native tags on a managed heading are shown in a face that says they are local (F7) | No face | M4c, with the marks |
 | The editor asks the server for a stored form (T3, [milestones.md](milestones.md#m4a-tags)) | It reads the account's tags again, and asks nothing about a word. An unproven word is asked about after a `412`, and before a bulk command. Accepted by the owner, 2026-12-28 | None named |
@@ -3552,7 +3569,7 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): forty-three deliberate breakages (the
+- `make check-e2e-breakages` (host): forty-four deliberate breakages (the
   twenty-eight that were a shell mutant's change byte for byte were cut
   on 2026-12-20; some named below are among them), each
   of which the round trip fails: a wrong `If-Match`, no body in the

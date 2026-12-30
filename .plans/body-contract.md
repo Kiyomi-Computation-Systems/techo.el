@@ -340,6 +340,44 @@ The missing list shows the node as `unmanaged`, its text here, and offers
 no trash; its file or heading gone since, it is `deleted`. A file whose
 whole drawer is gone is not held: it is "not sent".
 
+A promoted TODO is enrolled by the same rule (M4b5): its Org ID stays on
+its Task, `TECHO_ID` beside it, and is judged by the table before
+anything is written and again before each step of the promotion. A TODO
+that has a `TECHO_ID` already is refused: a promotion makes a new node.
+
+Limits (M4b5), of a promotion:
+
+- The link replaced by `[[id:O]]`, or deleted, before the Task's create is
+  answered: the Note stops waiting, and its cut may be sent before the
+  Task is made. The message that the Note "no longer holds the link" is
+  then untrue for a link by O. Only the order is lost: the text is in the
+  capture file.
+- Plain TODOs refused since, with words and nothing written: one with a
+  `:PROPERTIES:` drawer Org does not read (after a blank line, a comment,
+  a `CLOCK:` line, a `LOGBOOK` drawer, a `#+key:` line, a second planning
+  line or a first drawer, or with CRLF); one whose drawer has a second
+  `:PROPERTIES:` line in it; one whose v7 `ID` stands again in its own
+  subtree, even in an example block. Accepted since: a blank `ID` line,
+  which is filled, and a v7 `ID` in upper case, kept as an Org ID.
+- A v7 `ID` in upper case that is a node here in lower case is taken as an
+  Org ID: the judge looks it up letter for letter, at an enrolment too.
+- After an abandon while O's other owner is still here, the Note's wait
+  says "it goes at t.org's next save", untrue until that owner is gone.
+  Some drawer refusals reach the person raw (`drawer-invalid junk`,
+  `property-invalid ID`).
+- B3 is told after the commit that makes the record: a kill between the
+  two, and it is never told.
+- A promotion whose O another node took before either file was written
+  is held, where it was once dropped by itself: an edit of the Note waits
+  until the person abandons the promotion or forgets that node.
+- Held for O with both files written, and the Task then taken out of the
+  capture file and saved: the review says "nothing was written", though
+  the Note holds the link. The intent keeps the text, and abandon writes
+  it out; the review that the Task may be deleted shows once O is free.
+- O is judged after the step's reads and before its sync, not in the
+  transaction that makes the record. Nothing yields between them for a
+  local file; for a remote one a timer could.
+
 Limit (M4b2). Both lines replaced by one new `ID`, saved, then enrolled:
 a second node; the first stays missing, never trashed.
 
