@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations check-frozen-sites mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary
+.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations check-frozen-sites mutation-records check-records check-tag-normalization check-server check-e2e check-login-host check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary
 
 .DEFAULT_GOAL := help
 
@@ -234,6 +234,13 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 # values. An N past a sampled trip's points is refused.
 # KILL_SAMPLED=merge samples the merge trip alone, the others run whole; `all'
 # unless set (slice M3c7: the merge trip has grown past 100 points).
+# The container's Emacs is 30.2. Emacs 31 changed how a missing auth-source
+# file is treated (.plans/traps.md), and a first login saved no key there
+# until slice M4b7. A few seconds.
+check-login-host: ## (host) The login and data-directory specs on the host's own Emacs, which must be 31 or later
+	@scripts/require-tools "$(GOAL)" $(EMACS)
+	$(BATCH) -L . -L test -l test/techo-sync-test.el --eval '(progn (when (< emacs-major-version 31) (message "check-login-host: this Emacs is %s; it must be 31 or later" emacs-version) (kill-emacs 2)) (ert-run-tests-batch-and-exit "login\\|info-json\\|data-dir"))'
+
 KILL_TRIPS ?= all
 KILL_SAMPLE ?= 1
 KILL_OFFSET ?=

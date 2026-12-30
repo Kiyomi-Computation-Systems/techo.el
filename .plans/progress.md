@@ -371,9 +371,11 @@ current when a later slice merged.
   makes a key and then revokes it.
 - **No new mutant;** five re-pointed. 14 new tests.
 - **Open:**
-  - The gate runs Emacs 30.2 only, so it could not have
-    caught the Emacs 31 fault. The owner's call whether
-    the login tests also run on 31.
+  - The gate ran Emacs 30.2 only, so it could not have
+    caught the Emacs 31 fault. **Cured** (the owner,
+    2026-12-30): `make check-login-host` runs the login
+    and data-directory specs on the host's Emacs 31, and
+    is in a slice's gate from here on.
   - A connection refused or never made should say the
     server could not be reached. It needs `techo-http.el`:
     for M4c.

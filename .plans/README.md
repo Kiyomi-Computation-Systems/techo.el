@@ -201,6 +201,10 @@ gate took seventeen minutes on 18 cores that day.
   (`KILL_SAMPLE=2`), and the fourth, `tags`, runs whole beside them
   (`KILL_TRIPS=tags`): 43 points, under four minutes. M4a8's gate
   took 54 minutes, the merge trip at one in three among them.
+  Since M4b7 (2026-12-30, the owner) the host also runs `make
+  check-login-host`: the login and data-directory specs on the
+  host's Emacs, 31 or later, where the container's is 30.2. A few
+  seconds.
   Record a slice's new mutants before its gate: each runs the
   whole suite once, and two gates passed the hour for it.
 - **A milestone's exit** is the last slice's gate with all four
