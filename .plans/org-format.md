@@ -69,7 +69,7 @@ Each Project or Journal has its own Org file. Start with a title and a brief des
 
 Promotion extracts a TODO from a Note into a separately stored Task and leaves an Org `id:` link in its place. The Task owns the editable heading, planning lines and subtree text. An ordinary TODO in a Note stays part of that Note until promoted.
 
-Promotion uses the user's configured Org task capture target, such as `todos.org`. One file can hold Tasks from several Projects. Direct capture and promotion produce the same heading format. Each participating heading carries its own `ID` (a UUIDv7) and `TECHO_KIND` set to `task`. It syncs as one Task. An ordinary TODO at the same target remains local unless explicitly enrolled; enrolled with an `ID` of its own, it keeps that and gains `TECHO_ID` ([identity](body-contract.md#identity)).
+Promotion uses the user's configured Org task capture target, such as `todos.org`. One file can hold Tasks from several Projects. Direct capture and promotion produce the same heading format. Each participating heading carries its node ID (a UUIDv7) and `TECHO_KIND` set to `task`. The node ID is the `ID` of a heading that had none. It syncs as one Task. An ordinary TODO at the same target remains local unless explicitly enrolled; enrolled or promoted with another `ID` of its own, it keeps that, and its node ID goes in `TECHO_ID` ([identity](body-contract.md#identity)).
 
 The [two-file promotion probe](task-promotion.md) tests extraction, link resolution and recovery after interruption between saves.
 

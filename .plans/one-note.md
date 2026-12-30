@@ -3347,7 +3347,7 @@ they come from the live checkout.
 ## Production differs
 
 Where the code differs from an owner decision, a design or a model, as of
-M4a. Where the bulk command differs from its model is in
+M4b. Where the bulk command differs from its model is in
 [tags.md](tags.md#the-core-in-elisp-m4a6). Each goes with the slice named ([milestones.md](milestones.md));
 "None named" says no slice is to remove it.
 
@@ -3373,6 +3373,138 @@ M4a. Where the bulk command differs from its model is in
 | Native tags on a managed heading are shown in a face that says they are local (F7) | No face | M4c, with the marks |
 | The editor asks the server for a stored form (T3, [milestones.md](milestones.md#m4a-tags)) | It reads the account's tags again, and asks nothing about a word. An unproven word is asked about after a `412`, and before a bulk command. Accepted by the owner, 2026-12-28 | None named |
 | A missing `TECHO_TAGS` is restored ([body-contract.md](body-contract.md#tags)) | Only one the person took out, and only where the server's list is not empty (the owner, T1). While a request is given up, taking it out is an edit (M4a2) | None named |
+
+## What M4b leaves
+
+Every limit of a node that has an Org ID of its own beside its node ID
+(M4b1 to M4b5), checked against the code at M4b's exit. The detail is in
+[body-contract.md](body-contract.md#identity), at the "Limits" of the
+slice named. Four were cured by a later slice and are not here: the
+misplaced drawers M4b1 let pass (M4b2); a held original whose drive is
+away, taken for gone (M4b2b, but for the mount point below); a forget after
+the `TECHO_ID` line is lost, which led to a second node (M4b4, in that order
+only, and but for the cases below); a node purged elsewhere, sent to a `techo-rekey` that refused
+it (M4b4).
+
+**Lines changed by hand (M4b2)**
+
+- A heading's two lines replaced by one new `ID`, then enrolled: a second
+  node, the first listed in `M-x techo-missing`. Way out: put both lines
+  back before enrolling.
+- A file so changed: held, "Put back ID … and TECHO_ID …", enrolled again
+  or not. Way out: put both lines back, save.
+- A file with CR LF line ends or a byte order mark: enrolled, then refused
+  at the save. Way out: save it as UTF-8 with Unix line ends.
+
+**The original's directory is away (M4b2b)**
+
+- An unmounted mount point with files of its own, the held original
+  directly in it: a saved copy takes the node, and the server the copy's
+  text. Nothing warns. Way out: none.
+- A node not held, its drive away: a saved copy takes it, "moved to". An
+  edit Techo never saw stays in the old file, unsent.
+- A plain Note stopped for an edited `ID`: its record follows a copy that
+  has the old ID, and `techo-sync-resume` there sends the copy's text. Way
+  out: put the `ID` back in the original, and do not resume in the copy;
+  then give the copy a new `ID`, save it, and save the original.
+- A held node whose directory was renamed, or emptied by moving its file
+  out: blocked, and the words say why. Way out: make the old directory,
+  with any file in it, then save the file where it is now, both its lines
+  right.
+
+**Links (M4b3)**
+
+- No session open: a link by the node ID is Org's "Cannot find entry". Way
+  out: any Techo command that opens a session.
+- An exported HTML link reaches the file, not the heading. Way out:
+  `org-html-prefer-user-labels`, for a link by the Org ID.
+- No session open: exporting a file with a link by the node ID stops,
+  "Unable to resolve link". Way out: open a session, or set
+  `org-export-with-broken-links`.
+- `org-lint` and completion of stored links do not find a node ID.
+- A buffer narrowed away from the node: the link stops at the narrowing's
+  edge. Way out: widen.
+- A file renamed while Emacs was closed: a link by the Org ID does not
+  open. Way out: save the file in a session, or let Org scan it.
+- With `org-id-track-globally` nil: a link by the Org ID, from another
+  file, does not open.
+- Two Emacs sessions: one's exit can drop from Org's table an ID the other
+  saved, or an open replace its entry. The link does not open, or opens the
+  record's file. Way out: the next session puts a dropped ID back; else as
+  for a rename.
+- A table file Org could not read, made readable by its mode alone: it
+  takes no ID until the next session.
+- A link by the node ID to a large file the person declines to visit: Org
+  scans every file it knows, once.
+
+**Forget and attach (M4b4)**
+
+- Not held, its directory away, its `TECHO_ID` line taken out by another
+  program: forgotten with no warning; enrolled later, a second node.
+- Renamed outside Techo with its `TECHO_ID` line lost: forgotten under its
+  old name with no warning; enrolled under the new one, a second node. Way
+  out for both: put the `TECHO_ID` line back before the forget, the
+  directory mounted first.
+- A heading cut into an enrolled file that cannot be read: not found there,
+  so forgotten with no warning.
+- A `TECHO_ID` line with no `ID` line: neither enrolled nor attached. Way
+  out: put the `ID` back.
+- A heading that lost its `TECHO_ID` line, a copy with both lines in the
+  same file: forgotten as the node. The copy deleted and the original
+  enrolled: a second node, its text kept. Way out: put the original's
+  line back before the forget.
+- Forgotten with both lines, then the `TECHO_ID` line lost, then enrolled: a
+  second node; nothing says so. Way out: put the line back before enrolling.
+- A re-keyed node in the review `identity` takes no new ID: the forget says
+  "was not given a new ID", and nothing changes (M3e2's rule). Way out: none
+  known.
+- A file's own Org ID changed, the old one alone in another enrolled file:
+  the words say to put both lines in that other file. Done so, the ID is in
+  two files: both are blocked and nothing is sent. Way out: take both
+  lines out of the file that is not the node's text, save it, then save
+  the other. Taken out of the wrong one, the record follows the other and
+  its text goes over the node.
+
+**Promotion (M4b5)**
+
+- The link replaced by one by the Org ID, or deleted, before the Task is
+  made: told "no longer holds the link", untrue for the first, and the
+  Note's cut may go before the Task. Only the order is lost.
+- Plain TODOs refused since, nothing written: a drawer Org does not read, a
+  second drawer, a v7 `ID` repeated in the TODO's subtree. Way out: mend the
+  drawer, or give the TODO another ID.
+- A v7 `ID` in upper case that is a node here in lower case: taken as an Org
+  ID, so a second node; at an enrolment too. Way out: write it in lower case
+  first.
+- Abandoned while another node has the TODO's Org ID: the Note's wait says
+  the Task goes "at t.org's next save", untrue until that node is gone. Way
+  out: forget that node.
+- Some drawers are refused in raw words: `drawer-invalid`,
+  `property-invalid ID`. Way out: mend the drawer.
+- A kill just after the Task's record is made: never told that links by its
+  Org ID open here only.
+- Another node took the Org ID before either file was written: the
+  promotion is held, and an edit of the Note waits. Way out: abandon the
+  promotion, or forget that node.
+- Held so with both files written, the Task then taken out of the capture
+  file: told "nothing was written", though the Note holds the link. Way out:
+  abandon, which keeps the text in a file.
+- A remote file: another node could take the Org ID between the check and
+  the record. Not seen; by reading only.
+
+**Not of one slice (the plan's, 2026-12-29)**
+
+- The same file enrolled on two machines before either syncs: two nodes.
+  Each client sees only its own store.
+- A file put back to before its enrolment, with the store lost too, is
+  enrolled as new.
+
+**Open, for M4c**
+
+- `TECHO_PARENT` holding an Org ID is refused in raw words
+  (`parent-invalid`; one that is itself a version 7 UUID is read as a node
+  ID), where the plan (B6) promised words that give the
+  node ID when it is known.
 
 ## The restore mark
 
@@ -3494,12 +3626,12 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 763 shell ERT specifications: the shell with a fake
+- `make test` runs 2,117 shell ERT specifications (M4b5): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1229 mutants: 1227 killed, 2
-  survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
-  is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
+- [The mutation record](shell-mutations.md): 1970 mutants: 1966 killed, 4
+  survived; it says why under "Survivors". The first slices' share, as
+  history: M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
   of the mark: read or sent, the sync's facts, its
   budget, round, stall and resume, the set-aside, the hold, rule 1,
@@ -3543,8 +3675,9 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 453
-  checks each, an edit merged into a Note archived meanwhile, edits held for the server's trash and sent by themselves once out of it, a refused save retried under a new request ID, a create cancelled before it left (M3a4), a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
+- `make check-e2e` (host): the round trip with url.el and with curl
+  (each slice's close-out in [progress.md](progress.md) has its count of
+  checks), an edit merged into a Note archived meanwhile, edits held for the server's trash and sent by themselves once out of it, a refused save retried under a new request ID, a create cancelled before it left (M3a4), a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
@@ -3552,7 +3685,7 @@ decide each Note's step; around them:
 - `make check-e2e-kills` (host): four trips, each killed after each of its
   commits, file writes and moves, and at each answer to an applied write
   before it is taken, with each transport, and finished ([store.md](store.md)):
-  slice 0k's (28 points); the local trash's (56, a held edit and its release among them, and a kill between a move's
+  slice 0k's (137 points, M4b5); the local trash's (56, a held edit and its release among them, and a kill between a move's
   two names among them, and a restore of a file the other device edited
   meanwhile; 84 since M3e2, a re-key's intent, write, acknowledgement
   and new node's create and a keep-local among them); the merge trip's (67, a merge into an archived Note among them; 133 since

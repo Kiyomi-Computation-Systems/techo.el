@@ -153,7 +153,7 @@ of 0f and 0i; it is never in the file.
 | `id` | `TECHO_ID` when present, else `ID` | a v7 UUID, lower case, or `id-not-v7` |
 | `kind` | `TECHO_KIND` | fixed at create; a local edit is refused (`identity-changed`) |
 | `state` | store only | changed by commands and `org-archive-subtree` ([delete and archive](#delete-and-archive)) |
-| `parent` | `TECHO_PARENT`: `[[id:X][title]]`, `[[id:X]]` or `X`; absent or empty is the top level | `X` is a node ID, or an Org ID the index maps to one, else `parent-invalid`; the description is display only, and a write keeps the line while the parent is the same |
+| `parent` | `TECHO_PARENT`: `[[id:X][title]]`, `[[id:X]]` or `X`; absent or empty is the top level | `X` is a node ID, in either case, else `parent-invalid`: a parent's Org ID too (B6), but for one that is itself a version 7 UUID, which reads as a node ID, for only the shape is checked; the description is display only, and a write keeps the line while the parent is the same |
 | `title` | file: `#+title:`; heading: the heading's title | blanks at the ends are trimmed; a line break is refused |
 | `body` | the body as above; a body that is not Org, the source block's content | ends in a newline ([normal values](#normal-values)) |
 | `content_type` | `TECHO_CONTENT_TYPE`, always written | missing on an existing node keeps the agreed type and is restored; a new node with none is `text/org`; a local edit is refused (`content-type-changed`) |
@@ -378,8 +378,11 @@ Limits (M4b5), of a promotion:
   transaction that makes the record. Nothing yields between them for a
   local file; for a remote one a timer could.
 
-Limit (M4b2). Both lines replaced by one new `ID`, saved, then enrolled:
-a second node; the first stays missing, never trashed.
+Limits (M4b2). A heading's two lines replaced by one new `ID`, saved, then
+enrolled: a second node; the first is listed missing, and Techo never
+trashes it by itself. A file so changed makes none: it stays held, enrolled
+again or not, until both its lines are back. A file with CR LF line ends
+or a byte order mark is refused at its save, not at its enrolment.
 
 The ways out of a pair (M4b4):
 
@@ -422,7 +425,9 @@ as the node; with the copy then deleted, enrolling the original makes a
 second node; its text is kept. Where a file's own O was changed beside N
 while O alone stands in another enrolled file, the words say to put both
 lines back in that other file. That puts N in two files: both are blocked,
-and nothing is sent.
+and nothing is sent. A pair forgotten with both lines there, its `TECHO_ID`
+line lost after, then enrolled: a second node, for no record knows N; nothing
+says so.
 
 Limits (M4b2b), of an original whose directory is away:
 
@@ -523,7 +528,8 @@ of a link property is one, or `links-invalid`. A body's `id:` links make
 no edge ([links](#links-and-the-parent)); one to an ID no node has is
 shown as broken, never refused ("A link written in a body").
 The pure functions take the index as an alist in their configuration
-(`:index`), so `TECHO_PARENT` can name a parent by its Org `ID`.
+(`:index`). In the prototype, `TECHO_PARENT` can name a parent by its Org
+`ID` through it; production refuses that ([links](#links-and-the-parent)).
 
 ## Tags
 
@@ -802,11 +808,13 @@ or remove `mentions`, `related` or `blocks` from what a body says").
   not in a source block or a comment, not in local text, not in a
   property of the node; in a drawer the body starts with, yes.
 - **The parent** is `TECHO_PARENT`, a link or a bare ID, naming a node
-  ID in lower case or an Org ID the index maps to one; anything else is
-  `parent-invalid`, and no move is asked for. A move comes from a change
-  of this property (the `techo-move` command writes it with title
-  completion). `org-refile` changes only where a node is stored, as
-  moving a Note's file does (org-format.md, "Project membership").
+  ID, in either case; anything else is `parent-invalid`, and no move is
+  asked for. So is a parent's own Org ID (B6), unless it is a version 7 UUID, which
+  reads as a node ID: name its `TECHO_ID`. A move
+  comes from a change of this property (the `techo-move` command, M4c,
+  writes the parent's node ID with title completion). `org-refile` changes
+  only where a node is stored, as moving a Note's file does (org-format.md,
+  "Project membership").
   Flagged, F4.
 
 ## Delete and archive

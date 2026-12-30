@@ -175,7 +175,9 @@ close-out under **Close-outs**, newest first.
   pair, pure. M4b2 (2026-12-29): enrolment in the shell. M4b2b
   (2026-12-29): a held original away is not gone. M4b3
   (2026-12-29): links. M4b4 (2026-12-29): the ways out. M4b5
-  (2026-12-29): promotion. **Next:** M4b6, the exit.
+  (2026-12-29): promotion. M4b6 (2026-12-29): M4b's exit. **M4b is
+  done,** but for the owner's hand check in their own org-roam (B4).
+  **Next:** M4c, which needs its plan.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -230,7 +232,8 @@ close-out under **Close-outs**, newest first.
   unsent edit read first is M2b's, below. A body's `id:` link is for
   the slice that writes links in bodies: Org follows an `id:` link to
   a file it has not opened only if `org-id-locations` knows the file,
-  so that slice registers each Note's file and tests the link.
+  so that slice registers each Note's file and tests the link. Promotion
+  (M3c8b) shipped without it; M4b3 built it, for every node.
 - **M3d is re-cut** (the owner, 2026-12-16;
   [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)):
   the guide forbids making `mentions` from a body's `id:` links, so
@@ -307,6 +310,58 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b6: M4b's exit (2026-12-29)
+
+- **No production code.** Records, and one user page,
+  [ids-and-links.md](../docs/ids-and-links.md).
+- **Coverage, by hand** ([milestones.md](milestones.md)):
+  four lines in the enrol row and one in "Promote a TODO",
+  each naming a test read for what it asserts.
+- **Every limit of M4b is in one list**
+  ([one-note.md](one-note.md), "What M4b leaves"), each
+  with what the person sees and the way out.
+- **Found wrong in M4b's own records, and corrected:**
+  - "Both lines replaced by one new `ID`, then enrolled: a
+    second node" holds for a heading only; a file so
+    changed stays held.
+  - A file with CR LF line ends or a byte order mark is
+    enrolled and refused only at the save. M4b2's close-out
+    said this was recorded; it was not.
+  - Two limits the plan named were in no record: the same
+    file enrolled on two machines, and a file put back to
+    before its enrolment with the store lost.
+- **A limit found at the exit, probed:** forgotten with
+  both lines there, then the `TECHO_ID` line lost, then
+  enrolled: a second node, and nothing says so. B9's "the
+  same N comes back" holds only while the record is there.
+- **The review of the user page, by reading, found two
+  sentences a person could lose text by:** "enrol again:
+  the same line comes back" with no condition, and "if it
+  differs, `M-x techo-sync-resolve`", which sends the
+  person's text over the server's. Both corrected; two ways
+  out in the list reworded.
+- **Section 8's fixes are in.** Stale passages in
+  incoming.md, local-boundary.md and one-note.md corrected.
+- **Open, for M4c:** `TECHO_PARENT` holding an Org ID is
+  refused in raw words, where B6 promised words that give
+  the node ID.
+- **Not done: the owner's hand check** in their own
+  org-roam (B4): enrol one note, open it by both links.
+- **A test that fails under load** (M4b5's close-out) is
+  not fixed.
+- **The exit gate, each part exit 0, 55 minutes,** run on
+  M4b5's code before the last record edits: `make
+  check-slice` 1,694 s (2,471 tests; shell 1,966 of 1,970
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 175 s, 927 checks; the 0k and trash trips one in
+  two 953 s (69 and 81 points); the tags trip one in two
+  118 s (22 points); the merge trip one in four 370 s (33 of
+  133 points), as the plan allows past 55 minutes.
+- **After the exit, not gating, each exit 0:** the 0k and
+  trash trips whole, 1,875 s (137 and 161 points); the tags
+  trip whole, 219 s (43 points); the breakages with
+  `BASELINE=0`, 1,552 s, 44 of 44 killed.
 
 ### M4 slice M4b5: promotion (2026-12-29)
 
