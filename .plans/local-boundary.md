@@ -578,7 +578,7 @@ Each item now has a slice in [milestones.md](milestones.md).
   file means, and `org-archive-hook`'s mark (built, M3e6 and M3e7; the prototype
   scan reads `NAME.org_archive` since M3e0, the production scan is
   M5a's), `org-id`
-  registration and the `TECHO_ID` lookup hook (M4b), the guarded write
+  registration and the `TECHO_ID` lookup hook (built, M4b3), the guarded write
   that restores `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block
   (M4a), the read-only source block (M3d), the marks in the buffer (M4c). The acknowledgment compares the node's decoded
   text, which is its bytes for a file the contract reads.

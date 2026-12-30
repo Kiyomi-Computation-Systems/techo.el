@@ -10,17 +10,16 @@ Note round trip against a disposable server (`make check-e2e`).
 ### Changed
 
 - `M-x techo-sync-enrol` takes a file or a heading that already has an
-  Org `ID`, an org-roam file too. It keeps its `ID`, so your links to it
-  still open, and gains a `TECHO_ID` line. Links by the Org `ID` open
-  here only; a link by the Techo ID opens while a Techo session is
-  open. If the `TECHO_ID` line is lost, enrol again: the same one
-  comes back. `M-x techo-sync-forget` waits until that line is back,
-  so a second node is not made by mistake, and
-  `M-x techo-sync-attach` takes such a file or heading. A TODO with
-  its own Org `ID`, or in a Note with one, can be promoted to a Task:
-  it keeps that `ID`. A property drawer that is not where Org reads it
-  is refused, and you are told.
-
+  Org `ID`, an org-roam file too. It keeps that `ID` and gains a
+  `TECHO_ID` line. Links by its Org ID still open, on this device only;
+  links by its Techo ID open while a Techo session is open. A property
+  drawer that is not where Org reads it is refused, and you are told.
+  [IDs and links](docs/ids-and-links.md) has the details.
+- If such a `TECHO_ID` line is lost while the file or heading is still
+  synced, enrol again: the same one comes back. `M-x techo-sync-forget`
+  is refused until it is back, so a second node is not made by mistake. `M-x techo-sync-attach` takes such a heading.
+- `M-x techo-promote` takes a TODO with its own Org `ID`, or in a Note
+  with one. The Task keeps that `ID`.
 - The client no longer supports a Techo from before request IDs and
   restore marks: the server's guide describes none. It asks no question
   before a Note's first save, and it sends no write until it has read

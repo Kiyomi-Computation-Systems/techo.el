@@ -350,9 +350,10 @@ re-keys it and `l` keeps it here only; at point, `techo-rekey` and
    `TECHO_ID: N`, the enrolled form of body-contract.md's
    [Identity](body-contract.md#identity); every other byte stays (D1,
    H3). The client writes it, so it is no `identity-changed` refusal.
-   `TECHO_ID` is allowed only for the pair the re-key row names; any
-   other stays M4b's. `[[id:O]]` keeps opening the text through Org's
-   own `ID`; `[[id:N]]` from another client waits for M4b's lookup hook.
+   `TECHO_ID` is allowed for the pair the re-key row names, and for a
+   node enrolled beside its own Org ID (M4b). `[[id:O]]` keeps opening the
+   text through Org's own `ID`; `[[id:N]]` from another client opens it
+   while a session is open (M4b3).
 3. In the commit that acknowledges the write: N's create record from the
    file as written, read under the pair (O, N): the latest save, the
    file's text at the choice, or after a kill the file as it is then;

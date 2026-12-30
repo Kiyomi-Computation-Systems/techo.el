@@ -1,9 +1,10 @@
 # Plans and verification map
 
 Start here when picking up Techo.el in a new session. This directory contains
-designs, executable models and prototypes. Production code so far runs one
-Note round trip (M0 slices 0j and 0k), its records in SQLite since M1a
-([store.md](store.md)); the package and its sync worker are M1 to M5's. Follow [AGENTS.md](../AGENTS.md)
+designs, executable models and prototypes. The production code, at the
+repository's root, syncs Notes, Projects, Journals, Tasks and Contacts,
+their links and tags, and nodes that have an Org ID of their own; its
+records are in SQLite ([store.md](store.md)). Follow [AGENTS.md](../AGENTS.md)
 for project rules; each design and verification record states its own scope
 and status.
 
@@ -13,12 +14,9 @@ and status.
 M0 ([m0.md](m0.md)) answered the [adversarial review of
 2026-11-29](reviews/2026-11-29/README.md) and is closed; the owner
 accepted the re-cut on 2026-12-03. Its coverage table says where each gap
-closed and which slice owns what is left. M1r, the restore mark, is under
-way: M1r1 moved the pin; M1r2 put the mark in the models
-([restore-mark.md](restore-mark.md)); M1r3 put it in the shell; M1r4 made an
-interrupted hold stay held. M1a, the store, puts the records in SQLite
-([store.md](store.md)); M1a4 makes a Note wait, not stop, when no row
-takes an event the client raises itself ([one-note.md](one-note.md#waiting)).
+closed and which slice owns what is left. M1, M2, M3 and M4a are done, and
+M4b's slices are built. M4c (commands, views and reviews) and M5
+(bootstrap and readiness) are left.
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -73,6 +71,7 @@ This index describes existing files; update it when adding new ones.
 | [milestones.md](milestones.md) | M1 to M5, re-cut in slice 0l (accepted by the owner, 2026-12-03): goal, slices and exit of each; where every kind and command lands; what is blocked on the server; what is proposed as decided against |
 | [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries and mixed-feed requirements; its M1–M5 table is superseded by milestones.md |
 | [../docs/tags.md](../docs/tags.md) | For the user, not a design: setting a node's tags, a tag Techo cannot take, and a tag renamed or removed everywhere |
+| [../docs/ids-and-links.md](../docs/ids-and-links.md) | For the user, not a design: a file or heading that has an Org ID, which links open where, a lost `TECHO_ID` line, forget and attach, a copy, promotion |
 
 ## Models, prototypes and tests
 

@@ -37,7 +37,7 @@ server pin in [server_pin.py](server_pin.py). And:
 
 | Command or action | Slice |
 |---|---|
-| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | 0k; durable in M1a; enrolling a file that has an Org ID in M4b |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | 0k; durable in M1a; enrolling a file or heading that has an Org ID in M4b |
 | `techo-sync-logout`, `techo-sync-keys`, `techo-sync-rotate-key` | M1b |
 | Poll | 0k by hand; scheduled in M2c |
 | `techo-sync-resume`, `techo-sync-retry`, `techo-sync-cancel` | resume 0k; retry and cancel in M3a |
@@ -45,7 +45,7 @@ server pin in [server_pin.py](server_pin.py). And:
 | `techo-restore-local-copy` | M2d |
 | Move (a `TECHO_PARENT` change) | M3b; the `techo-move` command in M4c |
 | `done`, `wontdo`, `reopen` (a keyword change) | M3c |
-| Promote a TODO | M3c |
+| Promote a TODO | M3c; one that has an Org ID, or out of a Note with one, in M4b |
 | Link and unlink (`TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`) | M3d |
 | Archive and unarchive (`org-archive-subtree`) | M3e |
 | `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash (`techo-missing-trash`) | M3e |
@@ -792,7 +792,10 @@ kind.
 ### Exit coverage
 
 One line or more for each row placed in M0 to M3 (D14), and in M4a (T10).
-M4b's and M4c's rows join at their own exits. The phase is a
+M4b has no row of its own: its lines are in the enrol and promotion rows,
+put in by hand at its exit (M4b6), with the ERT specs that hold each.
+`make check-records` does not see one of them missing. M4c's rows join at
+its own exit. The phase is a
 function of [techo-e2e.el](../test/techo-e2e.el) that the round trip
 reaches; the calls are what it calls to drive the row: a command, or
 the round trip's own function for a step that is a plain save. `make
@@ -835,6 +838,10 @@ Its limits:
 | Links (`mentions`, `related`, `blocks`) | `mentions` and `related` out of a Note here; `blocks` into it, made elsewhere | `save-buffer`, `techo-sync-poll`, `techo-links` | `techo-e2e-links` |
 | `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | login | `techo-sync-login` | `techo-e2e-login` |
 | `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | enrol, create, replace | `techo-sync-enrol`, `save-buffer` | `techo-e2e-create-and-replace` |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | a file with an Org ID, in org-roam's drawer, enrolled (M4b); ERT: `techo-sync-test-an-org-roam-file-enrols-under-its-own-id` | `techo-sync-enrol`, `save-buffer` | `techo-e2e-org-ids` |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | a Task heading with an Org ID, enrolled (M4b); ERT: `techo-sync-test-an-org-id-heading-enrols-under-its-own-id` | `techo-sync-enrol`, `save-buffer` | `techo-e2e-org-ids` |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | a link by the Org ID opens the file and the heading, in a fresh Emacs (M4b; the fresh Emacs is the round trip's); ERT: `techo-sync-test-a-link-by-either-id-opens`, `techo-sync-test-each-org-id-is-in-org-s-table-as-its-record-is-made` | `techo-e2e-links-opened` | `techo-e2e-org-ids` |
+| `techo-sync-login`, `techo-sync-enrol`, save (create, replace) | a link by the node ID opens them, a session open, with no scan by Org (M4b); ERT: `techo-sync-test-a-link-by-either-id-opens` | `techo-e2e-links-opened` | `techo-e2e-org-ids` |
 | `techo-sync-logout`, `techo-sync-keys`, `techo-sync-rotate-key` |  | `techo-sync-logout`, `techo-sync-keys`, `techo-sync-rotate-key` | `techo-e2e-keys` |
 | Poll | by hand | `techo-sync-poll` | `techo-e2e-remote-edit` |
 | Poll | by the timer, armed by its option | `customize-set-variable` | `techo-e2e-unattended` |
@@ -846,6 +853,7 @@ Its limits:
 | `done`, `wontdo`, `reopen` (a keyword change) | `done`, `wontdo` | `save-buffer` | `techo-e2e-task-commands` |
 | `done`, `wontdo`, `reopen` (a keyword change) | `reopen`, sent from here (M3e9b) | `techo-e2e-reopen-here` | `techo-e2e-task-commands` |
 | Promote a TODO |  | `techo-promote` | `techo-e2e-promotion` |
+| Promote a TODO | a TODO with an Org ID, out of a Note with one (M4b); ERT: `techo-sync-test-a-promoted-pair-is-one-node-from-then-on`, `techo-sync-test-promotion-of-a-pair-sends-what-a-plain-one-does` | `techo-promote` | `techo-e2e-org-ids` |
 | Link and unlink (`TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`) | `TECHO_MENTIONS` linked; `TECHO_RELATED` linked and unlinked | `save-buffer` | `techo-e2e-links` |
 | Link and unlink (`TECHO_MENTIONS`, `TECHO_RELATED`, `TECHO_BLOCKS`) | `TECHO_BLOCKS` linked and unlinked; `TECHO_MENTIONS` unlinked (M3e9b) | `techo-e2e-links-by-hand` | `techo-e2e-links` |
 | Archive and unarchive (`org-archive-subtree`) | a Task, by Org; its heading moved back | `org-archive-subtree`, `save-buffer` | `techo-e2e-archive-here` |
@@ -967,9 +975,11 @@ for tags, IDs, moves and reviews.
 
 - **Delivers:** Org `ID`s registered with `org-id`; a `TECHO_ID` resolved
   through the index by a lookup hook ([traps.md](traps.md)); enrolling a
-  file or heading that already has an Org ID (decision 1).
-- **Done when:** an `id:` link to an enrolled org-roam heading opens it,
-  by either ID.
+  file or heading that already has an Org ID (decision 1). In a user's
+  words: [docs/ids-and-links.md](../docs/ids-and-links.md).
+- **Done when:** an `id:` link to an enrolled org-roam file, and to an
+  enrolled Task heading, opens it, by either ID: by the node ID while a
+  session is open (B1).
 - Item 13.
 - **Slices** (the owner's plan, 2026-12-29: B1 to B10 as recommended):
   - M4b1, done 2026-12-29: the pair, pure.
@@ -978,7 +988,10 @@ for tags, IDs, moves and reviews.
   - M4b3, done 2026-12-29: links.
   - M4b4, done 2026-12-29: the ways out.
   - M4b5, done 2026-12-29: promotion.
-  - M4b6: the exit.
+  - M4b6, the exit, done 2026-12-29: no production code. M4b's lines in
+    the coverage table, the records brought up to date, every limit still
+    true in one place ([one-note.md](one-note.md), "What M4b leaves"), and
+    a user page, `docs/ids-and-links.md`.
 
 ### M4c. Commands, views and reviews
 
