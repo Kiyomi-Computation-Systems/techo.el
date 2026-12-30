@@ -9,6 +9,13 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Changed
 
+- Dropbox's settings folder, `~/.dropbox`, no longer stops Techo. A data
+  directory is refused where Techo finds a Dropbox or Syncthing marker,
+  in a folder Dropbox's own settings name, and in macOS's folders for
+  cloud storage. The message names what it found.
+- A login makes the data directory if it is missing. If it cannot be made
+  or written, nothing is sent and you are told why.
+- On Emacs 31, a first login makes the `auth-source` file if it is missing.
 - `M-x techo-sync-enrol` takes a file or a heading that already has an
   Org `ID`, an org-roam file too. It keeps that `ID` and gains a
   `TECHO_ID` line. Links by its Org ID still open, on this device only;

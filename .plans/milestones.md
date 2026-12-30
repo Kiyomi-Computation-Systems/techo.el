@@ -992,6 +992,11 @@ for tags, IDs, moves and reviews.
     the coverage table, the records brought up to date, every limit still
     true in one place ([one-note.md](one-note.md), "What M4b leaves"), and
     a user page, `docs/ids-and-links.md`.
+  - M4b7, done 2026-12-30: the first login on a new machine. `~/.dropbox`
+    is no ground to refuse the data directory; a login makes the data
+    directory; Emacs 31 saves the key. The owner's hand check (B4) is
+    done, with a plain Org file; org-roam 2.3.1 was checked against the
+    test harness's server.
 
 ### M4c. Commands, views and reviews
 

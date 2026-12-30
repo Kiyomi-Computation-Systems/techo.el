@@ -115,7 +115,8 @@ The cases:
   gets a key, asks `GET /v1/account`, then takes that account's scope
   lock and the tree's lock, opens its store, binds the tree, records the
   key ID for revoking, and stores the key, in that order. Nothing is
-  written before the locks are held.
+  written before the locks are held, but for the data directory itself,
+  made empty before the login is sent ([location](#location)).
 - **The address changes, same account.** The marker and the store are the
   account's, so the scope, its cursor and its queue are kept. The stored
   key is for the old host and is never sent to the new one: it is
@@ -163,7 +164,10 @@ starts a login (decided in M0). Its steps, per the guide's "Log in":
    the password string is cleared after.
 5. The answer means one thing (`techo-shell-login-outcome`). A `201` is a
    key. A `500`, a gateway's `502` or `504`, a timeout or no answer may
-   have made a key: `lost`, not refused.
+   have made a key: `lost`, not refused. Only a request that surely never
+   started made none: `not-sent`, for the transport's own refusal or a
+   curl that did not start. Any other error, a signal too, is `lost`. No
+   error's own text is shown: it may quote the password (slice M4b7).
 6. With the key, ask `GET /v1/account`. With a scope, the account must be
    the scope's, or the fresh key is revoked with itself and the login
    refused. With none, take that account's locks, open its store, bind
@@ -443,16 +447,43 @@ answer.
   truename, `..` and trailing slashes resolved:
   - inside the Techo directory, or holding it;
   - remote (`file-remote-p`);
-  - under a directory holding a sync tool's folder marker: `.stfolder`
-    (Syncthing) or `.dropbox` (Dropbox), the tools' documented markers,
-    not verified here.
+  - under a directory holding what a sync tool puts in a folder it syncs:
+    `.stfolder`, a directory or a file (Syncthing); `.dropbox`, of any
+    kind, or `.dropbox.cache`, a directory (Dropbox). One thing is no
+    ground: the **directory** `.dropbox` directly in the home directory,
+    Dropbox's own settings (slice M4b7);
+  - in a folder that `~/.dropbox/info.json` names, each account's `path`,
+    by truename, and its `root_path` if it has one. Dropbox's page shows
+    `path`, `host`, `is_team` and `subscription_type`; `root_path` is a
+    belief, harmless if absent. A file that is missing, unreadable or of
+    another form refuses nothing (slice M4b7);
+  - under `Library/CloudStorage/` or `Library/Mobile Documents/`, macOS's
+    own places for synced folders, by the path alone (slice M4b7).
+
+  This is believed, not verified against the tools. Dropbox's help pages
+  speak of a `.dropbox` file in the Dropbox folder, and also say that
+  information `is saved in folders named ".dropbox" in the main Dropbox
+  folder, or in a parent shared folder`, so a directory counts; they give
+  `info.json` as the way to find its folders. The message names what was
+  found. The prototype still counts either marker by its name alone; the
+  client is `techo-sync-data-dir-ground`.
+- **Made when missing** (slice M4b7): a login with no scope yet makes the
+  data directory, with its parents, mode 700, before it asks for or sends
+  anything. If it cannot be made, is no directory or cannot be written,
+  nothing is sent, and the user is told the directory and why. Not
+  detected: a writable data directory with an unwritable `scopes/` inside
+  still makes a key and then revokes it (I5).
 - **Not grounds:** `org-directory` and a capture file's directory. Org's
   default capture file is `~/.notes` and an `org-directory` of `~` is
   common; either would refuse the default data directory.
-- **Not detected:** other sync tools (Nextcloud, OneDrive, iCloud, Google
-  Drive, rclone mounts), network filesystems, where SQLite's locks are not
-  to be trusted, and a backup that restores an old store. The user is told
-  to keep the directory local and unsynced.
+- **Not detected:** other sync tools (Nextcloud, rclone mounts; OneDrive,
+  iCloud and Google Drive outside macOS's two places above); a Dropbox
+  folder with no marker, outside `Library/CloudStorage/`, when `info.json`
+  is missing, or a Dropbox folder that is the home directory itself, its
+  only marker the directory `~/.dropbox`; a Syncthing folder whose
+  `markerName` was changed; network filesystems, where SQLite's locks are
+  not to be trusted; and a backup that restores an old store. The user is told to keep the
+  directory local and unsynced.
 
 ### Busy timeout
 

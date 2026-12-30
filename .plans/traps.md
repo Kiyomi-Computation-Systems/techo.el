@@ -1733,3 +1733,20 @@ rule that avoids it.
 - **Since 2026-12-27** `check-slice` runs `make check-frozen-sites`:
   each frozen mutant's one site, and no mutant. A slice that
   changes a row a mutant holds fails its own gate, and names it.
+
+## Emacs 31 does not make a missing `auth-source` file
+
+- **Expected:** `auth-source-search :create t` returns an entry whose
+  `:save-function` makes the file `auth-sources` names, as on Emacs 30.2.
+- **Happened:** on Emacs 31.1 the entry has no `:save-function`, and
+  nothing is saved. The new option `auth-source-ignore-non-existing-file`,
+  default t, leaves out a file that is not there. A first login with no
+  such file said "The key could not be stored in auth-source" and revoked
+  its key. The pinned container has 30.2, so no gate met it.
+- **See it again:** on 31.1, with `auth-sources` a file that does not
+  exist, call `(auth-source-search :max 1 :create t :host "h" :port "80"
+  :user "u" :secret "s")` and look for `:save-function`. With the option
+  nil it is there. Reproduced 2026-12-30.
+- **Rule:** `techo-sync--key-save` binds the option to nil around its
+  `:create` search. Emacs 30 has no such variable, so it is declared
+  special with a bare `defvar` first.

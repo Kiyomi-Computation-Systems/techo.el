@@ -30,6 +30,7 @@ For something with both lines:
 - Once you are logged in, any Techo command that syncs opens a session, such as `M-x techo-sync-poll`.
 - For a link your other devices can use, use the Techo ID.
 - `TECHO_PARENT` takes the Techo ID only.
+- org-roam counts backlinks by the Org ID only.
 
 ## When something is off
 
