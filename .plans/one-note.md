@@ -3701,7 +3701,7 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 2,253 shell ERT specifications (M4c3): the shell with a fake
+- `make test` runs 2,303 shell ERT specifications (M4c4): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
 - [The mutation record](shell-mutations.md): 1984 mutants: 1980 killed, 4
