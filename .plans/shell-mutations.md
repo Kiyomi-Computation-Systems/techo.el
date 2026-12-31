@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1981 mutants: 1977 killed, 4 survived.
+1984 mutants: 1980 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1973 met only the tests the previous record names for them, and one of
+1976 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2240 tests.
+Baseline: `shell-ert` 2378 tests.
 
 ## Survivors
 
@@ -330,7 +330,7 @@ Baseline: `shell-ert` 2240 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 96 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 97 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -1252,7 +1252,7 @@ Baseline: `shell-ert` 2240 tests.
 | `release-takes-no-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contacts-held-save-is-taken-again-whole`, `sync-test-a-hold-that-stays-is-told-at-a-release`, `sync-test-a-link-taken-out-is-not-made-by-a-marked-word` (its recorded tests, run alone) |
 | `release-judges-no-heading` | `techo-sync.el` | killed | shell-ert: `sync-test-a-contacts-held-save-is-taken-again-whole`, `sync-test-a-hold-that-stays-is-told-at-a-release`, `sync-test-a-link-taken-out-is-not-made-by-a-marked-word` (its recorded tests, run alone) |
 | `stored-tag-stripped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-strip-that-mends-nothing-changes-nothing` (its recorded tests, run alone) |
-| `unproven-word-held` | `techo-tags.el` | killed | shell-ert: `sync-test-a-child-is-never-sent-before-its-parent-s-201`, `sync-test-a-command-goes-after-the-move-and-passes-one-that-waits`, `sync-test-a-create-s-412-asks-before-its-head-too` and 39 more |
+| `unproven-word-held` | `techo-tags.el` | killed | shell-ert: `sync-test-a-child-is-never-sent-before-its-parent-s-201`, `sync-test-a-command-goes-after-the-move-and-passes-one-that-waits`, `sync-test-a-create-s-412-asks-before-its-head-too` and 42 more |
 | `hold-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-save-is-said-and-kept-by-resume-and-restore`, `sync-test-a-hold-is-carried-at-the-hand-off`, `sync-test-a-new-notes-save-past-a-limit-is-not-created` (its recorded tests, run alone) |
 | `hold-not-kept-by-a-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-hold-ends-when-the-file-takes-another-version`, `sync-test-a-save-past-a-limit-is-kept-not-sent` (its recorded tests, run alone) |
 | `older-save-sent-under-a-held-one` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-save-is-said-and-kept-by-resume-and-restore`, `sync-test-a-hold-ends-when-the-file-takes-another-version`, `sync-test-a-hold-is-carried-at-the-hand-off` (its recorded tests, run alone) |
@@ -1619,7 +1619,7 @@ Baseline: `shell-ert` 2240 tests.
 | `link-held-back-sent-before-its-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-link-out-at-a-restore-is-looked-up-before-it-goes-again` (its recorded tests, run alone) |
 | `restored-file-asks-every-link-to-go` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restored-file-asks-to-unlink-nothing` (its recorded tests, run alone) |
 | `link-only-save-holds-the-next-feed-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-head-at-rest-is-written-into-a-node-listing-a-link`, `sync-test-a-link-carries-its-id-and-the-mark-and-no-if-match`, `sync-test-a-link-change-is-no-edit` (its recorded tests, run alone) |
-| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` and 59 more |
+| `link-asked-of-a-source-not-given` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` and 61 more |
 | `forget-leaves-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-forgotten-node-sends-no-link` (its recorded tests, run alone) |
 | `hand-off-drops-the-edges` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-listing-a-link-sends-it`, `sync-test-a-todo-listing-a-link-is-promoted-and-its-links-go` (its recorded tests, run alone) |
 | `hand-off-drops-the-baseline` | `techo-sync.el` | killed | shell-ert: `sync-test-a-member-listed-at-the-first-save-is-unlinked-after-the-create` (its recorded tests, run alone) |
@@ -2022,3 +2022,6 @@ Baseline: `shell-ert` 2240 tests.
 | `view-keep-of-a-text-not-shown` | `techo-sync.el` | killed | shell-ert: `sync-test-each-read-of-a-keep-is-the-text-shown` (its recorded tests, run alone) |
 | `view-key-on-a-review-not-shown` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-key-acts-on-the-count-shown`, `sync-test-a-key-acts-on-what-was-shown-or-not-at-all` (its recorded tests, run alone) |
 | `view-key-on-a-text-not-shown` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-acts-on-what-was-shown-or-not-at-all` (its recorded tests, run alone) |
+| `move-found-by-point` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-move-changes-nothing-once-the-ground-moved`, `sync-test-techo-move-finds-its-node-again-by-its-id` (its recorded tests, run alone) |
+| `move-over-a-changed-line` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-move-changes-nothing-once-the-ground-moved` (its recorded tests, run alone) |
+| `move-into-another-node-s-text` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-move-changes-nothing-once-the-ground-moved` (its recorded tests, run alone) |

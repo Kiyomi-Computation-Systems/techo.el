@@ -184,6 +184,28 @@ Return nil for an empty body and :invalid for one that is not JSON."
                              :false-object :false)
         (json-error :invalid)))))
 
+;;;; A server not reached (slice M4c2)
+
+(defun techo-http-not-reached-p (answer)
+  "Return non-nil when ANSWER proves that no request left for the server.
+Only curl's own exit 5, 6 or 7 does: the proxy or the host not
+resolved, or no connection made.  The transport gives that as
+\(:error curl :exit N), N an integer: `:exit' is there only when curl
+exited by itself, for a curl killed by signal N has the number N too,
+and may have sent the request first.  So `:detail' is never read here.
+So curl exited by itself with 5, 6 or 7, and no request of this call
+was taken by a server.  The proof rests on what
+`techo-http-curl-command' and `techo-http-curl-config' leave out: curl
+is told neither to retry nor to follow a redirect, reads no ~/.curlrc,
+and gets one URL.
+Nil for any other ANSWER: another exit; an `:exit' that is absent; one
+from url.el, whose failed connection proves nothing, for url.el can
+send a request again by itself after a connection it reused closes; and
+an HTTP answer.  Pure."
+  (and (eq (plist-get answer :error) 'curl)
+       (memql (plist-get answer :exit) '(5 6 7))
+       t))
+
 ;;;; The restore mark
 
 (defun techo-http-mark (answer)
@@ -383,7 +405,9 @@ never a request for each, every one with the key and the body.  No
 curl reads the request from its standard input and prints the answer
 with its headers; Emacs is not blocked while it runs.  `-q' comes
 first, so a ~/.curlrc cannot add a proxy, a header or anything else.
-A request with a part that is not ASCII is refused, as for url.el."
+A request with a part that is not ASCII is refused, as for url.el.
+A curl that fails answers (:error curl :detail TEXT), with `:exit', its
+exit status, only when it exited by itself and no signal ended it."
   (let* ((out nil) (err nil) (answered nil) (timer nil)
          (sendable (techo-http-sendable request))
          (finish (lambda (answer)
@@ -417,13 +441,17 @@ A request with a part that is not ASCII is refused, as for url.el."
                                (zerop (process-exit-status process)))
                           (techo-http-parse-response
                            (apply #'concat (nreverse out)))
-                        (list :error 'curl
-                              :detail (techo-http--redact
-                                       (format "exit %s: %s"
-                                               (process-exit-status process)
-                                               (techo-http--curl-said
-                                                (apply #'concat (nreverse err))))
-                                       sendable)))))))
+                        (append
+                         (list :error 'curl
+                               :detail (techo-http--redact
+                                        (format "exit %s: %s"
+                                                (process-exit-status process)
+                                                (techo-http--curl-said
+                                                 (apply #'concat (nreverse err))))
+                                        sendable))
+                         ;; A signal's number is not an exit status.
+                         (and (eq (process-status process) 'exit)
+                              (list :exit (process-exit-status process)))))))))
               (error (delete-process stderr)
                      (techo-http--later
                       finish (list :error 'not-sent

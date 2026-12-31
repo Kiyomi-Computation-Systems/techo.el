@@ -1771,6 +1771,34 @@ decision O7).  Pure."
   (and (eq (plist-get record :machine) 'create)
        (null (plist-get record :base)) (null (plist-get record :frozen))))
 
+(defun techo-sync--parent-refused (rule kind parent)
+  "Return the hold of the parent PARENT refused by RULE for a node of KIND.
+RULE is one `techo-sync-parent-refusal' gives.  (:rule RULE :parent
+PARENT :name NAME), with what the words need: the parent's kind and
+KIND for `parent-kind', the count and the most for `parent-too-deep'.
+Reads the store."
+  (append (list :rule rule :parent parent :name (techo-sync--parent-name parent))
+          (pcase rule
+            ('parent-kind (list :kind kind
+                                :holder (plist-get (techo-sync--node-view parent) :kind)))
+            ('parent-too-deep
+             (list :limit techo-sync-folders-above-most
+                   :size (techo-sync--folders-above parent #'techo-sync--node-view))))))
+
+(defun techo-sync--owner-judged (owner kind id)
+  "Return OWNER, told why it cannot hold node ID, of KIND, when it cannot.
+OWNER is as `techo-sync--parent-owner' gives it, or nil, returned as it
+is; so is one `techo-sync-parent-refusal' accepts as the parent.  One it
+refuses has `:why' added, that refusal in words
+\(`techo-sync--limit-words'), so no words advise naming or choosing it.
+Only ever for words.  Reads the store; slice M4c2."
+  (let* ((parent (plist-get owner :id))
+         (rule (and owner (techo-sync-parent-refusal kind parent #'techo-sync--node-view id))))
+    (if rule
+        (append owner (list :why (techo-sync--limit-words
+                                  (techo-sync--parent-refused rule kind parent))))
+      owner)))
+
 (defun techo-sync--parent-held (record value)
   "Return the hold of RECORD's save VALUE for its parent, or nil.
 Judged when RECORD's create will send VALUE's parent
@@ -1779,7 +1807,11 @@ RECORD's node (`techo-sync--move-wanted', slice M3b4a), by
 `techo-sync-parent-refusal' on the
 records held here: (:rule RULE :parent ID :name NAME), with what the
 words need, the parent's kind and VALUE's for `parent-kind', the
-count and the most for `parent-too-deep'.  Reads the store."
+count and the most for `parent-too-deep'; for `parent-not-held' with a
+PARENT that is a node's own Org ID, `:owner' as
+`techo-sync--parent-owner' gives it, judged by `techo-sync--owner-judged':
+the words advise naming or choosing the owner only when it can hold
+this node.  Reads the store."
   (let ((parent (plist-get value :parent)))
     (when (and parent (or (techo-sync--parent-chosen-p record)
                           ;; A move the save asks for (slice M3b4a).
@@ -1790,13 +1822,13 @@ count and the most for `parent-too-deep'.  Reads the store."
       (let ((rule (techo-sync-parent-refusal (plist-get value :kind) parent
                                              #'techo-sync--node-view (plist-get value :id))))
         (when rule
-          (append (list :rule rule :parent parent :name (techo-sync--parent-name parent))
-                  (pcase rule
-                    ('parent-kind (list :kind (plist-get value :kind)
-                                        :holder (plist-get (techo-sync--node-view parent) :kind)))
-                    ('parent-too-deep
-                     (list :limit techo-sync-folders-above-most
-                           :size (techo-sync--folders-above parent #'techo-sync--node-view))))))))))
+          (append (techo-sync--parent-refused rule (plist-get value :kind) parent)
+                  ;; A version 7 Org ID reads as a node ID (slice M4c2).
+                  (and (eq rule 'parent-not-held)
+                       (let ((owner (techo-sync--owner-judged (techo-sync--parent-owner parent)
+                                                              (plist-get value :kind)
+                                                              (plist-get value :id))))
+                         (and owner (list :owner owner))))))))))
 
 (defun techo-sync--parent-rule-p (held)
   "Return non-nil when HELD, a save's hold, is for its parent (slice M3b3)."
@@ -1879,12 +1911,23 @@ M-x techo-sync-send-tag-as-typed sends it as it is, for the server to judge"
 (defun techo-sync--limit-words (held)
   "Return HELD, a limit `techo-sync-precheck' names, in words for the person.
 What of the Note passes which limit, and by how much; or, for a
-parent refused at the command (slice M3b3), why.  Pure."
+parent refused at the command (slice M3b3), why.  A parent that is a
+node's own Org ID is said to be chosen with `techo-move' only when
+that node can hold this one (no `:why' on its `:owner'); else why it
+cannot, and `techo-move' for another folder.  Pure."
   (let ((size (plist-get held :size)) (most (plist-get held :limit))
         (name (plist-get held :name)))
     (pcase (plist-get held :rule)
       ('parent-loop (format "its parent, %s, is itself or a folder inside it" name))
-      ('parent-not-held (format "its parent, %s, is not a Project or Journal synced here" name))
+      ('parent-not-held
+       (let ((owner (plist-get held :owner)))
+         (concat (format "its parent, %s, is not a Project or Journal synced here" name)
+                 (and owner (format ": that is the Org ID of %s, whose Techo ID is %s"
+                                    (plist-get owner :name) (plist-get owner :id)))
+                 (cond ((plist-get owner :why)
+                        (format ", which cannot hold this node, for %s; choose another folder \
+with M-x techo-move" (plist-get owner :why)))
+                       (owner "; choose it with M-x techo-move")))))
       ('parent-kind (format "its parent, %s, is a %s, which cannot hold a %s" name
                             (or (plist-get held :holder) "node of no kind") (plist-get held :kind)))
       ('parent-trashed (techo-sync-refusal-words 'parent-trashed name))
@@ -2093,11 +2136,16 @@ A changes answer shows the mark (the guide, \"The restore mark\")."
   "Return in words why ANSWER is a failure of the server's; else nil.
 Any 5xx, a 429, and no answer at all: a timeout, a connection refused,
 any error of the transport but the client's own refusal to send
-\(`refused'), which never reached the server."
+\(`refused'), which never reached the server.  The words for a server
+that was not reached (`techo-http-not-reached-p') say so; the return
+is non-nil for it all the same."
   (let ((status (plist-get answer :status)) (lost (plist-get answer :error)))
     (cond ((eq lost 'refused) nil)
           (lost (let ((detail (plist-get answer :detail)))
-                  (format "no answer from the server (%s%s)" lost
+                  (format (if (techo-http-not-reached-p answer)
+                              "the server could not be reached (%s%s)"
+                            "no answer from the server (%s%s)")
+                          lost
                           (if (and (stringp detail) (not (string-empty-p detail)))
                               (concat ": " detail)
                             ""))))
@@ -10679,6 +10727,33 @@ spliced back over its own bytes; or its refusal.  Slice M4a2.  Pure."
            (if (plist-get new :refused) new
              (techo-note-splice text start end (plist-get new :text)))))))))
 
+(defun techo-sync--node-with-parent (record text parent &optional title)
+  "Return TEXT, RECORD's file's, its node filed under PARENT: (:text NEW).
+As `techo-note-with-parent' does it, or its refusal.  A file node's text
+is the whole of TEXT.  A heading's is its own subtree, found by
+RECORD's ID (`techo-sync--heading-of', which refuses an ID that is there
+twice, or not at all), read by its file's context
+\(`techo-sync--context-of') and spliced back over its own bytes
+\(`techo-note-splice', the old subtree's hash given): a sibling's bytes
+never change.  Read under the pair RECORD names
+\(`techo-sync--rekey-config').  Pure; slice M4c2."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-with-parent text 'file parent title nil
+                                   (techo-sync--rekey-config record)))
+    ('heading
+     (let ((found (techo-sync--heading-of record (techo-sync--file-nodes text))))
+       (if (plist-get found :refused) found
+         (let* ((node (plist-get found :node))
+                (start (plist-get node :start)) (end (plist-get node :end))
+                (new (techo-note-with-parent (substring text start end) 'heading parent title
+                                             (techo-sync--context-of record text)
+                                             (techo-sync--rekey-config record))))
+           (if (plist-get new :refused) new
+             (let ((spliced (techo-note-splice text start end (plist-get new :text)
+                                               (techo-note-node-hash text start end))))
+               (if (plist-get spliced :refused) spliced
+                 (list :text (plist-get spliced :text)))))))))))
+
 (defun techo-sync--heading-splice (record text injected)
   "Return TEXT with RECORD's heading made INJECTED's subtree: (:text NEW).
 INJECTED is `techo-sync--heading-inject''s, or its refusal, given
@@ -11553,6 +11628,8 @@ heading of it is synced" (file-name-nondirectory file)))
            (user-error "Techo: this heading cannot be a %s this build syncs: %s" what
                        (or (techo-sync-contact-refusal-words (plist-get enrolled :refused)
                                                             (plist-get enrolled :detail))
+                           (techo-sync--parent-invalid-said enrolled kind
+                                                           (plist-get identity :id))
                            (techo-sync--enrol-refusal-words enrolled))))
           (t
            (barf-if-buffer-read-only)
@@ -11582,6 +11659,58 @@ other by its rule and detail.  Pure."
 a file's goes first, after comment lines alone, and a heading's right after its heading and \
 planning line; put it there, or take it out")
     (`(,rule ,detail) (format "%s %s" rule (or detail "")))))
+
+(defun techo-sync-parent-invalid-words (value owner)
+  "Return why VALUE, a TECHO_PARENT line's, is refused, in words (B6).
+OWNER is the node held here whose own Org ID VALUE holds, (:id N :name
+NAME), or nil, with `:why' when it cannot hold the node
+\(`techo-sync--owner-judged').  With one: that VALUE's ID is the Org ID
+of NAME, whose Techo ID is N; to name it by that, or choose it with
+`techo-move', is advised only with no `:why'; with one, the words say
+it cannot hold this node and why, and `techo-move' is for another
+folder.  With none: that a Techo ID, a version 7 UUID, is
+wanted there, with VALUE as written.  Either way the words name the way
+out, `techo-move', as a command to type, and the rule,
+\"(parent-invalid)\".  They are a clause to follow \"NAME was not
+sent: \", with no capital and no full stop.  They never say the line
+was changed: it is not.  Pure; slice M4c2."
+  (if owner
+      (format "its TECHO_PARENT holds an Org ID, %s: that is %s, whose Techo ID is %s%s \
+\(parent-invalid)" (techo-note-parent-written value) (plist-get owner :name) (plist-get owner :id)
+              (if (plist-get owner :why)
+                  (format ", which cannot hold this node, for %s; choose another folder with \
+M-x techo-move" (plist-get owner :why))
+                "; name it by that, or choose it with M-x techo-move"))
+    (format "its TECHO_PARENT, %s, names no node: a Techo ID, a version 7 UUID, is wanted; \
+choose a folder with M-x techo-move (parent-invalid)" value)))
+
+(defun techo-sync--parent-owner (org-id)
+  "Return the node held here that ORG-ID, an Org ID, is the own ID of, or nil.
+\(:id N :name NAME), N its Techo node ID and NAME its title, else its
+file's name (`techo-sync--folder-name').  ORG-ID nil has none.  The
+node is `techo-sync--org-id-owner''s, so a node re-keyed is found by its
+old ID, as its new node, and one retired is not found.  Compared as
+written.  Only ever for words: nothing puts N in the file or in a
+request (B6).  Reads the store; slice M4c2."
+  (let ((record (and org-id (techo-sync--org-id-owner org-id))))
+    (and record (list :id (plist-get record :id) :name (techo-sync--folder-name record)))))
+
+(defun techo-sync--parent-invalid-said (refusal kind id)
+  "Return what the person is told of REFUSAL when it is for a TECHO_PARENT.
+REFUSAL is a projection's or an enrolment's, (:refused RULE :detail
+DETAIL), of the node ID, of KIND; ID nil for one not made yet.  For the
+RULE `parent-invalid', DETAIL the line's value, the words of
+`techo-sync-parent-invalid-words', the owner looked up by the ID the
+value holds (`techo-note-parent-written', `techo-sync--parent-owner')
+and judged as this node's parent (`techo-sync--owner-judged'): the
+words advise naming or choosing it only when it can hold the node.
+Nil for any other RULE, so a caller goes on to its own words.  Reads
+the store; slice M4c2."
+  (when (eq (plist-get refusal :refused) 'parent-invalid)
+    (let ((value (plist-get refusal :detail)))
+      (techo-sync-parent-invalid-words
+       value (techo-sync--owner-judged
+              (techo-sync--parent-owner (techo-note-parent-written value)) kind id)))))
 
 (defun techo-sync--enrol-pair-words (identity enrolled)
   "Return what the person is told of the pair of ENROLLED, or \"\" for none.
@@ -11732,7 +11861,10 @@ is not enrolled, so nothing is ever sent from it"
       (user-error "Techo: %s" (plist-get identity :refused)))
     (when (plist-get projected :refused)
       (user-error "Techo: this file is not a Note this slice can sync: %s"
-                  (techo-sync--enrol-refusal-words projected)))
+                  (or (techo-sync--parent-invalid-said
+                       projected (or (plist-get identity :kind) kind "note")
+                       (plist-get identity :id))
+                      (techo-sync--enrol-refusal-words projected))))
     ;; A drawer that cannot go in: nothing is enrolled.
     (unless (equal new text) (barf-if-buffer-read-only))
     ;; In an event, so under the lock, and before the buffer changes: a
@@ -12574,9 +12706,16 @@ its node, in a file renamed too."
           ((and same-id (null known) (plist-get judged :why))
            (techo-sync--pair-held same-id ids (techo-sync--pair-words name ids judged)))
           ((null value)
-           (techo-sync--log 'stop "%s was not sent: %s %s" name
-                            (or (plist-get read :refused) (plist-get projected :refused))
-                            (or (plist-get read :detail) (plist-get projected :detail) "")))
+           (let ((said (and (not (plist-get read :refused))
+                            (techo-sync--parent-invalid-said
+                             projected (or (plist-get ids :kind) (techo-sync--kind-of known))
+                             (or (plist-get known :id) (plist-get ids :techo-id)
+                                 (plist-get ids :id))))))
+             (if said
+                 (techo-sync--log 'stop "%s was not sent: %s" name said)
+               (techo-sync--log 'stop "%s was not sent: %s %s" name
+                                (or (plist-get read :refused) (plist-get projected :refused))
+                                (or (plist-get read :detail) (plist-get projected :detail) "")))))
           ;; Its kind edited: refused, as an ID edited is (slice M3b2).
           (edited (techo-sync--stop (plist-get (or known same-id) :id) edited))
           ;; Its parent edited once the create left: a move, M3b4's.
@@ -13063,6 +13202,8 @@ its Org ID (`techo-sync--pair-mark', slice M4b2)."
                             (or (and (equal (plist-get node :kind) "contact")
                                      (techo-sync-contact-refusal-words
                                       (plist-get projected :refused) (plist-get projected :detail)))
+                                (techo-sync--parent-invalid-said
+                                 projected (plist-get node :kind) id)
                                 (format "%s %s" (plist-get projected :refused)
                                         (or (plist-get projected :detail) "")))))
           ;; Its ID edited in place: neither is sent (the review's 4).
@@ -18971,20 +19112,24 @@ again." (techo-sync--login-wait address)))
 
 (defun techo-sync--never-sent (answer)
   "Return why the request ANSWER is for never started, in words, or nil.
-Only two kinds are sure: a transport's own refusal, and a curl that did
+Only three kinds are sure: a server not reached
+\(`techo-http-not-reached-p'), a transport's own refusal, and a curl that did
 not start (`techo-http-curl-transport' answers `not-sent' for nothing
 else).  Any other failure, url.el's `not-sent' and a signal too, may
 have come after the request went.  The words are this client's own: an
 error's may quote the request, a login's password included."
   (let ((ours (memq techo-http-transport
                     '(techo-http-url-transport techo-http-curl-transport))))
-    (pcase (plist-get answer :error)
-      ('refused (or (and ours (plist-get answer :detail)) "the transport refused it"))
-      ((and 'not-sent
-            (guard (and (eq techo-http-transport 'techo-http-curl-transport)
-                        (not (plist-get answer :signalled)))))
-       (format "the curl program, %s, could not be started in %s"
-               techo-http-curl-program default-directory)))))
+    (if (techo-http-not-reached-p answer)
+        ;; Fixed words: the answer's `:detail' may quote the password.
+        "the server could not be reached"
+      (pcase (plist-get answer :error)
+        ('refused (or (and ours (plist-get answer :detail)) "the transport refused it"))
+        ((and 'not-sent
+              (guard (and (eq techo-http-transport 'techo-http-curl-transport)
+                          (not (plist-get answer :signalled)))))
+         (format "the curl program, %s, could not be started in %s"
+                 techo-http-curl-program default-directory))))))
 
 (defun techo-sync--login-1 (email password address)
   "Log in as EMAIL with PASSWORD and keep the key for ADDRESS, (HOST . PORT).
@@ -25066,6 +25211,288 @@ As a session opens or ends, and as a file is enrolled or forgotten."
     (when (or (buffer-file-name (or (buffer-base-buffer buffer) buffer))
               (buffer-local-value 'techo-mode buffer))
       (techo-sync--mode-settle buffer))))
+
+;;;; A node moved, and its link copied (slice M4c2)
+
+;; `techo-move' asks for a folder by its title and changes the
+;; TECHO_PARENT line of the node around point, in the buffer alone, as
+;; the person's own edit (R5): nothing is saved, stored or sent.  The
+;; move goes at the person's save, by slice M3b4a's path, once.  The node
+;; is found again after the prompt by its ID, in the buffer's text as it
+;; is then, never by a position from before (R4); its line must be as it
+;; was, and the folder one it can still go in.  Else nothing changes.
+;;
+;; The line may hold what the contract refuses, an Org ID: this command
+;; is the way out the words of that refusal name.  So the node is read
+;; with that line taken out (`techo-note-with-parent').
+
+(defconst techo-sync-move-top "Top level (no parent)"
+  "The choice of `techo-move' that files a node in no folder.")
+
+(defvar techo-sync-move-history nil
+  "The folders chosen at the prompt of `techo-move', newest first.")
+
+(defun techo-sync-move-candidates (id kind records view-of)
+  "Return the folders among RECORDS that node ID, of KIND, can be moved to.
+Each a row (:id FOLDER :title TITLE :file FILE), sorted by TITLE, then
+by FILE, with `string<'.  RECORDS is every record held here; VIEW-OF a
+function of a node ID that gives its queue view, or nil
+\(`techo-sync--node-view').  TITLE is the latest save's, else the
+base's, \"\" for none; FILE the record's `:file'.
+
+A record is offered when all of these hold:
+- its kind (`techo-sync--kind-of') is \"project\" or \"journal\";
+- `techo-sync-parent-refusal' of KIND, its ID, VIEW-OF and ID is nil:
+  that leaves out ID itself, what is below it, a Journal for anything
+  but a Note, one lost, one in the trash and one too deep;
+- no folder above it is in the server's trash
+  \(`techo-sync-trashed-above', the records read through
+  `techo-sync--records-index');
+- it is not retired (`techo-sync--retired-p').
+The folder ID is in now is offered as any other.  Pure, given VIEW-OF."
+  (let ((record-of (techo-sync--records-index records))
+        (rows nil))
+    (dolist (record records)
+      (let ((folder (plist-get record :id)))
+        (when (and (member (techo-sync--kind-of record) '("project" "journal"))
+                   (not (techo-sync-parent-refusal kind folder view-of id))
+                   (not (techo-sync-trashed-above record record-of))
+                   (not (techo-sync--retired-p record)))
+          (push (list :id folder
+                      :title (or (plist-get (or (plist-get record :save) (plist-get record :base))
+                                            :title)
+                                 "")
+                      :file (plist-get record :file))
+                rows))))
+    (sort rows (lambda (a b)
+                 (let ((one (plist-get a :title)) (other (plist-get b :title)))
+                   (if (equal one other)
+                       (string< (plist-get a :file) (plist-get b :file))
+                     (string< one other)))))))
+
+(defun techo-sync-move-choices (rows)
+  "Return the choices of `techo-move' for ROWS: ((LABEL . ID) ...).
+ROWS are as `techo-sync-move-candidates' gives them, and keep their
+order.  The first choice is (`techo-sync-move-top' . nil), the top
+level.  A row's LABEL is
+1. its title, when that is not empty, is no other row's and is not
+   `techo-sync-move-top';
+2. else \"TITLE (FILE)\", FILE by `abbreviate-file-name', or FILE alone
+   for an empty title: so each of two folders of one title says its file;
+3. and when a label of 1 or 2 is still two rows', each of those has
+   \" [ID]\" after it.
+No two choices have one LABEL, so the label chosen names one folder.
+Pure but for the home directory's name."
+  (let* ((titles (mapcar (lambda (row) (plist-get row :title)) rows))
+         (labels (mapcar (lambda (row)
+                           (let ((title (plist-get row :title))
+                                 (file (abbreviate-file-name (plist-get row :file))))
+                             (cond ((equal title "") file)
+                                   ((or (equal title techo-sync-move-top)
+                                        (> (cl-count title titles :test #'equal) 1))
+                                    (format "%s (%s)" title file))
+                                   (t title))))
+                         rows))
+         (twice (lambda (label) (> (cl-count label labels :test #'equal) 1))))
+    ;; Again while a title is itself another's label with its ID.
+    (while (seq-some twice labels)
+      (setq labels (cl-mapcar (lambda (label row)
+                                (if (funcall twice label)
+                                    (format "%s [%s]" label (plist-get row :id))
+                                  label))
+                              labels rows)))
+    (cons (cons techo-sync-move-top nil)
+          (cl-mapcar (lambda (label row) (cons label (plist-get row :id))) labels rows))))
+
+(defun techo-sync--move-target (&optional id)
+  "Return the node to move, as the current buffer has it now.
+The one around point, or, with ID, node ID wherever it is in the buffer
+now: then point is not looked at.  A plist:
+- `:buffer' the current buffer; `:text' its whole text, whatever its
+  narrowing, which stays;
+- `:record' what its text is read by: its record in this file, or, for
+  one not saved here yet, (:id ID :file FILE :shape SHAPE) with its pair
+  \(`techo-sync--pair-probe' of its `techo-sync--drawer-ids');
+- `:id', `:kind' its TECHO_KIND in the text, `:name' for the person;
+- `:line' its TECHO_PARENT value as written (`techo-note-parent-value'),
+  nil for no line; `:parent' the node ID that names, or nil.
+It is read with its TECHO_PARENT line taken out
+\(`techo-sync--node-with-parent' to the top level), so a line that is
+refused stops nothing.  Nothing is changed.
+A user error, when: the buffer's file is not enrolled
+\(`techo-sync--tags-file'); no ID is given and point is in no managed
+heading of a Task file; the node does not read, by its rule; or ID is
+given and is not in the buffer once.  Reads the store; slice M4c2."
+  (let* ((file (or (techo-sync--tags-file)
+                   (user-error (if techo-sync--store "Techo: %s is not synced: enrol it first, \
+with M-x techo-sync-enrol" "Techo: %s: the session ended, and nothing was moved")
+                               (buffer-name))))
+         (text (save-restriction
+                 (widen) (buffer-substring-no-properties (point-min) (point-max))))
+         (shape (if (techo-sync--task-file-p file) 'heading 'file))
+         (records (techo-sync--records-of-file file))
+         (found
+          (and (eq shape 'heading)
+               (if id
+                   (let ((of (techo-sync--heading-of (list :id id) (techo-sync--file-nodes text))))
+                     (when (plist-get of :refused)
+                       (user-error "Techo: %s: nothing was moved: %s"
+                                   (file-name-nondirectory file) (techo-sync--refusal-words of)))
+                     (plist-get of :node))
+                 ;; Point is a position of the widened text.
+                 (or (techo-sync--managed-at text (point))
+                     (user-error "Techo: point is in no synced heading of %s: put it in one, or \
+enrol this one with M-x techo-sync-enrol" (file-name-nondirectory file))))))
+         (start (plist-get found :start)) (end (plist-get found :end))
+         (record
+          (or (if (eq shape 'file) (car records)
+                (seq-find (lambda (record) (equal (plist-get record :id) (plist-get found :id)))
+                          records))
+              (append (list :shape shape :file file)
+                      (techo-sync--pair-probe (techo-sync--drawer-ids text start end)))))
+         (bare (techo-sync--node-with-parent record text nil))
+         (read (if (plist-get bare :refused) bare
+                 (techo-sync--node-project record (plist-get bare :text))))
+         (value (plist-get read :value))
+         (line (techo-note-parent-value (if start (substring text start end) text) shape)))
+    (when (plist-get read :refused)
+      (user-error "Techo: %s does not read as a node, so it was not moved: %s"
+                  (file-name-nondirectory file) (techo-sync--refusal-words read)))
+    (when (and id (not (equal (plist-get value :id) id)))
+      (user-error "Techo: %s no longer holds node %s: nothing was moved"
+                  (file-name-nondirectory file) id))
+    (list :buffer (current-buffer) :text text :record record
+          :id (plist-get value :id) :kind (plist-get value :kind)
+          :name (techo-sync--name (append (list :save value :file file) record))
+          :line line :parent (and line (techo-note--parent-id line)))))
+
+(defun techo-sync--move-choices (node)
+  "Return the choices for NODE, a `techo-sync--move-target', as the store is now.
+`techo-sync-move-choices' of `techo-sync-move-candidates', over every
+record of the store and `techo-sync--node-view'.  Reads the store; slice
+M4c2."
+  (techo-sync-move-choices
+   (techo-sync-move-candidates (plist-get node :id) (plist-get node :kind)
+                               (mapcar #'techo-sync-record (techo-store-ids techo-sync--store))
+                               #'techo-sync--node-view)))
+
+(defun techo-sync--read-parent (node choices)
+  "Ask where to file NODE, by title; return the choice made, or nil for none.
+One of CHOICES, a (LABEL . ID): an ID of nil is the top level, which is
+not the same as no choice.  By one `completing-read', the labels the
+collection, a match required, `techo-sync-move-history' its history.
+The prompt has NODE's name and where it is now.  No default: nothing
+typed, or anything that is no label, is no choice.  Slice M4c2."
+  (let* ((labels (mapcar #'car choices))
+         (parent (plist-get node :parent))
+         (now (cond (parent (format "in %s" (techo-sync--parent-name parent)))
+                    ((member (plist-get node :line) '(nil "")) "at the top level")
+                    (t "its TECHO_PARENT names no node")))
+         (table (lambda (string predicate action)
+                  (if (eq action 'metadata)
+                      '(metadata (display-sort-function . identity)
+                                 (cycle-sort-function . identity))
+                    (complete-with-action action labels string predicate)))))
+    (assoc (completing-read (format "Move %s (%s) to: " (plist-get node :name) now)
+                            table nil t nil 'techo-sync-move-history)
+           choices)))
+
+(defun techo-sync--move-put (node choice)
+  "File NODE under CHOICE, a (LABEL . ID), in NODE's buffer; tell the person.
+NODE is as it was read before the prompt.  In this order, each failure a
+user error with nothing changed:
+1. NODE's buffer is live;
+2. the node is found again there, by NODE's ID
+   \(`techo-sync--move-target'), never by a position from before;
+3. its TECHO_PARENT value, as written, is NODE's still (`:line'): else
+   \"changed meanwhile\";
+4. CHOICE's ID is among `techo-sync--move-choices' of the node as it is
+   now: else the folder can no longer take it.
+Then the text is `techo-sync--node-with-parent' of the text just read,
+its description the folder's title (`techo-sync--held-title').  The same
+text: the node is there already, the person is told, and the buffer is
+not touched.  Else it is put in by `techo-sync--change-buffer', from the
+text just read, between two undo boundaries: one undo of its own, the
+narrowing and point kept.  The person is told to save the file to send
+the move.  It never saves and never sends (R5).  Slice M4c2."
+  (unless (buffer-live-p (plist-get node :buffer))
+    (user-error "Techo: the buffer of %s was killed: nothing was moved" (plist-get node :name)))
+  (with-current-buffer (plist-get node :buffer)
+    (let ((now (techo-sync--move-target (plist-get node :id)))
+          (folder (cdr choice)))
+      (unless (equal (plist-get now :line) (plist-get node :line))
+        (user-error "Techo: the TECHO_PARENT line of %s changed meanwhile: nothing was moved; \
+do it again" (plist-get now :name)))
+      (unless (rassoc folder (techo-sync--move-choices now))
+        (user-error "Techo: %s can no longer take %s: nothing was moved" (car choice)
+                    (plist-get now :name)))
+      (let ((new (techo-sync--node-with-parent (plist-get now :record) (plist-get now :text) folder
+                                               (and folder (techo-sync--held-title folder)))))
+        (when (plist-get new :refused)
+          (user-error "Techo: %s was not moved: %s" (plist-get now :name)
+                      (techo-sync--refusal-words new)))
+        (if (equal (plist-get new :text) (plist-get now :text))
+            (techo-sync--log 'user "%s is there already: nothing was changed"
+                             (plist-get now :name))
+          (undo-boundary)
+          (techo-sync--change-buffer (plist-get now :text) (plist-get new :text))
+          (undo-boundary)
+          (techo-sync--log 'user "%s is moved to %s: save the file to send the move"
+                           (plist-get now :name) (car choice)))))))
+
+;;;###autoload
+(defun techo-move ()
+  "Move the Techo node around point to another folder, chosen by its title.
+The Projects and Journals synced here that can hold it are offered, and
+the top level; two of one title are told apart by their files.  One in
+the trash, or under a folder in it, is not offered, nor the node itself
+or a folder inside it.
+
+Only the node's TECHO_PARENT line changes, in the buffer: save the file
+to send the move.  One undo takes it back.  Nothing chosen changes
+nothing.  It works offline, wherever point is inside the node, and in a
+narrowed buffer.  A read-only buffer is an error before anything is
+asked.  When no store opens, return why (`techo-sync--command')."
+  (interactive)
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let ((node (techo-sync--move-target)))
+       (barf-if-buffer-read-only)
+       (let ((choice (techo-sync--read-parent node (techo-sync--move-choices node))))
+         (when choice (techo-sync--move-put node choice)))))))
+
+;;;###autoload
+(defun techo-copy-link (file &optional position)
+  "Copy a link to FILE's node, `[[id:N][Title]]', to the kill ring; return it.
+N is its Techo node ID, never its Org ID, so the link means the same
+node on your other devices.  Title is that of its latest save; one an
+Org link cannot hold, or none, is left out: `[[id:N]]'
+\(`techo-note--parent-line').  Nothing is written or sent.  In a Task
+file it takes the node at POSITION, point when interactive
+\(`techo-sync--node-at').  In an indirect buffer it takes the base
+buffer's file, as `techo-move' does.  A file or heading not synced is
+said, and nothing is copied.  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list (or (buffer-file-name (or (buffer-base-buffer) (current-buffer)))
+                         (user-error "Techo: this buffer visits no file"))
+                     (point)))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     ;; `techo-sync--node-at' reads POSITION in the buffer that visits FILE.
+     (let ((record (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+                     (techo-sync--node-at file position))))
+       (if (not record)
+           (progn (techo-sync--log 'user "%s is not synced: no link was copied"
+                                   (file-name-nondirectory file))
+                  nil)
+         (let* ((id (plist-get record :id))
+                (link (techo-note--parent-line id (techo-sync--held-title id))))
+           (kill-new link)
+           (techo-sync--log 'user "Copied %s" link)
+           link))))
+   position))
 
 ;;;; A tag renamed or removed across the account, in the shell (slice M4a7)
 

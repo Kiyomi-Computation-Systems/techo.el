@@ -476,6 +476,110 @@ file keeps its bytes."
     (should (equal (techo-note-inject text (techo-note-test-parented-value))
                    (list :text (techo-note-test-parented nil))))))
 
+(ert-deftest techo-note-test-the-id-a-parent-line-holds-is-read-whatever-it-is ()
+  "The ID in a TECHO_PARENT value, as written: a link's, or the whole value.
+An Org ID of any form too, which names no node (slice M4c2)."
+  (dolist (id (list "1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11" "winter" techo-note-test-parent
+                    (upcase techo-note-test-parent)))
+    (dolist (form '("%s" "[[id:%s]]" "[[id:%s][Winter edition]]"))
+      (should (equal (list form (techo-note-parent-written (format form id))) (list form id)))))
+  (should (equal (list (techo-note-parent-written nil) (techo-note-parent-written "")) '(nil nil))))
+
+(ert-deftest techo-note-test-a-parent-line-s-value-is-read-as-written ()
+  "The value of a node's own TECHO_PARENT line, refused by the contract or not.
+Never one of a drawer in its body, nor one of a drawer Org does not read."
+  (dolist (case '((":TECHO_PARENT: winter" "winter") (":TECHO_PARENT:" "") (nil nil)
+                  (":techo_parent: [[id:x][A b]]" "[[id:x][A b]]")))
+    (let ((text (techo-note-test-parented (car case))))
+      (should (equal (list case (techo-note-parent-value text 'file)) (list case (cadr case))))
+      (should (equal (list case (techo-note-parent-value (concat "* TODO Milk\n" text) 'heading))
+                     (list case (cadr case))))))
+  (should-not (techo-note-parent-value
+               (concat (techo-note-test-parented nil)
+                       "* Inner\n:PROPERTIES:\n:TECHO_PARENT: winter\n:END:\n")
+               'file))
+  (should-not (techo-note-parent-value "#+title: Plain\n" 'file)))
+
+(defconst techo-note-test-parent-changes
+  (let* ((other "019ae000-0000-7000-8000-0000000000f0")
+         (line (concat ":TECHO_PARENT: [[id:" other "][Spring]]")))
+    (list (list nil other "Spring" line)
+          (list (concat ":TECHO_PARENT: [[id:" techo-note-test-parent "][Old]]") other "Spring" line)
+          (list (concat ":TECHO_PARENT: " techo-note-test-parent) other nil
+                (concat ":TECHO_PARENT: [[id:" other "]]"))
+          ;; Its indentation and its key's case stay.
+          (list (concat "  :Techo_Parent: " techo-note-test-parent) other "Spring"
+                (concat "  :Techo_Parent: [[id:" other "][Spring]]"))
+          (list ":TECHO_PARENT:" other "Spring" line)
+          ;; An Org ID there, which the contract refuses.
+          (list ":TECHO_PARENT: [[id:1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11][Spring]]" other "Spring"
+                line)
+          (list ":TECHO_PARENT: winter" nil nil nil)
+          (list (concat ":TECHO_PARENT: " techo-note-test-parent) nil nil nil)))
+  "(LINE PARENT TITLE NEW): a drawer's line, the parent asked for, the line then.")
+
+(ert-deftest techo-note-test-a-parent-line-is-changed-alone ()
+  "One node's TECHO_PARENT line is made PARENT's, every other byte kept (M4c2).
+In its place, or last in the drawer when there was none; the top level
+takes it out.  What it held need not have been a parent."
+  (pcase-dolist (`(,line ,parent ,title ,new) techo-note-test-parent-changes)
+    (dolist (after '("" ":CATEGORY:   mine  \n:TECHO_TAGS: [ \"b\",\"a\" ]\n"))
+      (cl-flet ((text (line) (string-replace
+                              ":END:\n" (concat after ":END:\n")
+                              (techo-note-test-parented line))))
+        ;; With no line before, the new one goes after the others.
+        (let ((want (if (or line (null new)) (text new)
+                      (string-replace ":END:\n" (concat after new "\n:END:\n")
+                                      (techo-note-test-parented nil)))))
+          (should (equal (list line after (techo-note-with-parent (text line) 'file parent title))
+                         (list line after (list :text want)))))))))
+
+(ert-deftest techo-note-test-a-heading-s-parent-line-is-changed-alone ()
+  "A Task's subtree takes it in its own drawer, its headings and their drawers kept."
+  (pcase-dolist (`(,line ,parent ,title ,new) techo-note-test-parent-changes)
+    (cl-flet ((task (line)
+                (concat "** TODO [#A] Milk  :home:\nDEADLINE: <2026-12-04 Fri +1w>\n:PROPERTIES:\n"
+                        ":ID: 019ae000-0000-7000-8000-000000000002\n:TECHO_KIND: task\n"
+                        (if line (concat line "\n") "")
+                        ":END:\nWords.\n*** Inner\n:PROPERTIES:\n:TECHO_PARENT: winter\n:END:\n")))
+      (should (equal (list line (techo-note-with-parent (task line) 'heading parent title))
+                     (list line (list :text (task new))))))))
+
+(ert-deftest techo-note-test-a-line-that-names-the-parent-already-keeps-its-bytes ()
+  "Asked for the parent it has, a node's text is the same, its description too.
+So is one at the top level asked for the top level, an empty line kept."
+  (dolist (line (list (concat ":TECHO_PARENT: [[id:" techo-note-test-parent "][My own words]]")
+                      (concat ":TECHO_PARENT: " (upcase techo-note-test-parent))))
+    (let ((text (techo-note-test-parented line)))
+      (should (equal (list line (techo-note-with-parent text 'file techo-note-test-parent "Spring"))
+                     (list line (list :text text))))))
+  (dolist (line '(nil ":TECHO_PARENT:"))
+    (let ((text (techo-note-test-parented line)))
+      (should (equal (list line (techo-note-with-parent text 'file nil))
+                     (list line (list :text text)))))))
+
+(ert-deftest techo-note-test-no-parent-line-goes-where-the-node-does-not-read ()
+  "A text that is no node by itself is given back as no text, with its rule.
+A second TECHO_PARENT line is the drawer's fault, not one to choose from.
+A pair is read under its config, as every projection is."
+  (let ((parent techo-note-test-parent) (org-id "1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11"))
+    (pcase-dolist (`(,text ,rule)
+                   `(("#+title: Plain\n" not-managed)
+                     (,(techo-note-test-parented ":TECHO_PARENT: winter\n:TECHO_PARENT: spring")
+                      property-invalid)
+                     (,(techo-note-test-parented ":TECHO_TAGS: work, home") tags-invalid)))
+      (let ((new (techo-note-with-parent text 'file parent "Spring")))
+        (should (equal (list text (plist-get new :refused) (plist-get new :text))
+                       (list text rule nil)))))
+    (let ((pair (string-replace ":ID: " (concat ":ID: " org-id "\n:TECHO_ID: ")
+                                (techo-note-test-parented nil))))
+      (should (equal (plist-get (techo-note-with-parent pair 'file parent "Spring") :refused)
+                     'outside-slice))
+      (should (equal (techo-note-with-parent pair 'file parent "Spring" nil '(:any-pair t))
+                     (list :text (string-replace
+                                  ":END:\n" (concat ":TECHO_PARENT: [[id:" parent "][Spring]]\n:END:\n")
+                                  pair)))))))
+
 (ert-deftest techo-note-test-a-folder-s-techo-at-is-local ()
   "TECHO_AT in a Project's or a Journal's drawer is a local property.
 Its value is never read: no props, and no refusal for one that is no

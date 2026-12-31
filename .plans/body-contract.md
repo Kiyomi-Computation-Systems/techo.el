@@ -811,11 +811,43 @@ or remove `mentions`, `related` or `blocks` from what a body says").
   ID, in either case; anything else is `parent-invalid`, and no move is
   asked for. So is a parent's own Org ID (B6), unless it is a version 7 UUID, which
   reads as a node ID: name its `TECHO_ID`. A move
-  comes from a change of this property (the `techo-move` command, M4c,
-  writes the parent's node ID with title completion). `org-refile` changes
-  only where a node is stored, as moving a Note's file does (org-format.md,
-  "Project membership").
+  comes from a change of this property. `techo-move` asks for a folder by
+  title and changes that one line in the buffer; the save sends the move.
+  `techo-copy-link` puts `[[id:N][Title]]` on the kill ring, N the Techo
+  ID. An Org ID there is refused with words that give the node's Techo ID
+  when it is held here, and the line is never changed by itself.
+  `org-refile` changes only where a node is stored, as moving a Note's
+  file does (org-format.md, "Project membership").
   Flagged, F4.
+
+Limits (M4c2):
+
+- A `TECHO_PARENT` holding an Org ID that is itself a version 7 UUID reads
+  as a node ID. The save is held, `parent-not-held`, and nothing is sent;
+  the words give the Techo ID. Written in another letter case than the
+  node's own `ID` line, or with that line in upper case, the node is not
+  recognised and the words are the plain ones; it is held all the same.
+- Other commands that read such a node (`techo-set-tags`, for one) still
+  give the bare rule, `parent-invalid`.
+- `techo-move` offers what this device holds. A folder not synced here is
+  not offered.
+- A folder inside one whose trash is still waiting to be sent is offered
+  by `techo-move`, though the folder itself is not: the server takes such
+  a move.
+- `techo-move` says "save the file to send the move" even where the save
+  will be refused, for example while the node's create is not answered:
+  the save's own words say why.
+- A buffer made read-only during the prompt gets Emacs's own error;
+  nothing is changed.
+- An Org ID of a folder inside a trashed one: the words also name
+  `techo-move`, which does not offer it; naming its Techo ID works.
+- At enrolment a file whose drawer has only an `ID` line is judged with no
+  node ID of its own, so an Org ID of a folder inside it is still advised;
+  the save after it says "is itself or a folder inside it".
+- A re-keyed node in the review `identity` still has no way out: a forget
+  gives it no new ID, says so, and changes nothing. A new `TECHO_ID` would
+  also need the old node's record to name it, in the same event as the
+  file's write.
 
 ## Delete and archive
 
@@ -955,7 +987,7 @@ agreed value ([links](#links-and-the-parent)).
 | a keyword change within one status, the priority, native tags, `CLOSED:`, a repeater, a LOGBOOK, a clock, a note, other properties, a props member the client does not know, `org-refile` | nothing |
 | a missing `TECHO_TAGS`, `TECHO_CONTENT_TYPE` or Contact block | nothing sent; the line is restored |
 | an edited `TECHO_KIND`, `ID` or `TECHO_ID` | refused at the save: `identity-changed` |
-| an edited `TECHO_CONTENT_TYPE`, or a new node of another type | refused at the save: `content-type-changed` |
+| an edited `TECHO_CONTENT_TYPE`, or a new node of another type | refused at the save: `content-type-changed` when the body is one source block, `foreign-body-malformed` with an Org body; nothing sent either way |
 | an edited body that is not Org | refused at the save: `read-only-body` |
 
 A local refusal asks for nothing else: it blocks the node until fixed.
@@ -1128,7 +1160,7 @@ warning.
   edge another client made, kept in the store and never written into a
   property; the feed's content type change.
 - **The production code:** `C-c C-q`'s remap and the tag editor (M4a),
-  `techo-move`, `techo-tags-view` and `techo-status` (M4c), the merge's
+  `techo-tags-view` and `techo-status` (M4c), the merge's
   undo record and its UI (M2b), and a finished Task's `closed` from its
   `CLOSED:` line at create, which the prototype does not compute (built
   in M3c4). The

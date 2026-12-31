@@ -179,7 +179,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-30): the first login on a new machine, and the owner's hand
   check (B4), done. **M4b is done.** M4c0 (2026-12-30): a test
   that failed under load. M4c1 (2026-12-31): the review shown, the
-  replaced text kept. **Next:** M4c2, a move by command.
+  replaced text kept. M4c2 (2026-12-31): a move by command.
+  **Next:** M4c3, the status list and the tags view.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -312,6 +313,44 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4c2: a move by command (2026-12-31)
+
+- **Built:** `techo-move` puts a node under a folder chosen
+  by title. It edits the buffer only; the save sends it.
+  The node is found again by its ID after the prompt, and
+  nothing changes if its line moved meanwhile.
+  `techo-copy-link` copies a node's link.
+- **Words:** a parent line that names an Org ID, or an
+  owner that cannot hold the node, now says why and what
+  to do. A save that sent nothing because the server was
+  not reached says so (`techo-http-not-reached-p`: curl's
+  exits 5, 6 and 7 only).
+- **Three mutants:** the node found by point and not by ID,
+  a move over a changed line, a move into another node's
+  text.
+- **Review:** one Opus reader, read-only: nothing high; one
+  medium, an unguarded file-node guard (test and mutant
+  added). One fix round and a bounded re-check: cured.
+- **Limits recorded** (body-contract.md, "Limits (M4c2)"):
+  the Org ID of a folder inside a trashed one; an
+  enrolment with only an `ID` line; a re-keyed node's way
+  out is not built.
+- **Built in parallel:** an Opus designer wrote the
+  skeleton and 31 failing tests (about 186k tokens);
+  three Sonnet fillers the code, the round trip's phases
+  and the records (about 347k); the reviewer about 284k;
+  the Sonnet fix round about 141k.
+- **The gate, run once at the top of the stack (M4c2, M4c3
+  and M4c4 together), each part exit 0, 53 minutes:** `make
+  check-slice` 1,904 s (2,658 tests; shell 1,980 of 1,984
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 177 s, 983 checks; the 0k and trash trips one
+  in two 954 s (68 and 81 points); the tags trip one in two
+  113 s (21 points); the login specs on Emacs 31.1, 28 of
+  28, 6 s. **This slice's own tree was not gated alone:** its
+  suite and round trip passed before stacking, and the
+  mutation record is the stack's.
 
 ### M4 slice M4c1: the review shown, the replaced text kept (2026-12-31)
 

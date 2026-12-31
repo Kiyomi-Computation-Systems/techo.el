@@ -12162,6 +12162,22 @@ person is told the reason, and not that a key may have been made."
         (should (techo-sync-test-logged (concat "nothing was sent: .*" (cadr case))))
         (should-not (techo-sync-test-logged "a key may have been made"))))))
 
+(ert-deftest techo-sync-test-a-login-that-reached-no-server-is-not-lost ()
+  "R7: curl's exits 5, 6 and 7 made no key, and the words say why (slice M4c2).
+The outcome is `not-sent', as for a request that never started.  The
+transport's own words are not shown: they may quote the request."
+  (dolist (exit '(5 6 7))
+    (techo-sync-test-scoped
+      (let ((techo-sync-test-script
+             (list (lambda (_) (list :error 'curl :exit exit
+                                     :detail (format "exit %d: ada@example.com pass word" exit))))))
+        (should (equal (list exit (techo-sync-login "ada@example.com" "pass word"))
+                       (list exit 'not-sent)))
+        (should (techo-sync-test-logged "nothing was sent: .*could not be reached"))
+        (should-not (techo-sync-test-logged "a key may have been made"))
+        (should-not (string-match-p "ada@example\\|pass word"
+                                    (format "%S %S" techo-sync-log techo-sync-requests)))))))
+
 (ert-deftest techo-sync-test-a-login-that-may-have-gone-is-lost-and-tells-no-secret ()
   "Any other failure may have come after the request went: a key may be made.
 An answer that is an error, and a signal from a transport or from
@@ -12190,7 +12206,9 @@ in a message."
                   (lambda (format &rest args)
                     (when format (push (apply #'format format args) said))
                     (apply message format args))))
+        ;; Exit 7 by itself is `not-sent' (slice M4c2); killed by signal 7 is not.
         (dolist (answer '((:error curl :detail "exit 7: ada@example.com")
+                          (:error curl :exit 28 :detail "exit 28: ada@example.com")
                           (:error no-answer :detail "pass word") (:error timeout)
                           (:error not-sent :detail "pass word")))
           (techo-sync-test-scoped
@@ -14039,6 +14057,31 @@ which never reached the server.  No other answer is a failure."
   (should-not (techo-sync-failure '(:error refused :detail "the URL is not ASCII")))
   (dolist (status '(200 201 204 400 401 403 404 409 410 412 413 415 428 499 600))
     (should-not (techo-sync-failure (techo-sync-test-answer status '((code . "x")))))))
+
+(ert-deftest techo-sync-test-a-server-not-reached-changes-the-words-alone ()
+  "R7: \"could not be reached\" for curl's exits 5, 6 and 7 only (slice M4c2).
+Every other failure says there was no answer.  It is a failure as any
+other is: the same wait after it, and the same event for a request that
+was out, so what is sent again, and under which ID, is as it was."
+  (dolist (exit '(5 6 7))
+    (let ((answer (list :error 'curl :exit exit :detail (format "exit %d: why" exit))))
+      (should (equal (list exit (techo-sync-failure answer))
+                     (list exit (format "the server could not be reached (curl: exit %d: why)" exit))))
+      (cl-flet ((wait (answer) (let ((down (techo-sync-down-after '(:fails 2) answer 1000 0)))
+                                 (list (plist-get down :fails) (plist-get down :until)
+                                       (plist-get down :floor)))))
+        (should (equal (wait answer) (wait '(:error timeout)))))
+      (dolist (kind '((create put) (upload put) (upload get)))
+        (should (equal (list kind (techo-sync-answer-event (car kind) (cadr kind) answer))
+                       (list kind (techo-sync-answer-event (car kind) (cadr kind)
+                                                           '(:error timeout))))))))
+  (dolist (answer '((:error curl :exit 28 :detail "exit 28: why") (:error curl :detail "exit 7: ")
+                    (:error no-answer :detail "(error connection-failed)") (:error not-sent)
+                    (:error timeout)))
+    (should (equal (list answer (and (string-prefix-p "no answer from the server"
+                                                      (techo-sync-failure answer))
+                                     t))
+                   (list answer t)))))
 
 (ert-deftest techo-sync-test-down-after-doubles-to-its-most ()
   "Each failure doubles the client's own wait, up to `techo-sync-backoff-most'.
@@ -46986,6 +47029,472 @@ the UI makes of the empty answer is no matter: it is empty."
                               (cadr (should-error (techo-set-tags) :type 'user-error))))
       (should-not (buffer-modified-p)))))
 
+;;;; A node moved, and its link copied (slice M4c2)
+
+(defvar techo-sync-test-offered nil
+  "The labels offered at each folder prompt of `techo-move', newest first.")
+
+(defmacro techo-sync-test-moving (answer &rest body)
+  "Run BODY, each folder prompt of `techo-move' answered by ANSWER.
+A label; or a function called in the prompt, in the buffer it was asked
+from, with the labels offered: it returns one."
+  (declare (indent 1) (debug t))
+  (let ((chosen (make-symbol "chosen")))
+    `(let ((techo-sync-test-offered nil) (,chosen ,answer))
+       (cl-letf (((symbol-function 'completing-read)
+                  (lambda (_prompt collection &optional _predicate require-match &rest _)
+                    (should require-match)
+                    (let ((labels (all-completions "" collection)))
+                      (push labels techo-sync-test-offered)
+                      (if (functionp ,chosen) (funcall ,chosen labels) ,chosen)))))
+         ,@body))))
+
+(defun techo-sync-test-enrolled (&rest files)
+  "Hold each of FILES enrolled in the store, as `techo-sync-enrol' does."
+  (dolist (file files)
+    (unless (techo-sync--enrolled-p (file-truename file))
+      (techo-store-set-field techo-sync--store :enrolled
+                             (cons (file-truename file) (techo-sync-field :enrolled))))))
+
+(defun techo-sync-test-folder-made (file id title &optional kind)
+  "Save FILE, a new folder ID titled TITLE, of KIND, a Project; answer its create."
+  (techo-sync-test-save (techo-sync-test-project-text kind id title) file)
+  (techo-sync-test-reply (techo-sync-test-echoed
+                          201 (techo-sync-test-project-node 1 id kind `((title . ,title))))))
+
+(defun techo-sync-test-with-last-line (text place line)
+  "Return TEXT with LINE put last in the first drawer that ends after PLACE."
+  (let ((at (string-search ":END:\n" text (string-search place text))))
+    (concat (substring text 0 at) line (substring text at))))
+
+(defconst techo-sync-test-winter-line
+  (concat ":TECHO_PARENT: [[id:" techo-sync-test-parent "][Winter edition]]\n")
+  "The line that files a node under p.org.")
+
+(defun techo-sync-test-candidates (id kind)
+  "Return the IDs `techo-sync-move-candidates' gives node ID, of KIND, in order."
+  (mapcar (lambda (row) (plist-get row :id))
+          (techo-sync-move-candidates id kind (mapcar #'techo-sync-record
+                                                      (techo-store-ids techo-sync--store))
+                                      #'techo-sync--node-view)))
+
+(ert-deftest techo-sync-test-a-node-is-offered-the-folders-that-can-hold-it ()
+  "The candidates of a move: no folder a save would hold the node back for.
+A Journal for a Note alone; never a node that is no folder, one in the
+trash, one under a folder in it, one gone from the server, the node
+itself, nor what is inside it, however deep.  By title, then by file."
+  (techo-sync-test-session
+    (pcase-dolist (`(,id ,parent ,state ,title . ,changes)
+                   `(("spring" nil nil "Spring") ("plans" "spring" nil "Plans")
+                     ("deep" "plans" nil "Deep") ("old" nil "trashed" "Old")
+                     ("under" "old" nil "Under") ("below" "under" nil "Below")
+                     ("gone" nil nil "Gone" :gone t) ("again" nil nil "Again" :rekeyed "other")
+                     ("b" nil nil "Twins") ("a" nil nil "Twins") ("note" nil nil nil)))
+      (techo-store-put-record techo-sync--store id
+                              (apply #'techo-sync-test-held-node id parent state title changes)))
+    (let ((diary (techo-sync-test-held-node "diary" nil nil "Diary")))
+      (techo-store-put-record techo-sync--store "diary"
+                              (plist-put diary :base (plist-put (plist-get diary :base)
+                                                                :kind "journal"))))
+    (should (equal (techo-sync-test-candidates "note" "note")
+                   '("deep" "diary" "plans" "spring" "a" "b")))
+    (dolist (kind '("task" "contact"))
+      (should (equal (list kind (techo-sync-test-candidates "new" kind))
+                     (list kind '("deep" "plans" "spring" "a" "b")))))
+    (should (equal (list (techo-sync-test-candidates "spring" "project")
+                         (techo-sync-test-candidates "plans" "project")
+                         (techo-sync-test-candidates "deep" "project"))
+                   '(("a" "b") ("spring" "a" "b") ("plans" "spring" "a" "b"))))
+    (should (equal (car (techo-sync-move-candidates
+                         "note" "note" (list (techo-sync-record "spring")) #'techo-sync--node-view))
+                   '(:id "spring" :title "Spring" :file "/n/spring.org")))))
+
+(ert-deftest techo-sync-test-each-choice-of-a-move-names-one-folder ()
+  "The top level first; two of one title say their files; no label is twice.
+A folder titled as the top level's choice, or not at all, is told apart
+from it too."
+  (cl-flet ((choices (&rest rows)
+              (techo-sync-move-choices
+               (mapcar (lambda (row) (list :id (nth 0 row) :title (nth 1 row) :file (nth 2 row)))
+                       rows))))
+    (let ((top (cons techo-sync-move-top nil)))
+      (should (equal (choices) (list top)))
+      (should (equal (choices '("a" "Spring" "/n/a.org") '("b" "Twins" "/n/b.org")
+                              '("c" "Twins" "/n/c.org") '("d" "" "/n/d.org")
+                              (list "e" techo-sync-move-top "/n/e.org"))
+                     (list top '("Spring" . "a") '("Twins (/n/b.org)" . "b")
+                           '("Twins (/n/c.org)" . "c") '("/n/d.org" . "d")
+                           (cons (concat techo-sync-move-top " (/n/e.org)") "e"))))
+      ;; A title that is another's label.
+      (let ((odd (choices '("a" "F" "/n/a.org") '("b" "F" "/n/b.org") '("c" "F (/n/a.org)" "/n/c.org"))))
+        (should (equal (mapcar #'cdr odd) '(nil "a" "b" "c")))
+        (should (equal (nth 2 odd) '("F (/n/b.org)" . "b")))
+        (should (= 4 (length (seq-uniq (mapcar #'car odd)))))))))
+
+(ert-deftest techo-sync-test-techo-move-edits-the-buffer-and-the-save-moves-once ()
+  "R5: nothing is saved, stored or sent till the person saves; then one move goes.
+Its answer rests the Note under the new folder, and nothing follows."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-enrolled "n.org")
+    (techo-sync-test-in-file "n.org"
+      (let ((make-backup-files nil) (text (techo-sync-test-whole))
+            (before (list (techo-sync-test-bytes "n.org") (techo-sync-test-record)
+                          (length techo-sync-test-sent) nil)))
+        (techo-sync-test-moving "Winter edition" (techo-move))
+        (should (equal (techo-sync-test-whole)
+                       (techo-sync-test-with-last-line text ":ID:" techo-sync-test-winter-line)))
+        (techo-sync-push)
+        (should (buffer-modified-p))
+        (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-record)
+                             (length techo-sync-test-sent) techo-sync-test-wire)
+                       before))
+        (save-buffer)
+        (should (equal (list (techo-sync-test-moves-sent) (length techo-sync-test-wire))
+                       (list (list techo-sync-test-parent) 1)))
+        (techo-sync-test-reply (techo-sync-test-marked
+                                techo-sync-test-m0
+                                (techo-sync-test-echoed
+                                 200 (techo-sync-test-move-node 2 techo-sync-test-parent))))
+        (techo-sync-push)
+        (should (equal (list (techo-sync-test-moves-sent) techo-sync-test-wire
+                             (plist-get (plist-get (techo-sync-test-record) :base) :parent)
+                             (techo-sync-test-agreed-as-it-is))
+                       (list (list techo-sync-test-parent) nil techo-sync-test-parent t)))))))
+
+(ert-deftest techo-sync-test-techo-move-to-the-top-level-takes-the-line-out ()
+  "The top level is a choice: the line goes, and the save moves the Note there."
+  (techo-sync-test-session
+    (techo-sync-test-filed-in-p)
+    (techo-sync-test-enrolled "n.org")
+    (techo-sync-test-in-file "n.org"
+      (let ((make-backup-files nil))
+        (techo-sync-test-moving techo-sync-move-top (techo-move))
+        (should (equal (techo-sync-test-whole) (techo-sync-test-child-text nil)))
+        (should-not (techo-sync-test-moves-sent))
+        (save-buffer)
+        (should (equal (techo-sync-test-moves-sent) '(:null)))))))
+
+(ert-deftest techo-sync-test-techo-move-offers-what-the-node-at-point-can-go-in ()
+  "Asked from a Note, a Task and a folder: each its own choices.
+Nothing typed changes nothing, and is not the top level."
+  (techo-sync-test-session
+    (techo-sync-test-filed-in-p)
+    (techo-sync-test-folder-made "j.org" "019ae000-0000-7000-8000-0000000000d1" "Diary" "journal")
+    (techo-sync-test-save (techo-sync-test-folder-under techo-sync-test-other-parent
+                                                        techo-sync-test-parent)
+                          "q.org")
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            201 (techo-sync-test-project-node
+                                 1 techo-sync-test-other-parent nil
+                                 `((title . "F") (parent . ,techo-sync-test-parent)))))
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled "n.org" "p.org" "q.org")
+    (pcase-dolist (`(,file ,place . ,offered)
+                   '(("n.org" "apples" "Diary" "F" "Winter edition")
+                     ("t.org" "Two litres." "F" "Winter edition")
+                     ("p.org" "plans") ("q.org" "plans" "Winter edition")))
+      (techo-sync-test-in-file file
+        (techo-sync-test-go place)
+        (let ((text (techo-sync-test-whole)))
+          (techo-sync-test-moving ""
+            (techo-move)
+            (should (equal (list file techo-sync-test-offered)
+                           (list file (list (cons techo-sync-move-top offered))))))
+          (should (equal (list file (techo-sync-test-whole) (buffer-modified-p))
+                         (list file text nil))))))))
+
+(ert-deftest techo-sync-test-techo-move-tells-two-folders-of-one-title-apart ()
+  "Each says its file, and the one chosen is the one the line names."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-created)
+    (techo-sync-test-enrolled "n.org")
+    (pcase-dolist (`(,file ,id) `(("p.org" ,techo-sync-test-parent)
+                                  ("q.org" ,techo-sync-test-other-parent)))
+      (techo-sync-test-in-file "n.org"
+        (techo-sync-test-moving
+            (lambda (labels) (seq-find (lambda (label) (string-search file label)) labels))
+          (techo-move))
+        (should (equal (list file (techo-sync-test-parent-line (techo-sync-test-whole)))
+                       (list file (concat ":TECHO_PARENT: [[id:" id "][Winter edition]]\n"))))))))
+
+(ert-deftest techo-sync-test-techo-move-changes-one-task-of-its-file ()
+  "A Task among its siblings: its own line alone, from anywhere inside it.
+A sibling edited and not saved keeps its edit.  Saved, one move goes, the
+Task's, and the sibling's own edit: nothing else."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-in-file "t.org"
+      (let ((make-backup-files nil) (before (length techo-sync-test-sent)))
+        (goto-char (point-max))
+        (insert "Rye.\n")
+        (let ((text (techo-sync-test-whole)))
+          (techo-sync-test-go "Two litres.")
+          (techo-sync-test-moving "Winter edition" (techo-move))
+          (should (equal (techo-sync-test-whole)
+                         (techo-sync-test-with-last-line text "TODO Milk"
+                                                         techo-sync-test-winter-line)))
+          (should-not techo-sync-test-wire))
+        (save-buffer)
+        (while techo-sync-test-wire
+          (techo-sync-test-reply
+           (lambda (request)
+             (let ((move (string-suffix-p "/move" (plist-get request :url))))
+               (funcall
+                (techo-sync-test-marked
+                 techo-sync-test-m0
+                 (techo-sync-test-echoed
+                  200 (if move (assq-delete-all
+                                'body (cons (cons 'parent techo-sync-test-parent)
+                                            (assq-delete-all
+                                             'parent (techo-sync-test-task-node
+                                                      techo-sync-test-task-a 2 "Milk"))))
+                        (techo-sync-test-task-node techo-sync-test-task-b 2 "Bread" nil "Rye.\n"))))
+                request)))))
+        (should (equal (mapcar (lambda (request)
+                                 (list (plist-get request :method) (plist-get request :url)))
+                               (nthcdr before techo-sync-test-sent))
+                       (list (list "POST" (concat "http://techo.test/v1/nodes/"
+                                                  techo-sync-test-task-a "/move"))
+                             ;; The sibling's own edit, saved with the buffer.
+                             (list "PUT" (concat "http://techo.test/v1/nodes/"
+                                                 techo-sync-test-task-b)))))))))
+
+(ert-deftest techo-sync-test-techo-move-finds-its-node-again-by-its-id ()
+  "R4: the buffer changed while the folder was asked: the same Task's line changes.
+Its siblings stand where it was, and point is in another."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-in-file "t.org"
+      (let ((swapped (concat "#+title: Errands\nA line more.\n"
+                             (techo-sync-test-task techo-sync-test-task-b "Bread")
+                             (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Three.\n"))))
+        (techo-sync-test-go "TODO Milk")
+        (techo-sync-test-moving (lambda (_)
+                                  (erase-buffer)
+                                  (insert swapped)
+                                  (techo-sync-test-go "TODO Bread")
+                                  "Winter edition")
+          (techo-move))
+        (should (equal (techo-sync-test-whole)
+                       (techo-sync-test-with-last-line swapped "TODO Milk"
+                                                       techo-sync-test-winter-line)))))))
+
+(defun techo-sync-test-winter-trashed ()
+  "Have the store show p.org's node in the server's trash, as the feed would."
+  (let ((record (copy-sequence (techo-sync-record techo-sync-test-parent))))
+    (techo-store-put-record
+     techo-sync--store techo-sync-test-parent
+     (plist-put record :base (plist-put (copy-sequence (plist-get record :base))
+                                        :state "trashed")))))
+
+(ert-deftest techo-sync-test-techo-move-changes-nothing-once-the-ground-moved ()
+  "R4: the Task cannot be found, or its line or the folder is not what it was.
+Whatever changed while the folder was asked stays as it is, nothing is
+put in, and the person is told: its heading gone or there twice, its
+parent line changed by hand, the folder trashed, the session ended.  And
+a Note whose text is another node's now."
+  (pcase-dolist
+      (`(,what ,change ,why)
+       `((gone ,(lambda () (erase-buffer)
+                  (insert (techo-sync-test-two-tasks "")))
+               ,techo-sync-test-task-a)
+         (twice ,(lambda () (goto-char (point-max))
+                   (insert (techo-sync-test-task techo-sync-test-task-a "Milk")))
+                ,techo-sync-test-task-a)
+         (line ,(lambda () (goto-char (point-min)) (search-forward ":TECHO_KIND: task\n")
+                  (insert ":TECHO_PARENT: " techo-sync-test-other-parent "\n"))
+               "changed meanwhile")
+         (folder ,#'techo-sync-test-winter-trashed "Winter edition")
+         (session ,#'techo-sync-reset "session ended")))
+    (techo-sync-test-session
+      (techo-sync-test-project-created)
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-in-file "t.org"
+        (techo-sync-test-go "TODO Milk")
+        (let* ((after nil)
+               (told (techo-sync-test-moving
+                         (lambda (_)
+                           (funcall change)
+                           (setq after (techo-sync-test-whole))
+                           "Winter edition")
+                       (cadr (should-error (techo-move) :type 'user-error)))))
+          (should after)
+          (should (equal (list what (techo-sync-test-whole)) (list what after)))
+          (should (equal (list what (and (string-search why told) t) told) (list what t told)))))))
+  ;; A file node: its ID alone says whether it is the node asked about.
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-enrolled "n.org")
+    (techo-sync-test-in-file "n.org"
+      (let* ((after nil)
+             (told (techo-sync-test-moving
+                       (lambda (_)
+                         (let ((other (string-replace techo-sync-test-id
+                                                      techo-sync-test-other-parent
+                                                      (techo-sync-test-whole))))
+                           (erase-buffer)
+                           (insert other))
+                         (setq after (techo-sync-test-whole))
+                         "Winter edition")
+                     (cadr (should-error (techo-move) :type 'user-error)))))
+        (should (string-search techo-sync-test-other-parent after))
+        (should (equal (techo-sync-test-whole) after))
+        (should (string-search "no longer holds node" told))))))
+
+(ert-deftest techo-sync-test-techo-move-with-its-buffer-killed-says-so ()
+  "The buffer killed while the folder was asked: a user error, no buffer changed."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-enrolled "n.org")
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-in-file "n.org"
+        (techo-sync-test-moving (lambda (_) (kill-buffer) "Winter edition")
+          (should-error (techo-move) :type 'user-error)))
+      (should (equal (techo-sync-test-bytes "n.org") bytes)))))
+
+(ert-deftest techo-sync-test-techo-move-in-a-narrowed-buffer ()
+  "The line changes out of sight; the narrowing, point and what is seen stay."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-in-file "t.org"
+      (let ((text (techo-sync-test-whole)))
+        (techo-sync-test-go "litres.")
+        (narrow-to-region (pos-bol) (pos-bol 2))
+        (techo-sync-test-moving "Winter edition" (techo-move))
+        (should (equal (list (buffer-narrowed-p) (buffer-string) (looking-at-p "litres\\."))
+                       '(t "Two litres.\n" t)))
+        (should (equal (techo-sync-test-whole)
+                       (techo-sync-test-with-last-line text "TODO Milk"
+                                                       techo-sync-test-winter-line)))))))
+
+(ert-deftest techo-sync-test-techo-move-is-one-undo ()
+  "One undo puts the line back as it was; the person's typing before it stays."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node
+                                                        1 techo-sync-test-other-parent)))
+    (techo-sync-test-enrolled "n.org")
+    (techo-sync-test-in-file "n.org"
+      (buffer-enable-undo)
+      (goto-char (point-max))
+      (insert "* typed\n")
+      (let ((typed (techo-sync-test-whole)))
+        (techo-sync-test-moving
+            (lambda (labels) (seq-find (lambda (label) (string-search "p.org" label)) labels))
+          (techo-move))
+        (should (equal (techo-sync-test-parent-line (techo-sync-test-whole))
+                       techo-sync-test-winter-line))
+        (setq last-command nil)
+        (undo)
+        (should (equal (techo-sync-test-whole) typed))))))
+
+(ert-deftest techo-sync-test-techo-move-where-the-node-is-already ()
+  "The folder it is in, chosen: not a byte changes, the person's own words kept."
+  (techo-sync-test-session
+    (techo-sync-test-filed-in-p)
+    (techo-sync-test-save (string-replace "][Winter edition]" "][my own words]"
+                                          (techo-sync-test-bytes "n.org")))
+    (techo-sync-test-enrolled "n.org")
+    (techo-sync-test-in-file "n.org"
+      (let ((text (techo-sync-test-whole)))
+        (setq techo-sync-log nil)
+        (techo-sync-test-moving "Winter edition" (techo-move))
+        (should (equal (list (techo-sync-test-whole) (buffer-modified-p)) (list text nil)))
+        (should (techo-sync-test-logged "already"))))))
+
+(ert-deftest techo-sync-test-techo-move-asks-nothing-where-it-cannot-move ()
+  "An error before anything is asked, and nothing is changed.
+Outside every Task, in a file not synced, in a node that does not read,
+and in a read-only buffer."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled "n.org")
+    (techo-sync-test-write-file "other.org" "#+title: Mine\n")
+    (pcase-dolist (`(,file ,place ,setup ,why)
+                   `(("t.org" "plain text" ignore "heading") ("other.org" "Mine" ignore "not synced")
+                     ("n.org" "apples" ,(lambda () (save-excursion
+                                                     (techo-sync-test-go ":TECHO_CONTENT_TYPE")
+                                                     (insert ":TECHO_TAGS: work, home\n")))
+                      "tags-invalid")
+                     ("n.org" "apples" ,(lambda () (setq buffer-read-only t)) "read-only")))
+      (techo-sync-test-in-file file
+        (techo-sync-test-go place)
+        (funcall setup)
+        (let ((text (techo-sync-test-whole)))
+          (techo-sync-test-moving "Winter edition"
+            (let ((told (error-message-string (should-error (techo-move)))))
+              (should (equal (list file why (and (string-search why told) t) told)
+                             (list file why t told))))
+            (should-not techo-sync-test-offered))
+          (should (equal (list file (techo-sync-test-whole)) (list file text))))))))
+
+(ert-deftest techo-sync-test-techo-copy-link-copies-the-techo-id ()
+  "The link names the node's Techo ID, never its Org ID, with its title.
+A title Org's link cannot hold is left out.  No file is written, no
+buffer changed, no record touched and nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (concat (techo-sync-test-bytes "t.org")
+                                  (techo-sync-test-task techo-sync-test-task-c "Odd ] jam"))
+                          "t.org")
+    (let ((sent (length techo-sync-test-sent)))
+      (pcase-dolist (`(,file ,place ,link)
+                     `(("n.org" "apples" ,(concat "[[id:" techo-sync-test-id "][Shopping]]"))
+                       ("t.org" "Two litres." ,(concat "[[id:" techo-sync-test-task-a "][Milk]]"))
+                       ("t.org" "TODO Bread" ,(concat "[[id:" techo-sync-test-task-b "][Bread]]"))
+                       ("t.org" "Odd ]" ,(concat "[[id:" techo-sync-test-task-c "]]"))))
+        (techo-sync-test-in-file file
+          (techo-sync-test-go place)
+          (let ((kill-ring nil) (kill-ring-yank-pointer nil) (bytes (techo-sync-test-bytes file))
+                (records (mapcar #'techo-sync-record (techo-store-ids techo-sync--store))))
+            (should (equal (list place (techo-copy-link file (point)) kill-ring)
+                           (list place link (list link))))
+            (should (equal (list place (techo-sync-test-bytes file) (buffer-modified-p)
+                                 (mapcar #'techo-sync-record (techo-store-ids techo-sync--store))
+                                 (length techo-sync-test-sent))
+                           (list place bytes nil records sent)))))))))
+
+(ert-deftest techo-sync-test-techo-copy-link-in-an-indirect-buffer ()
+  "An indirect buffer's file is its base buffer's: a Note's link, and a Task's."
+  (techo-sync-test-session
+    (techo-sync-test-pair-made)
+    (techo-sync-test-tasks-created)
+    (pcase-dolist (`(,file ,place ,link)
+                   `(("n.org" "apples" ,(concat "[[id:" techo-sync-test-id "][Shopping]]"))
+                     ("t.org" "Two litres." ,(concat "[[id:" techo-sync-test-task-a "][Milk]]"))))
+      (techo-sync-test-in-file file
+        (let ((indirect (make-indirect-buffer (current-buffer) "indirect" t)))
+          (unwind-protect
+              (with-current-buffer indirect
+                (techo-sync-test-go place)
+                (let ((kill-ring nil) (kill-ring-yank-pointer nil))
+                  (call-interactively #'techo-copy-link)
+                  (should (equal (list file kill-ring) (list file (list link))))))
+            (kill-buffer indirect)))))))
+
+(ert-deftest techo-sync-test-techo-copy-link-copies-nothing-of-what-is-not-synced ()
+  "A file with no node here is said, and the kill ring stays as it was."
+  (techo-sync-test-session
+    (techo-sync-test-write-file "other.org" "#+title: Mine\n")
+    (let ((kill-ring (list "mine")) (kill-ring-yank-pointer nil))
+      (should-not (techo-copy-link "other.org"))
+      (should (equal kill-ring '("mine")))
+      (should (techo-sync-test-logged "other\\.org.* not synced")))))
+
 ;;;; A tag renamed or removed across the account (slice M4a7)
 
 (defvar techo-sync-test-questions nil
@@ -49414,6 +49923,202 @@ The original is gone, so its place alone would not refuse it."
     (should (techo-sync-test-said "n\\.org" (techo-sync-test-enrol-as
                                              "copy.org" techo-sync-test-other-id)))
     (should (equal (techo-sync-test-bytes "copy.org") (techo-sync-test-roam)))))
+
+;;;; An Org ID in TECHO_PARENT (B6, slice M4c2)
+
+(defun techo-sync-test-winter-paired (org-id)
+  "Make p.org, a Project with ORG-ID beside its node ID; answer its create."
+  (techo-sync-test-save (string-replace (concat ":ID: " techo-sync-test-parent "\n")
+                                        (concat ":ID: " org-id "\n:TECHO_ID: "
+                                                techo-sync-test-parent "\n")
+                                        (techo-sync-test-project-text))
+                        "p.org")
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1)))
+  (setq techo-sync-log nil))
+
+(ert-deftest techo-sync-test-the-words-of-an-org-id-in-a-parent-line ()
+  "The words of a TECHO_PARENT refused, known here and not: one test holds them.
+A clause each, naming the rule and the way out."
+  (let ((known (techo-sync-parent-invalid-words
+                (concat "[[id:" techo-sync-test-org-id "][Winter edition]]")
+                (list :id techo-sync-test-parent :name "Spring")))
+        (unknown (techo-sync-parent-invalid-words "winter" nil)))
+    (dolist (part (list techo-sync-test-org-id techo-sync-test-parent "Spring" "Org ID" "Techo ID"
+                        "M-x techo-move" "(parent-invalid)"))
+      (should (equal (list part (and (string-search part known) t)) (list part t))))
+    (dolist (part '("winter" "Techo ID" "version 7" "M-x techo-move" "(parent-invalid)"))
+      (should (equal (list part (and (string-search part unknown) t)) (list part t))))
+    (dolist (words (list known unknown))
+      (should-not (let ((case-fold-search nil))
+                    (string-match-p "\\`[[:upper:]]\\|\\.\\'" words))))))
+
+(ert-deftest techo-sync-test-an-org-id-of-a-node-that-cannot-hold-it-is-not-advised ()
+  "The node an Org ID is of is a Note, the node itself, or a trashed folder.
+The words say whose it is and why it cannot hold the node, and never to
+name it or choose it: at a save and at an enrolment, file or heading,
+and for an ID of version 7, which holds the save."
+  (cl-flet ((told (what words id title why)
+              (let ((words (or words "")))
+                (dolist (part (list id title "cannot hold this node" why "M-x techo-move"))
+                  (should (equal (list what part (and (string-search part words) t) words)
+                                 (list what part t words))))
+                (dolist (part '("name it by that" "choose it"))
+                  (should (equal (list what part (and (string-search part words) t) words)
+                                 (list what part nil words)))))))
+    (dolist (org-id (list techo-sync-test-org-id techo-sync-test-org-id-7))
+      (let ((said (if (equal org-id techo-sync-test-org-id)
+                      "was not sent: "
+                    "is not a Project or Journal synced here")))
+        ;; A Note.
+        (techo-sync-test-session
+          (techo-sync-test-save (string-replace
+                                 (concat ":ID: " techo-sync-test-id "\n")
+                                 (concat ":ID: " org-id "\n:TECHO_ID: " techo-sync-test-id "\n")
+                                 (techo-sync-test-text)))
+          (techo-sync-test-reply (techo-sync-test-echoed
+                                  201 (techo-sync-test-node techo-sync-test-id 1)))
+          (techo-sync-test-task-file)
+          (setq techo-sync-log nil)
+          (let ((task (techo-sync-test-task techo-sync-test-task-a "Milk" :parent org-id)))
+            (techo-sync-test-save task "t.org")
+            (told (list org-id 'note) (techo-sync-test-logged said)
+                  techo-sync-test-id "Shopping" "cannot hold a task")
+            (when (equal org-id techo-sync-test-org-id)
+              (techo-sync-test-write-file "t.org" (techo-sync-test-kindless task))
+              (told (list org-id 'note 'heading-enrolled)
+                    (techo-sync-test-enrol-as "t.org" techo-sync-test-task-b "Milk")
+                    techo-sync-test-id "Shopping" "cannot hold a task"))))
+        ;; The node itself.
+        (techo-sync-test-session
+          (techo-sync-test-winter-paired org-id)
+          (techo-sync-test-save (string-replace
+                                 ":TECHO_KIND: project\n"
+                                 (concat ":TECHO_KIND: project\n:TECHO_PARENT: " org-id "\n")
+                                 (techo-sync-test-bytes "p.org"))
+                                "p.org")
+          (told (list org-id 'itself) (techo-sync-test-logged said)
+                techo-sync-test-parent "Winter edition" "is itself or a folder inside it"))
+        ;; A folder in the trash.
+        (techo-sync-test-session
+          (techo-sync-test-winter-paired org-id)
+          (techo-sync-test-winter-trashed)
+          (techo-sync-test-save (techo-sync-test-child-text org-id))
+          (told (list org-id 'trashed) (techo-sync-test-logged said)
+                techo-sync-test-parent "Winter edition" "in the server's trash")
+          (when (equal org-id techo-sync-test-org-id)
+            (told (list org-id 'trashed 'file-enrolled)
+                  (techo-sync-test-enrol-as "n.org" techo-sync-test-id)
+                  techo-sync-test-parent "Winter edition" "in the server's trash")))))))
+
+(ert-deftest techo-sync-test-the-node-an-org-id-is-of ()
+  "The node here whose own Org ID it is, by its Techo ID and its title.
+One re-keyed is found by its old ID, as its new node.  A node ID, an ID
+no node has, and none are nobody's."
+  (techo-sync-test-session
+    (techo-sync-test-winter-paired techo-sync-test-org-id)
+    (techo-store-put-record techo-sync--store techo-sync-test-other-parent
+                            (techo-sync-test-held-node techo-sync-test-other-parent nil nil "Spring"
+                                                       :rekey-of techo-sync-test-org-id-7))
+    (should (equal (mapcar #'techo-sync--parent-owner
+                           (list techo-sync-test-org-id techo-sync-test-org-id-7
+                                 techo-sync-test-parent "winter" nil))
+                   (list (list :id techo-sync-test-parent :name "Winter edition")
+                         (list :id techo-sync-test-other-parent :name "Spring") nil nil nil)))))
+
+(ert-deftest techo-sync-test-an-org-id-in-a-parent-line-is-refused-with-the-way-out ()
+  "A parent named by its Org ID: at a save and at an enrolment, file or heading.
+Told that node's Techo ID and `techo-move'.  The line is never changed to
+it, and nothing of the node is made or sent."
+  (techo-sync-test-session
+    (techo-sync-test-winter-paired techo-sync-test-org-id)
+    (techo-sync-test-task-file)
+    (let ((sent (length techo-sync-test-sent))
+          (note (techo-sync-test-child-text techo-sync-test-org-id))
+          (task (techo-sync-test-task techo-sync-test-task-a "Milk" :parent techo-sync-test-org-id)))
+      (cl-flet ((told (what words)
+                  (should (equal (list what (and (string-search techo-sync-test-parent words) t)
+                                       (and (string-search "M-x techo-move" words) t)
+                                       words)
+                                 (list what t t words)))))
+        (techo-sync-test-save note)
+        (told 'file (or (techo-sync-test-logged "n\\.org was not sent") ""))
+        (setq techo-sync-log nil)
+        (techo-sync-test-save task "t.org")
+        (told 'heading (or (techo-sync-test-logged "was not sent") ""))
+        (told 'file-enrolled (or (techo-sync-test-enrol-as "n.org" techo-sync-test-id) ""))
+        (techo-sync-test-write-file "t.org" (techo-sync-test-kindless task))
+        (told 'heading-enrolled
+              (or (techo-sync-test-enrol-as "t.org" techo-sync-test-task-b "Milk") "")))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "t.org"))
+                     (list note (techo-sync-test-kindless task))))
+      (should (equal (list (techo-store-ids techo-sync--store) (length techo-sync-test-sent))
+                     (list (list techo-sync-test-parent) sent))))))
+
+(ert-deftest techo-sync-test-techo-move-mends-a-line-that-is-refused ()
+  "B6's way out: a TECHO_PARENT that holds an Org ID is replaced in its place.
+A heading with its own Org ID, enrolled and not saved yet, is moved too."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-enrolled "n.org")
+    (techo-sync-test-in-file "n.org"
+      (erase-buffer)
+      (insert (techo-sync-test-child-text techo-sync-test-org-id))
+      (techo-sync-test-moving "Winter edition" (techo-move))
+      (should (equal (techo-sync-test-whole) (techo-sync-test-child-text techo-sync-test-parent))))
+    (techo-sync-test-in-file "t.org"
+      (goto-char (point-max))
+      (insert (techo-sync-test-pair-task
+               "Plum.\n" (concat (string-join (techo-sync-test-pair-lines nil techo-sync-test-task-c)
+                                              "\n")
+                                 "\n")
+               "Jam"))
+      (let ((text (techo-sync-test-whole)))
+        (techo-sync-test-go "Plum.")
+        (techo-sync-test-moving "Winter edition" (techo-move))
+        (should (equal (techo-sync-test-whole)
+                       (techo-sync-test-with-last-line text "TODO Jam"
+                                                       techo-sync-test-winter-line)))))))
+
+(ert-deftest techo-sync-test-an-org-id-no-node-has-in-a-parent-line-asks-for-a-techo-id ()
+  "Known to no node here: the words say a Techo ID is wanted, and guess none.
+On a Note the server holds, with an edit beside it: neither goes, till
+the line is mended."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (let ((sent (length techo-sync-test-sent)))
+      (setq techo-sync-log nil)
+      (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-org-id "* bread\n"))
+      (should (techo-sync-test-logged "was not sent: .*Techo ID.*M-x techo-move"))
+      (should-not (techo-sync-test-logged techo-sync-test-parent))
+      (should (= sent (length techo-sync-test-sent))))))
+
+(ert-deftest techo-sync-test-a-version-7-org-id-in-a-parent-line-sends-nothing ()
+  "An Org ID of version 7 reads as a node ID, of none here: the save is held.
+Never sent as the parent, nor turned into the node's.  The words give
+that node's Techo ID and `techo-move' all the same.  A create and a move."
+  (dolist (made '(nil t))
+    (techo-sync-test-session
+      (when made (techo-sync-test-created))
+      (techo-sync-test-winter-paired techo-sync-test-org-id-7)
+      (let ((sent (length techo-sync-test-sent))
+            (text (techo-sync-test-child-text techo-sync-test-org-id-7)))
+        (techo-sync-test-save text)
+        (techo-sync-push)
+        (should (equal (list made (techo-sync-test-hold-rule) (length techo-sync-test-sent)
+                             (techo-sync-test-bytes "n.org"))
+                       (list made 'parent-not-held sent text)))
+        (let ((words (or (techo-sync-test-logged "is not a Project or Journal synced here") "")))
+          (should (equal (list made (and (string-search techo-sync-test-parent words) t)
+                               (and (string-search "M-x techo-move" words) t) words)
+                         (list made t t words))))
+        ;; A folder not here, no node's Org ID: the words are as they were.
+        (setq techo-sync-log nil)
+        (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+        (should (techo-sync-test-logged "is not a Project or Journal synced here"))
+        (should-not (techo-sync-test-logged "techo-move"))))))
 
 ;;;; The ways out of a node beside its own Org ID (slice M4b4)
 

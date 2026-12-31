@@ -408,6 +408,16 @@ Note round trip against a disposable server (`make check-e2e`).
   longer stops the feed for every other Note. It is marked behind and
   tried again at each poll; `techo-sync-behind` says why. A Note whose
   node was deleted on the server is marked gone.
+- `M-x techo-move` moves a node to a Project or Journal you choose by
+  title, or to the top level. Only the buffer changes: save to send. One
+  undo takes it back.
+- `M-x techo-copy-link` copies a link to the node at point that names
+  the same node on every device. Which links open where:
+  [docs/ids-and-links.md](docs/ids-and-links.md).
+- A `TECHO_PARENT` that holds an Org ID is still refused, and the message
+  now gives the Techo ID to use.
+- With curl, "The server could not be reached" is said when nothing was
+  sent. A login that failed so made no key, and says so.
 
 ### Fixed
 

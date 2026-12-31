@@ -3701,10 +3701,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 2,166 shell ERT specifications (M4c1): the shell with a fake
+- `make test` runs 2,198 shell ERT specifications (M4c2): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1981 mutants: 1977 killed, 4
+- [The mutation record](shell-mutations.md): 1984 mutants: 1980 killed, 4
   survived; it says why under "Survivors". The first slices' share, as
   history: M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
