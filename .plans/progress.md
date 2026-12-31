@@ -177,8 +177,9 @@ close-out under **Close-outs**, newest first.
   (2026-12-29): links. M4b4 (2026-12-29): the ways out. M4b5
   (2026-12-29): promotion. M4b6 (2026-12-29): M4b's exit. M4b7
   (2026-12-30): the first login on a new machine, and the owner's hand
-  check (B4), done. **M4b is done.**
-  **Next:** M4c, which needs its plan.
+  check (B4), done. **M4b is done.** M4c0 (2026-12-30): a test
+  that failed under load. **Next:** M4c1, the review shown and the
+  replaced text kept.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -311,6 +312,45 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4c0: a test that failed under load (2026-12-30)
+
+- **M4c is planned,** and the owner answered its eight
+  decisions (2026-12-30). The plan is not in the repository;
+  M4c1's close-out will carry the decisions.
+- **The test:**
+  `techo-sync-test-links-writes-no-file-changes-no-record-sends-nothing`
+  failed twice in a mutation recording run beside other
+  work (M4b4, M4b5), and passed alone.
+- **Cause, reproduced** ([traps.md](traps.md)): a backoff's
+  pump timer outlives its session. One armed for 30 s by an
+  earlier spec came due in this spec's `sleep-for` and sent
+  the replay page due there. 28 of 200 runs failed with the
+  timer forced near its mark; only the requests sent and the
+  wire differed, never a file or a record.
+- **The test was at fault, not the view.** A pump that
+  sends what is due is right.
+- **Rule:** `techo-sync-test-session` cancels every pump
+  timer as it starts. 0 of 200 after. No test body changed.
+- **Still strict:** the view broken on purpose in a copy,
+  to write the file, to change a record, to send: the test
+  failed each time.
+- **Not shown:** that the two first failures had this
+  cause; their text was not kept. Timers other than the
+  pump's were not looked for.
+- **No review by a second reader:** four lines of a test
+  macro, read by me.
+- **Found while planning, reproduced, not cured here:**
+  `C-u M-x techo-sync-resolve` writes the server's version
+  over the file's saved, unsent text, and keeps no copy;
+  the buffer's undo list is emptied. M4c1 cures it (the
+  review shown first, the replaced text kept).- **The gate, each part exit 0, 53 minutes:** `make
+  check-slice` 1,855 s (2,485 tests; shell 1,966 of 1,970
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 177 s, 927 checks; the 0k and trash trips one
+  in two 999 s (68 and 81 points); the tags trip one in two
+  118 s (21 points); the login specs on Emacs 31.1, 27 of
+  27, 6 s.
 
 ### M4 slice M4b7: the first login on a new machine (2026-12-30)
 
