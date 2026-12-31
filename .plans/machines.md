@@ -325,7 +325,9 @@ both has its row. These are outside.
     twice. Three are findings, below.
   - **Findings** (none reached by a person today but the third):
     `set-result` writes the event's name, so a review not ours reads
-    in the shell as some other result, not `identity` (M4c). A
+    in the shell as some other result, not `identity`. Closed as
+    harmless (M4c5): the review's reason is set apart, by
+    `techo-sync--reviewed`, and no person sees the result. A
     replay of a purged node writes no head where the models write
     "404" (M3e); nothing reads it. When a restore is learnt the shell
     forgets a landed ID it had given up on, where the models give it

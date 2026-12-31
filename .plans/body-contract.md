@@ -1080,9 +1080,15 @@ A node has one row, for the first thing that bars it. What else stands
 shows once that ends. A row's words may also name a command that is for
 another place or a later time; the key offers those it can run at the node
 now. The key `x` asks which command, always.
+A review's row offers the view, then a command by the review's kind:
+`techo-sync-resolve`; `techo-sync-forget` for `identity` and for a review
+with no server version; none for `props-held`. The view asks the resolve
+itself at each drawing (`techo-sync--resolve-refusals`), and names only the
+keys it accepts.
 The row is then worked out again, and one that changed is said and not
 acted on. The command is called on the node by its ID, a Task's at its
-heading, with its own checks and questions. The key uses the buffer that
+heading, with its own checks and questions, as the command under way
+(`this-command`), so its writes do not wait for the key. The key uses the buffer that
 visits the file as it is. It never reads it again, so unsaved text stays.
 It checks the node at the place, and for a tag's resume that the row's
 command is the one it would take; else it runs nothing. An error in one
@@ -1123,6 +1129,27 @@ Limits (M4c3):
   answered with a move or a 404 name commands the key does not offer:
   each is for another place or a later time. No test makes these rows;
   the review's sweep did.
+- A review's row may offer `techo-sync-resolve` where the resolve refuses
+  both sides: a server version the file cannot take, an anchor lost, a
+  restore missed, a `TECHO_KIND` edited in review. The review's view, which
+  the row offers first, asks the resolve, and shows only the keys that work
+  and its way out. Asking it for every row parsed a Task file again for each
+  review (100 Tasks in review: 2 s, compiled; measured, M4c5), so rows do not.
+- `orphaned create` offers `techo-sync-cancel`, which refuses a create that
+  was sent once, as one refused `invalid_parent` and tried again. The cancel
+  says so, and names the forget. Its judgement is spread over the command,
+  and the row's words name the cancel too.
+- A review's take is offered by what the resolve judges. What holds the write
+  after that is not asked: with a buffer's unsaved edits, or a hard link to
+  the file, the view still offers `t`. The take is refused, the log says why,
+  and the file and the review stay as they were; the record may be left a
+  `:behind` note.
+- `RET` in a list visits with `find-file`: with unsaved edits and a file
+  changed on disk, Emacs asks its own question about rereading. The list's
+  `x` never rereads.
+- A stopped, missing, choice, writing or promotion row comes before a review
+  that is still open. `M-x techo-sync-show-review` there still shows the
+  review, its keys only those that work.
 
 Limits (M4c4):
 

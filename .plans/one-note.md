@@ -133,8 +133,7 @@ carries it on):
 |---|---|
 | No row for an answer, a save or a restore learned | `techo-machine-no-transition`; the message names machine, state, event and facts. For an event the client raises itself the Note [waits](#waiting) instead (M1a4) |
 | A row whose value the slice cannot work out | a base, an outcome, a tag acknowledgment, given-up IDs or a refusal from any answer but our latest request's own |
-| A create's final `412` | merging a create is not in this slice; nothing is read |
-| After a `412`, a head moved to another parent | a Note file cannot show its parent until M3b: the Note stops, saying so |
+| A create found landed, its head under a third parent | both moved it, and a create has no base to weigh them by. Any other create's final `412` is looked up, then merged or in review `identity` (M3b1) |
 | After a `412`, a head at or below the revision sent | the server may have been restored: the Note stops at once; a resume reads again |
 | After a `412`, a head read that shows no node, body or title | it cannot be merged; resume reads it again |
 | After a `412`, no head read answered within the budget | resume to try again |
@@ -185,9 +184,9 @@ cursor. `techo-sync-behind FILE` gives the words.
 | A command is under way in Emacs when the write comes due, and the file is open | the next poll tries again |
 | The file changed on disk since its last agreement | held; a save of an edit merges (M2b). A save of local text alone is no change (M3b2) |
 | The file of an enrolled Note is gone, or cannot be read | restore it, make it readable, or forget it |
-| A local edit not yet agreed, or a request not settled | 0c's Decide is M2b's |
+| A local edit not yet agreed, or a request not settled | it is merged into the file once the edit goes to the server (M2b) |
 | The Note is stopped, or its ID is in two files | |
-| Moved to another parent, or in a state Techo does not know | a Note file cannot show its parent until M3b |
+| In a state Techo does not know | nothing says what the state means. A move to another parent is taken (M3b3b) |
 | In the server's trash, with an edit not sent | [held](#held-for-the-trash): kept here, nothing sent |
 | A blocked or deferred write, a value Org cannot hold, a failed write | |
 | A node read refused (`400`, `403`, `409`, another `4xx`) | |
@@ -254,7 +253,7 @@ they are one file, never by their bytes, and never dropped:
 | two different files | keeps the intent, names both, deletes neither |
 
 An archived Note is taken as any other (M3a4); a move to another
-parent stays behind, as before.
+parent is taken too (M3b3b).
 
 <a id="held-for-the-trash"></a>**Held for the trash** (M3a4). An
 edit to a Note in the server's trash is kept in the file and not
@@ -465,7 +464,7 @@ before the lookups, which must be past every request's revision:
 | The head shows | The Note |
 |---|---|
 | a revision not past the one sent | stops at once (M3a4): the server may have been restored; a resume reads again |
-| another parent | hands off: a stop until M3b |
+| another parent | taken, and the edit merged on it (M3b3b); moved here too, to a third parent: review `parent` (M3b4b) |
 | archived | taken: the edit is merged and sent to the archived Note, said once |
 | trashed | taken, and the edit [held](#held-for-the-trash) |
 | nothing the save changed | rests on the head; the save goes as a new request |
@@ -606,7 +605,7 @@ effects it handles (a spec checks the tables).
   revision 1 is read, then the head, then Decide; a merge or a
   review is handed to the upload machine. A head archived or
   trashed is taken as the upload takes it; a head under another
-  parent stops the Note until M3b3.
+  parent is taken since M3b3b, unless the create meant another.
 - **None found is review `identity`:** the ID is another node's,
   as when a Note file was copied. Nothing is sent, and a save is
   kept. `techo-sync-forget` writes a new ID into the file's
@@ -837,8 +836,9 @@ effects it handles (a spec checks the tables).
 - **Where the row can be stale:** a folder changed since the last
   poll; a folder or node that has not yet taken its item; a
   folder not synced here is never seen.
-- **Not built:** the buffer's words and hiding in lists and
-  completion (body-contract.md D4) are M4c's.
+- **In lists and marks** (body-contract.md D4): `techo-move` does not
+  offer such a folder (M4c2). A node at rest under one has no row in
+  `techo-status`, so no mark (M4c4).
 
 ## Local-only text kept in place (M3c1)
 
@@ -3172,8 +3172,12 @@ that function counted saw no call, and no such review stored.
   the file's.
 - The view shows the saved file. Unsaved edits are not in it; it says so. A keep
   is refused for them, and a take waits.
-- A Task whose heading is gone from its file cannot be pointed at, so neither its
-  review nor its kept texts can be shown until the heading is back.
+- A Task whose heading is gone from its file cannot be pointed at, so its review
+  cannot be shown until the heading is back. Its kept texts can, by its file, and
+  so can a purged node's, by its file's name, that file there or not
+  (`techo-sync--replaced-at`). While the Task's file is missing or cannot be read,
+  its heading is not known to be gone: its texts are listed, and shown once the
+  file can be read.
 - The words that a forget drops the texts come with the forget, not before it.
 - An edit of more than `techo-note-anchor-max-distance` lines is shown as all of
   the old lines, then all of the new, between the common ends.
@@ -3419,7 +3423,7 @@ they come from the live checkout.
 ## Production differs
 
 Where the code differs from an owner decision, a design or a model, as of
-M4b. Where the bulk command differs from its model is in
+M4c. Where the bulk command differs from its model is in
 [tags.md](tags.md#the-core-in-elisp-m4a6). Each goes with the slice named ([milestones.md](milestones.md));
 "None named" says no slice is to remove it.
 
@@ -3439,10 +3443,10 @@ M4b. Where the bulk command differs from its model is in
 | A rotation is recorded in the store first, and the old secret tried once after a crash ([identity.md](identity.md#rotating-the-key)) | No such record: a kill inside a rotation costs one login, and no text (M1b2, tested in M3e8b) | None named |
 | Decide asks the queue's rebase (M3a's plan) | Decide has its own rebase of the parent (M3b3b) and of a Task's status (M3c6), and never calls the core's; the seam gates dispatch | None named |
 | After a restore, a held write whose node is not as it was is merged, as after a `412` ([restore-mark.md](restore-mark.md)) | It goes to the review `restored`, never a merge (the owner, M2b5) | Closed (M2b5) |
-| Keep-local's mark in the buffer (D16) | None: a node kept here is listed `kept` by `techo-missing`, and told so at each save | M4c |
+| Keep-local's mark in the buffer (D16) | None before M4c4: a node kept here was listed `kept` by `techo-missing`, and told so at each save. Now its mark says "kept here only" | Closed (M4c4) |
 | A re-key's `[[id:N]]` opens its file (D1) | It does while a session is open (M4b3). A promotion out of a re-keyed Note goes as any other (M4b5); its file renamed is followed, as any node's (M4b2) | None named |
 | A re-key for every Dead node with unsent text (D1) | Not for one enrolled beside its own Org ID (B8): it is kept here, or forgotten, its `TECHO_ID` line taken out, and enrolled again (M4b4) | None named |
-| Native tags on a managed heading are shown in a face that says they are local (F7) | No face | M4c, with the marks |
+| Native tags on a managed heading are shown in a face that says they are local (F7) | The face `techo-local-tags`, since M4c4 | Closed (M4c4) |
 | The editor asks the server for a stored form (T3, [milestones.md](milestones.md#m4a-tags)) | It reads the account's tags again, and asks nothing about a word. An unproven word is asked about after a `412`, and before a bulk command. Accepted by the owner, 2026-12-28 | None named |
 | A missing `TECHO_TAGS` is restored ([body-contract.md](body-contract.md#tags)) | Only one the person took out, and only where the server's list is not empty (the owner, T1). While a request is given up, taking it out is an edit (M4a2) | None named |
 
@@ -3574,12 +3578,13 @@ it (M4b4).
 - A file put back to before its enrolment, with the store lost too, is
   enrolled as new.
 
-**Open, for M4c**
+**Open for M4c, closed in M4c2**
 
-- `TECHO_PARENT` holding an Org ID is refused in raw words
-  (`parent-invalid`; one that is itself a version 7 UUID is read as a node
-  ID), where the plan (B6) promised words that give the
-  node ID when it is known.
+- `TECHO_PARENT` holding an Org ID was refused in raw words
+  (`parent-invalid`), where the plan (B6) promised words that give the
+  node ID when it is known. M4c2 built those words and `techo-move`; one
+  that is itself a version 7 UUID is still read as a node ID
+  ([body-contract.md](body-contract.md), "Limits (M4c2)").
 
 ## The restore mark
 
@@ -3646,11 +3651,12 @@ decide each Note's step; around them:
   done: [machines.md](machines.md));
   starting again on a `410` (M2a2, done). Provisional landings, rollback
   proofs and a cache of heads are not built.
-- **The rest of the tables:** re-keying (M3e); a move as a queue
-  step (M3b4).
-- **The rest of the Org contract:** local-only text and its anchors, a
-  title after body text, parents, links, `TECHO_ID`, bodies that are not
-  Org, props in an upload (M3a to M3d, M4b).
+- **The rest of the tables:** built: re-keying (M3e1, M3e2); a move as
+  a queue step (M3b4a).
+- **The rest of the Org contract:** built: local-only text and its
+  anchors, parents, links, `TECHO_ID`, bodies that are not Org, props in
+  an upload (M3a to M3d, M4b). Not built: a title after body text, still
+  refused (`outside-slice`, `title-not-first`).
 - **Live buffers** (0i): built. An open, unmodified buffer takes the
   server's version (M2b1), and recovery reads the buffers (M2c1); each
   0i case's production twin is listed in
@@ -3701,10 +3707,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 2,303 shell ERT specifications (M4c4): the shell with a fake
+- `make test` runs 2,314 shell ERT specifications (M4c5): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1984 mutants: 1980 killed, 4
+- [The mutation record](shell-mutations.md): 1987 mutants: 1983 killed, 4
   survived; it says why under "Survivors". The first slices' share, as
   history: M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

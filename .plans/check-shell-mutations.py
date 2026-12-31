@@ -5545,6 +5545,16 @@ MUTANTS = (
      "(unless t"),
     (SYNC, 'move-into-another-node-s-text', "(when (and id (not (equal (plist-get value :id) id)))",
      "(when (and nil id (not (equal (plist-get value :id) id)))"),
+    # M4c3: the list's key takes the person's buffer as it is, unsaved text and all, and runs nothing on a row
+    # that changed since it was shown.  M4c4: what a pass read of a file is no event's to write from.
+    (SYNC, 'list-key-rereads-a-live-buffer',
+     "    (or (seq-find (lambda (buffer) (equal (buffer-file-name buffer) file)) buffers)\n",
+     "    (or (find-file-noselect file)\n"),
+    (SYNC, 'list-key-on-a-row-that-changed', "        (if (equal now row)\n            now\n",
+     "        (if now\n            now\n"),
+    (SYNC, 'event-takes-a-pass-s-kept-read',
+     "(sends nil) (committed nil) (result nil) (techo-sync--file-reads nil))",
+     "(sends nil) (committed nil) (result nil))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

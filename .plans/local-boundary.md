@@ -580,10 +580,12 @@ Each item now has a slice in [milestones.md](milestones.md).
   M5a's), `org-id`
   registration and the `TECHO_ID` lookup hook (built, M4b3), the guarded write
   that restores `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block
-  (M4a), the read-only source block (M3d), the marks in the buffer (M4c). The acknowledgment compares the node's decoded
+  (M4a), the read-only source block (M3d), the marks in the buffer (built,
+  M4c4: a mark is the status list's row, [body-contract.md](body-contract.md),
+  "How the queue shows in a buffer"). The acknowledgment compares the node's decoded
   text, which is its bytes for a file the contract reads.
 - **incoming.md's**: the re-key write and its crash recovery, and the
-  local-only mark (M3e1, M3e2; the buffer's mark M4c). H2's local trash file is built (M2d1,
+  local-only mark (M3e1, M3e2; the buffer's mark built, M4c4). H2's local trash file is built (M2d1,
   [one-note.md](one-note.md#the-local-trash)).
 - **identity.md's**: the first scan of a new or adopted tree runs the
   scan above, but not with the lock and marker steps (M5a).

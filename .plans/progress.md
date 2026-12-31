@@ -24,8 +24,9 @@ close-out under **Close-outs**, newest first.
   (`make check-e2e-kills`, host).
   Where the shell differs from an owner decision is listed in
   [one-note.md](one-note.md#production-differs).
-- **Everything else is design, models and prototypes** under `.plans/`,
-  indexed by the [plan map](README.md) with their bounds.
+- **M1 to M4 are built** ([milestones.md](milestones.md)). What is left
+  is M5; the design, models and prototypes are under `.plans/`, indexed
+  by the [plan map](README.md) with their bounds.
 - **The contracts M0 decided:** one operation queue
   ([operations.md](operations.md)); the Org contract
   ([body-contract.md](body-contract.md)); identity and ownership
@@ -89,7 +90,7 @@ close-out under **Close-outs**, newest first.
   M2b4 (2026-12-16), undoing a merge; M2b5 (2026-12-16), the
   give-up rule's lookups after a `412`, and a hold not as it was.
   M2b's exit, `make check-all`, passed on 2026-12-16.
-- **M2c is under way,** in three slices
+- **M2c is done,** in three slices
   ([milestones.md](milestones.md#m2c-live-buffers-and-the-poll)):
   M2c1 (2026-12-17), 0i's live-buffer twins, and recovery reads
   the buffers; M2c2 (2026-12-17), the client backs off as a
@@ -101,7 +102,7 @@ close-out under **Close-outs**, newest first.
   missing list and `techo-restore-local-copy`.
 - **M2 is done** (2026-12-18): its exit passed, the close-out
   below.
-- **M3a is under way,** in four slices
+- **M3a is done,** in four slices
   ([milestones.md](milestones.md#m3a-the-queue-in-production), with
   the owner's nine decisions): M3a1 (2026-12-18), the pre-checks
   and a Note's `at`; M3a2 (2026-12-18), the queue core, part I.
@@ -181,7 +182,8 @@ close-out under **Close-outs**, newest first.
   that failed under load. M4c1 (2026-12-31): the review shown, the
   replaced text kept. M4c2 (2026-12-31): a move by command.
   M4c3 (2026-12-31): the status list and the tags view.
-  M4c4 (2026-12-31): the marks. **Next:** M4c5, M4c's exit.
+  M4c4 (2026-12-31): the marks. M4c5 (2026-12-31): M4c's exit.
+  **M4c is done, and M4 with it.** **Next:** M5, which has no plan yet.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -314,6 +316,69 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4c5: M4c's exit (2026-12-31)
+
+- **M4 is built.** M4c's rows are in the coverage table and
+  in the rule that holds it (`rule_coverage`, M4a to M4c, 18
+  specs named); M4's exit is mapped line by line in
+  milestones.md; what M4c leaves is listed there; a user
+  page, `docs/reviews.md`.
+- **Not "no production code".** One Opus reader read all of
+  M4c as one change, read-only. Nothing high; three medium,
+  cured here:
+  - a list key's take or revert always refused ("in the
+    middle of a command"): the list now runs a command as
+    the command under way;
+  - the review's view offered keys the resolver refuses: it
+    now asks the resolver at each drawing and shows only
+    keys that work, with why and what to do;
+  - the kept texts could not be reached after a purge, a
+    re-key or a heading gone: they are found by the file's
+    name, and the drop question says "purged from here".
+- **A fix that froze, taken back.** The first round had each
+  list row ask the resolver too: 100 Tasks in review 2.1 s,
+  300 15 s (the reviewer's re-check). Half the parses are
+  of distinct texts, so no cache cures it. Rows went back
+  to the rule by kind: 0.015 s and 0.046 s. **Limit:** a
+  row may offer `techo-sync-resolve` where the resolver
+  refuses both sides; the view never does. A test counts
+  parses for 3 and 12 Tasks in review.
+- **Three mutants** (shell 1,987): `list-key-rereads-a-live-buffer`,
+  `list-key-on-a-row-that-changed`,
+  `event-takes-a-pass-s-kept-read`.
+- **"Done when" is not met to the letter.** Five reviews are
+  shown by ERT alone, not the round trip: `tags`, `fields`,
+  `old-copy`, `props-held`, `scheduled`. `state` cannot be
+  reached. The coverage table says so row by row.
+- **Three claims of the plan were wrong,** found while
+  bringing the records up to date: a `#+title:` after body
+  text is still refused; the holds table is true only of a
+  move to another parent; a third parent after a `412` is
+  review `parent`.
+- **Left open:** a missing Task file's kept texts are listed
+  but not shown; `RET` in a list uses `find-file`, so Emacs
+  asks its own reread question; the open items of M4c1 to
+  M4c4 stand.
+- **For M5's plan:** C6's cancel, a tags view over the whole
+  account, counts in the mode line, the Contact form and
+  `org-capture`.
+- **Built in parallel:** records, Opus (about 141k tokens);
+  the user page and stale lines, two Sonnet (about 152k);
+  the reviewer, Opus (about 431k with its re-check); the
+  fixer, Opus (about 233k over three passes). No third
+  reviewer pass: the last change put the row code back to
+  what the review had read.
+- **The exit gate, each part exit 0, 58 minutes:** `make
+  check-slice` 1,973 s (2,669 tests; shell 1,983 of 1,987
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 181 s, 983 checks; the 0k and trash trips 692 s
+  (45 and 54 points); the tags trip one in two 126 s (22
+  points); the merge trip one in four 490 s (34 points); the
+  login specs on Emacs 31.1, 28 of 28, 7 s. **The 0k and
+  trash trips ran one point in three, not one in two:** at
+  one in two the whole would have passed the hour. The
+  mutants were recorded alone before it, 1,304 s.
 
 ### M4 slice M4c4: the marks (2026-12-31)
 

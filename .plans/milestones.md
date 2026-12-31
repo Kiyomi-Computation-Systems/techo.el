@@ -41,7 +41,7 @@ server pin in [server_pin.py](server_pin.py). And:
 | `techo-sync-logout`, `techo-sync-keys`, `techo-sync-rotate-key` | M1b |
 | Poll | 0k by hand; scheduled in M2c |
 | `techo-sync-resume`, `techo-sync-retry`, `techo-sync-cancel` | resume 0k; retry and cancel in M3a |
-| Resolve a review | `prose` in M2b; every other reason in M4c |
+| Resolve a review | `prose` in M2b; most other reasons with what ends in them, M2b to M3e; shown before the choice, and the rest driven, in M4c |
 | `techo-restore-local-copy` | M2d |
 | Move (a `TECHO_PARENT` change) | M3b; the `techo-move` command in M4c |
 | `done`, `wontdo`, `reopen` (a keyword change) | M3c |
@@ -348,7 +348,8 @@ is first used.
   review `restored`, not a merge; the line merge is the prototype's, with a size
   bound, and Myers only if a measured case needs it; tags changed on both sides
   go to review until M4a; the undo record is the Note's record; the Ediff
-  session is M4c's; a Note archived or moved during a conflict stays a stop
+  session is M4c's (not built: the owner chose a read-only diff view,
+  decision C2, 2026-12-30, and an Ediff merge is not placed); a Note archived or moved during a conflict stays a stop
   until M3a.
 - **Delivers:** first, a remote change written into an open, unmodified
   buffer (moved from M2c on 2026-12-13: a `412` mostly follows a save,
@@ -686,7 +687,8 @@ kind.
   - D11: review `has_children`: resolve continues the purge, cancel
     drops the rest of it.
   - D12: cancelling a create that may have landed is M4c's; today's
-    words stay.
+    words stay. Deferred by the owner to M5 (C6 of M4c's plan):
+    [what M4c leaves](#what-m4c-leaves).
   - D13: a Task fetched again, and a heading's restore, are M3e9.
   - D14: the M3 exit runs every row placed in M0 to M3 in `make
     check-e2e`: a keys phase, and a coverage table here that
@@ -791,17 +793,21 @@ kind.
 
 ### Exit coverage
 
-One line or more for each row placed in M0 to M3 (D14), and in M4a (T10).
+One line or more for each row placed in M0 to M3 (D14), and in M4a to M4c
+(T10).
 M4b has no row of its own: its lines are in the enrol and promotion rows,
 put in by hand at its exit (M4b6), with the ERT specs that hold each.
-`make check-records` does not see one of them missing. M4c's rows join at
-its own exit. The phase is a
+`make check-records` does not see one of them missing. M4c's joined at
+its own exit (M4c5). The phase is a
 function of [techo-e2e.el](../test/techo-e2e.el) that the round trip
 reaches; the calls are what it calls to drive the row: a command, or
 the round trip's own function for a step that is a plain save. `make
 check-records` fails on a row with no line, a name in the row's own cell
 with no line, an open line, a phase that is not there or not reached, and
-a call its phase never makes.
+a call its phase never makes. A part no phase drives says `ERT:` and its
+specs in the phase's place: the check fails on one that is not under
+`test/`, and still asks each row, and each name in its own cell, for a
+line with a phase (M4c5).
 
 Its limits:
 
@@ -810,9 +816,15 @@ Its limits:
 - A command is driven on the kinds its line names, not on every kind:
   no Contact or folder is trashed from here outside a purge, no Task or
   Contact is re-keyed, and no Journal's text is replaced from here.
-- A move is driven by writing the file and calling the save's handler,
-  not by a buffer's save; the merge kill trip saves one in a buffer.
+- A move typed in the file is driven by writing it and calling the save's
+  handler, not by a buffer's save; the merge kill trip saves one in a
+  buffer, and `techo-move`'s phase does.
 - A `prose` review is resolved here by keeping the file only.
+- A review `scheduled` is resolved by no phase; one ERT spec resolves it
+  both ways (M4c5):
+  `techo-sync-test-a-task-s-scheduled-date-changed-on-both-sides-is-resolved`.
+- The reviews `tags`, `fields`, `old-copy` and `props-held`, and the
+  marks, are held by ERT alone. The check sees no reason missing here.
 - The tag editor is driven on a Task's heading alone. The phase answers its
   prompt itself, so no key typed there is tried, nor is `C-c C-c`.
 - Only the editor is driven by its key. The other tag commands are
@@ -848,8 +860,27 @@ Its limits:
 | `techo-sync-resume`, `techo-sync-retry`, `techo-sync-cancel` | a resume after a stall | `techo-sync-resume` | `techo-e2e-restore-stripped` |
 | `techo-sync-resume`, `techo-sync-retry`, `techo-sync-cancel` | a retry of a refused save, a cancel of a create never sent | `techo-sync-retry`, `techo-sync-cancel` | `techo-e2e-retry-and-cancel` |
 | Resolve a review | `prose`, the file kept | `techo-sync-resolve` | `techo-e2e-race` |
+| Resolve a review | `title`, shown as a diff, the server's taken from the view; the text replaced, shown (M4c1) | `techo-sync-show-review`, `call-interactively`, `techo-sync-show-replaced` | `techo-e2e-review-shown` |
+| Resolve a review | `parent`, both ways | `techo-sync-resolve` | `techo-e2e-move-met` |
+| Resolve a review | `status`, both ways | `techo-sync-resolve` | `techo-e2e-command-met` |
+| Resolve a review | `deadline`, the server's taken | `techo-sync-resolve` | `techo-e2e-into-tasks` |
+| Resolve a review | `contact`, both ways | `techo-sync-resolve` | `techo-e2e-contacts` |
+| Resolve a review | `at`, the file kept | `techo-sync-resolve` | `techo-e2e-techo-at` |
+| Resolve a review | `content-type`, both ways | `techo-sync-resolve` | `techo-e2e-content-type` |
+| Resolve a review | `undone`, a merge undone here, the file kept | `techo-sync-undo-merge`, `techo-sync-resolve` | `techo-e2e-merge` |
+| Resolve a review | `restored`, the file kept | `techo-sync-resolve` | `techo-e2e-restore` |
+| Resolve a review | `restored`, the server's taken | `techo-sync-resolve` | `techo-e2e-restore-polled` |
+| Resolve a review | `identity`, a file: forgotten, then enrolled anew | `techo-sync-forget` | `techo-e2e-identity` |
+| Resolve a review | `has_children`, the purge carried on | `techo-sync-resolve` | `techo-e2e-folder-purge` |
+| Resolve a review | `has_children`, the purge cancelled from the list; an orphan given another parent, and one cancelled (M4c3) | `techo-status-act` | `techo-e2e-status-list` |
+| Resolve a review | `prose`, the server's taken |  | ERT: `techo-sync-test-the-view-keeps-or-takes-as-the-command-does` |
+| Resolve a review | `tags`, the file kept |  | ERT: `techo-sync-test-tags-only-a-person-can-merge-are-kept` |
+| Resolve a review | `fields`, both ways |  | ERT: `techo-sync-test-a-fields-review-is-resolved-both-ways` |
+| Resolve a review | `old-copy`, both ways |  | ERT: `techo-sync-test-an-old-copy-is-never-sent-over-the-server-s-newer-text` |
+| Resolve a review | `props-held`, ended by a version the file can hold; its words |  | ERT: `techo-sync-test-a-props-held-review-is-decided-again-by-a-version-it-can-hold`, `techo-sync-test-a-review-neither-key-resolves-says-the-way-out` |
 | `techo-restore-local-copy` |  | `techo-restore-local-copy` | `techo-e2e-missing` |
 | Move (a `TECHO_PARENT` change) | `TECHO_PARENT` changed in the file, and saved | `techo-sync-saved` | `techo-e2e-moves` |
+| Move (a `TECHO_PARENT` change) | by `techo-move`, a folder chosen by title, and saved (M4c2) | `techo-move`, `save-buffer` | `techo-e2e-move-by-command` |
 | `done`, `wontdo`, `reopen` (a keyword change) | `done`, `wontdo` | `save-buffer` | `techo-e2e-task-commands` |
 | `done`, `wontdo`, `reopen` (a keyword change) | `reopen`, sent from here (M3e9b) | `techo-e2e-reopen-here` | `techo-e2e-task-commands` |
 | Promote a TODO |  | `techo-promote` | `techo-e2e-promotion` |
@@ -868,6 +899,8 @@ Its limits:
 | `techo-tags-rename`, `techo-tags-remove`, `techo-tags-resume`, `techo-tags-cancel` | a rename and a removal, on nodes held here and not; a cancel after a `503` | `techo-tags-rename`, `techo-tags-remove`, `techo-tags-cancel` | `techo-e2e-bulk-tags` |
 | `techo-tags-rename`, `techo-tags-remove`, `techo-tags-resume`, `techo-tags-cancel` | a rename that a save not sent yet follows | `techo-tags-rename`, `save-buffer` | `techo-e2e-rewrite` |
 | `techo-tags-rename`, `techo-tags-remove`, `techo-tags-resume`, `techo-tags-cancel` | a rename a `401` stopped, resumed after a login (M4a9) | `techo-tags-rename`, `techo-tags-resume` | `techo-e2e-tags-resume` |
+| `techo-status`, `techo-tags-view`, the marks in a buffer | both lists; a write the file blocked, listed, freed and written | `techo-status`, `techo-tags-view`, `techo-sync-poll` | `techo-e2e-status-list` |
+| `techo-status`, `techo-tags-view`, the marks in a buffer | the marks: on a Note, a Task and a node kept here, the list's own rows, never in the file |  | ERT: `techo-sync-test-marks-a-file-node-in-its-header-line`, `techo-sync-test-marks-each-task-with-a-row-at-its-heading`, `techo-sync-test-marks-a-node-kept-here`, `techo-sync-test-marks-are-the-list-s-rows`, `techo-sync-test-marks-never-reach-the-file` |
 
 ## M4, tags and Org tooling
 
@@ -1006,8 +1039,21 @@ for tags, IDs, moves and reviews.
   resolution for every review reason but `prose` (M2b): state, parent,
   status, identity, `has_children`, orphaned, restored, and the blocked
   writes.
+  Most were built with what ends in them, M2b to M3e; M4c shows each
+  review before the choice, and drives more of them. The blocked writes
+  were closed in M2c1 (the owner, 2026-12-17): each ends by itself once
+  its cause is gone.
 - **Done when:** every reason the models can end in has a resolution that
   `make check-e2e` drives.
+- **Where that stands** (M4c5, the [coverage table](#exit-coverage)): not
+  met to the letter.
+  - Driven by the round trip: `prose`, `title`, `parent`, `status`,
+    `deadline`, `contact`, `at`, `content-type`, `undone`, `restored`,
+    `identity` (a file's), `has_children`, an orphan, and a blocked write.
+  - Held by ERT alone: `tags`, `fields`, `old-copy`, `props-held`,
+    `scheduled`.
+  - Not reachable: `state`. Only the queue core's rebase makes it, and the
+    shell never calls that.
 - Items 15 (commands, views, marks), 28.
 - **Slices:**
   - M4c0, done 2026-12-30: a test that failed under load. A backoff's
@@ -1020,15 +1066,80 @@ for tags, IDs, moves and reviews.
     out from the records, writing and sending nothing.
   - M4c4, done 2026-12-31: marks in the buffer, the status list's own
     rows, never in the file; link counts in the header line.
+  - M4c5, the exit, done 2026-12-31: three faults its review found, cured
+    (a list key's command, the view's keys, kept texts after a purge).
+    M4c's rows in the
+    coverage table and in the rule that holds it, M4's exit mapped below,
+    the records brought up to date, [what M4c leaves](#what-m4c-leaves),
+    and a user page, `docs/reviews.md`.
 
 **M4 exit:** the tag and Org commands of body-contract.md's table each
 send what the table says, through `make check-e2e`.
+
+### What shows M4's exit
+
+Each row of [the table](body-contract.md#where-each-queue-step-comes-from),
+and the phase of `make check-e2e` that drives it; "ERT" where no phase
+does. Mapped by reading (M4c5). `make check-records` does not read this
+table.
+
+| In Org | Shown by |
+|---|---|
+| a new managed file or heading | `techo-e2e-create-and-replace`; enrolled with an Org ID, `techo-e2e-org-ids`; promoted, `techo-e2e-promotion` |
+| title, body, tags, `at`, a planning timestamp, the Contact block | title and body, `techo-e2e-create-and-replace`; tags, `techo-e2e-task-tagged`, `techo-e2e-merge-tags`; `at`, `techo-e2e-techo-at`; planning, `techo-e2e-tasks`; the Contact block, `techo-e2e-contacts` |
+| `TECHO_PARENT` | `techo-e2e-moves`, `techo-e2e-move-by-command` |
+| a keyword that maps to another status | `techo-e2e-task-commands`, `techo-e2e-reopen-here` |
+| the three link properties | `techo-e2e-links`, `techo-e2e-links-by-hand` |
+| an `id:` link in the body | added: `techo-e2e-promotion` holds every `PUT` sent to the Task's create and the Note's replace, so a link's would fail it. Removed: ERT on the prototype alone, `techo-body-id-links-in-a-body-make-no-step` |
+| a heading moved to the archive file, or back; `techo-archive`, `techo-unarchive` | `techo-e2e-archive-here` |
+| a killed heading or deleted file | a heading, `techo-e2e-contacts`; a file, `techo-e2e-missing`; the one-key trash, `techo-e2e-missing-trash` |
+| `techo-trash`, `techo-untrash`, `techo-purge` | `techo-e2e-put-away-here` |
+| what sends nothing | a keyword within one status, the priority, native tags, a refile: `techo-e2e-saves-that-send-nothing`; a LOGBOOK, a clock: `techo-e2e-local-text`; other properties: `techo-e2e-org-ids`. ERT: `CLOSED:` and a repeater, `techo-note-test-planning-line-to-props`; a note, `techo-note-test-local-only-text-in-every-position`; an unknown props member, `techo-sync-test-a-contact-s-replace-sends-its-props-whole-when-its-block-changed` (a title change sends no props) |
+| a missing `TECHO_TAGS`, `TECHO_CONTENT_TYPE` or Contact block | the tags, `techo-e2e-metadata`; the others, ERT: `techo-sync-test-a-line-taken-out-comes-back-and-nothing-is-sent` |
+| an edited `TECHO_KIND`, `ID` or `TECHO_ID` | the kind, `techo-e2e-saves-that-send-nothing`; the IDs, ERT: `techo-sync-test-a-changed-pair-sends-nothing`, `techo-sync-test-a-task-s-id-edited-in-place-is-not-sent-as-a-new-task` |
+| an edited `TECHO_CONTENT_TYPE`, or a new node of another type | edited, `techo-e2e-saves-that-send-nothing`; new, ERT: `techo-sync-test-a-new-note-not-org-is-held` |
+| an edited body that is not Org | `techo-e2e-markdown` |
+
+### What M4c leaves
+
+**To M5,** in no slice yet:
+
+- Cancelling a create that may have landed (D12; deferred by the owner,
+  C6). Today `techo-sync-forget` stops syncing it, and says the node may
+  be on the server.
+- `techo-tags-view` over the whole account (C4), once
+  [M5a](#m5a-bootstrap) downloads it. Today it lists the nodes synced here.
+- Counts in the mode line (C5). The marks alone were built.
+
+**Not placed;** the owner may never want them:
+
+- An Ediff merge of a review (C2). A review is shown as a diff, and one
+  side is chosen.
+- The Contact form and summary, and capture through `org-capture` (C7).
+  C7's link counts were built in M4c4.
+
+**Open limits:**
+
+- A re-keyed node in the review `identity` has no way out
+  ([body-contract.md](body-contract.md), "Limits (M4c2)").
+- A node at rest under a folder in the server's trash has no row, so no
+  mark; `techo-missing` lists it ("Limits (M4c4)" there).
+- The list of texts kept at takes has no bound
+  ([one-note.md](one-note.md#a-review-shown-and-the-texts-kept-at-takes-m4c1)).
+- The review `state` cannot be reached, so its words are never seen.
+- Of M4a: the words that mislead, and a `PUT` out at a restore that goes
+  again to a node back in the trash
+  ([tags.md](tags.md#where-m4a-stands)).
+- Of M4b: raw words for `drawer-invalid` and `property-invalid`
+  ([one-note.md](one-note.md#what-m4b-leaves)).
 
 ## M5, bootstrap and readiness
 
 **Goal:** a fresh install downloads the whole account, and the client is
 safe and quick enough to release.
 **Depends on:** M4.
+**From M4c,** to be placed when M5 is planned:
+[what M4c leaves](#what-m4c-leaves).
 
 ### M5a. Bootstrap
 

@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1984 mutants: 1980 killed, 4 survived.
+1987 mutants: 1983 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1976 met only the tests the previous record names for them, and one of
+1979 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2378 tests.
+Baseline: `shell-ert` 2389 tests.
 
 ## Survivors
 
@@ -2025,3 +2025,6 @@ Baseline: `shell-ert` 2378 tests.
 | `move-found-by-point` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-move-changes-nothing-once-the-ground-moved`, `sync-test-techo-move-finds-its-node-again-by-its-id` (its recorded tests, run alone) |
 | `move-over-a-changed-line` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-move-changes-nothing-once-the-ground-moved` (its recorded tests, run alone) |
 | `move-into-another-node-s-text` | `techo-sync.el` | killed | shell-ert: `sync-test-techo-move-changes-nothing-once-the-ground-moved` (its recorded tests, run alone) |
+| `list-key-rereads-a-live-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-status-key-never-rereads-a-visited-buffer` (its recorded tests, run alone) |
+| `list-key-on-a-row-that-changed` | `techo-sync.el` | killed | shell-ert: `sync-test-status-key-on-a-stale-row-does-nothing`, `sync-test-status-key-on-words-or-a-kind-changed-does-nothing` (its recorded tests, run alone) |
+| `event-takes-a-pass-s-kept-read` | `techo-sync.el` | killed | shell-ert: `sync-test-marks-an-event-and-a-write-start-with-no-kept-reads` (its recorded tests, run alone) |
