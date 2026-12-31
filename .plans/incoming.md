@@ -389,7 +389,9 @@ re-keys it and `l` keeps it here only; at point, `techo-rekey` and
 
 **Keep local only**: the heading stays with its text, out of sync: no
 outgoing state, its drawer unchanged, and a durable local-only mark,
-listed "kept here only" (the buffer's mark is M4c's). Its slot and any
+listed "kept here only" (the buffer's mark was built in M4c4: it is the
+status list's row, [body-contract.md](body-contract.md), "How the queue
+shows in a buffer"). Its slot and any
 request out are retired at the choice; nothing of it is sent or read
 again, no retry, no request owed, and no item of the feed or answer
 to a read is taken for it (M3e2). Before the choice no write is sent

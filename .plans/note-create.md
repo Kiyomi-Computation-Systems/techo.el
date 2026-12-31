@@ -491,4 +491,5 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
   Contact's stored props cannot be previewed; slice 0e defines the stored
   form.
 - **Authentication** (what resumes after a 401) is slice 0f's.
-- Parent rejection and identity review hand off; their UI is open.
+- Parent rejection and identity review hand off; the shell's ways out of
+  both are built (M3b).

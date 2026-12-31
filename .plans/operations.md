@@ -1135,5 +1135,7 @@ their own after the restore.
   links and its children's `TECHO_PARENT`; a peer's change after our answer,
   which leaves the base stale until the feed brings it.
 - **The resolution UI** for each review reason, `orphaned` and
-  `has_children` among them, is open. The model's person takes the head.
+  `has_children` among them, is built (M2b to M3e, shown first in M4c:
+  [milestones.md](milestones.md#exit-coverage)); `state` is never reached
+  in the shell. The model's person takes the head.
 - **Coalescing** steps, beyond a never-sent create cancelled, is not in M0.

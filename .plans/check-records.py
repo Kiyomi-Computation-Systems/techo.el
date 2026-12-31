@@ -307,9 +307,11 @@ def rule_live_buffer_twins(record=None):
 
 LANDING = '## Where each kind and command lands'
 COVERAGE = '### Exit coverage'
-# A row's slices, one of them in M0 (0a to 0l) to M3, or M4a.  M4b and M4c join at their own exits (T10).
-PLACED = re.compile(r'\b(?:0[a-l]|M[0-3][a-z]?\d*[a-z]?|M4a\d*[a-z]?)\b')
+# A row's slices, one of them in M0 (0a to 0l) to M3, or M4a to M4c.  M5's join at its own exit (T10).
+PLACED = re.compile(r'\b(?:0[a-l]|M[0-3][a-z]?\d*[a-z]?|M4[a-c]\d*[a-z]?)\b')
 TICKED = re.compile(r'`([^`]+)`')
+# A Phase cell of what no phase drives: the ERT specs that hold it (M4c5).
+BY_ERT = re.compile(r'ERT: `[\w-]+`(?:, `[\w-]+`)*')
 # Elisp that calls nothing: strings, comments, and the characters that would open one.
 NO_CODE = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*|\?\\.|\?[";]', re.S)
 CALL = re.compile(r"(?:\(|#')([a-z][\w-]*)")
@@ -348,8 +350,8 @@ def reached(forms, start):
     return names
 
 
-def rule_coverage(plan=None, e2e=None):
-    """Each kind and command placed in M0 to M4a has its phase of `make check-e2e` (D14, slice M3e10; T10, M4a9).
+def rule_coverage(plan=None, e2e=None, specs=None):
+    """Each kind and command placed in M0 to M4c has its phase of `make check-e2e` (D14, slice M3e10; T10, M4a9, M4c5).
 
     milestones.md's "Exit coverage" table has a line or more for each such
     row, each `name` in the row's own cell among them. A line names one
@@ -357,11 +359,15 @@ def rule_coverage(plan=None, e2e=None):
     what the phase calls to drive the row, itself or through that file's
     functions at any depth. A line that says **open** fails: the exit
     has passed, and claims every line.
+    A part no phase drives may say `ERT:` and its specs instead, each an
+    `ert-deftest` under test/ (M4c5). It stands for no phase: a row, and
+    each name in its own cell, still needs a line that has one.
     A call is a name at the head of a list or after #': the rule reads no
     argument, no condition and no check, and does not follow a quoted name; a quoted
     list's head, and a call in a branch never taken, count as calls."""
     plan = plan or (HERE / 'milestones.md').read_text()
     forms = elisp_calls(e2e or (HERE.parent / 'test' / 'techo-e2e.el').read_text())
+    specs = ert_names(HERE.parent / 'test') if specs is None else specs
     trip = reached(forms, 'techo-e2e-run')
     lines = list(table_rows(plan, COVERAGE))
     if not lines:
@@ -376,7 +382,12 @@ def rule_coverage(plan=None, e2e=None):
             continue
         row, part, calls, phase = cells
         if row not in landing:
-            bad('coverage', where, f'"{row}" is no row placed in M0 to M4a')
+            bad('coverage', where, f'"{row}" is no row placed in M0 to M4c')
+        if BY_ERT.fullmatch(phase):
+            for name in TICKED.findall(phase):
+                if name not in specs:
+                    bad('coverage', where, f'{name} is no ert-deftest under test/')
+            continue
         named.setdefault(row, set()).update(TICKED.findall(part + calls))
         if phase == '**open**':
             bad('coverage', where, f'"{row}" is open: no phase drives it')

@@ -25299,6 +25299,50 @@ sends nothing."
                                (alist-get 'props (techo-sync-test-body (techo-sync-test-request))))
                          (list mine "\"2\"" '((deadline . "2026-12-05"))))))))))
 
+(ert-deftest techo-sync-test-a-task-s-scheduled-date-changed-on-both-sides-is-resolved ()
+  "Both devices changed Milk's scheduled date: a review with both ways out.
+Keeping the file sends this device's date on the head; taking the
+server's writes the head's into Milk's planning line alone, keeps the
+text the heading held, and sends nothing."
+  (dolist (theirs '(nil t))
+    (techo-sync-test-session
+      (let* ((milk (lambda (when) (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                        :planning (format "SCHEDULED: <%s>\n" when)
+                                                        :body "Two litres.\n")))
+             (props (lambda (when) `((status . "TODO") (scheduled . ,when))))
+             (mine (techo-sync-test-two-tasks (funcall milk "2026-12-05 Sat"))))
+        (techo-sync-test-task-file)
+        (techo-sync-test-save (techo-sync-test-two-tasks (funcall milk "2026-12-04 Fri")) "t.org")
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                201 (techo-sync-test-task-node techo-sync-test-task-a 1 "Milk"
+                                                               (funcall props "2026-12-04")
+                                                               "Two litres.\n")))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                201 (techo-sync-test-task-node techo-sync-test-task-b 1 "Bread")))
+        (techo-sync-test-save mine "t.org")
+        (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+        (techo-sync-test-reply (techo-sync-test-task-read techo-sync-test-task-a 2 "Milk"
+                                                          "Two litres.\n"
+                                                          (funcall props "2026-12-06")))
+        (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                             (plist-get (techo-sync-review-of (techo-sync-test-milk-says)) :kind))
+                       (list mine nil 'scheduled)))
+        (with-current-buffer (find-file-noselect "t.org")
+          (unwind-protect
+              (progn (search-forward "Milk")
+                     (techo-sync-resolve "t.org" theirs (point)))
+            (kill-buffer)))
+        (should-not (techo-sync-test-milk-says :review))
+        (if theirs
+            (should (equal (list (techo-sync-test-bytes "t.org") techo-sync-test-wire
+                                 (techo-sync-test-replaced-text techo-sync-test-task-a))
+                           (list (techo-sync-test-two-tasks (funcall milk "2026-12-06 Sun")) nil
+                                 (list (funcall milk "2026-12-05 Sat")))))
+          (should (equal (list (techo-sync-test-bytes "t.org")
+                               (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                               (alist-get 'props (techo-sync-test-body (techo-sync-test-request))))
+                         (list mine "\"2\"" '((scheduled . "2026-12-05"))))))))))
+
 (ert-deftest techo-sync-test-an-unknown-task-in-the-feed-writes-nothing ()
   "A Task made on another device, which no record here knows, is not written.
 A later build appends it to the capture file: its item is passed over
@@ -35919,13 +35963,13 @@ empty directory's words name the restore still, and it is not refused."
   (goto-char (line-beginning-position)))
 
 (defun techo-sync-test-chosen (command function)
-  "Call FUNCTION, each prompt with completion answered COMMAND, a symbol.
+  "Call FUNCTION, each prompt with completion answered COMMAND's name.
 Return the prompts' choices, oldest first, each (NAMES . DEFAULT)."
   (let ((asked nil))
     (cl-letf (((symbol-function 'completing-read)
                (lambda (_prompt names &optional _predicate _require _initial _history default &rest _)
                  (push (cons (all-completions "" names) default) asked)
-                 (symbol-name command))))
+                 (format "%s" command))))
       (funcall function))
     (nreverse asked)))
 
@@ -36523,6 +36567,57 @@ Whatever the question's own commands leave."
                      (lambda (&rest _) (setq current-prefix-arg '(16)) "techo-sync-resolve")))
             (let ((current-prefix-arg prefix)) (call-interactively #'techo-status-act))))
         (should (equal got prefix))))))
+
+(defun techo-sync-test-status-typed (keys &optional line)
+  "Type KEYS on the status list, drawn now, by the command loop.
+On the line that matches LINE, n.org's by default.
+So each command is the one under way as for a person, `this-command' and
+the keys read set by Emacs, not by the spec.  A prefix typed is this
+call's alone: in batch no later command clears it."
+  (techo-status)
+  (let (current-prefix-arg)
+    (save-window-excursion
+      (switch-to-buffer techo-status-buffer)
+      (techo-sync-test-status-line (or line "n\\.org"))
+      (execute-kbd-macro (kbd keys)))))
+
+(ert-deftest techo-sync-test-status-key-typed-takes-the-server-s-version ()
+  "A take run by the key x, typed, writes as it does from \\`M-x'.
+A write into the file asks whether the command under way is its own, and
+waits for any other.  The text the file held is kept, and no version is
+left waiting."
+  (techo-sync-test-with-views
+    (let ((mine (techo-sync-test-mine-in-review)))
+      (techo-sync-test-status-typed "C-u x techo-sync-resolve RET")
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-replaced-text)
+                           (plist-get (techo-sync-test-record) :review)
+                           (plist-get (techo-sync-test-record) :behind)
+                           techo-sync-test-wire)
+                     (list (techo-sync-test-text nil "* theirs\n" "[]") (list mine) nil nil nil))))))
+
+(ert-deftest techo-sync-test-status-key-typed-puts-a-body-back ()
+  "The one command of a body edited that is not Org works by the key x, typed."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-made-markdown)
+    (let ((agreed (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/markdown"
+                                            ":TECHO_CONTENT_TYPE: text/plain" agreed))
+      (should (eq (car (techo-sync-test-status)) 'limit))
+      (techo-sync-test-status-typed "x techo-sync-revert-body RET")
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-status))
+                     (list agreed nil))))))
+
+(ert-deftest techo-sync-test-status-key-typed-keeps-a-file-with-the-version-s-block ()
+  "A keep by the key x, typed, writes the version's block, then sends the file."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-head-changed-the-block)
+    (techo-sync-test-status-typed "x techo-sync-resolve RET")
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (alist-get 'body (techo-sync-test-body (techo-sync-test-request))))
+                   (list (techo-sync-test-markdown-text "Mine" nil "# Figs\nall gone\n")
+                         "# Figs\nall gone")))))
 
 (ert-deftest techo-sync-test-status-key-with-no-file-runs-nothing ()
   "A row whose file is not there, by the time its command runs: nothing is run.
@@ -55122,9 +55217,8 @@ them, and what a key acts on: the review and the file's hash."
       (let ((shown (techo-sync-review-shown record (list :text text :hash "h"))))
         (should (equal (list kind (plist-get shown :kind) (plist-get shown :revision)
                              (and (member (cons 'new line) (plist-get shown :lines)) t)
-                             (plist-get shown :sides) (plist-get shown :stuck)
-                             (plist-get shown :shown))
-                       (list kind kind 7 t nil nil
+                             (plist-get shown :sides) (plist-get shown :shown))
+                       (list kind kind 7 t nil
                              (list :review (list kind 7 "m1") :hash "h"))))
         ;; The two sides are the file, byte for byte, and what a take writes.
         (should (equal (cl-loop for (which . said) in (plist-get shown :lines)
@@ -55277,6 +55371,131 @@ a key pressed sends and writes nothing."
           (should (equal (list case (techo-sync-test-nothing-done-p techo-sync-test--dir before))
                          (list case t))))))))
 
+(defun techo-sync-test-review-refused-both-ways (how)
+  "Put n.org in a review HOW that neither keeping nor taking resolves.
+`title', its head's body holds a \"#+title:\" line; `anchor', the head
+renamed the heading the file's LOGBOOK is under; `restore', a restore
+came that the Note did not take; `kind', its TECHO_KIND was edited."
+  (pcase how
+    ('title (techo-sync-test-created-with techo-sync-test-fruit)
+            (techo-sync-test-refused-412 (string-replace "* apples" "* APPLES" techo-sync-test-fruit))
+            (techo-sync-test-head-read
+             2 `((body . ,(concat techo-sync-test-fruit "#+title: x\n")))))
+    ('anchor (techo-sync-test-created-with techo-sync-test-fruit)
+             (techo-sync-test-refused-412
+              (string-replace "* pears\n" (concat "* pears\n" techo-sync-test-logbook)
+                              (string-replace "* limes" "* LIMES" techo-sync-test-fruit)))
+             (techo-sync-test-head-read
+              2 '((body . "* apples\n* PEARS\n* plums\n* figs\n* limes\n"))))
+    ('restore (techo-sync-test-in-412-review)
+              (techo-sync-test-restore-missed)
+              (techo-sync-resume "n.org")
+              (while techo-sync-test-wire
+                (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                               (techo-sync-test-empty-page 0)))))
+    ('kind (techo-sync-test-kind-edited-in-review)))
+  (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'prose)))
+
+(ert-deftest techo-sync-test-a-review-refused-both-ways-offers-only-what-works ()
+  "The view offers neither key, nor the resolve, where that refuses both sides.
+It says the resolve's own words in their place.  A key pressed all the
+same is refused in the words shown, and changes nothing.  The list's
+row, which does not ask the resolve, offers this view first."
+  (pcase-dolist (`(,how ,words)
+                 '((title "body-has-title") (anchor "local-anchor-lost")
+                   (restore "before the server was restored") (kind "put the kind back to note")))
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-with-views
+        (techo-sync-test-review-refused-both-ways how)
+        (should (eq (car (nth 2 (techo-sync-test-status))) 'techo-sync-show-review))
+        (techo-sync-show-review "n.org")
+        (let ((text (techo-sync-test-review-text)))
+          (should (equal (list how (and (string-search words text) t)
+                               (string-match-p "^[kt] \\|, t \\|techo-sync-resolve" text)
+                               (and (string-search "q quits" text) t))
+                         (list how t nil t))))
+        (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+          (dolist (key '("k" "t"))
+            (setq techo-sync-log nil)
+            (techo-sync-test-review-key key)
+            (should (equal (list how key (techo-sync-test-told (regexp-quote words))
+                                 (techo-sync-test-nothing-done-p techo-sync-test--dir before))
+                           (list how key 1 t)))))))))
+
+(ert-deftest techo-sync-test-the-view-offers-the-one-side-that-works ()
+  "One side refused: its key is not offered, and why is said; the other is.
+A buffer's unsaved edits refuse a keep; a node gone on the server, a
+take.  The row offers the resolve still, which works on one side."
+  (pcase-dolist (`(,side ,offered ,not-offered ,why)
+                 '((keep "t takes the server's version" "k keeps" "save first, then resolve")
+                   (take "k keeps the file" "t takes" "there is no server version to take")))
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-with-views
+        (techo-sync-test-mine-in-review)
+        (if (eq side 'keep) (techo-sync-test-edited "n.org")
+          (techo-store-put-record techo-sync--store techo-sync-test-id
+                                  (plist-put (copy-sequence (techo-sync-test-record))
+                                             :gone "a stand-in")))
+        (techo-sync-show-review "n.org")
+        (let ((text (techo-sync-test-review-text)))
+          (should (equal (list side (mapcar (lambda (part) (and (string-search part text) t))
+                                            (list offered not-offered why "q quits")))
+                         (list side '(t nil t t)))))
+        (when (eq side 'keep)
+          (should (equal (techo-sync-test-status)
+                         '(review prose (techo-sync-show-review techo-sync-resolve))))))))
+  ;; A review `parent' has rules of its own: the file, changed on disk since
+  ;; its last save here, cannot take the server's parent.
+  (techo-sync-test-with-review-buffer
+    (techo-sync-test-with-views
+      (techo-sync-test-both-moved)
+      (techo-sync-test-write-file "n.org" (concat (techo-sync-test-bytes "n.org") "* more\n"))
+      (techo-sync-show-review "n.org")
+      (should (equal (mapcar (lambda (part) (and (string-search part (techo-sync-test-review-text)) t))
+                             '("k keeps the file's parent, q quits" "t takes" "changed on disk since"))
+                     '(t nil t))))))
+
+(defun techo-sync-test-tasks-in-review (count)
+  "Make t.org, COUNT Tasks, synced, each then in a review of its body."
+  (let ((ids (cl-loop for i below count
+                      collect (format "019ae000-0000-7000-8000-%012x" (+ 4096 i)))))
+    (techo-sync-test-task-file)
+    (techo-sync-test-save
+     (apply #'concat "#+title: Errands\n"
+            (mapcar (lambda (id) (techo-sync-test-task id id :body "Mine.\n")) ids))
+     "t.org")
+    (while techo-sync-test-wire
+      (techo-sync-test-reply
+       (lambda (request)
+         (let ((id (file-name-nondirectory (plist-get request :url))))
+           (funcall (techo-sync-test-echoed
+                     201 (techo-sync-test-task-node id 1 id nil "Mine.\n"))
+                    request)))))
+    (dolist (id ids) (techo-sync-test-review-put id 2 '(:body "Theirs.\n")))))
+
+(ert-deftest techo-sync-test-a-pass-parses-a-file-as-often-for-any-number-in-review ()
+  "A list, or a file's marks: its parses do not grow with its Tasks in review.
+Asking the resolver for each row parsed the whole Task file several times
+a review, which froze Emacs (slice M4c5).  Counted, not timed."
+  (let* ((real (symbol-function 'techo-note-file-nodes)) (parses 0)
+         (counts
+          (mapcar
+           (lambda (count)
+             (techo-sync-test-with-views
+               (techo-sync-test-tasks-in-review count)
+               (mapcar
+                (lambda (pass)
+                  (setq parses 0 techo-sync--nodes-memo nil)
+                  (cl-letf (((symbol-function 'techo-note-file-nodes)
+                             (lambda (text) (cl-incf parses) (funcall real text))))
+                    (should (= count (length (funcall pass)))))
+                  parses)
+                (list #'techo-sync--status-now
+                      (lambda () (techo-sync-status-of-file (file-truename "t.org")))))))
+           '(3 12))))
+    (should (cl-every #'cl-plusp (car counts)))
+    (should (equal (car counts) (cadr counts)))))
+
 (ert-deftest techo-sync-test-the-views-write-nothing-and-send-nothing ()
   "The review's view and the copy's, drawn and drawn again, change nothing.
 No file, record or field, and nothing is sent, with a request due that
@@ -55378,6 +55597,181 @@ open, by a take nobody asked about, stays."
                              techo-sync-test-wire (and mine t))
                        (list (plist-put (copy-sequence before) :replaced nil) nil bytes nil t)))
         (should-not (techo-sync-test-answering t (techo-sync-drop-replaced "n.org")))))))
+
+(defun techo-sync-test-keep-texts (id)
+  "Put two kept texts, \"two\" and \"one\", on node ID's record."
+  (techo-store-put-record techo-sync--store id
+                          (plist-put (copy-sequence (techo-sync-record id)) :replaced
+                                     '((:text "two" :revision 2 :at 2.0)
+                                       (:text "one" :revision 1 :at 1.0)))))
+
+(defun techo-sync-test-picked (regexp function)
+  "Call FUNCTION, each picker answered by its one choice that matches REGEXP.
+Return the choices of each prompt, oldest first."
+  (let ((asked nil))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt names &rest _)
+                 (push (all-completions "" names) asked)
+                 (let ((found (seq-filter (lambda (name) (string-match-p regexp name))
+                                          (car asked))))
+                   (should (= 1 (length found)))
+                   (car found)))))
+      (funcall function))
+    (nreverse asked)))
+
+(ert-deftest techo-sync-test-a-purged-note-s-kept-texts-are-still-reached ()
+  "Trashed here, then purged: its record, no node's now, holds its kept texts.
+Both are shown and dropped, by the name of the file its text is in or by
+the name it had, that file there or gone.  Another file's node, with
+none, is said to have none, and where those are.  Dropped, none are
+said, for no record holds any."
+  (dolist (gone '(nil t))
+    (dolist (name '("n.org_trash" "n.org"))
+      (techo-sync-test-session
+        (techo-sync-test-with-review-buffer
+          (techo-sync-test-trashed-here)
+          (techo-sync-test-keep-texts techo-sync-test-id)
+          (techo-sync-test-answering t (techo-purge "n.org"))
+          (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+          (should (techo-sync--purged-here-p (techo-sync-test-record)))
+          (when gone (delete-file "n.org_trash"))
+          (should (equal (list gone name (mapcar (lambda (kept) (plist-get kept :text))
+                                                 (techo-sync-show-replaced name)))
+                         (list gone name '("two" "one"))))
+          (should (equal (techo-sync-test-shown-kept) '("two" "one")))
+          (setq techo-sync-log nil)
+          (should-not (techo-sync-show-replaced "m.org"))
+          (techo-sync-test-told-once "m\\.org is not synced.*2 texts of n\\.org.*n\\.org_trash")
+          (should (equal (mapcar (lambda (prompt) (string-prefix-p "2 texts kept of n.org" prompt))
+                                 (techo-sync-test-answering t (techo-sync-drop-replaced name)))
+                         '(t)))
+          (should-not (techo-sync-test-replaced-text))
+          (setq techo-sync-log nil)
+          (should-not (techo-sync-show-replaced name))
+          (should (equal (list (techo-sync-test-told "no text of it is kept")
+                               (techo-sync-test-told "texts of"))
+                         '(1 0))))))))
+
+(ert-deftest techo-sync-test-kept-texts-of-tasks-gone-from-their-file-are-reached ()
+  "A Task whose heading is gone cannot be pointed at: its file reaches its texts.
+With point in no Task, or in one that keeps none, which is said.  Two
+that keep texts: the person is asked which.  While its heading is there, a
+Task's texts are shown at it alone."
+  (techo-sync-test-with-review-buffer
+    (techo-sync-test-with-views
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-keep-texts techo-sync-test-task-a)
+      (let* ((shown (lambda (at)
+                      (setq techo-sync-log nil)
+                      (with-current-buffer (find-file-noselect "t.org")
+                        (goto-char (point-min))
+                        (when at (search-forward at))
+                        (prog1 (length (techo-sync-show-replaced "t.org" (point)))
+                          (kill-buffer))))))
+        (should (equal (list (funcall shown "Milk") (funcall shown "Bread")) '(2 0)))
+        (techo-sync-test-told-once "Bread has no text kept")
+        (techo-sync-test-write-file
+         "t.org" (concat "#+title: Errands\n"
+                         (techo-sync-test-task techo-sync-test-task-b "Bread")))
+        (should (equal (list (funcall shown nil) (techo-sync-test-told "Milk")) '(2 0)))
+        (should (= 2 (funcall shown "Bread")))
+        (techo-sync-test-told-once "Bread has no text kept.*Milk")
+        (techo-sync-test-keep-texts techo-sync-test-task-b)
+        ;; Bread keeps some too: both are to be had.
+        (should (equal (mapcar #'length
+                               (techo-sync-test-picked
+                                "Milk.*no longer in"
+                                (lambda () (should (= 2 (funcall shown "Bread"))))))
+                       '(2)))
+        (should (string-prefix-p "t.org: Milk (its heading is no longer in"
+                                 (with-current-buffer techo-replaced-buffer (buffer-string))))
+        (techo-sync-test-write-file "t.org" "#+title: Errands\n")
+        (let ((asked (techo-sync-test-picked
+                      "Bread.*no longer in"
+                      (lambda ()
+                        (techo-sync-test-answering t (techo-sync-drop-replaced "t.org" 1))))))
+          (should (equal (list (length (car asked))
+                               (length (techo-sync-test-replaced-text techo-sync-test-task-a))
+                               (techo-sync-test-replaced-text techo-sync-test-task-b))
+                         '(2 2 nil))))))))
+
+(ert-deftest techo-sync-test-a-file-that-cannot-be-read-blocks-no-other-s-kept-texts ()
+  "A Task file unreadable, not UTF-8 or missing: n.org's texts, shown and dropped.
+Milk keeps texts too, its file not even looked at for n.org's.  Asked of a
+file with none, Milk's are listed as in a file that cannot be read, not as
+gone from it; asked of that file, they are not offered as gone either."
+  (dolist (state '(directory encoding missing))
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-with-views
+        (techo-sync-test-tasks-created)
+        (techo-sync-test-created)
+        (techo-sync-test-keep-texts techo-sync-test-task-a)
+        (techo-sync-test-keep-texts techo-sync-test-id)
+        (delete-file "t.org")
+        ;; A directory in its place: the container's user may read any file.
+        (pcase state
+          ('directory (make-directory "t.org"))
+          ('encoding (let ((coding-system-for-write 'raw-text))
+                       (write-region "\377\376 x" nil "t.org" nil 'silent))))
+        (let ((read nil) (real (symbol-function 'techo-note-read)))
+          (cl-letf (((symbol-function 'techo-note-read)
+                     (lambda (file) (push (file-name-nondirectory file) read) (funcall real file))))
+            (should (equal (list state (length (techo-sync-show-replaced "n.org"))) (list state 2)))
+            (should (= 1 (length (techo-sync-test-answering
+                                  t (techo-sync-drop-replaced "n.org"))))))
+          (should-not (member "t.org" read)))
+        (should-not (techo-sync-test-replaced-text))
+        (dolist (file '("n.org" "t.org"))
+          (setq techo-sync-log nil)
+          (should (equal (list state file
+                               (techo-sync-test-answering
+                                t (should-not (with-temp-buffer
+                                                (techo-sync-show-replaced file 1)))
+                                (with-temp-buffer (techo-sync-drop-replaced file 1)))
+                               (techo-sync-test-told "2 texts of t\\.org: Milk.*cannot be read")
+                               (techo-sync-test-told "no longer in"))
+                         (list state file nil 2 0))))
+        (should (= 2 (length (techo-sync-test-replaced-text techo-sync-test-task-a))))))))
+
+(ert-deftest techo-sync-test-a-purged-note-s-texts-are-not-asked-about-as-the-new-one-s ()
+  "A new Note at a purged one's name: whose texts go is said, not only by ID.
+The question says that a node was purged, and where its text was left; the
+picker's two entries differ in words.  A no, or no choice, drops nothing."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (let* ((new "019ae000-0000-7000-8000-0000000000aa")
+             (kept (lambda () (list (length (techo-sync-test-replaced-text))
+                                    (length (techo-sync-test-replaced-text new)))))
+             (asks (lambda (answer) (car (techo-sync-test-answering
+                                          answer (techo-sync-drop-replaced "n.org"))))))
+        (techo-sync-test-trashed-here)
+        (techo-sync-test-keep-texts techo-sync-test-id)
+        (techo-sync-test-answering t (techo-purge "n.org"))
+        (techo-sync-test-reply (techo-sync-test-echoed 204 nil))
+        (techo-sync-test-save (string-replace techo-sync-test-id new (techo-sync-test-text)))
+        (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node new 1)))
+        (should (string-match-p "n\\.org.*purged.*n\\.org_trash" (funcall asks nil)))
+        (should (equal (funcall kept) '(2 0)))
+        (techo-sync-test-keep-texts new)
+        (let* ((question nil)
+               (names (car (techo-sync-test-picked
+                            "purged" (lambda () (setq question (funcall asks nil))))))
+               (words (mapcar (lambda (name)
+                                (replace-regexp-in-string "019ae000[-0-9a-f]+" "" name))
+                              names)))
+          (should (string-search "purged" question))
+          (should (= 2 (length (delete-dups words))))
+          (should (= 1 (cl-count-if (lambda (name) (string-search "purged" name)) names))))
+        (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "")))
+          (should-not (funcall asks t)))
+        (should (equal (funcall kept) '(2 2)))
+        ;; Its own: nothing is said of a purge.
+        (techo-sync-test-picked
+         new (lambda () (should-not (string-search "purged" (funcall asks t)))))
+        (should (equal (funcall kept) '(2 0)))
+        (delete-file "n.org_trash")
+        (should (string-match-p "purged.*gone" (funcall asks t)))
+        (should (equal (funcall kept) '(0 0)))))))
 
 (ert-deftest techo-sync-test-forget-takes-the-copy-and-says-so ()
   "Forgetting a node drops the texts kept of it, and its words say how many.

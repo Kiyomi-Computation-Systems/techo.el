@@ -4,8 +4,11 @@ Each release's changes. Dates are UTC.
 
 ## Unreleased
 
-No release yet, and nothing for a user to install. Developers can run one
-Note round trip against a disposable server (`make check-e2e`).
+No release yet, and nothing for a user to install. Notes, Projects,
+Journals, Tasks and Contacts sync both ways, with their tags, links and
+archives. Still to come: the first download of a whole account, and a
+package. Developers can run the round trip against a disposable server
+(`make check-e2e`).
 
 ### Changed
 
@@ -435,6 +438,15 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Fixed
 
+- `x` in `M-x techo-status` runs the command as if you had called it. Taking
+  the server's version, or putting a body back, no longer says that Emacs is
+  busy.
+- `M-x techo-sync-show-review` offers only the keys that work. Where `k` or
+  `t` would be refused, it says why, and what to do.
+- The texts kept when you took the server's version can still be shown and
+  dropped after the node is purged or its heading is gone: open the file's
+  name. For a purged node that works even if the file is gone. The question
+  before a drop says when the node was purged.
 - Security: the client no longer follows a redirect. Emacs's own
   transport sent the request's body again, a login's password or a
   Note's text, to whatever host the redirect named. A redirect now

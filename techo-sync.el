@@ -4327,10 +4327,10 @@ CONTEXT may hold no answer: a dispatch, a restore or a resume."
                  "")))
     (pcase state
       ('checking
-       ;; A create's: an upload reads the head after its 412 (M2b3).
-       (format "%sthe server holds a version this Note has not seen.  \
-Merging a create is not in this slice: nothing was written, and the server's version \
-was not read" said))
+       ;; Both read the head after a 412, an upload (M2b3) and a create (M3b1):
+       ;; only where that read is not made does either stop here.
+       (format "%sthe server holds a version this Note has not seen, which was not read: \
+nothing was written" said))
       ('handoff
        (if (memq (plist-get record :head) '(none gone))
            ;; A create of ours found landed, its node since gone (M3b1).
@@ -14933,6 +14933,32 @@ As `techo-sync--node-read' gives it; FILE nil is RECORD's own."
 (defun techo-sync--modified-p (file)
   "Return non-nil when a buffer visiting FILE has unsaved edits."
   (and (cl-some #'buffer-modified-p (techo-note-buffers file)) t))
+
+(defun techo-sync--resolve-refusals (record read)
+  "Return why each side of RECORD's review is refused now, (KEEP . TAKE); or nil.
+KEEP and TAKE are the words the resolve would refuse with, keeping the
+file and taking the server's version, nil for a side it accepts:
+`techo-sync-resolve-problem', then for a review `parent' or `status' its
+own rules, as `techo-sync--resolve' asks them.  READ is RECORD's file as
+`techo-sync--resolve-read' gave it: it is not read again here.  Nil for a
+node not in review, and for a folder's purge in its review
+`has_children', which has no sides.  For the review's view at each
+drawing, never for a row: it parses a whole Task file several times
+\(slice M4c5).  Reads the store and the buffers; writes nothing."
+  (when (and (techo-sync-review-of record) (not (techo-sync--children-review-p record)))
+    (let* ((file (plist-get record :file))
+           (text (plist-get read :text))
+           (value (and text (plist-get (techo-sync--node-project record text) :value)))
+           (own (pcase (plist-get (techo-sync-review-of record) :kind)
+                  ('parent #'techo-sync--parent-resolve-problem)
+                  ('status #'techo-sync--status-resolve-problem)))
+           (side (lambda (theirs)
+                   (or (techo-sync-resolve-problem
+                        record read theirs (techo-sync--modified-p file)
+                        (plist-get (techo-store-sync techo-sync--store) :synced)
+                        (not (techo-sync--there-p file)))
+                       (and own (funcall own record read value theirs))))))
+      (cons (funcall side nil) (funcall side t)))))
 
 (defun techo-sync--keep-mine (file)
   "Resolve the review of FILE's Note by keeping the file: one event.
@@ -29068,7 +29094,7 @@ but for the parents' names, read from the store (slice M4c1)."
                               (if (eql left 1) "" "s"))
                "a node came into it before its DELETE"))))))
 
-(defun techo-sync-review-shown (record read)
+(defun techo-sync-review-shown (record read &optional refusals)
   "Return the view of RECORD's review for `techo-sync-show-review', or nil.
 READ is its file as `techo-sync--node-read' gives it, nil when it could
 not be read.  A plist: `:name'; `:kind', the review's reason
@@ -29076,8 +29102,9 @@ not be read.  A plist: `:name'; `:kind', the review's reason
 `:words', the review's own; `:lines', the file's node against that
 version as a take would write it, and `:why' when it cannot
 \(`techo-sync--review-lines'); or `:sides', one line each, for a review
-not about text (`techo-sync--review-sides'); `:stuck', in words, why
-neither way out works, or nil; and `:shown', what a key acts on, by
+not about text (`techo-sync--review-sides'); `:refusals', REFUSALS, why
+each side is refused now (`techo-sync--resolve-refusals'), nil when
+neither is; and `:shown', what a key acts on, by
 which it is refused once either is another
 \(`techo-sync-review-moved'): (:review (KIND REVISION MARK) :hash
 HASH), HASH the node's bytes' in the file.  Pure but for the parents'
@@ -29098,10 +29125,7 @@ names, read from the store (slice M4c1)."
                                           (plist-get (plist-get record :review) :words))
                                         ""))
              :sides sides
-             :stuck (and (not children)
-                         (or (memq kind '(identity props-held)) (null node))
-                         (string-replace techo-sync--show-way ""
-                                         (techo-sync-resolve-problem record read)))
+             :refusals refusals
              :shown (list :review (append (list kind revision (plist-get review :mark))
                                           (and children
                                                (list (plist-get (plist-get record :life-folder)
@@ -29138,16 +29162,36 @@ takes the server's version, \\[revert-buffer] draws the view again,
 \\[quit-window] leaves the choice for later."
   (setq-local revert-buffer-function #'techo-review--revert))
 
+(defun techo-review--stuck-p (shown)
+  "Return non-nil when SHOWN's review is refused both ways.  Pure."
+  (and (car (plist-get shown :refusals)) (cdr (plist-get shown :refusals)) t))
+
 (defun techo-review--keys (shown)
-  "Return the line of the view that names its keys, for SHOWN.  Pure."
-  (pcase (plist-get shown :kind)
-    ((guard (plist-get shown :stuck)) (concat (plist-get shown :stuck) ".\n\nq quits"))
-    ('has_children "k goes on with the purge, q quits; M-x techo-sync-cancel drops the rest of it")
-    ((and kind (or 'parent 'status))
-     (format "k keeps the file's %s, t takes the server's, q quits; the text is merged either way"
-             kind))
-    (_ "k keeps the file and sends it, t takes the server's version into the file, q quits.\n\
-A take keeps the text the file held: M-x techo-sync-show-replaced shows it")))
+  "Return the line of the view that names its keys, for SHOWN.
+A side that is refused (`:refusals') has no key named: its words are
+there in its place.  Pure."
+  (pcase-let* ((kind (plist-get shown :kind))
+               (field (memq kind '(parent status)))
+               (`(,keep . ,take) (plist-get shown :refusals))
+               (keys (delq nil
+                           (list (and (not keep)
+                                      (if field (format "k keeps the file's %s" kind)
+                                        "k keeps the file and sends it"))
+                                 (and (not take)
+                                      (if field "t takes the server's"
+                                        "t takes the server's version into the file"))))))
+    (if (eq kind 'has_children)
+        "k goes on with the purge, q quits; M-x techo-sync-cancel drops the rest of it"
+      (string-join
+       (append (mapcar (lambda (why) (string-replace techo-sync--show-way "" why))
+                       (seq-uniq (delq nil (list keep take))))
+               (list (concat (string-join (append keys '("q quits")) ", ")
+                             (cond ((null keys) "")
+                                   (field "; the text is merged either way")
+                                   (take "")
+                                   (t ".\n\
+A take keeps the text the file held: M-x techo-sync-show-replaced shows it")))))
+       ".\n\n"))))
 
 (defun techo-review--insert-line (which line)
   "Insert LINE of the diff, a string or a count, marked as WHICH side's it is."
@@ -29188,15 +29232,17 @@ synced here no more."
         (pcase-dolist (`(,which . ,line)
                        (techo-note-diff-short (plist-get shown :lines) techo-review-context))
           (techo-review--insert-line which line)))
-      ;; Said in the keys' place already, when neither key works.
-      (unless (plist-get shown :stuck)
+      ;; The ways out it names do not work, when neither key does.
+      (unless (techo-review--stuck-p shown)
         (insert "\nWhy: " (plist-get shown :words) "\n"))))
     (goto-char (point-min))))
 
 (defun techo-review--view (record)
   "Return RECORD's review as it is now (`techo-sync-review-shown').
 Reads its file from the disk, and the store; asks the server nothing."
-  (and record (techo-sync-review-shown record (techo-sync--resolve-read record))))
+  (when record
+    (let ((read (techo-sync--resolve-read record)))
+      (techo-sync-review-shown record read (techo-sync--resolve-refusals record read)))))
 
 (defun techo-review--revert (&rest _)
   "Draw the review's view again, for its buffer's `revert-buffer'.
@@ -29301,44 +29347,140 @@ it was kept and which revision was being taken: copy from it what is
 wanted.  No file is written and nothing is sent.  Return the list
 \(`techo-sync-with-replaced'); nil when none is kept, which the person is
 told.  In a Task file the node is the Task at POSITION, point when
-interactive.  SHOW, non-nil when called interactively: the buffer is
-shown.  When no store opens, return why (`techo-sync--command')."
+interactive.  The texts of a node that was in FILE and is no longer,
+purged from here say, are had by FILE's name too, FILE there or not
+\(`techo-sync--replaced-at').  SHOW, non-nil when called interactively:
+the buffer is shown.  When no store opens, return why
+\(`techo-sync--command')."
   (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
                      (point) t))
   (techo-sync--command
    (lambda ()
      (techo-sync--open)
-     (let* ((record (techo-sync--replaced-at file))
-            (kept (plist-get record :replaced)))
+     (pcase-let* ((`(,record . ,name) (techo-sync--replaced-at file))
+                  (kept (plist-get record :replaced)))
        (when kept
          (with-current-buffer (get-buffer-create techo-replaced-buffer)
-           (techo-sync--draw-replaced record))
+           (techo-sync--draw-replaced record name))
          (when show (pop-to-buffer techo-replaced-buffer)))
        kept))
    position))
 
-(defun techo-sync--replaced-at (file)
-  "Return the record of FILE's node for the commands of its kept texts.
-Nil when it is not synced or keeps none, which the person is told."
-  (let ((record (techo-sync--node-at (techo-sync--note-file file))))
-    (cond ((null record)
-           (techo-sync--log 'user "%s is not synced: no text of it is kept"
-                            (techo-links--unsynced-name file))
-           nil)
-          ((null (plist-get record :replaced))
-           (techo-sync--log 'user "%s has no text kept: none was, when the server's version was \
-taken, or it was dropped" (techo-sync--name record))
-           nil)
-          (t record))))
+(defun techo-sync--replaced-where (record)
+  "Return what became of RECORD's node, for its kept texts; nil when it is there.
+`purged' from here, `rekeyed', or, for a heading, `gone' from its file,
+and `unknown' when that file is missing or cannot be read: it may hold
+the heading.  Reads the disk for a heading alone."
+  (cond ((techo-sync--purged-here-p record) 'purged)
+        ((techo-sync--retired-p record) 'rekeyed)
+        ((techo-sync--heading-p record)
+         (let ((text (plist-get (techo-sync--promote-read (plist-get record :file)) :text)))
+           (cond ((null text) 'unknown)
+                 ((equal (plist-get (techo-sync--heading-of record (techo-sync--file-nodes text))
+                                    :refused)
+                         'node-missing)
+                  'gone))))))
 
-(defun techo-sync--draw-replaced (record)
-  "Draw the texts kept of RECORD's node in the current buffer, newest first.
+(defun techo-sync--replaced-name (record where)
+  "Return RECORD's name for a message on its kept texts, with WHERE in words.
+WHERE as `techo-sync--replaced-where' gives it.  A purged node's words
+say where its text was left, and whether a file is there still."
+  (let* ((file (plist-get record :file)) (path (abbreviate-file-name file)))
+    (concat (techo-sync--name record)
+            (pcase where
+              ('purged (format (if (techo-sync--there-p file)
+                                   " (purged from here; its text was left in %s)"
+                                 " (purged from here; its text was left in %s, gone now)")
+                               path))
+              ('rekeyed (format " (its old ID, synced no more; its text in %s has a new one)" path))
+              ('gone (format " (its heading is no longer in %s)" path))
+              ('unknown (format " (%s cannot be read now)" path))))))
+
+(defun techo-sync--replaced-elsewhere (id)
+  "Return where texts are kept that no node in a file leads to, in words.
+But for node ID's; \"\" when there are none.  Reads the store, and the
+file of each heading that keeps some."
+  (let ((known nil) (unknown nil))
+    (dolist (record (mapcar #'techo-sync-record (techo-store-ids techo-sync--store)))
+      (when (and (plist-get record :replaced) (not (equal (plist-get record :id) id)))
+        (when-let* ((where (techo-sync--replaced-where record))
+                    (words (format "%s of %s"
+                                   (techo-sync--copy-count (length (plist-get record :replaced)))
+                                   (techo-sync--replaced-name record where))))
+          (if (eq where 'unknown) (push words unknown) (push words known)))))
+    (concat (and known
+                 (format ".  Kept of nodes no longer in a file: %s.  Visit that file's name, \
+there or not, and call the command again"
+                         (string-join (nreverse known) ", ")))
+            (and unknown
+                 (format ".  Kept, to be had once the file can be read: %s"
+                         (string-join (nreverse unknown) ", "))))))
+
+(defun techo-sync--replaced-pick (choices)
+  "Return the one of CHOICES the person means, asked when there are several.
+Each is (RECORD . NAME).  Nil when the person chooses none."
+  (if (null (cdr choices)) (car choices)
+    (let ((names (mapcar (lambda (choice)
+                           (cons (format "%s (%s)" (cdr choice) (plist-get (car choice) :id))
+                                 choice))
+                         choices)))
+      (cdr (assoc (completing-read "The texts kept of: " names nil t) names)))))
+
+(defun techo-sync--replaced-at (file)
+  "Return the node whose kept texts a command takes, for FILE: (RECORD . NAME).
+FILE's node (`techo-sync--node-at') when it keeps any, or one no longer
+there (`techo-sync--replaced-where') whose file is FILE, or was before
+its trash moved it, FILE there or not: the person is asked which of
+several, and told when FILE's node keeps none.  NAME says what became of
+one that is not FILE's node now.  One in a file that cannot be read is
+not known to be gone, so not among them.  With none of these, nil, and
+the person is told that none is kept, and which others are.  No file but
+FILE is read, unless none is found."
+  (let* ((name (file-truename file)) (outside nil)
+         ;; Point in no Task of a Task file is no matter when FILE has some.
+         (own (condition-case why (techo-sync--node-at (techo-sync--note-file file))
+                (user-error (setq outside why) nil)))
+         (own-name (and own (techo-sync--replaced-name
+                             own (and (techo-sync--retired-p own)
+                                      (techo-sync--replaced-where own)))))
+         (unknown nil)
+         (gone (cl-loop
+                for id in (techo-store-ids techo-sync--store)
+                for record = (techo-sync-record id)
+                for where = (and (plist-get record :replaced)
+                                 (not (equal id (plist-get own :id)))
+                                 (member name (list (plist-get record :file)
+                                                    (plist-get (plist-get record :trash) :from)))
+                                 (techo-sync--replaced-where record))
+                if (eq where 'unknown) do (setq unknown t)
+                else if where collect (cons record (techo-sync--replaced-name record where)))))
+    (cond ((plist-get own :replaced) (techo-sync--replaced-pick (cons (cons own own-name) gone)))
+          (gone
+           (let ((found (techo-sync--replaced-pick gone)))
+             (when (and own found)
+               (techo-sync--log 'user "%s has no text kept; these are of %s" own-name (cdr found)))
+             found))
+          ((and outside (not unknown)) (signal (car outside) (cdr outside)))
+          (t
+           (techo-sync--log
+            'user "%s%s"
+            (cond (own (format "%s has no text kept: none was, when the server's version was \
+taken, or it was dropped" own-name))
+                  (outside (format "%s: point is in none of its Tasks"
+                                   (file-name-nondirectory file)))
+                  (t (format "%s is not synced: no text of it is kept"
+                             (techo-links--unsynced-name file))))
+            (techo-sync--replaced-elsewhere (plist-get own :id)))
+           nil))))
+
+(defun techo-sync--draw-replaced (record name)
+  "Draw the texts kept of RECORD's node, NAME, in the current buffer, newest first.
 Each text has the property `techo-replaced', its lines the file's byte
 for byte; the lines between are Techo's."
   (special-mode)
   (let ((inhibit-read-only t))
     (erase-buffer)
-    (insert (format "%s: %s kept\n" (techo-sync--name record)
+    (insert (format "%s: %s kept\n" name
                     (techo-sync--copy-count (length (plist-get record :replaced)))))
     (dolist (kept (plist-get record :replaced))
       (let ((text (plist-get kept :text)))
@@ -29355,18 +29497,19 @@ taken" (format-time-string "%F %R" (plist-get kept :at)) (plist-get kept :revisi
   "Drop the texts of FILE's node kept when the server's version was taken.
 Says how many there are and asks, yes or no; then they are gone for
 good.  Nothing else drops them but a forget.  A text kept since the
-question was asked is not dropped with them.  The file is not changed
-and nothing is sent.  In a Task file the node is the Task at POSITION,
-point when interactive.  When no store opens, return why
+question was asked is not dropped with them.  They are those that
+`techo-sync-show-replaced' shows for FILE.  The file is not changed and
+nothing is sent.  In a Task file the node is the Task at POSITION, point
+when interactive.  When no store opens, return why
 \(`techo-sync--command')."
   (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
                      (point)))
   (techo-sync--command
    (lambda ()
      (techo-sync--open)
-     (let* ((record (techo-sync--replaced-at file))
-            (kept (plist-get record :replaced))
-            (count (length kept)) (name (and record (techo-sync--name record))))
+     (pcase-let* ((`(,record . ,name) (techo-sync--replaced-at file))
+                  (kept (plist-get record :replaced))
+                  (count (length kept)))
        (when (and record
                   (yes-or-no-p (format "%s kept of %s, which \
 M-x techo-sync-show-replaced shows: drop for good? "
@@ -30194,6 +30337,14 @@ with none is FILE visited (`find-file-noselect')."
         (find-buffer-visiting file)
         (find-file-noselect file))))
 
+(defun techo-status--call (command)
+  "Call COMMAND for the person, by `call-interactively', from the list's key.
+It is the command under way (`this-command') while it runs, as from
+\\`M-x': a write into a file waits for any command but its own
+\(`techo-sync--busy-p', `techo-sync--resolving-p')."
+  (let ((this-command command))
+    (call-interactively command)))
+
 (defun techo-status--call-at (row command)
   "Call COMMAND here when the node at point is ROW's; else say nothing was run.
 The current buffer visits the node's file (`techo-sync--node-at').  A
@@ -30203,7 +30354,7 @@ Task file with point in no Task holds another node too."
                           (user-error nil))
                         :id)
              (plist-get row :id))
-      (call-interactively command)
+      (techo-status--call command)
     (if (equal (file-truename (buffer-file-name)) (file-truename (plist-get row :file)))
         (techo-sync--log 'user "%s: another node is at its place in %s now, so nothing was run"
                          (plist-get row :name) (file-name-nondirectory (buffer-file-name)))
@@ -30221,13 +30372,13 @@ It takes the first command stopped; else say that nothing was run."
     ;; A symbol: no store opened, and the person was told why.
     (when (consp found)
       (if (eql (plist-get (car found) :seq) (plist-get row :seq))
-          (call-interactively 'techo-tags-resume)
+          (techo-status--call 'techo-tags-resume)
         (techo-sync--log 'user "%s: it is not the first tag's command stopped, which a resume \
 takes, so nothing was run" (plist-get row :name))))))
 
 (defun techo-status--run (row command)
   "Call COMMAND, one of ROW's, on ROW's node, as if the person had there.
-By `call-interactively', so that what COMMAND asks and refuses stands,
+By `techo-status--call', so that what COMMAND asks and refuses stands,
 the prefix argument passed on.
 `techo-missing', `techo-sync-poll' and a tag's command take no node, and
 are called where point is; but `techo-tags-resume' takes the first
@@ -30246,7 +30397,7 @@ works the list out again."
   (cond
    ((eq command 'techo-tags-resume) (techo-status--resume-tags row))
    ((or (null (plist-get row :id)) (memq command '(techo-missing techo-sync-poll)))
-    (call-interactively command))
+    (techo-status--call command))
    (t
     (let* ((record (techo-sync--command (lambda () (techo-sync-record (plist-get row :id)))))
            (file (and (consp record) (plist-get record :file))))

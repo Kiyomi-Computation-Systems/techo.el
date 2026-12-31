@@ -200,9 +200,10 @@ node made under the parent intended."
                         ('state (not (techo-create-trace-test-ends-in-p
                                       difference "handoff"))))))))
     (review-result (:result taken:result) "M4c"
-                   "A finding of M1d3b: the shell's result is the event that set \
-it (`set-result'), never a review's reason, so a review not ours reads as \
-some other result in the shell, not `identity'."
+                   "A finding of M1d3b, closed as harmless: the shell's result is \
+the event that set it (`set-result'), never a review's reason, so a review not \
+ours reads as some other result in the shell, not `identity'.  No person sees \
+that name: the shell sets the review's reason apart (`techo-sync--reviewed')."
                    ,(lambda (step difference)
                       (and (seq-contains-p (plist-get step :effects) "set-result")
                            (equal (plist-get (plist-get (plist-get step :after) :result)

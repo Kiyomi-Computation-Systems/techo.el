@@ -14,9 +14,8 @@ and status.
 M0 ([m0.md](m0.md)) answered the [adversarial review of
 2026-11-29](reviews/2026-11-29/README.md) and is closed; the owner
 accepted the re-cut on 2026-12-03. Its coverage table says where each gap
-closed and which slice owns what is left. M1, M2, M3 and M4a are done, and
-M4b's slices are built. M4c (commands, views and reviews) and M5
-(bootstrap and readiness) are left.
+closed and which slice owns what is left. M1 to M4 are built (M4c's exit,
+M4c5, is the slice in hand); M5 (bootstrap and readiness) is left.
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -72,6 +71,7 @@ This index describes existing files; update it when adding new ones.
 | [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries and mixed-feed requirements; its M1–M5 table is superseded by milestones.md |
 | [../docs/tags.md](../docs/tags.md) | For the user, not a design: setting a node's tags, a tag Techo cannot take, and a tag renamed or removed everywhere |
 | [../docs/ids-and-links.md](../docs/ids-and-links.md) | For the user, not a design: a file or heading that has an Org ID, which links open where, a lost `TECHO_ID` line, forget and attach, a copy, promotion |
+| [../docs/reviews.md](../docs/reviews.md) | For the user, not a design: what a review is, seeing both sides, the kept texts, moving and linking, the status list and the marks |
 
 ## Models, prototypes and tests
 
@@ -121,7 +121,7 @@ modules. All commands in this index run from the **repository root**.
 | [machine_tables.py](machine_tables.py) | Generates the four tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
 | [machine_traces.py](machine_traces.py), [check-machine-mutations.py](check-machine-mutations.py) | Exports the create, upload and queue models' named traces and explored transitions, and the feed model's page calls (M2a1b), to `../test/traces/` (`make machine-traces`). `make test` checks the named traces are current and `make check-models` the explored ones. Since M3a2 each queue step carries its records, the client's sync, the answer and what a read would show. The second mutates the tables, the export and the models |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants. `--quick RECORD` is a slice's run: each mutant meets first the tests its record names, and the whole suite only when none of them fails an assertion. With `--report` it writes a quick record, its rows marked "(its recorded tests, run alone)"; `make check-slice` does that for each suite it runs |
-| [check-records.py](check-records.py), [check-record-rules.py](check-record-rules.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts, or when a kind or command placed in M0 to M4a has no line in [the exit's coverage table](milestones.md#exit-coverage) (M3e10). The second is that last rule's own specs (`make test`) |
+| [check-records.py](check-records.py), [check-record-rules.py](check-record-rules.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts, or when a kind or command placed in M0 to M4c has no line in [the exit's coverage table](milestones.md#exit-coverage) (M3e10). The second is that last rule's own specs (`make test`) |
 
 ## Build and container scaffolding
 
@@ -159,7 +159,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 165 mutants: 161 killed, 4 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 2,303 shell ERT specifications; 1984 mutants: 1980 killed, 4 survived (each equivalent); forty-four breakages the round trip or the kill sweep fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 2,314 shell ERT specifications; 1987 mutants: 1983 killed, 4 survived (each equivalent); forty-four breakages the round trip or the kill sweep fails |
 | [store.md](store.md), [store-mutations.md](store-mutations.md) | 48 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 75 mutants: 75 killed, 0 survived |
 | [operations.md](operations.md#executable-verification), [queue-mutations.md](queue-mutations.md) | 175 queue ERT specifications: all 894 named queue steps replayed through the core, one exception by design (a promotion's counter); 429 mutants: 428 killed, 1 survived (equivalent) |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |

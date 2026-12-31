@@ -21,6 +21,7 @@ PLAN = """## Where each kind and command lands
 | `toy-tags` | M4a |
 | `toy-ids` | M4b |
 | `toy-status` | M4c |
+| `toy-scan` | M5a |
 
 ## M3, the queue
 
@@ -32,6 +33,9 @@ PLAN = """## Where each kind and command lands
 | `toy-trash`, `toy-purge` | `toy-trash` | `toy-trash` | `techo-e2e-away` |
 | `toy-trash`, `toy-purge` | `toy-purge` | `toy-purge` | `techo-e2e-purge` |
 | `toy-tags` |  | `toy-tags` | `techo-e2e-tags` |
+| `toy-ids` |  | `toy-ids` | `techo-e2e-tags` |
+| `toy-status` |  | `toy-status` | `techo-e2e-tags` |
+| `toy-status` | its marks |  | ERT: `toy-test-marks`, `toy-test-faces` |
 
 ## M4
 """
@@ -51,7 +55,9 @@ E2E = """(defun techo-e2e-save ()
   (toy-purge file))
 
 (defun techo-e2e-tags ()
-  (toy-tags "a"))
+  (toy-tags "a")
+  (toy-ids)
+  (toy-status))
 
 (defun techo-e2e-kills-away ()
   (toy-trash file))
@@ -64,11 +70,14 @@ E2E = """(defun techo-e2e-save ()
 """
 
 
+SPECS = {'toy-test-marks', 'toy-test-faces'}
+
+
 class CoverageTests(unittest.TestCase):
     def failures(self, plan=PLAN, e2e=E2E):
         records.failures.clear()
         self.addCleanup(records.failures.clear)
-        records.rule_coverage(plan, e2e)
+        records.rule_coverage(plan, e2e, SPECS)
         return list(records.failures)
 
     def assert_one(self, words, old, new, e2e=E2E):
@@ -104,18 +113,32 @@ class CoverageTests(unittest.TestCase):
                         '`techo-e2e-make` |\n| Notes | made |')
 
     def test_a_row_of_a_later_milestone_needs_no_line(self):
-        self.assertFalse([f for f in self.failures() if 'toy-ids' in f or 'toy-status' in f])
-        self.assert_one('"`toy-ids`" has no line', '| M4b |', '| M3e |')
+        self.assertFalse([f for f in self.failures() if 'toy-scan' in f])
+        self.assert_one('"`toy-scan`" has no line', '| M5a |', '| M3e |')
 
     def test_a_row_of_m4a_with_no_line_fails(self):
         # M4a's rows joined the table at its own exit (T10).
         self.assert_one('"`toy-tags`" has no line', '| `toy-tags` |  | `toy-tags` | `techo-e2e-tags` |\n', '')
 
-    def test_a_line_for_a_row_of_m4b_or_m4c_is_rejected(self):
-        # They join at their own exits.
-        for row in '`toy-ids`', '`toy-status`':
-            self.assert_one(f'"{row}" is no row placed', '| `toy-tags` |  |',
-                            f'| {row} |  | `toy-tags` | `techo-e2e-tags` |\n| `toy-tags` |  |')
+    def test_a_row_of_m4b_or_m4c_with_no_line_fails(self):
+        # They joined at M4c's exit; a line by ERT alone is no phase.
+        for name in 'toy-ids', 'toy-status':
+            self.assert_one(f'"`{name}`" has no line', f'| `{name}` |  | `{name}` | `techo-e2e-tags` |\n', '')
+
+    def test_a_line_for_a_row_of_m5_is_rejected(self):
+        # It joins at its own exit.
+        self.assert_one('"`toy-scan`" is no row placed', '| `toy-tags` |  |',
+                        '| `toy-scan` |  | `toy-tags` | `techo-e2e-tags` |\n| `toy-tags` |  |')
+
+    def test_a_line_by_ert_naming_no_spec_fails(self):
+        self.assert_one('toy-test-fces is no ert-deftest', '`toy-test-faces`', '`toy-test-fces`')
+
+    def test_a_line_by_ert_names_its_specs_in_ticks(self):
+        self.assert_one('names no phase', 'ERT: `toy-test-marks`, `toy-test-faces`', 'ERT: the marks')
+
+    def test_a_command_held_by_ert_alone_fails(self):
+        self.assert_one('no line for `toy-purge`', '| `toy-purge` | `techo-e2e-purge` |',
+                        '| `toy-purge` | ERT: `toy-test-marks` |')
 
     def test_a_command_its_phase_never_calls_fails(self):
         # In techo-e2e-make's docstring and comment only.
