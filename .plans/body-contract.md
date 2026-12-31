@@ -564,7 +564,8 @@ Native tags are not Techo tags. Three rules are this contract's (T2, T6):
   on a managed heading they are local text, to be shown in a face that
   says so (not built: M4c, with the marks).
   Org's tag searches see native tags only; `techo-tags-view` searches
-  Techo tags. Flagged, F7.
+  Techo tags: it reads the latest save's, sent or not. Native Org tags are
+  in no record, so it cannot list them. Flagged, F7.
 
 A tag line whose value did not change is never rewritten, so
 `["a", "b"]` stays spelt as the user wrote it.
@@ -1006,7 +1007,102 @@ its header line, a heading in an overlay after its line.
 | review | `review: prose` (or `state`, `parent`, `status`, `identity`, `has_children`, `orphaned`) | open the review |
 | a local refusal of this contract | `blocked: <rule>`, the line it names | jump to the line |
 
-`techo-status` lists every node with a mark, with the same keys.
+**The status list (M4c3).** `M-x techo-status` lists every node here that
+needs the person or waits. A row has the node, its file, its state, why,
+and the command that ends it. It is worked out from the records and the
+disk each time; nothing is stored, written or sent. That is of the list:
+the first Techo command of a session opens the store, which recovers
+unfinished writes and arms the lines timer, as `techo-missing` does. One
+function gives a node's row, `techo-sync-status-of`; the marks (M4c4) are
+to use it, so that a list and a mark cannot disagree.
+
+Rows come in four families, and the cause decides which. A state of
+"waits" is in "needs you" when what holds it now asks the person for
+something. That can be so of `behind`, `rewrite`, `waiting` and
+`local-trash`. The states of each family are those of
+`techo-sync-status-states`:
+
+| Family | State | Meaning |
+|---|---|---|
+| needs you | `write-held` | a write into its file is held by a buffer |
+| | `promotion` | a TODO is being promoted out of it |
+| | `two-files` | its ID is in two files, or twice in one |
+| | `missing` | its file or heading is not there, or not managed; also when its file is gone and something else holds it, as a choice, an edit held for the trash, a stop or a refusal |
+| | `id-changed` | its ID was edited, and its text is still in its file; cut from it since, the node is `missing` |
+| | `context` | its heading reads otherwise for its file's settings |
+| | `choice` | deleted on the server for good, with text never sent, its file still here |
+| | `stopped` | the node is stopped; a stop for an edited ID or kind names no command till the ID or the kind is put back and saved; then the resume. A file that does not read as its node keeps the stop's own words and the resume |
+| | `review` | in review |
+| | `refused` | the server refused a step; the retry is named only when it would not refuse (`techo-sync--retry-problem`; a move's file changed on disk too) |
+| | `limit` | a save past a limit, kept and not sent |
+| | `orphaned` | its parent is lost |
+| | `trash` | an edit held, the node in the server's trash |
+| | `promoted` | waits for a promoted Task that needs you |
+| | `blocked` | the server's change cannot be written into the file |
+| | `links` | a link that does not go by itself |
+| | `unexplained` | a step waits for a reason with no words of its own |
+| | `tag-stopped` | a tag's rename or removal stopped |
+| waits | `writing` | a write into its file is not finished |
+| | `purge-waits` | a folder's purge waits |
+| | `promoted-waits` | waits for a promoted Task's create |
+| | `rewrite` | its file is to follow a tag's rename or removal first |
+| | `behind` | a newer version, or a merge, is not written into its file yet |
+| | `local-trash` | a move to or from the local trash waits |
+| | `waiting` | its create or its move waits for its parent, or its move for an edit after one given up |
+| | `no-rule` | a case the client has no rule for |
+| | `sending` | a request is out, or due |
+| | `links-wait` | a link that goes by itself |
+| | `line` | its file is owed a drawer line |
+| | `tag-under-way` | a tag's rename or removal under way |
+| kept here only | `kept` | kept here and never sent, by the person's choice |
+| could not be worked out | `unread` | an error stood in the way of its row |
+
+A node has one row, for the first thing that bars it. What else stands
+shows once that ends. A row's words may also name a command that is for
+another place or a later time; the key offers those it can run at the node
+now. The key `x` asks which command, always.
+The row is then worked out again, and one that changed is said and not
+acted on. The command is called on the node by its ID, a Task's at its
+heading, with its own checks and questions. The key uses the buffer that
+visits the file as it is. It never reads it again, so unsaved text stays.
+It checks the node at the place, and for a tag's resume that the row's
+command is the one it would take; else it runs nothing. An error in one
+node's row is that row's words; the others stand. That holds for a tag's
+command too.
+
+`M-x techo-tags-view` lists the nodes synced on this machine that have a
+tag, from the records, offline. A node never synced here is not listed,
+and the view says so.
+
+Limits (M4c3):
+
+- A file enrolled but not synced yet, its save refused here, has no record,
+  so no row. So has a synced Note whose text no longer reads as its node:
+  the save is refused, the record keeps the save before. Both are told at
+  the save, and are in the log.
+- The disk is read for each node at each drawing.
+- Cost: Notes are linear, 2,000 in 0.6 s. Tasks in one file are quadratic,
+  for each row reads the whole file: 2,000 in 6.5 s (`techo-missing` on the
+  same, 5.9 s). `techo-sync-status-of` takes about 2 ms a Task and 0.3 ms a
+  Note. M4c4's marks must read a file once a draw. These are the review's
+  figures, from before the fixes.
+- A version the file cannot hold, as a status with no keyword for it, is
+  known only from the last read of it: once the person mends the file, the
+  row asks still, till a poll.
+- A version in a state Techo does not know is in "waits": nothing here ends
+  it, and its words ask for nothing.
+- An orphaned move has no command: `techo-sync-cancel` refuses a node the
+  server has. Saving another parent ends it.
+- A row judged again compares its words too, so a change of words alone is
+  told as a change.
+- An edit its trash let go, sent again by a save: till it is answered the
+  row still says it "goes at your next save", stands in "needs you" and
+  offers the resume, though the edit is on its way. The words are the
+  last hold's, kept. A resume then sends nothing (tried once).
+- The rows of a `props-held` review, a cut merge, and a stop the server
+  answered with a move or a 404 name commands the key does not offer:
+  each is for another place or a later time. No test makes these rows;
+  the review's sweep did.
 
 ## Named rules
 
@@ -1160,7 +1256,7 @@ warning.
   edge another client made, kept in the store and never written into a
   property; the feed's content type change.
 - **The production code:** `C-c C-q`'s remap and the tag editor (M4a),
-  `techo-tags-view` and `techo-status` (M4c), the merge's
+  the merge's
   undo record and its UI (M2b), and a finished Task's `closed` from its
   `CLOSED:` line at create, which the prototype does not compute (built
   in M3c4). The

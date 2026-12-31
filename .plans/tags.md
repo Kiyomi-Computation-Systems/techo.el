@@ -1083,9 +1083,16 @@ normalization stays disabled in the client, and the server is asked instead.
    Saving the file ends it.
 3. "Save it to send it" of a word found stored, though a stop or a review also stands.
 4. A marked file in a directory that cannot be searched: the write fails at each poll,
-   and only the log says so. Probed.
+   and only the log says so. Probed. **The write is not fixed:** the poll
+   still fails there, and "Permission denied" is in the log only. M4c3's
+   list shows the file: its row says its directory cannot be read
+   (`techo-status`), and `techo-missing` and `techo-sync-behind`, which
+   signalled for such a file, say it too.
 5. A marked file whose directory is empty: `techo-sync-behind` names
    `techo-restore-local-copy`, which then refuses for the edit not sent. Probed.
+   **Closed in M4c3:** while something holds the Note, the words of an absent or
+   empty directory name no restore, and say once to mount it and once what to
+   do if it was deleted.
 6. A held save that adds a link, its file deleted, its hold ended by a rename: it goes
    without the link, unsaid.
 7. A size limit's hold ended by a moved base or a create's hand-off, on a Task or a

@@ -1016,6 +1016,8 @@ for tags, IDs, moves and reviews.
     and every text a take replaces kept until the person drops it.
   - M4c2, done 2026-12-31: `techo-move`, a folder chosen by title, and
     words that say why a parent line is refused.
+  - M4c3, done 2026-12-31: `techo-status` and `techo-tags-view`, worked
+    out from the records, writing and sending nothing.
 
 **M4 exit:** the tag and Org commands of body-contract.md's table each
 send what the table says, through `make check-e2e`.

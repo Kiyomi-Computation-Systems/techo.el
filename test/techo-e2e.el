@@ -3478,6 +3478,208 @@ was sent; it is no longer synced, and its file is kept as it is\\'")))
           (and entries (cl-notany (lambda (e) (string-search cid (aref e 1))) entries))
           entries)))))
 
+;;;; The status list (slice M4c3)
+
+(defun techo-e2e-status-row (id)
+  "Return the status list's row of node ID now, or nil when it has none."
+  (seq-find (lambda (row) (equal (plist-get row :id) id)) (techo-status)))
+
+(defun techo-e2e-status-act (id command)
+  "Run COMMAND by `techo-status-act' on node ID's line of the status list.
+The list is as `techo-status' drew it last.  Return the names it offered."
+  (let ((offered nil))
+    (with-current-buffer techo-status-buffer
+      (goto-char (point-min))
+      (while (and (not (eobp))
+                  (not (equal (plist-get (get-text-property (point) 'techo-status-row) :id) id)))
+        (forward-line 1))
+      (techo-e2e-check "status list: the node has a line to act on"
+        (not (eobp))
+        id (buffer-string))
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt collection &rest _)
+                   (setq offered (all-completions "" collection))
+                   (symbol-name command))))
+        (techo-status-act)))
+    offered))
+
+(defun techo-e2e-status-list ()
+  "The status list and its ways out, against the server (slice M4c3).
+1. sq.org, a Project, made on the server.  2. sp.org, a Project tagged
+with a lone accent: its create is refused (400).  3. s1.org and s2.org,
+Notes under sp.org: each waits, and no request names either.  4. sp.org
+is forgotten: both are orphaned, `techo-sync-cancel' first; the list and
+the tags view, drawn, send nothing.  5. s1.org is filed under sq.org:
+one create, and no row.  6. s2.org is cancelled from its row: nothing of
+its node ever reached the proxy.  7. s1.org is made read-only and its
+node edited on the other device: the write is blocked, the file as it
+was; writable again, a poll writes it.  8. sf.org, a Project holding
+sx.org, trashed: its purge ends in the review has_children, cancelled
+from its row, only reads sent.  Then the files are forgotten and the
+views' buffers killed."
+  (let* ((stamp (truncate (* 1000 (float-time))))
+         (qid (techo-sync-uuid stamp)) (pid (techo-sync-uuid (1+ stamp)))
+         (aid (techo-sync-uuid (+ 2 stamp))) (bid (techo-sync-uuid (+ 3 stamp)))
+         (fid (techo-sync-uuid (+ 4 stamp))) (xid (techo-sync-uuid (+ 5 stamp)))
+         (qfile (techo-e2e-write "sq.org" (techo-e2e-folder-text qid "project" "Filed here")))
+         (pfile (techo-e2e-write
+                 "sp.org" (string-replace ":TECHO_CONTENT_TYPE:"
+                                          (concat ":TECHO_TAGS: " techo-e2e-refused-tags
+                                                  "\n:TECHO_CONTENT_TYPE:")
+                                          (techo-e2e-folder-text pid "project" "Refused folder"))))
+         (afile (techo-e2e-write "s1.org" (techo-e2e-child-text aid pid "First orphan")))
+         (bfile (techo-e2e-write "s2.org" (techo-e2e-child-text bid pid "Second orphan")))
+         (ffile (techo-e2e-write "sf.org" (techo-e2e-folder-text fid "project" "Purged folder")))
+         (xfile (techo-e2e-write "sx.org" (techo-e2e-child-text xid fid "Binned")))
+         (mark nil) (wire nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    ;; 1. and 2. A folder on the server, and one refused.
+    (techo-e2e-enrol qfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "status list: sq.org is on the server"
+      (equal (techo-e2e-state qid) "active")
+      (techo-e2e-state qid))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-enrol pfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "status list: sp.org's create is refused, 400, and it is not on the server"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 400)))
+           (eql (techo-e2e-state pid) 404))
+      (techo-e2e-since mark) (techo-sync-record pid))
+    ;; 3. Two Notes under it wait.
+    (setq wire (techo-e2e-wire))
+    (techo-e2e-enrol afile)
+    (techo-e2e-enrol bfile)
+    (techo-e2e-wait)
+    (let ((entries (alist-get 'entries (techo-e2e-control "wire" `((since . ,wire)))))
+          (rows (mapcar #'techo-e2e-status-row (list aid bid))))
+      (techo-e2e-check "status list: s1.org and s2.org wait, and no request names either"
+        (and (cl-notany (lambda (e) (or (string-search aid (aref e 1)) (string-search bid (aref e 1))))
+                        entries)
+             (equal (mapcar (lambda (row) (plist-get row :state)) rows) '(waiting waiting)))
+        rows entries))
+    ;; 4. Their parent forgotten, both are orphaned.
+    (techo-sync-forget pfile)
+    (techo-e2e-wait)
+    (let ((rows (mapcar #'techo-e2e-status-row (list aid bid))))
+      (techo-e2e-check "status list: sp.org forgotten, both are orphaned creates, cancel first"
+        (and (null (techo-sync-record pid))
+             (cl-every (lambda (row)
+                         (and (eq (plist-get row :state) 'orphaned)
+                              (eq (plist-get row :kind) 'create)
+                              (eq (car (plist-get row :commands)) 'techo-sync-cancel)))
+                       rows))
+        rows (techo-sync-record pid)))
+    ;; The list and the tags view send nothing.
+    (setq mark (techo-e2e-mark) wire (techo-e2e-wire))
+    (let ((rows (techo-status))
+          (view (techo-tags-view "status")))
+      (techo-e2e-check "status list: the list and the tags view send nothing, in the shell's log or \
+the proxy's"
+        (and (null (techo-e2e-since mark)) (null (techo-e2e-wire-since wire)))
+        (techo-e2e-since mark) (techo-e2e-wire-since wire) rows view))
+    ;; 5. s1.org given a parent on the server.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-refile afile qid)
+    (techo-e2e-wait)
+    (let ((row (techo-e2e-status-row aid)) (node (techo-e2e-node aid)))
+      (techo-e2e-check "status list: s1.org filed under sq.org is created there, once, and has no row"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
+             (equal (alist-get 'parent node) qid)
+             (null row))
+        (techo-e2e-since mark) node row))
+    ;; 6. s2.org cancelled from its row.
+    (let ((bytes (techo-e2e-bytes bfile)) (row (techo-e2e-status-row bid)))
+      (let ((offered (techo-e2e-status-act bid 'techo-sync-cancel)))
+        (techo-sync-poll)
+        (techo-e2e-wait)
+        (techo-e2e-check "status list: s2.org cancelled from its row: no record, its file as it was"
+          (and (member "techo-sync-cancel" offered)
+               (null (techo-sync-record bid))
+               (equal (techo-e2e-bytes bfile) bytes))
+          row offered (techo-sync-record bid) (techo-e2e-bytes bfile))))
+    ;; The log is taken before the other device asks for the node.
+    (let ((entries (append (alist-get 'entries (techo-e2e-control "wire" '((since . 0)))) nil)))
+      (techo-e2e-check "status list: the proxy's whole log names s2.org's node nowhere"
+        (and entries (cl-notany (lambda (e) (string-search bid (aref e 1))) entries))
+        (seq-filter (lambda (e) (string-search bid (aref e 1))) entries))
+      (techo-e2e-check "status list: the server has no node of s2.org"
+        (eql (techo-e2e-state bid) 404)
+        (techo-e2e-state bid)))
+    ;; 7. A read-only file: the write into it is blocked, then made.
+    (let ((bytes (techo-e2e-bytes afile))
+          (title (alist-get 'title (techo-e2e-node aid)))
+          (theirs (concat "* body " techo-e2e-scripts "\n* edited there\n")))
+      (unwind-protect
+          (progn
+            (set-file-modes afile #o444)
+            (techo-e2e-edit aid title theirs)
+            (setq mark (techo-e2e-mark))
+            (techo-sync-poll)
+            (techo-e2e-wait)
+            (let ((row (techo-e2e-status-row aid)))
+              (techo-e2e-check "status list: s1.org read-only: blocked, the file as it was, nothing \
+written to the server"
+                (and (eq (plist-get row :state) 'blocked)
+                     (eq (plist-get row :kind) 'file-unwritable)
+                     (equal (techo-e2e-bytes afile) bytes)
+                     (cl-notany (lambda (r) (member (car r) '("PUT" "POST"))) (techo-e2e-since mark)))
+                row (techo-e2e-bytes afile) (techo-e2e-since mark)))
+            (set-file-modes afile #o644)
+            (techo-sync-poll)
+            (techo-e2e-wait)
+            (let ((row (techo-e2e-status-row aid)))
+              (techo-e2e-check "status list: writable again, the poll writes the other device's line, \
+and s1.org has no row"
+                (and (string-search "* edited there\n" (techo-e2e-bytes afile))
+                     (null row))
+                row (techo-e2e-bytes afile))))
+        (set-file-modes afile #o644)))
+    ;; 8. A folder's purge, cancelled from its row.
+    (dolist (file (list ffile xfile))
+      (techo-e2e-enrol file)
+      (techo-e2e-wait))
+    (techo-trash xfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "status list: sx.org is in sf.org, trashed from here"
+      (and (equal (alist-get 'parent (techo-e2e-node xid)) fid)
+           (equal (techo-e2e-state xid) "trashed"))
+      (techo-e2e-node xid))
+    (ignore (techo-e2e-answering-yes (techo-purge ffile)))
+    (techo-e2e-wait)
+    (let ((row (techo-e2e-status-row fid)))
+      (techo-e2e-check "status list: sf.org's purge is in review has_children, resolve or cancel"
+        (and (eq (plist-get row :state) 'review)
+             (eq (plist-get row :kind) 'has-children)
+             (equal (plist-get row :commands)
+                    '(techo-sync-show-review techo-sync-resolve techo-sync-cancel)))
+        row (techo-sync-record fid)))
+    (setq mark (techo-e2e-mark))
+    (let ((offered (techo-e2e-status-act fid 'techo-sync-cancel)))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (let ((row (techo-e2e-status-row fid)))
+        (techo-e2e-check "status list: the purge cancelled from its row: only reads, sf.org active, \
+no row, its file there"
+          (and (member "techo-sync-cancel" offered)
+               (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+               (equal (techo-e2e-state fid) "active")
+               (null row)
+               (file-exists-p ffile))
+          offered (techo-e2e-since mark) (techo-e2e-state fid) row (techo-sync-record fid))))
+    ;; Nothing is left behind.
+    (dolist (file (list afile qfile xfile ffile))
+      (techo-sync-forget file))
+    (techo-e2e-check "status list: each of its nodes is forgotten"
+      (cl-notany #'techo-sync-record (list qid pid aid bid fid xid))
+      (mapcar #'techo-sync-record (list qid pid aid bid fid xid)))
+    (dolist (file (list bfile ffile))
+      (when-let* ((buffer (find-buffer-visiting file)))
+        (kill-buffer buffer)))
+    (kill-buffer techo-status-buffer)
+    (kill-buffer techo-tags-view-buffer)))
+
 ;;;; A write landed, read back; a create's ID another's (slice M3b1)
 
 (defun techo-e2e-node-paths (mark)
@@ -7621,6 +7823,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-move-met)
     ;; Slice M4c2: a move by command, the folder chosen by title.
     (techo-e2e-move-by-command)
+    ;; Slice M4c3: the status list.
+    (techo-e2e-status-list)
     (techo-e2e-trashed-folder)
     (techo-e2e-local-text)
     (techo-e2e-tasks)
