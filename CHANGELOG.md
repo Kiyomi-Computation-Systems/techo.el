@@ -23,6 +23,12 @@ Note round trip against a disposable server (`make check-e2e`).
   command to run there; `RET` visits it.
 - `M-x techo-tags-view` lists the nodes synced on this machine that have a
   Techo tag. It works offline.
+- A synced file shows how it stands beside the text, never in it: a Note
+  in its header line, with its links counted, and a Task or Contact after its
+  heading. `!` means it needs you. `C-c (`, or a click on the mark, opens
+  the review or the line in `M-x techo-status`.
+- Org's own tags on a synced Task or Contact have a face of their own:
+  they stay on this device.
 - A Note whose folder is missing or empty no longer names a restore that
   would be refused, and a folder that cannot be searched no longer stops
   `M-x techo-missing`.

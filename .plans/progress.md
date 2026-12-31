@@ -181,7 +181,7 @@ close-out under **Close-outs**, newest first.
   that failed under load. M4c1 (2026-12-31): the review shown, the
   replaced text kept. M4c2 (2026-12-31): a move by command.
   M4c3 (2026-12-31): the status list and the tags view.
-  **Next:** M4c4, the marks.
+  M4c4 (2026-12-31): the marks. **Next:** M4c5, M4c's exit.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -314,6 +314,55 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4c4: the marks (2026-12-31)
+
+- **Built:** in a Techo buffer a file node shows its state
+  and its link counts in the header line; a Task or
+  Contact shows a short mark after its heading; Org's own
+  tags on a synced heading have a face of their own.
+  `C-c (` opens the review's view, or `techo-status` at
+  that node. It runs no command.
+- **One source:** a mark is the status list's row. The
+  reviewer compared them 21,589 times over the sync suite;
+  the one disagreement (a re-key not finished) is cured.
+- **A mark never reaches the file** (R8): overlays and the
+  header line only. 60 random edit runs with marks on and
+  off: the same text, kill ring, modified flag and saved
+  bytes.
+- **A file is read once a drawing.** 2,000 Tasks: 1.7 s for
+  a drawing and for `techo-status` (M4c3 recorded 6.5 s).
+  Tasks held in a merge or owed a tag change cost more
+  than linearly.
+- **Review:** one Opus reader, read-only: nothing high. Two
+  medium, both display: the person's header line lost
+  after Org's column view; no mark for a re-key not
+  finished. Two fix rounds; the second for what the first
+  opened (one read a pass broken again, a kill that is
+  stopped, any save asking for a drawing).
+- **A brief's fact was wrong:** I wrote that Techo's
+  `C-c (` wins over RefTeX's; the fixer checked: the one
+  loaded last wins. Recorded so.
+- **No mutants** (the brief's choice: plain tests hold R8).
+  One was re-pointed: the read it guards now goes through
+  the one-read function.
+- **Not built, of C5:** a mark for a node at rest under a
+  trashed folder; it has no row.
+- **Not checked:** a graphical display, a real mouse click,
+  Emacs other than 30.2. A major-mode change that another
+  hook stops may leave a buffer unlisted (not reproduced).
+- **Built in parallel:** an Opus designer (about 154k
+  tokens); two Sonnet fillers (about 231k); the reviewer
+  about 215k; two Sonnet fix rounds (about 304k).
+- **The gate, run once at the top of the stack (M4c2, M4c3
+  and M4c4 together), each part exit 0, 53 minutes:** `make
+  check-slice` 1,904 s (2,658 tests; shell 1,980 of 1,984
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 177 s, 983 checks; the 0k and trash trips one
+  in two 954 s (68 and 81 points); the tags trip one in two
+  113 s (21 points); the login specs on Emacs 31.1, 28 of
+  28, 6 s. This tree is the top:
+  the gate ran on exactly it.
 
 ### M4 slice M4c3: the status list and the tags view (2026-12-31)
 

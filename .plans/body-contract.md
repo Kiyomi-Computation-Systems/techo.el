@@ -561,8 +561,10 @@ Native tags are not Techo tags. Three rules are this contract's (T2, T6):
   would set tags, and on a node's own `TECHO_TAGS` line
   ([the table](one-note.md#the-tag-editor-m4a5)). Outside a managed node,
   and through `org-set-tags` or the agenda, native tags are set as always;
-  on a managed heading they are local text, to be shown in a face that
-  says so (not built: M4c, with the marks).
+  on a managed heading they are local text. They are shown in a face that
+  says so, `techo-local-tags`, an overlay on the tags alone (M4c4); only
+  on a managed heading of a Task or Contact file, for a heading inside a
+  Note is the Note's text.
   Org's tag searches see native tags only; `techo-tags-view` searches
   Techo tags: it reads the latest save's, sent or not. Native Org tags are
   in no record, so it cannot list them. Flagged, F7.
@@ -993,19 +995,35 @@ agreed value ([links](#links-and-the-parent)).
 
 A local refusal asks for nothing else: it blocks the node until fixed.
 
-**How the queue shows in a buffer.** Never as file text. The mode line
-counts a buffer's nodes with steps not done (sync.md's `Techo ↓2` for
-incoming, `↑3` for outgoing). Each node shows one mark: a file node in
-its header line, a heading in an overlay after its line.
+**How the queue shows in a buffer.**
 
-| State | Mark | Keys on the mark |
+- Never as file text (R8): the header line and overlays, so a save writes
+  the same bytes. The mode line counts nothing (left out, C6).
+- A file node's header line: "Techo", its mark when it has a row, then
+  `links N out, M in`, with "(incomplete)" while a replay is owed. The
+  counts are of the lines `techo-links` shows out and in, not of text
+  that links here. A header line the person had stays beside it.
+- A Task's or a Contact's heading with a row has its mark in brackets
+  after the text that shows, on a folded heading too. No row, no mark.
+- A mark is the node's row in `techo-status`, in short. "! " before it
+  means it needs you. The row's words show when the mouse is over a
+  heading's mark.
+
+| Family | Mark, for instance | Face |
 |---|---|---|
-| queued, frozen | `↑` | none |
-| waiting on X | `waiting: Winter edition` | jump to X |
-| held | `held: in the trash` | untrash |
-| refused | `refused: <the server's detail>` | retry, cancel |
-| review | `review: prose` (or `state`, `parent`, `status`, `identity`, `has_children`, `orphaned`) | open the review |
-| a local refusal of this contract | `blocked: <rule>`, the line it names | jump to the line |
+| needs you | `! review: prose` (any review: its kind is said), `! refused: save`, `! held: title-too-long`, `! blocked: RULE`, `! stopped` | `techo-mark-act` |
+| waits | `sending`, `waiting`, `newer version waits` | `techo-mark-wait` |
+| kept here only | `kept here only` | `techo-mark-kept` |
+| could not be worked out | none; the list says why | |
+
+- All the phrases are in `techo-sync-mark-phrases`.
+- One key, `C-c (`, or a click on the mark: `techo-status-here`. For a
+  review it opens the review's view, else `techo-status` on the node's
+  line. It runs no command. It goes by the node as it is now, not as the
+  mark was drawn; if the node has no row any more it says so and opens
+  nothing.
+- Marks are drawn by one timer, soon after a save, a revert, a visit, or
+  anything Techo writes. Drawing writes, sends and stores nothing.
 
 **The status list (M4c3).** `M-x techo-status` lists every node here that
 needs the person or waits. A row has the node, its file, its state, why,
@@ -1013,8 +1031,9 @@ and the command that ends it. It is worked out from the records and the
 disk each time; nothing is stored, written or sent. That is of the list:
 the first Techo command of a session opens the store, which recovers
 unfinished writes and arms the lines timer, as `techo-missing` does. One
-function gives a node's row, `techo-sync-status-of`; the marks (M4c4) are
-to use it, so that a list and a mark cannot disagree.
+function gives a node's row, `techo-sync-status-of`; the marks (M4c4)
+use the same row, through `techo-sync-status-of-file`, which reads a file
+once for all its nodes.
 
 Rows come in four families, and the cause decides which. A state of
 "waits" is in "needs you" when what holds it now asks the person for
@@ -1081,11 +1100,12 @@ Limits (M4c3):
   the save is refused, the record keeps the save before. Both are told at
   the save, and are in the log.
 - The disk is read for each node at each drawing.
-- Cost: Notes are linear, 2,000 in 0.6 s. Tasks in one file are quadratic,
-  for each row reads the whole file: 2,000 in 6.5 s (`techo-missing` on the
-  same, 5.9 s). `techo-sync-status-of` takes about 2 ms a Task and 0.3 ms a
-  Note. M4c4's marks must read a file once a draw. These are the review's
-  figures, from before the fixes.
+- Cost: Notes are linear, 2,000 in 0.6 s. A list or a drawing reads each
+  file once (M4c4), so Tasks are linear too, but in two states: Tasks held
+  in a merge, and Tasks waiting on a tag change, cost more than linearly in
+  one file (800 such Tasks, 7 to 10 seconds a drawing). 2,000 Tasks in one
+  file took 1.7 s, not compiled. `techo-sync-status-of` alone still reads the file
+  for its one node.
 - A version the file cannot hold, as a status with no keyword for it, is
   known only from the last read of it: once the person mends the file, the
   row asks still, till a poll.
@@ -1103,6 +1123,32 @@ Limits (M4c3):
   answered with a move or a 404 name commands the key does not offer:
   each is for another place or a later time. No test makes these rows;
   the review's sweep did.
+
+Limits (M4c4):
+
+- A change Techo is not told of, a file changed outside Emacs or an edit
+  not saved yet, shows at the next drawing.
+- Native tags just typed, and a heading cut and put back later, have
+  their face or mark from the next drawing.
+- A drawing of 2,000 Tasks holds Emacs for one to two seconds. The next
+  one waits ten times as long as the last took, and never more than 30
+  seconds, so a mark in such a file may be late by some 20 seconds.
+  Drawings take a tenth of the time at most while one takes up to 3
+  seconds; a longer one is followed by the next after 30 seconds.
+- A mark that cannot be worked out is left out, and logged once for the
+  buffer.
+- A node at rest under a trashed folder has no row, so no mark.
+- With no session open there are no marks.
+- `C-c (` is also RefTeX's `reftex-label`. With `reftex-mode` on in a
+  Techo buffer, the one loaded last wins: Techo's if RefTeX was loaded
+  before Techo, else RefTeX's.
+- With the mode turned off while Org's column view is on, quitting the view
+  leaves an empty header line (or the person's, indented) until the mode is
+  turned on and off again.
+- When the last Techo buffer is killed the pending timer fires once,
+  draws nothing and is not armed again.
+- Not checked: a graphical display and a real mouse click; Emacs other
+  than 30.2.
 
 ## Named rules
 
@@ -1251,7 +1297,7 @@ warning.
   `org-archive-hook`'s mark (M3e6, M3e7), `org-id` registration and the
   `TECHO_ID` lookup hook (built, M4b3), the guarded metadata write that restores
   `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block (M4a), the
-  read-only source block (M3d), the marks in the buffer (M4c).
+  read-only source block (M3d), the marks in the buffer (built, M4c4).
 - **0h** ([incoming.md](incoming.md#applying-a-node), [bootstrap.md](bootstrap.md#two-ways-in)): fetching trashed folders above a node (I8); an incoming
   edge another client made, kept in the store and never written into a
   property; the feed's content type change.

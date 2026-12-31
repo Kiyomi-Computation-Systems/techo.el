@@ -3987,8 +3987,8 @@ MUTANTS = (
      '      (techo-note-create file text)\n    (let ((buffer (car (techo-note-buffers file))))',
      '      (techo-note-replace-and-write nil file text nil)\n    (let ((buffer (car (techo-note-buffers file))))'),
     (SYNC, 'unreadable-capture-taken-for-missing',
-     '        (techo-note-read file))\n    (file-error',
-     "        (let ((read (techo-note-read file)))\n"
+     '        (techo-sync--file-read file))\n    (file-error',
+     "        (let ((read (techo-sync--file-read file)))\n"
      "          (if (plist-get read :refused) (list :missing t) read)))\n    (file-error"),
     # No promotion starts while one is open out of the Note.
     (SYNC, 'promotion-started-with-a-promotion-open',

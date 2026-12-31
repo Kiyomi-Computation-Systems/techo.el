@@ -1018,6 +1018,8 @@ for tags, IDs, moves and reviews.
     words that say why a parent line is refused.
   - M4c3, done 2026-12-31: `techo-status` and `techo-tags-view`, worked
     out from the records, writing and sending nothing.
+  - M4c4, done 2026-12-31: marks in the buffer, the status list's own
+    rows, never in the file; link counts in the header line.
 
 **M4 exit:** the tag and Org commands of body-contract.md's table each
 send what the table says, through `make check-e2e`.

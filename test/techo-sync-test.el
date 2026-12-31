@@ -36745,6 +36745,1203 @@ One of a save not sent yet too.  The server is asked nothing."
       (should (equal offered '("home" "work")))
       (should (= (length techo-sync-test-sent) sent)))))
 
+;;;; The marks (slice M4c4)
+
+(defmacro techo-sync-test-marking (file &rest body)
+  "Run BODY in a buffer visiting FILE, enrolled.
+The hook takes its saves.  FILE is a file node's unless it is a Task
+file already.  Nothing is drawn yet.  The buffer is killed by
+`techo-sync-test-with-views'."
+  (declare (indent 1) (debug t))
+  `(let ((truename (file-truename ,file)) (make-backup-files nil))
+     (unless (techo-sync--enrolled-p truename)
+       (techo-store-set-field techo-sync--store :enrolled
+                              (cons truename (techo-sync-field :enrolled))))
+     (add-hook 'after-save-hook #'techo-sync--after-save)
+     (with-current-buffer (find-file-noselect ,file)
+       (techo-sync--mode-settle (current-buffer))
+       (should techo-mode)
+       ,@body)))
+
+(defun techo-sync-test-mark-overlays ()
+  "Return the overlays of the headings here that have a row, in order.
+In the whole buffer, whatever its narrowing."
+  (save-restriction
+    (widen)
+    (sort (seq-filter (lambda (overlay) (overlay-get overlay 'techo-mark-row))
+                      (overlays-in (point-min) (point-max)))
+          :key #'overlay-start)))
+
+(defun techo-sync-test-mark-tail (overlay)
+  "Return the one overlay seen as the mark of OVERLAY, a heading's.
+Fail unless it is on one character of OVERLAY's line, which it shows first."
+  (let ((tails (seq-filter (lambda (each) (overlay-get each 'techo-mark-tail))
+                           (overlays-in (overlay-start overlay) (overlay-end overlay)))))
+    (should (= 1 (length tails)))
+    (let ((tail (car tails)))
+      (should (= 1 (- (overlay-end tail) (overlay-start tail))))
+      (should (equal (substring-no-properties (overlay-get tail 'display) 0 1)
+                     (buffer-substring-no-properties (overlay-start tail) (overlay-end tail))))
+      tail)))
+
+(defun techo-sync-test-marks ()
+  "Return a list of (LINE MARK), one for each heading marked here.
+LINE is all the overlay covers, MARK what is shown after the line's
+last character that shows."
+  (save-restriction
+    (widen)
+    (mapcar (lambda (overlay)
+              (list (buffer-substring-no-properties (overlay-start overlay) (overlay-end overlay))
+                    (substring-no-properties
+                     (overlay-get (techo-sync-test-mark-tail overlay) 'display) 1)))
+            (techo-sync-test-mark-overlays))))
+
+(defun techo-sync-test-header-line (&optional format)
+  "Return the text of the current buffer's header line, or of FORMAT; or nil.
+Of strings, symbols' values and lists of them alone: `format-mode-line'
+gives nothing in a batch Emacs."
+  (let ((text (named-let shown ((part (or format header-line-format)))
+                (cond ((stringp part) part)
+                      ((null part) "")
+                      ((symbolp part) (shown (symbol-value part)))
+                      ((eq (car part) :eval) (format "%s" (eval (cadr part) t)))
+                      (t (mapconcat #'shown part ""))))))
+    (and (not (string-empty-p text)) (substring-no-properties text))))
+
+(defun techo-sync-test-marks-armed ()
+  "Return the timers armed now for a drawing."
+  (seq-filter (lambda (timer) (eq (timer--function timer) #'techo-marks--timer))
+              (append timer-list timer-idle-list)))
+
+(defun techo-sync-test-marks-go ()
+  "Run the timer armed for a drawing; fail unless there is one, an ordinary one."
+  (let ((armed (techo-sync-test-marks-armed)))
+    (should (= 1 (length armed)))
+    (should (memq (car armed) timer-list))
+    (cancel-timer (car armed))
+    (apply (timer--function (car armed)) (timer--args (car armed)))))
+
+(defun techo-sync-test-buffer-kept ()
+  "Return what a mark must leave as it is in the current buffer (R8).
+The whole text with its properties, the modified flag, both counts of
+changes, the undo list, point and the narrowing."
+  (list (save-restriction (widen) (buffer-string)) (buffer-modified-p) (buffer-modified-tick)
+        (buffer-chars-modified-tick) (copy-tree buffer-undo-list)
+        (point) (point-min) (point-max)))
+
+(defun techo-sync-test-same-buffer-p (before)
+  "Return non-nil when the buffer is as `techo-sync-test-buffer-kept' gave BEFORE."
+  (equal-including-properties (techo-sync-test-buffer-kept) before))
+
+;;; What a mark says
+
+(ert-deftest techo-sync-test-marks-have-a-phrase-for-every-state ()
+  "Every state a node's row may have has a phrase, short and on one line.
+But `unread', which has no mark, and a tag's command's, which is no node's."
+  (should (equal (sort (mapcar #'car techo-sync-mark-phrases) :key #'symbol-name)
+                 (sort (seq-difference (mapcar #'car techo-sync-status-states)
+                                       '(unread tag-stopped tag-under-way))
+                       :key #'symbol-name)))
+  (pcase-dolist (`(,state ,phrase . ,_) techo-sync-mark-phrases)
+    (should (equal (list state (and (< 0 (length phrase) 30) (not (string-search "\n" phrase))))
+                   (list state t)))
+    (should (string-search phrase (techo-sync-mark-text (list :state state :family 'wait))))))
+
+(ert-deftest techo-sync-test-marks-say-the-row-s-family-state-and-kind ()
+  "A mark's text and face come from the row alone: its family, state and kind.
+The family is the row's: a state that waits may need the person.  No row,
+and one not worked out, have no mark."
+  (pcase-dolist (`(,row ,text ,face)
+                 '(((:family act :state review :kind prose) "! review: prose" techo-mark-act)
+                   ((:family act :state review :kind has-children) "! review: has-children"
+                    techo-mark-act)
+                   ((:family act :state stopped :kind nil) "! stopped" techo-mark-act)
+                   ((:family wait :state sending :kind out) "sending" techo-mark-wait)
+                   ((:family wait :state behind :kind feed) "newer version waits" techo-mark-wait)
+                   ((:family act :state behind :kind feed) "! newer version waits" techo-mark-act)
+                   ((:family kept :state kept :kind nil) "kept here only" techo-mark-kept)
+                   ((:family wait :state new-one :kind nil) "new-one" techo-mark-wait)))
+    (should (equal (list row (techo-sync-mark-text row) (techo-sync-mark-face row))
+                   (list row text face))))
+  (should-not (techo-sync-mark-text nil))
+  (should-not (techo-sync-mark-text (techo-sync-status-unread-row "x" nil "why"))))
+
+(ert-deftest techo-sync-test-marks-header-says-the-state-then-the-links ()
+  "A file node's header line: its mark in its face, then its links counted.
+Zeros are said, so that the line does not come and go with each save."
+  (let ((row '(:family act :state review :kind prose)))
+    (pcase-dolist (`(,row ,links ,text)
+                   `((,row (:out 2 :in 1) "Techo  ! review: prose  links 2 out, 1 in")
+                     (nil (:out 0 :in 0) "Techo  links 0 out, 0 in")
+                     (nil (:out 3 :in 0 :partial t) "Techo  links 3 out, 0 in (incomplete)")
+                     (,row nil "Techo  ! review: prose")
+                     (nil nil nil)))
+      (should (equal (list row links (techo-sync-mark-header row links)) (list row links text))))
+    (let ((header (techo-sync-mark-header row '(:out 2 :in 1))))
+      (should (eq (get-text-property (string-search "review" header) 'face header) 'techo-mark-act))
+      (should-not (get-text-property (string-search "links" header) 'face header)))))
+
+;;; Where marks are
+
+(ert-deftest techo-sync-test-marks-a-file-node-in-its-header-line ()
+  "A Note's header line: its links alone at rest, its state too with a row.
+The row gone, the state is.  No heading in it is marked."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in"))
+      (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-header-line) "Techo  sending  links 0 out, 0 in"))
+      (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-header-line) "Techo  ! refused: save  links 0 out, 0 in"))
+      (should-not (overlays-in (point-min) (point-max)))
+      (techo-sync-retry "n.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((body . "* pears\n")))))
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in")))))
+
+(ert-deftest techo-sync-test-marks-each-task-with-a-row-at-its-heading ()
+  "In a Task file a Task with a row is marked after its heading, no other.
+The mark's text is on the overlay, in the row's face, its words the
+row's.  The buffer has no header line of Techo's."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-marks) '(("* DONE Milk" " [! refused: step]"))))
+      (should-not (local-variable-p 'header-line-format))
+      (let* ((overlay (car (techo-sync-test-mark-overlays)))
+             (tail (techo-sync-test-mark-tail overlay))
+             (mark (overlay-get tail 'display)))
+        (should (= (overlay-end tail) (overlay-end overlay)))
+        (should (overlay-get tail 'evaporate))
+        (should (eq (overlay-buffer overlay) (current-buffer)))
+        (should (overlay-get overlay 'evaporate))
+        (should (eq (get-text-property 3 'face mark) 'techo-mark-act))
+        (should (equal (get-text-property 3 'help-echo mark)
+                       (techo-sync-test-status-words techo-sync-test-task-a)))
+        (should (eq (get-text-property 3 'keymap mark) techo-marks-map))))))
+
+(ert-deftest techo-sync-test-marks-are-the-list-s-rows ()
+  "One source: a mark's row is the very row `techo-status' has for the node.
+Several Tasks of one file, each with another cause, and one at rest."
+  (techo-sync-test-with-views
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-save (concat (techo-sync-test-two-tasks
+                                   (techo-sync-test-task techo-sync-test-task-a (make-string 1001 ?x))
+                                   (techo-sync-test-task techo-sync-test-task-b "Bread, rye")))
+                          "t.org")
+    (let ((rows (techo-status)))
+      (should (= 2 (length rows)))
+      (techo-sync-test-marking "t.org"
+        (techo-marks--redraw)
+        (let ((marked (mapcar (lambda (overlay) (overlay-get overlay 'techo-mark-row))
+                              (techo-sync-test-mark-overlays))))
+          (should (equal (techo-sync-status-sorted marked) rows)))
+        (should (equal (mapcar #'cadr (techo-sync-test-marks))
+                       '(" [! held: title-too-long]" " [sending]")))))))
+
+(ert-deftest techo-sync-test-marks-a-node-kept-here ()
+  "The family `kept' has its mark too, in a face of its own."
+  (techo-sync-test-with-views
+    (techo-sync-test-purged-with-edit 'feed)
+    (techo-keep-local "n.org")
+    (techo-sync-test-marking "n.org"
+      (techo-marks--redraw)
+      (let ((header (techo-sync-test-header-line)))
+        (should (string-prefix-p "Techo  kept here only" header))
+        (should (eq (get-text-property (string-search "kept" techo-marks--words) 'face
+                                       techo-marks--words)
+                    'techo-mark-kept))))))
+
+(ert-deftest techo-sync-test-marks-count-links-as-the-links-view-lists-them ()
+  "C7: the header line counts the lines `techo-links' shows out and in.
+Not the nodes whose text links here, for which every record would be
+read: no other node's record is.  While a replay is owed, it says so."
+  (techo-sync-test-with-views
+    (techo-sync-test-linked-everywhere)
+    (techo-sync-test-marking "n.org"
+      (let ((view (techo-links "n.org")) (read nil) (whole (symbol-function 'techo-store-record)))
+        (should (equal (list (length (plist-get view :out)) (length (plist-get view :in))
+                             (length (plist-get view :text)))
+                       '(1 1 1)))
+        (cl-letf (((symbol-function 'techo-store-record)
+                   (lambda (store id) (push id read) (funcall whole store id))))
+          (should (equal (techo-sync--links-count (techo-sync-test-record))
+                         '(:out 1 :in 1 :partial nil)))
+          (techo-marks--redraw))
+        (should-not (member techo-sync-test-other-id read)))
+      (should (equal (techo-sync-test-header-line) "Techo  links 1 out, 1 in"))
+      (techo-store-put-replay techo-sync--store (techo-store-replay-from-start 5))
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-header-line) "Techo  links 1 out, 1 in (incomplete)")))))
+
+(ert-deftest techo-sync-test-marks-show-org-s-own-tags-as-local ()
+  "F7: Org's own tags on a Techo heading have a face that says they are local.
+On the tags alone, with a row or none; not on a heading that is no node,
+nor on one inside a Note, whose tags are the Note's text."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-write-file
+     "t.org" (thread-last (techo-sync-test-bytes "t.org")
+                          (string-replace "* DONE Milk\n" "* DONE Milk :dairy:cold:\n")
+                          (string-replace " Bread\n" " Bread   :baker:\n")
+                          (string-replace "* Notes\n" "* Notes :plain:\n")))
+    (cl-flet ((faced () (sort (cl-loop for overlay in (overlays-in (point-min) (point-max))
+                                       when (eq (overlay-get overlay 'face) 'techo-local-tags)
+                                       collect (buffer-substring-no-properties
+                                                (overlay-start overlay) (overlay-end overlay))))))
+      (techo-sync-test-marking "t.org"
+        (techo-marks--redraw)
+        (should (equal (faced) '(":baker:" ":dairy:cold:")))
+        (should (equal (mapcar #'car (techo-sync-test-marks)) '("* DONE Milk :dairy:cold:")))
+        ;; Not twice, drawn twice.
+        (techo-marks--redraw)
+        (should (equal (faced) '(":baker:" ":dairy:cold:"))))
+      (techo-sync-test-created-with "* apples :red:\n" "[]")
+      (techo-sync-test-marking "n.org"
+        (techo-marks--redraw)
+        (should (techo-sync-test-header-line))
+        (should-not (faced))))))
+
+(ert-deftest techo-sync-test-marks-nothing-in-a-file-that-is-no-node ()
+  "A buffer whose file is not enrolled gets nothing.
+One whose file is forgotten loses its marks."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-write-file "other.org" "* TODO Milk :tag:\n")
+    (let ((other (find-file-noselect "other.org")))
+      (techo-sync-test-marking "n.org"
+        (techo-marks--redraw)
+        (should (techo-sync-test-header-line))
+        (with-current-buffer other
+          (should-not (local-variable-p 'header-line-format))
+          (should-not (overlays-in (point-min) (point-max))))
+        (techo-sync-forget "n.org")
+        (should-not techo-mode)
+        (should-not (local-variable-p 'header-line-format))))))
+
+(ert-deftest techo-sync-test-marks-a-file-visited-by-a-link ()
+  "A buffer visiting its file through a symbolic link has the marks too."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (make-symbolic-link "t.org" "s.org")
+    (let ((find-file-visit-truename nil))
+      (techo-sync-test-marking "s.org"
+        (should (equal (file-name-nondirectory (buffer-file-name)) "s.org"))
+        (techo-marks--redraw)
+        (should (equal (techo-sync-test-marks) '(("* DONE Milk" " [! refused: step]"))))))))
+
+(ert-deftest techo-sync-test-marks-stand-by-the-heading-s-id-in-the-buffer ()
+  "A mark is placed by its Task's ID in the buffer's text, edited or not.
+Never where the file on disk has the heading."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (goto-char (point-min))
+      (insert "lines not saved\n\n")
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-marks) '(("* DONE Milk" " [! refused: step]")))))))
+
+;;; R8, and what drawing never does
+
+(ert-deftest techo-sync-test-marks-never-touch-the-text ()
+  "R8: drawing leaves the text, its properties, the undo list and the flag.
+Drawn, drawn again and taken out, in a buffer with nothing unsaved and in
+one with an edit; a Task file and a Note."
+  (dolist (file '("t.org" "n.org"))
+    (dolist (edited '(nil t))
+      (techo-sync-test-with-views
+        (if (equal file "t.org") (techo-sync-test-milk-refused "DONE")
+          (techo-sync-test-created)
+          (techo-sync-test-save (techo-sync-test-text nil "* pears\n")))
+        (techo-sync-test-marking file
+          (buffer-enable-undo)
+          (goto-char (point-max))
+          (when edited (insert "* typed :tag:\n"))
+          ;; Org's own tags on a node's heading are given a face too.
+          (when (equal file "t.org")
+            (goto-char (point-min))
+            (search-forward "Milk")
+            (insert " :dairy:")
+            (unless edited (restore-buffer-modified-p nil)))
+          (goto-char 5)
+          (let ((before (techo-sync-test-buffer-kept)))
+            (dotimes (_ 2)
+              (techo-marks--redraw)
+              (should (or (techo-sync-test-marks) (techo-sync-test-header-line)))
+              (should (techo-sync-test-same-buffer-p before)))
+            (techo-marks--clear)
+            (should (techo-sync-test-same-buffer-p before))
+            (should (eq (and (buffer-modified-p) t) edited))))))))
+
+(ert-deftest techo-sync-test-marks-never-reach-the-file ()
+  "R8: a save writes the same bytes with marks on as with none."
+  (dolist (file '("t.org" "n.org"))
+    (let ((saved nil))
+      (dolist (marks '(t nil))
+        (techo-sync-test-with-views
+          (if (equal file "t.org") (techo-sync-test-milk-refused "DONE")
+            (techo-sync-test-created)
+            (techo-sync-test-save (techo-sync-test-text nil "* pears\n")))
+          (techo-sync-test-marking file
+            (when marks
+              (techo-marks--redraw)
+              (should (or (techo-sync-test-marks) (techo-sync-test-header-line))))
+            (goto-char (point-max))
+            (insert "typed after\n")
+            (save-buffer)
+            (push (techo-sync-test-bytes file) saved)
+            (should (string-suffix-p "typed after\n" (car saved)))
+            (should-not (string-search "refused" (car saved))))))
+      (should (equal (car saved) (cadr saved))))))
+
+(ert-deftest techo-sync-test-marks-change-nothing-and-run-nothing ()
+  "Drawing writes, sends and stores nothing, runs no command and arms no timer.
+A replay page due, which a pump would send.  Nor does visiting a file whose
+nodes have rows.  The timer a drawing is asked by only draws."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (let ((techo-sync-replay-limit 100) (called nil))
+      (techo-store-put-replay techo-sync--store (techo-store-replay-from-start 5))
+      (should (techo-sync--replay-due-p))
+      (sleep-for 0.02)
+      (let ((commands (seq-filter #'fboundp (delete-dups (mapcan (lambda (state) (copy-sequence (cddr state)))
+                                                                 techo-sync-status-states))))
+            (were nil))
+        (should (< 10 (length commands)))
+        (setq were (mapcar #'symbol-function commands))
+        (unwind-protect
+            (progn
+              (dolist (command commands)
+                (fset command (lambda (&rest _) (interactive) (push command called))))
+              (techo-sync-test-marking "n.org"
+                (techo-sync-test-marking "t.org"
+                  (mapc #'cancel-timer (techo-sync-test-marks-armed))
+                  (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir))
+                        (timers (techo-sync-test-timers)))
+                    (techo-marks--redraw)
+                    (should (techo-sync-test-marks))
+                    (should (techo-sync-test-nothing-done-p techo-sync-test--dir before))
+                    (should (equal (techo-sync-test-timers) timers))
+                    (techo-marks--timer)
+                    (should (techo-sync-test-nothing-done-p techo-sync-test--dir before))
+                    (should (equal (techo-sync-test-timers) timers))))
+                (should (string-search "held: title-too-long" (techo-sync-test-header-line)))))
+          (cl-mapc #'fset commands were))
+        (should-not called)))))
+
+(ert-deftest techo-sync-test-marks-read-a-file-once-a-drawing ()
+  "Cost: one drawing reads a file once, however many Tasks and buffers it has.
+Counted at Emacs's own reader, so no way round it is missed.  The status
+list reads it once too."
+  (techo-sync-test-with-views
+    (techo-sync-test-task-file)
+    ;; Signed out: each Task is to be sent, a row each.
+    (setq techo-sync--key nil)
+    (let* ((ids (mapcar (lambda (n) (format "019ae000-0000-7000-8000-%012x" n)) (number-sequence 1 12)))
+           (reads 0) (file (file-truename "t.org"))
+           (count (lambda (name &rest _)
+                    (when (equal (file-truename name) file) (cl-incf reads)))))
+      (techo-sync-test-save (mapconcat (lambda (id) (techo-sync-test-task id "Milk")) ids "") "t.org")
+      (techo-sync-test-marking "t.org"
+        (let ((indirect (make-indirect-buffer (current-buffer) " *techo-sync-test-marks*" t)))
+          (unwind-protect
+              (progn
+                (advice-add 'insert-file-contents :before count)
+                (techo-marks--redraw)
+                (should (= 12 (length (techo-sync-test-marks))))
+                (should (= 12 (with-current-buffer indirect (length (techo-sync-test-marks)))))
+                (should (= reads 1))
+                ;; Read again the next time, not kept.
+                (techo-marks--redraw)
+                (should (= reads 2))
+                (setq reads 0)
+                (should (= 12 (length (techo-status))))
+                (should (= reads 1)))
+            (advice-remove 'insert-file-contents count)
+            (kill-buffer indirect)))))))
+
+(ert-deftest techo-sync-test-marks-of-a-file-are-its-nodes-rows ()
+  "The rows of a file, in one pass, are those each node has asked alone.
+A node at rest has none, one whose row cannot be worked out has the
+error's words, and a node of another file is not there.  No session open:
+nothing, and none is opened."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-created)
+    (let ((file (file-truename "t.org")) (whole (symbol-function 'techo-sync--missing-facts)))
+      (should (equal (techo-sync-status-of-file file)
+                     (list (list techo-sync-test-task-a (techo-sync-status-of techo-sync-test-task-a) nil)
+                           (list techo-sync-test-task-b nil nil))))
+      (cl-letf (((symbol-function 'techo-sync--missing-facts)
+                 (lambda (record)
+                   (if (equal (plist-get record :id) techo-sync-test-task-b) (error "Broken for the test")
+                     (funcall whole record)))))
+        (should (equal (cdr (techo-sync-status-of-file file))
+                       (list (list techo-sync-test-task-b nil "Broken for the test")))))
+      (cl-letf (((symbol-function 'techo-sync--missing-facts)
+                 (lambda (_) (signal 'techo-sync-not-open '(lock-lost)))))
+        (should-error (techo-sync-status-of-file file) :type 'techo-sync-not-open))
+      (techo-sync-reset)
+      (should-not (techo-sync-status-of-file file))
+      (should-not techo-sync--store))))
+
+(ert-deftest techo-sync-test-marks-that-fail-are-left-out-and-logged-once ()
+  "An error leaves its own mark out; the others stand, and it is logged once.
+Once for a buffer, however often it is drawn, and never shown.  An error
+of the whole drawing leaves that buffer none, and the next is drawn."
+  (techo-sync-test-with-views
+    (techo-sync-test-tasks-created)
+    (techo-sync-test-created)
+    (setq techo-sync--key nil)
+    (techo-sync-test-save (techo-sync-test-two-tasks
+                           (techo-sync-test-task techo-sync-test-task-a "Milk, whole")
+                           (techo-sync-test-task techo-sync-test-task-b "Bread, rye"))
+                          "t.org")
+    (cl-flet ((logged () (seq-count (lambda (entry) (string-search "Broken for the test" (nth 2 entry)))
+                                    techo-sync-log)))
+      (techo-sync-test-marking "n.org"
+        (techo-sync-test-marking "t.org"
+          (techo-marks--redraw)
+          (should (= 2 (length (techo-sync-test-marks))))
+          (setq techo-sync-log nil)
+          (let ((whole (symbol-function 'techo-sync--missing-facts)))
+            (cl-letf (((symbol-function 'techo-sync--missing-facts)
+                       (lambda (record)
+                         (if (equal (plist-get record :id) techo-sync-test-task-a)
+                             (error "Broken for the test")
+                           (funcall whole record)))))
+              (dotimes (_ 3) (techo-marks--redraw))))
+          (should (equal (mapcar #'cadr (techo-sync-test-marks)) '(" [sending]")))
+          (should (string-search "Bread" (caar (techo-sync-test-marks))))
+          (should (= 1 (logged)))
+          (should (= 0 (techo-sync-test-shown "Broken for the test"))))
+        ;; The whole of one buffer's: here the Note's.
+        (techo-marks--redraw)
+        (should (techo-sync-test-header-line))
+        (setq techo-sync-log nil)
+        (let ((whole (symbol-function 'techo-marks--of)))
+          (cl-letf (((symbol-function 'techo-marks--of)
+                     (lambda (file)
+                       (if (string-suffix-p "n.org" file) (error "Broken for the test")
+                         (funcall whole file)))))
+            (dotimes (_ 2) (techo-marks--redraw))))
+        (should-not (local-variable-p 'header-line-format))
+        (should (= 1 (logged))))
+      (with-current-buffer (find-buffer-visiting "t.org")
+        (should (= 2 (length (techo-sync-test-marks)))))
+      ;; No store opens in it either: no mark, no signal.
+      (cl-letf (((symbol-function 'techo-marks--of)
+                 (lambda (_) (signal 'techo-sync-not-open '(lock-lost)))))
+        (techo-marks--redraw)))))
+
+(ert-deftest techo-sync-test-marks-that-fail-stop-no-save-poll-or-revert ()
+  "With every drawing broken, the rest goes on.
+A save is taken and sent, a poll writes, a revert reads."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (let ((drawn 0))
+        (cl-letf (((symbol-function 'techo-sync-status-row)
+                   (lambda (&rest _) (cl-incf drawn) (error "Broken for the test"))))
+          (goto-char (point-max))
+          (insert "* mine\n")
+          (save-buffer)
+          (techo-sync-test-marks-go)
+          (let ((body "* apples\n* mine\n"))
+            (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request))) body))
+            (techo-sync-test-reply (techo-sync-test-echoed
+                                    200 (techo-sync-test-node techo-sync-test-id 2 `((body . ,body))))))
+          (techo-sync-test-marks-go)
+          (techo-sync-poll)
+          (techo-sync-test-reply (techo-sync-test-page 3 3))
+          (techo-sync-test-reply (techo-sync-test-answer
+                                  200 (techo-sync-test-node techo-sync-test-id 3
+                                                            '((body . "* theirs\n")))))
+          (should (string-search "* theirs" (buffer-string)))
+          (techo-sync-test-marks-go)
+          (revert-buffer t t)
+          (should (string-search "* theirs" (buffer-string)))
+          (techo-sync-test-marks-go)
+          (should (< 3 drawn)))))))
+
+;;; When they are drawn
+
+(ert-deftest techo-sync-test-marks-are-drawn-soon-after-what-may-change-them ()
+  "A visit, a save, an answer, a poll's write and a revert each ask a drawing.
+One timer, however much asks; nothing is drawn before it goes.  A mark is
+gone once its cause is."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (should-not (techo-sync-test-header-line))
+      (techo-sync-test-marks-go)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in"))
+      (should-not (techo-sync-test-marks-armed))
+      (goto-char (point-max))
+      (insert "* mine\n")
+      (save-buffer)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in"))
+      (techo-sync-test-marks-go)
+      (should (equal (techo-sync-test-header-line) "Techo  sending  links 0 out, 0 in"))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 2
+                                                        '((body . "* apples\n* mine\n")))))
+      (techo-sync-test-marks-go)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in"))
+      ;; An edit not saved holds a newer version back.
+      (insert "* typed\n")
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 3 3))
+      (techo-sync-test-marks-go)
+      (should (string-prefix-p "Techo  ! newer version waits" (techo-sync-test-header-line)))
+      (revert-buffer t t)
+      (techo-sync-test-marks-go)
+      (should (string-prefix-p "Techo  newer version waits" (techo-sync-test-header-line)))
+      ;; One that keeps the modes, so that no mode turned on asks for it.
+      (revert-buffer t t t)
+      (techo-sync-test-marks-go)
+      ;; The poll writes it into the buffer.
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        '((body . "* theirs\n")))))
+      (should (string-search "* theirs" (buffer-string)))
+      (techo-sync-test-marks-go)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in")))))
+
+(ert-deftest techo-sync-test-marks-of-a-write-outside-an-event-are-drawn-again ()
+  "The lock's check, before each write of the store or a file, asks a drawing.
+So no write is missed, an event's or not.  With no buffer to mark, none is
+asked."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync--check-lock)
+    (should-not (techo-sync-test-marks-armed))
+    (techo-sync-test-marking "n.org"
+      (techo-sync-test-marks-go)
+      (techo-sync--check-lock)
+      (techo-sync--check-lock)
+      (techo-sync-test-marks-go)
+      (techo-sync--event #'ignore)
+      (techo-sync-test-marks-go))))
+
+(ert-deftest techo-sync-test-marks-are-drawn-no-more-than-a-share-of-the-time ()
+  "The next drawing waits `techo-marks-delay', or ten times what the last took.
+The time is noted by the timer.  Inside a transaction it draws later."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (cl-flet ((waits () (let ((timer (car (techo-sync-test-marks-armed))))
+                            (prog1 (float-time (time-subtract (timer--time timer) nil))
+                              (cancel-timer timer)))))
+        (mapc #'cancel-timer (techo-sync-test-marks-armed))
+        (let ((techo-marks--took 0))
+          (techo-marks--soon)
+          (should (< (- techo-marks-delay 0.15) (waits) (+ techo-marks-delay 0.05)))
+          (setq techo-marks--took 3)
+          (techo-marks--soon)
+          (should (< 29 (waits) 30.1))
+          (cl-letf (((symbol-function 'techo-marks--redraw) (lambda () (sleep-for 0.05))))
+            (techo-marks--timer))
+          (should (< 0.04 techo-marks--took 1)))
+        (let ((drawn nil))
+          (cl-letf (((symbol-function 'techo-marks--redraw) (lambda () (setq drawn t))))
+            (techo-store-transaction techo-sync--store (techo-marks--timer))
+            (should-not drawn)
+            (techo-sync-test-marks-go)
+            (should drawn)))))))
+
+(ert-deftest techo-sync-test-marks-end-with-the-session ()
+  "The session ended, the marks are gone and no timer of theirs is left.
+The timer's function run late draws nothing and opens no store."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (techo-sync-test-marks-go)
+      (should (techo-sync-test-header-line))
+      (techo-marks--soon)
+      (techo-sync-reset)
+      (should-not (techo-sync-test-marks-armed))
+      (should-not (local-variable-p 'header-line-format))
+      (techo-marks--timer)
+      (should-not techo-sync--store)
+      (should-not (local-variable-p 'header-line-format)))))
+
+(ert-deftest techo-sync-test-marks-follow-the-heading ()
+  "A mark stays after its heading's text while the person types and moves it.
+Typed at the heading's end, a line begun after it, a line put above it,
+its level changed.  Moved by Org, which deletes and inserts it: the mark is
+drawn again soon, without a save."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (techo-sync-test-marks-go)
+      (cl-flet ((marked (line) (should (equal (techo-sync-test-marks)
+                                              (list (list line " [! refused: step]")))))
+                (milk () (goto-char (point-min)) (search-forward "Milk") (end-of-line)))
+        (marked "* DONE Milk")
+        (milk)
+        (insert ", whole!")
+        (marked "* DONE Milk, whole!")
+        ;; The very character the mark was shown on.
+        (delete-char -1)
+        (marked "* DONE Milk, whole")
+        (insert "\nmore")
+        (marked "* DONE Milk, whole")
+        ;; Out again: it stood between the heading and its drawer.
+        (delete-char -5)
+        (milk)
+        (beginning-of-line)
+        (insert "* Above\n")
+        (marked "* DONE Milk, whole")
+        (milk)
+        (org-demote)
+        (marked "** DONE Milk, whole")
+        (org-promote)
+        (marked "* DONE Milk, whole")
+        (should-not (techo-sync-test-marks-armed))
+        (milk)
+        (org-move-subtree-down)
+        (should (string-match-p "\\* Notes\\(?:.\\|\n\\)*DONE Milk" (buffer-string)))
+        (techo-sync-test-marks-go)
+        (marked "* DONE Milk, whole")))))
+
+(ert-deftest techo-sync-test-marks-that-cannot-follow-stop-no-edit ()
+  "An error in a mark's own change hook never reaches the person's edit."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (techo-marks--redraw)
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (let ((hooks (overlay-get (car (techo-sync-test-mark-overlays)) 'insert-behind-hooks)))
+        (should (equal hooks '(techo-marks--follow))))
+      (cl-letf (((symbol-function 'move-overlay) (lambda (&rest _) (error "Broken for the test")))
+                ((symbol-function 'techo-marks--soon) (lambda () (error "Broken for the test"))))
+        (insert ", whole")
+        (delete-region (line-beginning-position) (line-end-position)))
+      (should-not (string-search "Milk" (buffer-string))))))
+
+;;; Narrowed, folded, indirect; and the mode off
+
+(ert-deftest techo-sync-test-marks-in-a-narrowed-and-a-folded-buffer ()
+  "Narrowed: every heading of the file is marked, and what is seen stays.
+Folded: nothing opens, and the mark is on a character that shows, never a
+string at the line's end, which Org's folding swallows."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (goto-char (point-min))
+      (search-forward "* Notes")
+      (org-narrow-to-subtree)
+      (let ((before (techo-sync-test-buffer-kept)))
+        (techo-marks--redraw)
+        (should (buffer-narrowed-p))
+        (should (techo-sync-test-same-buffer-p before))
+        (should (equal (techo-sync-test-marks) '(("* DONE Milk" " [! refused: step]"))))
+        (techo-marks--clear)
+        (should-not (techo-sync-test-marks))
+        (should (techo-sync-test-same-buffer-p before)))
+      (widen)
+      (org-cycle-overview)
+      (cl-flet ((hidden () (cl-loop for at from (point-min) below (point-max)
+                                    when (invisible-p at) collect at)))
+        (let ((before (hidden)))
+          (should before)
+          (techo-marks--redraw)
+          (should (equal (hidden) before))
+          (let ((overlay (car (techo-sync-test-mark-overlays))))
+            (should-not (invisible-p (overlay-start (techo-sync-test-mark-tail overlay))))
+            (should-not (overlay-get overlay 'after-string))))))))
+
+(ert-deftest techo-sync-test-marks-show-after-a-heading-that-ends-in-a-link ()
+  "Org hides a link's brackets: the mark goes on the last character that shows.
+Drawn before Org has hidden them, and after.  In a heading folded away with
+its parent the mark is folded away too."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (insert " [[https://techo.test][here]]")
+      (dotimes (_ 2)
+        (techo-marks--redraw)
+        (let ((tail (techo-sync-test-mark-tail (car (techo-sync-test-mark-overlays)))))
+          (should (equal (substring-no-properties (overlay-get tail 'display))
+                         "e [! refused: step]"))
+          (font-lock-ensure)
+          (should (invisible-p (overlay-end tail)))
+          (should-not (invisible-p (overlay-start tail)))))
+      (goto-char (point-min))
+      (search-forward "* DONE")
+      (beginning-of-line)
+      (insert "* Parent\n*")
+      (org-cycle-overview)
+      (techo-marks--redraw)
+      (should (invisible-p (overlay-start (techo-sync-test-mark-tail
+                                           (car (techo-sync-test-mark-overlays)))))))))
+
+(ert-deftest techo-sync-test-marks-in-an-indirect-buffer ()
+  "An indirect buffer has its own marks, a clone's copied ones not doubled.
+Turned off in it, they stay in its base, and the other way round."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (techo-marks--redraw)
+      (let ((indirect (make-indirect-buffer (current-buffer) " *techo-sync-test-marks*" t))
+            (mark '(("* DONE Milk" " [! refused: step]"))))
+        (unwind-protect
+            (progn
+              (techo-marks--redraw)
+              (should (equal (techo-sync-test-marks) mark))
+              (with-current-buffer indirect
+                (should techo-mode)
+                (should (equal (techo-sync-test-marks) mark))
+                (techo-mode -1)
+                (should-not (overlays-in (point-min) (point-max))))
+              (should (equal (techo-sync-test-marks) mark))
+              (techo-marks--redraw)
+              (with-current-buffer indirect (should-not (techo-sync-test-marks))))
+          (kill-buffer indirect))))))
+
+(ert-deftest techo-sync-test-marks-go-with-the-mode ()
+  "`techo-mode' off takes out every overlay of Techo's, and no other.
+In a narrowed buffer too.
+So does another major mode, which turns it off without a call."
+  (dolist (off (list (lambda () (techo-mode -1)) #'text-mode))
+    (techo-sync-test-with-views
+      (techo-sync-test-milk-refused "DONE")
+      (techo-sync-test-write-file "t.org" (string-replace " Bread\n" " Bread :baker:\n"
+                                                          (techo-sync-test-bytes "t.org")))
+      (techo-sync-test-marking "t.org"
+        (let ((own (make-overlay 1 5)))
+          (techo-marks--redraw)
+          ;; Its own, Milk's mark in two, and Bread's tag.
+          (should (= 4 (length (overlays-in (point-min) (point-max)))))
+          (narrow-to-region 1 3)
+          (funcall off)
+          (should-not techo-mode)
+          (widen)
+          (should (equal (overlays-in (point-min) (point-max)) (list own)))
+          (should-not (memq #'techo-marks--soon after-save-hook))
+          (should-not (memq #'techo-marks--soon after-revert-hook)))))))
+
+(ert-deftest techo-sync-test-marks-keep-the-header-line-there-was ()
+  "A header line the buffer had shows beside Techo's, and is back after it.
+Its own, one that is nil, and the default, which no buffer's own value
+hides after.  Drawn twice, it is not put in twice."
+  (dolist (case '(own own-nil default none))
+    (techo-sync-test-with-views
+      (techo-sync-test-created)
+      (techo-sync-test-marking "n.org"
+        (let ((was (default-value 'header-line-format)) (theirs '("Mine " (:eval (+ 1 1)))))
+          (unwind-protect
+              (progn
+                (pcase case
+                  ('own (setq-local header-line-format theirs))
+                  ('own-nil (setq-local header-line-format nil))
+                  ('default (setq-default header-line-format theirs)))
+                (dotimes (_ 2) (techo-marks--redraw))
+                (should (equal (list case (techo-sync-test-header-line))
+                               (list case (concat "Techo  links 0 out, 0 in"
+                                                  (if (memq case '(own default)) "  Mine 2" "")))))
+                (techo-mode -1)
+                (should (equal (list case (local-variable-p 'header-line-format) header-line-format)
+                               (list case (and (memq case '(own own-nil)) t)
+                                     (and (memq case '(own default)) theirs)))))
+            (setq-default header-line-format was)))))))
+
+(ert-deftest techo-sync-test-marks-leave-a-header-line-set-since ()
+  "A header line someone sets over Techo's is theirs: shown beside, then left.
+One set round Techo's keeps it inside, not twice; the mode off, what is
+theirs stays and Techo's part shows nothing."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (techo-marks--redraw)
+      (setq header-line-format "Theirs")
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in  Theirs"))
+      (setq header-line-format "Later")
+      (techo-mode -1)
+      (should (equal header-line-format "Later"))
+      (techo-mode 1)
+      (kill-local-variable 'header-line-format)
+      (techo-marks--redraw)
+      (setq header-line-format (list "Round " header-line-format))
+      (techo-marks--redraw)
+      (should (equal (techo-sync-test-header-line) "Round Techo  links 0 out, 0 in"))
+      (techo-mode -1)
+      (should (equal (techo-sync-test-header-line) "Round ")))))
+
+(ert-deftest techo-sync-test-marks-header-line-keeps-its-face-and-its-key ()
+  "The header line's mark keeps its face and its key.
+The mode line's code drops both unless the variable is marked risky."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (techo-sync-test-marking "n.org"
+      (techo-marks--redraw)
+      (should (get 'techo-marks--words 'risky-local-variable))
+      (should (eq (get-text-property 0 'keymap techo-marks--words) techo-marks-map))
+      (should (eq (get-text-property (string-search "held" techo-marks--words) 'face techo-marks--words)
+                  'techo-mark-act))
+      (should (eq (lookup-key techo-marks-map [header-line mouse-1]) #'techo-status-here))
+      (should (eq (lookup-key techo-marks-map [mouse-1]) #'techo-status-here)))))
+
+;;; The key
+
+(defmacro techo-sync-test-here (&rest body)
+  "Run BODY, and return (VALUE BUFFER ID): what a key on a mark opened.
+VALUE is BODY's; BUFFER the name of the buffer shown, nil for none new; ID
+that of the row on the status list's line at point there.  Kills the
+review's view.  Fail if a command of a row's is run, but the view's own."
+  (declare (indent 0) (debug t))
+  `(save-window-excursion
+     (let ((was (window-buffer)) (called nil))
+       (unwind-protect
+           (cl-letf (((symbol-function 'techo-sync-resolve) (lambda (&rest _) (push 'resolve called)))
+                     ((symbol-function 'techo-sync-retry) (lambda (&rest _) (push 'retry called)))
+                     ((symbol-function 'techo-sync-cancel) (lambda (&rest _) (push 'cancel called)))
+                     ((symbol-function 'techo-sync-poll) (lambda (&rest _) (push 'poll called)))
+                     ((symbol-function 'completing-read)
+                      (lambda (&rest _) (push 'asked called) "techo-sync-retry")))
+             (let ((value (progn ,@body)) (shown (window-buffer)))
+               (should-not called)
+               (list value (and (not (eq shown was)) (buffer-name shown))
+                     (with-current-buffer shown
+                       (plist-get (get-text-property (window-point) 'techo-status-row) :id)))))
+         (when (get-buffer techo-review-buffer) (kill-buffer techo-review-buffer))))))
+
+(ert-deftest techo-sync-test-marks-key-opens-the-list-at-the-node ()
+  "The key on a mark opens the status list, point on the node's own line.
+Of the Task around point, in an indirect buffer too; it runs no command,
+and sends and writes nothing.  It is a key of `techo-mode'."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (techo-sync-test-milk-refused "DONE")
+    (should (eq (keymap-lookup techo-mode-map "C-c (") #'techo-status-here))
+    (should (commandp #'techo-status-here))
+    (techo-sync-test-marking "t.org"
+      (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir))
+            (row (techo-sync-status-of techo-sync-test-task-a))
+            (indirect (make-indirect-buffer (current-buffer) " *techo-sync-test-marks*" t)))
+        (unwind-protect
+            (dolist (buffer (list (current-buffer) indirect))
+              (with-current-buffer buffer
+                (goto-char (point-min))
+                (search-forward "Two litres")
+                (should (equal (techo-sync-test-here (techo-status-here))
+                               (list row techo-status-buffer techo-sync-test-task-a)))
+                (goto-char (point-min))
+                (should-error (techo-status-here) :type 'user-error)))
+          (kill-buffer indirect))
+        (should (techo-sync-test-nothing-done-p techo-sync-test--dir before))))
+    (techo-sync-test-marking "n.org"
+      (goto-char (point-max))
+      (should (equal (cdr (techo-sync-test-here (techo-status-here)))
+                     (list techo-status-buffer techo-sync-test-id))))))
+
+(ert-deftest techo-sync-test-marks-key-opens-a-review-s-view ()
+  "For a node in review the key opens the review's view, not the list."
+  (techo-sync-test-with-views
+    (techo-sync-test-reviewed)
+    (techo-sync-test-marking "n.org"
+      (techo-marks--redraw)
+      (should (string-prefix-p "Techo  ! review: restored" (techo-sync-test-header-line)))
+      (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+        (should (equal (cdr (techo-sync-test-here (techo-status-here)))
+                       (list techo-review-buffer nil)))
+        (should (techo-sync-test-nothing-done-p techo-sync-test--dir before))))))
+
+(ert-deftest techo-sync-test-marks-key-goes-by-the-row-as-it-is-now ()
+  "On a mark drawn before the node changed, the key opens what holds now.
+Its row another: the list, at the node as it is.  Its row gone: that is
+said, nothing opens, and the marks are drawn again soon.  A file not
+synced is said to be so."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+    (techo-sync-test-marking "n.org"
+      (techo-sync-test-marks-go)
+      (should (string-search "sending" (techo-sync-test-header-line)))
+      (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+      (should (string-search "sending" (techo-sync-test-header-line)))
+      (pcase-let ((`(,row ,buffer ,id) (techo-sync-test-here (techo-status-here))))
+        (should (equal (list (plist-get row :state) buffer id)
+                       (list 'refused techo-status-buffer techo-sync-test-id))))
+      (techo-sync-retry "n.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((body . "* pears\n")))))
+      (mapc #'cancel-timer (techo-sync-test-marks-armed))
+      (setq techo-sync-log nil)
+      (should (equal (techo-sync-test-here (techo-status-here)) '(nil nil nil)))
+      (techo-sync-test-told-once "\\`n\\.org ")
+      (techo-sync-test-marks-go)
+      (should (equal (techo-sync-test-header-line) "Techo  links 0 out, 0 in")))
+    (techo-sync-test-write-file "other.org" "* x\n")
+    (with-current-buffer (find-file-noselect "other.org")
+      (setq techo-sync-log nil)
+      (should (equal (techo-sync-test-here (techo-status-here)) '(nil nil nil)))
+      (techo-sync-test-told-once "other\\.org is not synced"))))
+
+(ert-deftest techo-sync-test-marks-asked-by-the-sync-s-own-hooks ()
+  "A save and a revert ask a drawing through the sync's own hook functions.
+Though the save takes nothing and the mode does not settle anew; `techo-mode'
+adds no hook of its own to `after-save-hook' or `after-revert-hook', which
+made them local and hid the sync's."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (should-not (local-variable-p 'after-save-hook))
+      (should-not (local-variable-p 'after-revert-hook))
+      (cl-letf (((symbol-function 'techo-sync--take-save) #'ignore)
+                ((symbol-function 'techo-sync--protect-quietly) #'ignore)
+                ((symbol-function 'techo-sync--mode-settle) #'ignore))
+        (dolist (hook (list #'techo-sync--after-save #'techo-sync--protect-visited))
+          (mapc #'cancel-timer (techo-sync-test-marks-armed))
+          (funcall hook)
+          (should (equal (list hook (length (techo-sync-test-marks-armed))) (list hook 1))))))))
+
+(ert-deftest techo-sync-test-marks-keep-the-header-line-through-column-view ()
+  "Org's column view saves the header line whole and puts it back after.
+The buffer's own header line, or none of its own, is what is there once
+`techo-mode' is off: after a drawing while the columns are on, and after
+the mode is turned off while they are."
+  (require 'org-colview)
+  (declare-function org-columns "org-colview" (&optional global columns-fmt-string))
+  (declare-function org-columns-quit "org-colview" ())
+  (dolist (own '("Mine" nil))
+    (dolist (case '(drawn off))
+      (techo-sync-test-with-views
+        (techo-sync-test-created)
+        (techo-sync-test-marking "n.org"
+          (save-window-excursion
+            (switch-to-buffer (current-buffer))
+            (when own (setq-local header-line-format own))
+            (techo-marks--redraw)
+            (goto-char (point-min))
+            (org-columns)
+            (run-hooks 'post-command-hook)
+            ;; The columns' title stands where Techo's was.
+            (should-not (memq 'techo-marks--words (flatten-tree header-line-format)))
+            (pcase case
+              ('drawn (techo-marks--redraw)
+                      (org-columns-quit)
+                      (techo-marks--redraw)
+                      (should (equal (techo-sync-test-header-line)
+                                     (concat "Techo  links 0 out, 0 in" (and own "  Mine")))))
+              ('off (techo-mode -1)
+                    (org-columns-quit)
+                    (techo-mode 1)
+                    (techo-marks--redraw)))
+            (techo-mode -1)
+            (should (equal (list own case (local-variable-p 'header-line-format) header-line-format)
+                           (list own case (and own t)
+                                 (if own own (default-value 'header-line-format)))))))))))
+
+(ert-deftest techo-sync-test-marks-a-node-whose-re-key-is-not-finished ()
+  "Every row the list has of a file is one of the file's, for mark and key.
+A re-key cut before its write leaves the old record, its node re-keyed,
+with a row: `writing', and `write-held' once a poll is kept from writing by
+an auto-save file.  The file node's mark shows it, a Task's at its heading,
+and the key opens its line; the drawing and the key write and send nothing."
+  (dolist (case '((note writing) (note write-held) (task writing)))
+    (techo-sync-test-with-views
+      (let* ((task (eq (car case) 'task)) (file (if task "t.org" "n.org"))
+             (id (if task techo-sync-test-task-a techo-sync-test-id)))
+        (if (not task)
+            (techo-sync-test-purged-with-edit 'feed)
+          (techo-sync-test-tasks-created)
+          (techo-sync-test-save (techo-sync-test-two-tasks
+                                 (techo-sync-test-task techo-sync-test-task-a "Milk"
+                                                       :body "Three litres.\n"))
+                                "t.org")
+          (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+          (techo-sync-test-polled (techo-sync-test-item 1 id 3 "purge" :null)))
+        (with-current-buffer (find-file-noselect file)
+          (goto-char (point-min))
+          (when task (search-forward "Milk"))
+          (should (techo-sync-test-killed-in 'techo-sync--node-write
+                    (techo-rekey file (point))))
+          (kill-buffer))
+        (when (eq (cadr case) 'write-held)
+          (write-region "unsaved\n" nil "#n.org#" nil 'silent)
+          (set-file-times "#n.org#" (time-add (file-attribute-modification-time
+                                               (file-attributes "n.org"))
+                                              10))
+          (techo-sync-poll))
+        (let* ((truename (file-truename file))
+               (row (seq-find (lambda (each) (equal (plist-get each :file) truename))
+                              (techo-sync--status-now))))
+          (should (equal (list case (plist-get row :id) (plist-get row :state))
+                         (list case id (cadr case))))
+          (should (equal (list case (assoc id (techo-sync-status-of-file truename)))
+                         (list case (list id row nil))))
+          (techo-sync-test-marking file
+            (goto-char (point-min))
+            (when task (search-forward "Milk"))
+            (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+              (techo-marks--redraw)
+              (should (string-search (techo-sync-mark-text row)
+                                     (if task (cadr (car (techo-sync-test-marks)))
+                                       (techo-sync-test-header-line))))
+              (should (equal (list case (techo-sync-test-here (techo-status-here)))
+                             (list case (list row techo-status-buffer id))))
+              (should (techo-sync-test-nothing-done-p techo-sync-test--dir before)))))))))
+
+(ert-deftest techo-sync-test-marks-wait-no-longer-than-a-ceiling ()
+  "However long the last drawing was measured to take, the next is soon.
+A machine that slept inside a drawing measures hours."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (mapc #'cancel-timer (techo-sync-test-marks-armed))
+      (let ((techo-marks--took 28800))
+        (techo-marks--soon)
+        (let ((armed (techo-sync-test-marks-armed)))
+          (should (= 1 (length armed)))
+          (should (< (float-time (time-subtract (timer--time (car armed)) nil)) 30.1)))))))
+
+(ert-deftest techo-sync-test-marks-an-event-and-a-write-start-with-no-kept-reads ()
+  "Inside a pass, an event, a command and a write read the file as it is now.
+A recursive edit inside a pass would else act on what the pass read."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (let* ((file (file-truename "n.org"))
+           (record (list :file file :id techo-sync-test-id))
+           (read (lambda () (plist-get (techo-sync--file-read file) :text))))
+      (dolist (way (list (cons 'event (lambda () (techo-sync--event read)))
+                         (cons 'nested (lambda () (let ((techo-sync--in-event t))
+                                                    (techo-sync--event read))))
+                         (cons 'command (lambda () (techo-sync--command read)))
+                         (cons 'background (lambda () (techo-sync--background read)))
+                         (cons 'write (lambda ()
+                                        (techo-sync--event
+                                         (lambda () (plist-get (techo-sync--write-read record)
+                                                               :text)))))))
+        (let ((techo-sync--file-reads (make-hash-table :test #'equal))
+              (now (techo-sync-test-text nil (format "* %s\n" (car way)))))
+          (techo-sync-test-write-file "n.org" (techo-sync-test-text nil "* before\n"))
+          (funcall read)
+          (techo-sync-test-write-file "n.org" now)
+          (should (equal (list (car way) (funcall (cdr way))) (list (car way) now))))))))
+
+(ert-deftest techo-sync-test-marks-look-at-no-buffer-while-none-is-marked ()
+  "With `techo-mode' on nowhere, asking for a drawing looks at no buffer.
+It is asked before every write.  On in one buffer, a timer is armed; off,
+killed or in another major mode, none again.  A clone keeps one armed."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (let* ((real (symbol-function 'buffer-list)) (looked 0)
+           (asked (lambda ()
+                    (mapc #'cancel-timer (techo-sync-test-marks-armed))
+                    (setq looked 0)
+                    (cl-letf (((symbol-function 'buffer-list)
+                               (lambda (&rest args) (cl-incf looked) (apply real args))))
+                      (techo-marks--soon))
+                    (length (techo-sync-test-marks-armed)))))
+      (should (equal (list (funcall asked) looked) '(0 0)))
+      (dolist (off (list (lambda () (techo-mode -1)) #'text-mode #'kill-buffer))
+        (techo-sync-test-marking "n.org"
+          (should (= 1 (funcall asked)))
+          (funcall (if (eq off #'kill-buffer) (lambda () (kill-buffer (current-buffer))) off)))
+        (should (equal (list off (funcall asked) looked) (list off 0 0)))
+        ;; Visited anew, in Org mode, for the next.
+        (when-let* ((buffer (get-file-buffer "n.org"))) (kill-buffer buffer)))
+      ;; A clone has the mode on without having turned it on.
+      (techo-sync-test-marking "n.org"
+        (let ((clone (make-indirect-buffer (current-buffer) " *techo-sync-test-marks*" t)))
+          (unwind-protect
+              (progn (techo-mode -1)
+                     (should (= 1 (funcall asked))))
+            (kill-buffer clone)))
+        (should (equal (list (funcall asked) looked) '(0 0)))))))
+
+(ert-deftest techo-sync-test-marks-a-caller-changes-its-read-not-the-kept-one ()
+  "A pass's kept read stays as read, whatever a caller does with its own."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (let* ((techo-sync--file-reads (make-hash-table :test #'equal))
+           (file (file-truename "n.org"))
+           (text (plist-get (techo-sync--file-read file) :text)))
+      (plist-put (techo-sync--file-read file) :text "changed")
+      (should (equal (plist-get (techo-sync--file-read file) :text) text)))))
+
+(ert-deftest techo-sync-test-marks-a-click-selects-the-window-and-the-node ()
+  "A click on a mark opens the node clicked, in the window clicked.
+Another window was selected, and point there was elsewhere."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (save-window-excursion
+        (delete-other-windows)
+        (switch-to-buffer (current-buffer))
+        (goto-char (point-min))
+        (search-forward "Milk")
+        (let ((window (selected-window)) (at (point)))
+          (goto-char (point-min))
+          (select-window (split-window))
+          (switch-to-buffer "*scratch*")
+          (let ((row (techo-status-here (list 'mouse-1 (list window at '(0 . 0) 0 nil at)))))
+            (should (equal (plist-get row :id) techo-sync-test-task-a))))))))
+
+(ert-deftest techo-sync-test-marks-drawing-keeps-the-match-data ()
+  "A drawing leaves the match data as it was, for whoever is between uses."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (let ((marks (techo-marks--of (file-truename "t.org"))) (before nil) (after nil)
+            (tags (symbol-function 'techo-marks--put-tags)))
+        ;; Whatever the drawing calls may search and leave its own match.
+        (cl-letf (((symbol-function 'techo-marks--put-tags)
+                   (lambda () (string-match "x+" "wxx") (funcall tags))))
+          (string-match "b" "abc")
+          (setq before (match-data))
+          (techo-marks--draw marks)
+          (setq after (match-data)))
+        (should (techo-sync-test-marks))
+        (should (equal after before))))))
+
+(ert-deftest techo-sync-test-marks-go-from-a-file-enrolled-no-more ()
+  "A buffer still in `techo-mode' whose file is not enrolled loses its marks."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-created)
+    (dolist (file '("t.org" "n.org"))
+      (techo-sync-test-marking file
+        (techo-marks--redraw)
+        (should (or (techo-sync-test-marks) (techo-sync-test-header-line)))
+        (techo-store-set-field techo-sync--store :enrolled
+                               (remove (file-truename file) (techo-sync-field :enrolled)))
+        (techo-marks--redraw)
+        (should-not (overlays-in (point-min) (point-max)))
+        (should-not (techo-sync-test-header-line))))))
+
+(ert-deftest techo-sync-test-marks-follow-a-link-shown-literally ()
+  "With links shown as written, the mark is after the heading's last character."
+  (techo-sync-test-with-views
+    (techo-sync-test-milk-refused "DONE")
+    (techo-sync-test-marking "t.org"
+      (goto-char (point-min))
+      (search-forward "Milk")
+      (insert " [[https://techo.test][here]]")
+      (setq-local org-link-descriptive nil)
+      (techo-marks--redraw)
+      (should (= (overlay-end (techo-sync-test-mark-tail (car (techo-sync-test-mark-overlays))))
+                 (line-end-position))))))
+
 ;;;; Contact files in the shell (slice M3d8)
 
 (defun techo-sync-test-contact (&optional drawer body block)
@@ -54274,6 +55471,94 @@ The one spec that holds these words for the family."
                                 :move '(:state review :reason has_children)))))
       (should (equal (list words (and (string-match "M-x \\([a-z-]+\\)" words) (match-string 1 words)))
                      (list words "techo-sync-show-review"))))))
+
+(defun techo-sync-test-marks-held-reads (hold)
+  "Give how often one status of a Task file of 12 Tasks read it, and its rows.
+HOLD is given each Task's ID, to make its row one that asks of the file
+again.  Return (READS ROWS)."
+  (let* ((ids (mapcar (lambda (n) (format "019ae000-0000-7000-8000-%012x" n)) (number-sequence 1 12)))
+         (reads 0) (file (file-truename "t.org"))
+         (count (lambda (name &rest _)
+                  (when (equal (file-truename name) file) (cl-incf reads)))))
+    (techo-sync-test-save (mapconcat (lambda (id) (techo-sync-test-task id "Milk")) ids "") "t.org")
+    (mapc hold ids)
+    (unwind-protect
+        (progn
+          (advice-add 'insert-file-contents :before count)
+          (let ((rows (seq-count #'cadr (techo-sync-status-of-file file))))
+            (list reads rows)))
+      (advice-remove 'insert-file-contents count))))
+
+(ert-deftest techo-sync-test-marks-read-a-file-once-for-tasks-held-in-a-merge ()
+  "A row that asks whether the file holds a merge uses the drawing's read."
+  (techo-sync-test-with-views
+    (techo-sync-test-task-file)
+    (setq techo-sync--key nil)
+    (should (equal (techo-sync-test-marks-held-reads
+                    (lambda (id)
+                      (techo-store-put-record
+                       techo-sync--store id
+                       (thread-first (copy-sequence (techo-sync-record id))
+                                     (plist-put :save nil)
+                                     (plist-put :state 'merging)
+                                     (plist-put :apply-held "a poll")))))
+                   '(1 12)))))
+
+(ert-deftest techo-sync-test-marks-read-a-file-once-for-tasks-owed-a-tag-change ()
+  "A row that asks whether a tag change can be written uses the drawing's read."
+  (techo-sync-test-with-views
+    (techo-sync-test-task-file)
+    (setq techo-sync--key nil)
+    (cl-letf (((symbol-function 'techo-sync--rewrite-owed) (lambda (&rest _) t))
+              ((symbol-function 'techo-sync--rewrite-what) (lambda (&rest _) "a tag was renamed")))
+      (should (equal (techo-sync-test-marks-held-reads #'ignore) '(1 12))))))
+
+(ert-deftest techo-sync-test-marks-a-kill-that-fails-keeps-the-buffer-marked ()
+  "A buffer is left out of the drawings once dead, not once a kill is started."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (let ((veto (lambda () (error "Not killed")))
+            (asked (lambda ()
+                     (mapc #'cancel-timer (techo-sync-test-marks-armed))
+                     (techo-marks--soon)
+                     (length (techo-sync-test-marks-armed)))))
+        ;; After every other function of the hook.
+        (add-hook 'kill-buffer-hook veto t t)
+        (unwind-protect (should-error (kill-buffer (current-buffer)))
+          (remove-hook 'kill-buffer-hook veto t))
+        (should (buffer-live-p (current-buffer)))
+        (should (= 1 (funcall asked)))))))
+
+(ert-deftest techo-sync-test-marks-asked-by-a-techo-buffer-s-save-or-visit-alone ()
+  "The save or visit of a buffer with no `techo-mode' asks for no drawing."
+  (techo-sync-test-with-views
+    (techo-sync-test-created)
+    (techo-sync-test-marking "n.org"
+      (cl-flet ((disarm () (mapc #'cancel-timer (techo-sync-test-marks-armed)))
+                (armed () (length (techo-sync-test-marks-armed))))
+        (techo-sync-test-write-file "plain.txt" "x\n")
+        (let ((plain (find-file-noselect "plain.txt")))
+          (unwind-protect
+              (with-current-buffer plain
+                (insert "y")
+                (disarm)
+                (save-buffer)
+                (should (equal (list 'save (armed)) '(save 0))))
+            (kill-buffer plain)))
+        (with-temp-buffer
+          (org-mode)
+          (disarm)
+          (techo-sync--protect-visited)
+          (should (equal (list 'visit (armed)) '(visit 0))))
+        (disarm)
+        (techo-sync--protect-visited)
+        (should (= 1 (armed)))
+        (disarm)
+        (goto-char (point-max))
+        (insert "More\n")
+        (save-buffer)
+        (should (= 1 (armed)))))))
 
 (provide 'techo-sync-test)
 

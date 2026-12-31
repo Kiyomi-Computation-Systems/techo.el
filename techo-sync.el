@@ -587,6 +587,13 @@ slice M3c4).  Nil outside such a command, or with none given.")
 (defvar techo-sync--event-sends nil
   "The requests the open event sends once it commits, newest first.")
 
+(defvar techo-sync--file-reads nil
+  "What this pass read of each file, a hash table by the file's name; or nil.
+Bound to a new table for one drawing or one list that only reads; nil reads
+each time (`techo-sync--file-read').  An event, a command, a timer or
+callback and the read a write is made from bind it to nil, so none of them
+acts on what a pass read.")
+
 (defvar techo-sync--restoring nil
   "The restores the person asked for: an alist of (ID . PLIST), oldest first.
 PLIST holds `:anyway', non-nil when the person said to restore into a
@@ -676,6 +683,7 @@ restores asked for go from memory; the save hook goes.  The logs stay."
           techo-sync--org-table-told nil techo-sync--org-table-judged nil)
     ;; Org's tags keys are Org's again (slice M4a5).
     (techo-sync--modes-settle)
+    (techo-marks--disarm)
     (unwind-protect
         (when store (techo-store-close store))
       (when lock (techo-store-lock-release lock)))))
@@ -831,7 +839,8 @@ in one sentence, and return the reason instead: `data-dir', `no-scope',
 when it was found.  POSITION is the one the command was given, in the
 current buffer, for the node it takes in a Task file
 \(`techo-sync--position', slice M3c4)."
-  (condition-case why (let ((techo-sync--position position)) (funcall function))
+  (condition-case why (let ((techo-sync--position position) (techo-sync--file-reads nil))
+                        (funcall function))
     (techo-sync-not-open
      (unless (eq (cadr why) 'lock-lost)
        (techo-sync--log 'user "%s" (techo-sync--not-open-message (cdr why))))
@@ -841,7 +850,7 @@ current buffer, for the node it takes in a Task file
   "Call FUNCTION for a timer, a network callback or a hook; return its value.
 When no store can open (`techo-sync-not-open'), log why and return
 nil: nothing signals out of it for that."
-  (condition-case why (funcall function)
+  (condition-case why (let ((techo-sync--file-reads nil)) (funcall function))
     (techo-sync-not-open
      (techo-sync--log 'step "%s" (techo-sync--not-open-message (cdr why)))
      nil)))
@@ -851,9 +860,11 @@ nil: nothing signals out of it for that."
 Identity.md, `lock-file-replaced': before each event, each store write
 outside one, and each write of a Note file.  A lock no longer held
 ends the session (`techo-sync--lock-lost'), so nothing more is written.
-A store in memory has no lock to check."
+A store in memory has no lock to check.
+The marks are asked for here, for this comes before every write."
   (when (and techo-sync--lock (not (techo-store-lock-held-p techo-sync--lock)))
-    (techo-sync--lock-lost)))
+    (techo-sync--lock-lost))
+  (techo-marks--soon))
 
 (defun techo-sync--lock-lost ()
   "Stop the session: the scope's lock is no longer this Emacs's.
@@ -891,11 +902,12 @@ it.  A request the event sends goes on the wire only after the commit
 that records it as out; an event that does not commit sends nothing.
 Before it begins, the scope's lock must still be this Emacs's
 \(identity.md, `lock-file-replaced'): if not, nothing is written
-\(`techo-sync--lock-lost')."
+\(`techo-sync--lock-lost').  It starts with no kept reads
+\(`techo-sync--file-reads')."
   (if techo-sync--in-event
-      (funcall function)
+      (let ((techo-sync--file-reads nil)) (funcall function))
     (let ((store (techo-sync--open)) (out techo-sync--out)
-          (sends nil) (committed nil) (result nil))
+          (sends nil) (committed nil) (result nil) (techo-sync--file-reads nil))
       (techo-sync--check-lock)
       (unwind-protect
           (let ((techo-sync--in-event t) (techo-sync--event-sends nil))
@@ -10420,6 +10432,18 @@ WHY), as `techo-note-read' gives it.  Reads the disk."
               :facts (techo-sync--task-file-facts text)
               :drawer (techo-sync--file-drawer-p text))))))
 
+(defun techo-sync--file-read (file)
+  "Return `techo-note-read' of FILE, read from the disk once in a pass.
+The pass is where `techo-sync--file-reads' is bound to a table; with none,
+FILE is read each time.  A copy of the list each time, for
+`techo-sync--node-read' changes it.  Signals as `techo-note-read' does,
+and an error is not kept (slice M4c4).  Reads the disk."
+  (copy-sequence
+   (if techo-sync--file-reads
+       (or (gethash file techo-sync--file-reads)
+           (puthash file (techo-note-read file) techo-sync--file-reads))
+     (techo-note-read file))))
+
 (defun techo-sync--node-read (record &optional file)
   "Read RECORD's node: its file's text, and the hash of the node's bytes.
 FILE is the file read, RECORD's own (`:file') when nil; RECORD nil is
@@ -10432,9 +10456,9 @@ when the file holds no heading of that ID, or two.  Or
 \(:refused file-encoding :detail WHY).  Signals as `techo-note-read'
 does.  Reads the disk."
   (pcase-exhaustive (techo-sync--node-shape record)
-    ('file (techo-note-read (or file (plist-get record :file))))
+    ('file (techo-sync--file-read (or file (plist-get record :file))))
     ('heading
-     (let ((read (techo-note-read (or file (plist-get record :file)))))
+     (let ((read (techo-sync--file-read (or file (plist-get record :file)))))
        (if (plist-get read :refused) read
          (plist-put read :hash (techo-sync--node-hash record (plist-get read :text))))))))
 
@@ -11131,7 +11155,7 @@ a file node's file, which holds it when its projection's ID is ID,
 whatever its content type (slice M3d2), read under the pair ID's
 record names, a re-key's (`techo-sync--rekey-config', slice M3e2).
 Reads the disk and the store."
-  (let ((text (or (plist-get (techo-note-read file) :text) "")))
+  (let ((text (or (plist-get (techo-sync--file-read file) :text) "")))
     (if tasks
         (and (seq-find (lambda (node) (equal (plist-get node :id) id))
                        (techo-sync--file-nodes text))
@@ -11196,7 +11220,7 @@ is missing.  Reads the disk."
   (condition-case problem
       (if (not (techo-sync--there-p file))
           (list :missing t)
-        (techo-note-read file))
+        (techo-sync--file-read file))
     (file-error (list :refused 'unreadable :detail (error-message-string problem)))))
 
 (defun techo-sync--keep-create (file text)
@@ -11894,18 +11918,24 @@ is not enrolled, so nothing is ever sent from it"
                        (plist-get (plist-get projected :value) :kind))
       (techo-sync-saved file))))
 
+(defvar techo-mode)
+
 (defun techo-sync--after-save ()
   "Take the save of the current buffer when its file is enrolled.
 For `after-save-hook'.  With no store open it does nothing, and makes
 no SQLite call.  A cheap check first: a remote buffer is never looked
 at, and the buffer's own truename is compared with no file system
-call.  No signal leaves it (`techo-sync--take-save')."
+call.  No signal leaves it (`techo-sync--take-save').  Then, when the
+buffer has `techo-mode' on, a drawing of the marks is asked for
+\(`techo-marks--soon')."
   (when (and buffer-file-name buffer-file-truename
              (not (file-remote-p buffer-file-name))
              techo-sync--store)
     (techo-sync--take-save buffer-file-name (expand-file-name buffer-file-truename))
     ;; A subtree yanked in, or a type the save took, is kept read-only or let go.
-    (techo-sync--protect-quietly (current-buffer))))
+    (techo-sync--protect-quietly (current-buffer))
+    (when techo-mode
+      (techo-marks--soon))))
 
 ;;;; A body that is not Org, read-only in its buffer (slice M3d2)
 
@@ -11971,12 +12001,15 @@ For hooks: a visit, a revert or a save never fails for it."
 
 (defun techo-sync--protect-visited ()
   "Protect the current buffer, just visited, reverted or put in Org mode.
-And settle its `techo-mode' (slice M4a5).
+And settle its `techo-mode' (slice M4a5); when that leaves it on, ask for
+a drawing of the marks (`techo-marks--soon').
 For `find-file-hook', `after-revert-hook' and `org-mode-hook' while a
 session is open."
   (techo-sync--protect-quietly (current-buffer))
   ;; Its keys (slice M4a5).
-  (techo-sync--mode-settle (current-buffer)))
+  (techo-sync--mode-settle (current-buffer))
+  (when techo-mode
+    (techo-marks--soon)))
 
 (defun techo-sync--export-unprotected (_backend)
   "Take Techo's read-only off the copy of a buffer Org exports.
@@ -23179,7 +23212,9 @@ nothing is sent" (techo-sync--name record) (techo-sync--parent-words (plist-get 
 As `techo-sync--node-read' gives it; nil for a file not there, not
 readable, or whose read signals: `techo-sync--file-problem' then says
 why.  The one read a write is judged on and made from (slice M3c5's
-third review).  Reads the disk."
+third review).  A write is made inside an event, which starts with no
+kept reads; a row worked out in a pass takes the pass's
+\(`techo-sync--file-reads').  Reads the disk."
   (let ((file (plist-get record :file)))
     (and file (file-readable-p file)
          (condition-case nil (techo-sync--node-read record) (error nil)))))
@@ -25187,21 +25222,31 @@ are Techo's (`techo-sync--tags-key-p').  Else nil, and Org goes on."
     t))
 
 (defvar-keymap techo-mode-map
-  :doc "The keys of `techo-mode': Org's tags key, where it is Techo's."
-  "<remap> <org-set-tags-command>" #'techo-set-tags-command)
+  :doc "The keys of `techo-mode': Org's tags key, where it is Techo's, and
+\\`C-c (' for how the node at point stands."
+  "<remap> <org-set-tags-command>" #'techo-set-tags-command
+  "C-c (" #'techo-status-here)
 
 (define-minor-mode techo-mode
   "Minor mode of the Org buffers of files synced with Techo.
 Org's keys for a heading's tags set a Techo node's tags where point is
 in one's own heading, or in a Note before its first heading
 \(`techo-set-tags-command').  It is on in enrolled files while a session
-is open."
+is open.  Marks beside the text show how each node stands."
   :lighter " Techo" :keymap techo-mode-map :interactive (org-mode)
   (if techo-mode
       (progn (add-hook 'org-ctrl-c-ctrl-c-hook #'techo-sync--tags-ctrl-c-ctrl-c nil t)
-             (add-hook 'after-set-visited-file-name-hook #'techo-sync--modes-settle nil t))
+             (add-hook 'after-set-visited-file-name-hook #'techo-sync--modes-settle nil t)
+             (add-hook 'change-major-mode-hook #'techo-marks--clear nil t)
+             (add-hook 'change-major-mode-hook #'techo-marks--forget nil t)
+             (techo-marks--note)
+             (techo-marks--soon))
     (remove-hook 'org-ctrl-c-ctrl-c-hook #'techo-sync--tags-ctrl-c-ctrl-c t)
-    (remove-hook 'after-set-visited-file-name-hook #'techo-sync--modes-settle t)))
+    (remove-hook 'after-set-visited-file-name-hook #'techo-sync--modes-settle t)
+    (remove-hook 'change-major-mode-hook #'techo-marks--clear t)
+    (remove-hook 'change-major-mode-hook #'techo-marks--forget t)
+    (techo-marks--forget)
+    (techo-marks--clear)))
 
 (defun techo-sync--mode-settle (buffer)
   "Turn `techo-mode' on in BUFFER when it is Org's, of an enrolled file; else off.
@@ -28751,14 +28796,17 @@ then each link out is `gone', none made nor waiting.  Each part by type
           :in (sort in #'techo-sync--links-before-p)
           :text (sort text #'techo-sync--links-before-p))))
 
-(defun techo-sync--links-facts (record)
+(defun techo-sync--links-facts (record &optional counted)
   "Return the facts the links view of RECORD's node is worked out from.
 As `techo-sync-links-rows' takes them: the store's links out of the
 node and into it, its row of each of RECORD's edges with the seq that
 set it, every record held here and those whose text links to the node,
 what the feed last said of each node a row names and of the node
 itself, each open edge's end and words, and whether a replay is owed.
-Reads the store, every record once: nothing is sent, written or kept."
+Reads the store, every record once: nothing is sent, written or kept.
+COUNTED non-nil asks for what the links out and in are counted from:
+`records' and `text' are nil, and so are `ends', which count nothing, so
+no other node's record is read (slice M4c4)."
   (let* ((store (techo-sync--open))
          (id (plist-get record :id))
          (edges (plist-get record :edges))
@@ -28771,10 +28819,10 @@ Reads the store, every record once: nothing is sent, written or kept."
                        (when row
                          (setf (alist-get link rows nil nil #'equal)
                                (cons (if (car row) 'present 'absent) (cdr row))))))))
-         (open (seq-filter #'techo-sync--edge-open-p edges))
+         (open (and (not counted) (seq-filter #'techo-sync--edge-open-p edges)))
          (context (and open (techo-sync--edge-context id open)))
-         (records (mapcar #'techo-sync-record (techo-store-ids store)))
-         (text (techo-sync-links-text id records))
+         (records (and (not counted) (mapcar #'techo-sync-record (techo-store-ids store))))
+         (text (and (not counted) (techo-sync-links-text id records)))
          (named (delete-dups
                  (append (list id) (mapcar #'cdr out) (mapcar #'cdr in) text
                          (mapcar (lambda (edge) (plist-get edge :target)) edges)
@@ -29972,8 +30020,11 @@ not ended (`techo-sync--tag-commands', `techo-sync-status-tag-row'), by
 too: `techo-sync-status-unread-row''s, of no node, `:seq' the command's
 and `:name' the tag's or its number, and is logged at `step'; only
 `techo-sync-not-open' goes on up.  Reads the store and the disk; writes and
-sends nothing."
-  (let ((store (techo-sync--open)))
+sends nothing.  Each file is read once for all its rows
+\(`techo-sync--file-reads')."
+  (let* ((store (techo-sync--open))
+         ;; Only now: opening may write.
+         (techo-sync--file-reads (make-hash-table :test #'equal)))
     (techo-sync-status-sorted
      (append (delq nil (mapcar #'techo-sync-status-of (techo-store-ids store)))
              (mapcar #'techo-sync--status-tag-of (techo-sync--tag-commands))))))
@@ -30407,6 +30458,643 @@ opens, return why (`techo-sync--command')."
   (let ((row (or (get-text-property (line-beginning-position) 'techo-tags-view-row)
                  (user-error "Techo: no node on this line"))))
     (techo-sync--command (lambda () (techo-links--visit row)))))
+
+;;;; The marks (slice M4c4)
+
+;; In a buffer with `techo-mode' on, how its nodes stand is shown beside
+;; the text: a file node's in the header line, with its links counted, a
+;; heading's in an overlay after its heading's text.  A mark is made from
+;; the row `techo-status' lists for the node, and from nothing else.
+;;
+;; Marks are overlays and the header line alone (R8): the buffer's text,
+;; its text properties, its undo list and its modified flag are never
+;; touched, so no save can hold a mark.
+;;
+;; Nothing draws at once.  What may change a mark asks for a drawing
+;; (`techo-marks--soon'), which arms one timer; the timer draws every buffer
+;; (`techo-marks--redraw').  So no save, poll, revert or command has a drawing
+;; inside it.  What asks: the scope lock's check, which comes before each
+;; event and each write of the store or a file (`techo-sync--check-lock');
+;; `techo-mode' turned on, a save and a revert of its buffer; and a marked
+;; heading deleted, as Org's own moves of a subtree do.
+;;
+;; A drawing reads the store, the disk and the buffers, each file once
+;; (`techo-sync-status-of-file').  It writes, sends and stores nothing, and
+;; arms no timer, its own included.
+
+(defface techo-mark-act '((t :inherit warning))
+  "Face of a mark of a node that needs the person."
+  :group 'techo)
+
+(defface techo-mark-wait '((t :inherit shadow))
+  "Face of a mark of a node that waits, and goes on by itself."
+  :group 'techo)
+
+(defface techo-mark-kept '((t :inherit (shadow italic)))
+  "Face of a mark of a node kept here only."
+  :group 'techo)
+
+(defface techo-local-tags '((t :inherit shadow :slant italic))
+  "Face of Org's own tags on a Techo heading: local text, not Techo's tags."
+  :group 'techo)
+
+(defconst techo-marks-delay 0.2
+  "The least seconds from what may change a mark to the drawing.
+What else comes in them is in the same drawing.  See also
+`techo-marks-share'.")
+
+(defconst techo-marks-share 10
+  "How many times as long as the last drawing took the next one waits, at least.
+A file of 2,000 Tasks takes about a second to draw, and a long sync tells
+of a change many times a second: so drawing takes a tenth of the time at
+most for drawings of up to 3 seconds, and Emacs stays the person's.  A
+longer drawing is followed by the next after 30 seconds
+\(`techo-marks--wait-max').")
+
+(defconst techo-marks--wait-max 30
+  "The most seconds the next drawing waits, whatever the last one took.
+The time measured is the clock's: a machine that slept inside a drawing
+measures hours.")
+
+(defconst techo-sync-mark-phrases
+  '((write-held "write held")
+    (promotion "promotion not finished")
+    (two-files "ID in two places")
+    (missing "missing" t)
+    (id-changed "ID changed")
+    (context "file settings changed")
+    (choice "deleted on the server")
+    (stopped "stopped")
+    (review "review" t)
+    (refused "refused" t)
+    (limit "held" t)
+    (orphaned "parent lost")
+    (trash "held: in the server's trash")
+    (promoted "held: its promoted Task")
+    (blocked "blocked" t)
+    (links "link not made")
+    (unexplained "not sent")
+    (writing "writing its file")
+    (purge-waits "purge waits")
+    (promoted-waits "waits for its promoted Task")
+    (rewrite "tag change waits")
+    (behind "newer version waits")
+    (local-trash "local trash waits")
+    (waiting "waiting")
+    (no-rule "waiting: no rule")
+    (sending "sending")
+    (links-wait "link waits")
+    (line "drawer line waits")
+    (kept "kept here only"))
+  "What a mark says for each state a node's row may have: (STATE PHRASE KIND).
+STATE is one of `techo-sync-status-states', every one there but `unread',
+which has no mark, and those of a tag's command, which has no node.
+KIND non-nil: the row's `:kind' is said too, after a colon.")
+
+(defvar-local techo-marks--words nil
+  "What Techo's part of this buffer's header line shows, a string; or nil.")
+;; Else the mode line's code drops the string's face and its keys.
+(put 'techo-marks--words 'risky-local-variable t)
+
+(defvar-local techo-marks--told nil
+  "Non-nil once a mark left out of this buffer for an error was logged.")
+
+(defvar techo-marks--armed nil
+  "The timer of the next drawing, while it is armed (`techo-marks--soon').")
+
+(defvar techo-marks--took 0
+  "How many seconds the last drawing took (`techo-marks--timer').")
+
+(defvar techo-marks--buffers nil
+  "The buffers with `techo-mode' on (`techo-marks--note', `techo-marks--forget').")
+
+(defvar-keymap techo-marks-map
+  :doc "Keys of a mark itself, for the mouse."
+  "<mouse-1>" #'techo-status-here
+  "<header-line> <mouse-1>" #'techo-status-here)
+
+;;; What a mark says, pure
+
+(defun techo-sync-mark-text (row)
+  "Return the mark of ROW, a node's status row, a short string; or nil for none.
+ROW is as `techo-sync-status-row' gives it.  None for ROW nil and for one
+of the family `unread', which could not be worked out.  Else the phrase
+of its `:state' (`techo-sync-mark-phrases'), then, for a state whose kind
+is said, \": \" and the name of its `:kind', when it has one; and \"! \"
+before it all when its `:family' is `act'.  So a review of the kind
+`prose' is \"! review: prose\", and a save sent \"sending\".  A state with
+no phrase is said by its own name.  The family is ROW's, never worked out
+from the state: some that wait may need the person.  Pure."
+  (when (and row (not (eq (plist-get row :family) 'unread)))
+    (let* ((state (plist-get row :state))
+           (entry (assq state techo-sync-mark-phrases))
+           (kind (and (nth 2 entry) (plist-get row :kind))))
+      (concat (and (eq (plist-get row :family) 'act) "! ")
+              (if entry (nth 1 entry) (symbol-name state))
+              (and kind (format ": %s" kind))))))
+
+(defun techo-sync-mark-face (row)
+  "Return the face of ROW's mark, by its `:family'.
+`techo-mark-act' for `act', `techo-mark-kept' for `kept', else
+`techo-mark-wait'.  Pure."
+  (pcase (plist-get row :family)
+    ('act 'techo-mark-act)
+    ('kept 'techo-mark-kept)
+    (_ 'techo-mark-wait)))
+
+(defun techo-sync-mark-header (row links)
+  "Return Techo's part of the header line of a file node, a string, or nil.
+ROW is its status row, or nil; LINKS its links counted, as
+`techo-sync--links-count' gives them, or nil when they could not be.
+\"Techo\", then ROW's mark (`techo-sync-mark-text') in its face
+\(`techo-sync-mark-face') when it has one, then for LINKS \"links N out, M
+in\", zeros said too, with \" (incomplete)\" after it when they are
+`:partial'; two spaces between the parts.  So \"Techo  ! review: prose
+links 2 out, 1 in\", on one line.  With neither a mark nor LINKS, nil.
+Pure."
+  (let ((mark (techo-sync-mark-text row)))
+    (when (or mark links)
+      (string-join
+       (delq nil (list "Techo"
+                       (and mark (propertize mark 'face (techo-sync-mark-face row)))
+                       (and links (format "links %d out, %d in%s"
+                                          (plist-get links :out) (plist-get links :in)
+                                          (if (plist-get links :partial) " (incomplete)" "")))))
+       "  "))))
+
+;;; What is read for a drawing
+
+(defun techo-sync-status-of-file (file)
+  "Return the status rows of the nodes of FILE, an enrolled file's truename.
+A list of (ID ROW WHY), one for each record of FILE: ROW its row as
+`techo-sync-status-of' would give it now, nil for none; WHY nil, or the
+words of the error that kept its row from being worked out, ROW then
+nil.  An error is its own node's alone, and is not logged here; only
+`techo-sync-not-open' goes on up.  The entry point for a whole file: what
+`techo-sync-status-of' would read again for each of its nodes is read
+once here.  So:
+
+- the records are those that hold FILE's name
+  \(`techo-store-ids-holding'), each read and kept when its `:file' is
+  FILE, in the store's order; a node re-keyed or purged from here
+  \(`techo-sync--retired-p') is kept only while it has a row, as a re-key
+  not finished has: every row `techo-status' lists for FILE is here;
+- ROW is `techo-sync-status-row' on the record and
+  `techo-sync--status-facts', nothing worked out a second way;
+- all in one pass with `techo-sync--file-reads' and
+  `techo-sync--source-contexts' bound to new tables, so each file is read
+  from the disk once, however many nodes it has.
+
+The session is open: with none, signal nothing and return nil, for a
+drawing never opens a store.  Reads the store and the disk; writes and
+sends nothing."
+  (when techo-sync--store
+    (let ((techo-sync--file-reads (make-hash-table :test #'equal))
+          (techo-sync--source-contexts (make-hash-table :test #'equal))
+          (entries nil))
+      (dolist (id (techo-store-ids-holding techo-sync--store file))
+        (condition-case problem
+            (let ((found (techo-sync-record id)))
+              (when (equal (plist-get found :file) file)
+                (let ((row (techo-sync-status-row found (techo-sync--status-facts found))))
+                  (when (or row (not (techo-sync--retired-p found)))
+                    (push (list id row nil) entries)))))
+          (techo-sync-not-open (signal (car problem) (cdr problem)))
+          (error (push (list id nil (error-message-string problem)) entries))))
+      (nreverse entries))))
+
+(defun techo-sync--links-count (record)
+  "Return the links of RECORD's node counted: (:out N :in N :partial P).
+As many as the lines `techo-links' shows under \"Links out\" and \"Links
+in\", for they are the same rows: `techo-sync-links-rows' on
+`techo-sync--links-facts', asked with COUNTED non-nil, so that no other
+node's record is read.  The nodes whose text links to it are not counted.
+P is non-nil while a replay is owed, the store's links being partial.
+Reads the store."
+  (let ((view (techo-sync-links-rows record (techo-sync--links-facts record t))))
+    (list :out (length (plist-get view :out))
+          :in (length (plist-get view :in))
+          :partial (plist-get view :partial))))
+
+(defun techo-marks--of (file)
+  "Return what a drawing of FILE, an enrolled file's truename, is made from.
+A plist: `:tasks', non-nil for a Task file or a Contact file
+\(`techo-sync--task-file-p'); `:rows', ((ID . ROW) ...), for each node of
+`techo-sync-status-of-file' with a row, those with none left out;
+`:links', for a file node with a record, its links counted
+\(`techo-sync--links-count'), nil for a Task file; `:why', the words of
+the first error met, of a row or of the count, or nil: that part is left
+out and the rest stands.  `techo-sync-not-open' goes on up.  Reads the
+store and the disk; writes and sends nothing."
+  (let ((tasks (techo-sync--task-file-p file))
+        (entries (techo-sync-status-of-file file))
+        (rows nil) (links nil) (why nil))
+    (pcase-dolist (`(,id ,row ,words) entries)
+      (when row (push (cons id row) rows))
+      (unless why (setq why words)))
+    (when (and entries (not tasks))
+      (condition-case problem
+          (setq links (techo-sync--links-count (techo-sync-record (car (car entries)))))
+        (techo-sync-not-open (signal (car problem) (cdr problem)))
+        (error (unless why (setq why (error-message-string problem))))))
+    (list :tasks tasks :rows (nreverse rows) :links links :why why)))
+
+;;; Drawing in the current buffer
+
+(defun techo-marks--wrapper-p (format)
+  "Return non-nil when FORMAT is a header line `techo-marks--header-put' made."
+  (and (proper-list-p format) (= (length format) 5)
+       (equal (car format) "") (eq (cadr format) 'techo-marks--words)))
+
+(defun techo-marks--header-put (words)
+  "Show WORDS, a string, as Techo's part of the current buffer's header line.
+The person's own header line, or a mode's, stays beside it.  WORDS go in
+`techo-marks--words', with `techo-marks-map' as their `keymap' property.
+When `header-line-format' does not hold the symbol `techo-marks--words'
+yet, at any depth, it is set, in this buffer alone, to
+
+  (\"\" techo-marks--words SPACE THEIRS LOCAL)
+
+THEIRS the format shown till now, the buffer's own or the default, SPACE
+two spaces, nil when THEIRS is nil, and LOCAL \"\" when THEIRS was the
+buffer's own (`local-variable-p'), nil when it had none of its own; LOCAL
+shows nothing.  So all that is put back is read from the list itself, and
+whoever saves that list and sets it again, as Org's column view does, keeps
+it.  When the format holds the symbol, only the words change: a format
+someone put round ours is left as it is."
+  (setq techo-marks--words (propertize words 'keymap techo-marks-map))
+  (unless (memq 'techo-marks--words (flatten-tree header-line-format))
+    ;; Asked before `setq-local' makes the variable local.
+    (let ((theirs header-line-format)
+          (local (and (local-variable-p 'header-line-format) "")))
+      (setq-local header-line-format
+                  (list "" 'techo-marks--words (and theirs "  ") theirs local))))
+  (force-mode-line-update))
+
+(defun techo-marks--header-clear ()
+  "Take Techo's part out of the current buffer's header line.
+While `header-line-format' is a list `techo-marks--header-put' made
+\(`techo-marks--wrapper-p'), the buffer gets back what that list holds:
+its own format, or none of its own, the variable no longer local.  A
+format set since by someone else is left as it is; ours inside it then
+shows nothing, for `techo-marks--words' is nil.  Nothing when there is
+none of ours."
+  (when (and (local-variable-p 'header-line-format)
+             (techo-marks--wrapper-p header-line-format))
+    (pcase-let ((`(,_ ,_ ,_ ,theirs ,local) header-line-format))
+      (if local
+          (setq-local header-line-format theirs)
+        (kill-local-variable 'header-line-format))))
+  (setq techo-marks--words nil)
+  (force-mode-line-update))
+
+(defun techo-marks--overlays-clear ()
+  "Delete every overlay of Techo's in the current buffer, narrowed or not.
+Found by their property `techo-mark', never by a list kept: an indirect
+buffer made as a clone has copies of its base's overlays, and a list of
+the base's own.  No other overlay is touched, nor is the narrowing."
+  (save-restriction
+    (widen)
+    (remove-overlays (point-min) (point-max) 'techo-mark t)))
+
+(defun techo-marks--put-row (row)
+  "Put the mark of ROW, a status row, on the heading line at point.
+Nothing when ROW has none (`techo-sync-mark-text').  Else an overlay on
+the line, from its start to its end, with these properties:
+
+  `techo-mark'       t, as every overlay of Techo's has;
+  `techo-mark-row'   ROW;
+  `evaporate'        t;
+  `modification-hooks', `insert-in-front-hooks', `insert-behind-hooks'
+                     each `techo-marks--follow' alone, in a list.
+
+Its start advances over text put in there, a line put above the heading;
+its end does not (`make-overlay').  It shows nothing itself: the mark is
+seen by a second one, `techo-marks--put-tail''s.  Point is at the heading
+line's start, and stays."
+  (when (techo-sync-mark-text row)
+    (let ((overlay (make-overlay (line-beginning-position) (line-end-position) nil t nil)))
+      (overlay-put overlay 'techo-mark t)
+      (overlay-put overlay 'techo-mark-row row)
+      (overlay-put overlay 'evaporate t)
+      (dolist (hook '(modification-hooks insert-in-front-hooks insert-behind-hooks))
+        (overlay-put overlay hook (list #'techo-marks--follow))))
+    (techo-marks--put-tail row)))
+
+(defun techo-marks--anchor ()
+  "Return the position after the character a mark on the line at point follows.
+The last one of the line that shows, so that the mark is seen whatever Org
+hides: from the line's end back over what is hidden now (`invisible-p'),
+but not when the line's own start is, for the line is then folded away;
+then, for a line that ends in a bracket link, \"]]\", which Org hides once
+it has been drawn (`org-link-descriptive'), back over those two.  Nil for a
+line with nothing on it.  Point stays."
+  (let* ((start (line-beginning-position))
+         (at (line-end-position)))
+    (unless (invisible-p start)
+      (while (and (> at start) (invisible-p (1- at)))
+        (setq at (1- at))))
+    (when (and org-link-descriptive
+               (save-match-data
+                 (string-match-p (concat org-link-bracket-re "\\'")
+                                 (buffer-substring-no-properties start at))))
+      (setq at (- at 2)))
+    (and (> at start) at)))
+
+(defun techo-marks--put-tail (row)
+  "Show the mark of ROW on the heading line at point; replace the one there.
+An overlay on one character, the one before `techo-marks--anchor', with
+`techo-mark' t, `techo-mark-tail' t, `evaporate' t, and as its `display'
+that character, then \" [TEXT]\": TEXT is ROW's mark in its face
+\(`techo-sync-mark-text', `techo-sync-mark-face'), and those added
+characters have `help-echo', ROW's `:words', `mouse-face' `highlight', and
+`keymap', `techo-marks-map'.  As Org shows a clock's time on a heading.
+Never an `after-string' at the line's end: Org's folding, by overlays as it
+is by default, swallows one there, and a folded heading is where a mark is
+needed most.  Any overlay on the line with `techo-mark-tail' goes first,
+found there and never kept, for a cloned buffer's would be its base's.
+Nothing for a line with nothing on it.  Point stays."
+  (dolist (old (overlays-in (line-beginning-position) (line-end-position)))
+    (when (overlay-get old 'techo-mark-tail) (delete-overlay old)))
+  (let ((anchor (techo-marks--anchor))
+        (text (techo-sync-mark-text row)))
+    (when (and anchor text)
+      (let ((tail (make-overlay (1- anchor) anchor))
+            (added (concat " [" (propertize text 'face (techo-sync-mark-face row)) "]")))
+        (add-text-properties 0 (length added)
+                             (list 'help-echo (plist-get row :words)
+                                   'mouse-face 'highlight
+                                   'keymap techo-marks-map)
+                             added)
+        (overlay-put tail 'techo-mark t)
+        (overlay-put tail 'techo-mark-tail t)
+        (overlay-put tail 'evaporate t)
+        (overlay-put tail 'display
+                     (concat (buffer-substring-no-properties (1- anchor) anchor) added))))))
+
+(defun techo-marks--put-tags ()
+  "Show Org's own tags on the heading line at point as local text (F7).
+An overlay on the tags alone, from their first colon to their last
+\(`org-tag-line-re'), with `techo-mark' t, `face' `techo-local-tags',
+`evaporate' t, and a `help-echo' that says they are Org's own, on this
+device only, and that Techo's are set by `techo-set-tags'.  Nothing with
+no such tags.  Point is at the heading line's start, and stays."
+  (save-match-data
+    (when (looking-at org-tag-line-re)
+      (let ((overlay (make-overlay (match-beginning 1) (match-end 1))))
+        (overlay-put overlay 'techo-mark t)
+        (overlay-put overlay 'face 'techo-local-tags)
+        (overlay-put overlay 'evaporate t)
+        (overlay-put overlay 'help-echo "Org's own tags, on this device only; \
+Techo's are set by M-x techo-set-tags")))))
+
+(defun techo-marks--draw (marks)
+  "Draw one file's rows and links in the current buffer.
+MARKS is as `techo-marks--of' gives it.  All that was drawn there before
+goes first, the overlays always.  In a Task file each managed heading of
+the buffer's text as it is now, saved or not (`techo-sync--file-nodes' on
+the whole buffer; `:start' is an offset from 0), gets the face of Org's
+own tags (`techo-marks--put-tags') and, when its ID has a row in MARKS,
+that row's mark (`techo-marks--put-row'): by its ID, never by a place the
+file on disk has.  An ID there twice is marked twice.  Its header line is
+not Techo's: any of ours goes.  In a file node's the header line shows
+`techo-sync-mark-header' of its row and its links, or nothing when that is
+nil, and no heading is marked: one inside a Note is no node, and its tags
+are the Note's text.
+Point, the narrowing, the match data and what is folded stay.  The text,
+its properties, the undo list and the modified flag are not touched (R8)."
+  (save-excursion
+    (save-restriction
+      (save-match-data
+        (widen)
+        (techo-marks--overlays-clear)
+        (let ((rows (plist-get marks :rows)))
+          (if (plist-get marks :tasks)
+              (progn
+                (techo-marks--header-clear)
+                (dolist (node (techo-sync--file-nodes
+                               (buffer-substring-no-properties (point-min) (point-max))))
+                  (goto-char (1+ (plist-get node :start)))
+                  (forward-line 0)
+                  (techo-marks--put-tags)
+                  (when-let* ((row (cdr (assoc (plist-get node :id) rows))))
+                    (techo-marks--put-row row))))
+            (let ((words (techo-sync-mark-header (cdr (car rows)) (plist-get marks :links))))
+              (if words
+                  (techo-marks--header-put words)
+                (techo-marks--header-clear)))))))))
+
+(defun techo-marks--clear ()
+  "Take every mark out of the current buffer: the overlays and the header line.
+For `techo-mode' turned off, and for `change-major-mode-hook', for a new
+major mode turns `techo-mode' off without a call and leaves overlays.
+Forgets that an error was logged (`techo-marks--told')."
+  (techo-marks--overlays-clear)
+  (techo-marks--header-clear)
+  (setq techo-marks--told nil))
+
+(defun techo-marks--left-out (why)
+  "Log, at `step', that a mark of the current buffer is left out, for WHY.
+Once for the buffer (`techo-marks--told'): the next drawings meet the same
+error.  Never shown in the echo area."
+  (unless techo-marks--told
+    (setq techo-marks--told t)
+    (techo-sync--log 'step "%s: a mark is left out: %s" (buffer-name) why)))
+
+;;; When
+
+(defun techo-marks--note ()
+  "Keep the current buffer among those with `techo-mode' on."
+  (cl-pushnew (current-buffer) techo-marks--buffers))
+
+(defun techo-marks--forget ()
+  "Take the current buffer out of those with `techo-mode' on.
+For the mode turned off and another major mode.  A buffer killed goes when
+the list is next walked (`techo-marks--soon'), for a kill that is started
+may yet be stopped.  The list is made again from every buffer, for a clone has
+the mode on without having turned it on."
+  (let ((gone (current-buffer)))
+    (setq techo-marks--buffers
+          (seq-filter (lambda (buffer)
+                        (and (not (eq buffer gone))
+                             (buffer-local-value 'techo-mode buffer)))
+                      (buffer-list)))))
+
+(defun techo-marks--soon ()
+  "Arm the timer of the next drawing, unless it is armed.
+Once, `techo-marks--timer', in `techo-marks-delay' seconds, or in
+`techo-marks-share' times `techo-marks--took' when that is more, and never
+more than `techo-marks--wait-max'.  An ordinary timer, not an idle one: a
+poll's answer comes while Emacs is idle, and an idle timer armed then
+waits for the person's next key.  Nothing while no buffer has `techo-mode'
+on (`techo-marks--buffers'), and then no buffer is looked at.  Armed means
+in `timer-list': one cancelled by another hand is armed anew.  Never
+signals; draws nothing and reads nothing, so it may be called from
+anywhere, inside an event too."
+  (ignore-errors
+    (unless (memq techo-marks--armed timer-list)
+      (when (setq techo-marks--buffers
+                  (seq-filter #'buffer-live-p techo-marks--buffers))
+        (setq techo-marks--armed
+              (run-at-time (min techo-marks--wait-max
+                                (max techo-marks-delay
+                                     (* techo-marks-share techo-marks--took)))
+                           nil #'techo-marks--timer)))))
+  nil)
+
+(defun techo-marks--disarm ()
+  "Cancel the drawing's timer, when one is armed: the session ends."
+  (when techo-marks--armed
+    (cancel-timer techo-marks--armed)
+    (setq techo-marks--armed nil)))
+
+(defun techo-marks--timer ()
+  "Draw now, for the timer (`techo-marks--redraw'), and note the time taken.
+The seconds go in `techo-marks--took'.
+Nothing with no session open: none is opened.  While a transaction is
+open on the store (`techo-store-in-transaction-p'), for a command may wait
+inside one, later instead (`techo-marks--soon')."
+  (setq techo-marks--armed nil)
+  (when techo-sync--store
+    (if (techo-store-in-transaction-p techo-sync--store)
+        (techo-marks--soon)
+      (let ((began (float-time)))
+        (techo-marks--redraw)
+        (setq techo-marks--took (- (float-time) began))))))
+
+(defun techo-marks--redraw ()
+  "Draw every buffer with `techo-mode' on, as things are now.
+Each by its own file (`techo-sync--tags-file', an indirect buffer's its
+base buffer's), what its marks are drawn from (`techo-marks--of') worked
+out once for a file, however many buffers show it.  A buffer whose file is
+not enrolled loses its marks (`techo-marks--clear').  Never signals: an
+error in one buffer leaves that buffer with no marks, is logged there once
+\(`techo-marks--left-out'), as a `:why' is, and the others are drawn.  So
+too with `techo-sync-not-open'.  Writes, sends and stores nothing, and
+arms no timer."
+  (let ((made (make-hash-table :test #'equal)))
+    (dolist (buffer (buffer-list))
+      (when (and (buffer-live-p buffer) (buffer-local-value 'techo-mode buffer))
+        (with-current-buffer buffer
+          (condition-case problem
+              (if-let* ((file (techo-sync--tags-file)))
+                  (let ((marks (or (gethash file made)
+                                   (puthash file (techo-marks--of file) made))))
+                    (techo-marks--draw marks)
+                    (when-let* ((why (plist-get marks :why)))
+                      (techo-marks--left-out why)))
+                (techo-marks--clear))
+            ;; Not `techo-marks--clear': what was logged stays said.
+            (error
+             (ignore-errors (techo-marks--overlays-clear))
+             (ignore-errors (techo-marks--header-clear))
+             (ignore-errors (techo-marks--left-out (error-message-string problem))))))))))
+
+(defun techo-marks--follow (overlay after beg end &optional _length)
+  "Keep OVERLAY, a heading's mark, on its line while the text is edited.
+For the overlay's change hooks: AFTER, BEG and END as they are given.
+After a change, the overlay is stretched, or cut, to the whole line its
+start is on, and the mark is shown again at that line's end
+\(`techo-marks--put-tail'), so what is typed at the heading's end stands
+before the mark, and a new line begun there does not take the mark along.
+Before one that deletes all the overlay's text, as Org's moves of a
+subtree do, the marks are drawn again soon (`techo-marks--soon'), for the
+overlay goes with the text and does not come back.  Never signals: it runs
+in the person's own edit.  Changes no text."
+  (ignore-errors
+    (save-match-data
+      (when-let* ((buffer (overlay-buffer overlay)))
+        (with-current-buffer buffer
+          (if (not after)
+              (when (and (< beg end) (<= beg (overlay-start overlay))
+                         (>= end (overlay-end overlay)))
+                (techo-marks--soon))
+            (save-excursion
+              (save-restriction
+                (widen)
+                ;; A line split leaves the one seen on its second half.
+                (dolist (old (overlays-in (overlay-start overlay) (overlay-end overlay)))
+                  (when (overlay-get old 'techo-mark-tail) (delete-overlay old)))
+                (goto-char (overlay-start overlay))
+                (forward-line 0)
+                (move-overlay overlay (point) (line-end-position))
+                (techo-marks--put-tail (overlay-get overlay 'techo-mark-row))))))))))
+
+;;; The key on a mark
+
+(defun techo-marks--listed-at (file position)
+  "Return the record of the node at POSITION in FILE that has a row, or nil.
+For a node `techo-sync--node-at' does not take as FILE's, one re-keyed
+whose re-key is not finished: its row is one of FILE's
+\(`techo-sync-status-of-file'), so it has a mark.  In a Task file it is
+the row of the heading holding POSITION, in the current buffer, visiting
+FILE; else the file's first.  Reads the store and the disk."
+  (let* ((tasks (techo-sync--task-file-p file))
+         (id (and tasks (plist-get (plist-get (techo-sync--task-at file position) :heading) :id)))
+         (entry (seq-find (lambda (entry)
+                            (and (cadr entry) (or (not tasks) (equal (car entry) id))))
+                          (techo-sync-status-of-file file))))
+    (and entry (techo-sync-record (car entry)))))
+
+(defun techo-status-here (&optional event)
+  "Open the review, or the status list's line, of the Techo node at point.
+For a node in review, the review's view (`techo-sync-show-review');
+for any other with a row, the status list (`techo-status'), point on the
+node's line.  It only opens: no command of the row is run, and nothing is
+written or sent.  The row is worked out now (`techo-sync-status-of'), not
+taken from the mark, so a mark drawn before the node changed opens what
+holds now.  A node with no row now, or a file not synced, is told so,
+nothing is opened, and the marks are drawn again soon.
+
+The node is `techo-sync--node-at''s: a file node wherever point is, or the
+Task whose heading holds point, in an indirect buffer too, a user error in
+none.  EVENT, when called by the mouse, is the click: its window is
+selected, and point goes to where it was in the text; one in the header
+line moves no point.  Return the row, or nil for none; when no store
+opens, return why (`techo-sync--command')."
+  (interactive (list last-nonmenu-event))
+  (when (mouse-event-p event)
+    (let ((click (event-start event)))
+      (select-window (posn-window click))
+      (unless (posn-area click)
+        (when-let* ((place (posn-point click)))
+          (goto-char place)))))
+  ;; Point is the indirect buffer's own; the node is looked for in the base.
+  (let ((base (or (buffer-base-buffer) (current-buffer)))
+        (here (point)))
+    (techo-sync--command
+     (lambda ()
+       (techo-sync--open)
+       (let* ((file (techo-sync--tags-file))
+              (record (and file (with-current-buffer base
+                                  (or (techo-sync--node-at file here)
+                                      (techo-marks--listed-at file here)))))
+              (row (and record (techo-sync-status-of (plist-get record :id)))))
+         (cond
+          ((null record)
+           (techo-sync--log 'user "%s is not synced: Techo has nothing to show for it here"
+                            (if-let* ((name (buffer-file-name base)))
+                                (with-current-buffer base
+                                  (let ((techo-sync--position here))
+                                    (techo-links--unsynced-name name)))
+                              (buffer-name base))))
+          ((null row)
+           (techo-sync--log 'user "%s needs nothing now, and waits for nothing"
+                            (techo-sync--name record))
+           (techo-marks--soon))
+          ((eq (plist-get row :state) 'review)
+           (with-current-buffer base (techo-sync-show-review file here t)))
+          (t
+           (techo-status t)
+           (with-current-buffer techo-status-buffer
+             (goto-char (point-min))
+             (while (not (or (eobp)
+                             (equal (plist-get (get-text-property (point) 'techo-status-row) :id)
+                                    (plist-get row :id))))
+               (forward-line 1))
+             (dolist (window (get-buffer-window-list nil nil t))
+               (set-window-point window (point))))))
+         row)))))
 
 ;;;; The missing list and restore (slice M2d2)
 
