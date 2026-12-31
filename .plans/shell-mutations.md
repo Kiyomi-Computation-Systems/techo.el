@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2191 tests.
+Baseline: `shell-ert` 2205 tests.
 
 ## Survivors
 
@@ -330,7 +330,7 @@ Baseline: `shell-ert` 2191 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 86 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 90 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |

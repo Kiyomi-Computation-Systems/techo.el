@@ -3422,6 +3422,9 @@ it (M4b4).
   "Unable to resolve link". Way out: open a session, or set
   `org-export-with-broken-links`.
 - `org-lint` and completion of stored links do not find a node ID.
+- org-roam's database lists a node by its Org ID only: a link by the node
+  ID opens, and is no backlink in org-roam (M4b7's check, org-roam 2.3.1).
+  Way out: link by the Org ID where backlinks matter.
 - A buffer narrowed away from the node: the link stops at the narrowing's
   edge. Way out: widen.
 - A file renamed while Emacs was closed: a link by the Org ID does not

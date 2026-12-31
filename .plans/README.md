@@ -159,7 +159,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 165 mutants: 161 killed, 4 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 2,117 shell ERT specifications; 1970 mutants: 1966 killed, 4 survived (each equivalent); forty-four breakages the round trip or the kill sweep fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 2,131 shell ERT specifications; 1970 mutants: 1966 killed, 4 survived (each equivalent); forty-four breakages the round trip or the kill sweep fails |
 | [store.md](store.md), [store-mutations.md](store-mutations.md) | 48 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 75 mutants: 75 killed, 0 survived |
 | [operations.md](operations.md#executable-verification), [queue-mutations.md](queue-mutations.md) | 175 queue ERT specifications: all 894 named queue steps replayed through the core, one exception by design (a promotion's counter); 429 mutants: 428 killed, 1 survived (equivalent) |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
@@ -201,6 +201,10 @@ gate took seventeen minutes on 18 cores that day.
   (`KILL_SAMPLE=2`), and the fourth, `tags`, runs whole beside them
   (`KILL_TRIPS=tags`): 43 points, under four minutes. M4a8's gate
   took 54 minutes, the merge trip at one in three among them.
+  Since M4b7 (2026-12-30, the owner) the host also runs `make
+  check-login-host`: the login and data-directory specs on the
+  host's Emacs, 31 or later, where the container's is 30.2. A few
+  seconds.
   Record a slice's new mutants before its gate: each runs the
   whole suite once, and two gates passed the hour for it.
 - **A milestone's exit** is the last slice's gate with all four

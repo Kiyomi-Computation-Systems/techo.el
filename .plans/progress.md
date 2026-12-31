@@ -175,8 +175,9 @@ close-out under **Close-outs**, newest first.
   pair, pure. M4b2 (2026-12-29): enrolment in the shell. M4b2b
   (2026-12-29): a held original away is not gone. M4b3
   (2026-12-29): links. M4b4 (2026-12-29): the ways out. M4b5
-  (2026-12-29): promotion. M4b6 (2026-12-29): M4b's exit. **M4b is
-  done,** but for the owner's hand check in their own org-roam (B4).
+  (2026-12-29): promotion. M4b6 (2026-12-29): M4b's exit. M4b7
+  (2026-12-30): the first login on a new machine, and the owner's hand
+  check (B4), done. **M4b is done.**
   **Next:** M4c, which needs its plan.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
@@ -310,6 +311,82 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4b7: the first login on a new machine (2026-12-30)
+
+- **The owner's hand check is done** (B4), on macOS, Emacs
+  30.2, against their own server, with a plain Org file
+  that had an Org ID: enrolled, created at revision 1, and
+  both links, by the Org ID and by the Techo ID, opened.
+  The owner does not use org-roam.
+- **org-roam, checked here instead** (Emacs 31.1, org-roam
+  2.3.1, the test harness's server, not a real one): the
+  drawer keeps org-roam's lines; org-roam's database finds
+  the node by its Org ID after a sync and after an edit and
+  save; both links open. Its database lists the Org ID
+  only, so a link by the Techo ID is no backlink there
+  ([one-note.md](one-note.md), "What M4b leaves"). One
+  version tried.
+- **Two faults the hand check met, the first cured:**
+  - "`techo-data-directory' is under a synced folder", with
+    the directory nowhere near one. The ground was
+    `~/.dropbox`, Dropbox's own settings, which most
+    Dropbox users have. Now the directory `.dropbox`
+    directly in the home directory is no ground; the
+    folders `~/.dropbox/info.json` names are; so are
+    macOS's two places for cloud storage, by path. The
+    message names what it found
+    ([identity.md](identity.md#location)).
+  - "No answer to the login: a key may have been made", on
+    the first try only. **Cause not found.** No key was
+    made (the server's list showed one, from the second
+    try). Most likely macOS asking leave for the local
+    network; not confirmed.
+- **Also in:** a login makes the data directory when it is
+  missing, and sends nothing if it cannot be used; an
+  outcome `not-sent` for a login that surely never started
+  (the transport's own refusal, or a curl that did not
+  start), all else still `lost`; no error's own text is
+  shown at login, since it may quote the password.
+- **A trap, reproduced** ([traps.md](traps.md)): Emacs 31
+  does not make a missing `auth-source` file, so a first
+  login there saved no key. Fixed, for the saving search
+  only. On this machine's Emacs 31.1 the login tests went
+  from 9 of 17 failing to all passing.
+- **Two errors in the brief, caught by the builder and the
+  review:** "a `.dropbox` directory is never a marker" was
+  unsafe (Dropbox's help page speaks of such folders inside
+  a Dropbox folder); and the missing data directory was not
+  what caused "No answer to the login".
+- **The review** found four more: the new message could
+  print the password; "nothing was sent" could be untrue;
+  and the two above. One fix round. The re-check found two
+  faults the fixes opened (`info.json` read as Latin-1; a
+  crafted path in it reaching a remote file handler), so a
+  second, bounded round, with a test each. No third review.
+- **Not detected, recorded** (identity.md): a Dropbox
+  folder with no marker and no `info.json`, outside macOS's
+  place; the home directory itself a Dropbox folder; a
+  Syncthing marker renamed; an unwritable `scopes/` still
+  makes a key and then revokes it.
+- **No new mutant;** five re-pointed. 14 new tests.
+- **Open:**
+  - The gate ran Emacs 30.2 only, so it could not have
+    caught the Emacs 31 fault. **Cured** (the owner,
+    2026-12-30): `make check-login-host` runs the login
+    and data-directory specs on the host's Emacs 31, and
+    is in a slice's gate from here on.
+  - A connection refused or never made should say the
+    server could not be reached. It needs `techo-http.el`:
+    for M4c.
+  - The test that fails under load (M4b5) is not fixed.
+- **The gate, each part exit 0, 52 minutes:** `make
+  check-slice` 1,843 s (2,485 tests; shell 1,966 of 1,970
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 178 s, 927 checks; the 0k and trash trips one
+  in two 972 s (69 and 80 points); the tags trip one in two
+  122 s (21 points). The login tests on Emacs 31.1, 27 of
+  27.
 
 ### M4 slice M4b6: M4b's exit (2026-12-29)
 

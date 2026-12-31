@@ -331,7 +331,8 @@ on this machine (localhost, 127.x.x.x, ::1) needs no leave."
 (defcustom techo-data-directory (expand-file-name "techo" (xdg-data-home))
   "The directory for what Techo keeps on this machine alone.
 Each account's store is in it, under `scopes/', and the file `account'
-names the account this directory syncs.  Keep it on a local disk that
+names the account this directory syncs.  A login makes it, for you
+alone, if it is not there.  Keep it on a local disk that
 no tool syncs to another machine.  A remote directory, or one under a
 folder Syncthing or Dropbox syncs, is not used.  Nil is for Techo's
 own tests: the store is then in memory, and a key a login makes is
@@ -727,14 +728,15 @@ With `techo-data-directory' nil the store is in memory, with no lock.
 Else it is the store of the scope that DATA/account names, under that
 scope's lock (`techo-sync--open-scope').  When none can open, signal
 `techo-sync-not-open' with why: `data-dir' for a data directory that
-may not be used, `no-scope' with no account file (no login yet), and
+may not be used, and why not (`techo-sync--data-dir-why'),
+`no-scope' with no account file (no login yet), and
 `account-invalid' for one that holds no account ID, with its name."
   (or techo-sync--store
       (if (null techo-data-directory)
           (techo-sync--opened (techo-store-open nil) nil nil)
-        (let ((refusal (techo-sync-data-dir-refusal techo-data-directory)))
+        (let ((refusal (techo-sync--data-dir-why techo-data-directory)))
           (when refusal
-            (signal 'techo-sync-not-open (list 'data-dir refusal)))
+            (signal 'techo-sync-not-open (cons 'data-dir refusal)))
           (pcase (techo-sync--read-account)
             (`(account ,account) (techo-sync--open-scope account))
             (why (signal 'techo-sync-not-open
@@ -806,9 +808,12 @@ Last, Org's ID table gets what it lacks (`techo-sync--ids-to-org')."
 (defun techo-sync--not-open-message (why)
   "Return what the person is told for WHY, a `techo-sync-not-open''s data."
   (pcase (car why)
+    ((and 'data-dir (guard (eq (cadr why) 'unusable)))
+     (format "Nothing was sent: the data directory %s cannot be used (%s)."
+             (nth 2 why) (nth 3 why)))
     ('data-dir (format "Nothing opens: `techo-data-directory' is %s; keep it on a \
 local disk that no tool syncs."
-                       (if (eq (cadr why) 'remote) "remote" "under a synced folder")))
+                       (techo-sync--data-dir-words (cdr why))))
     ('no-scope "Not logged in: log in first (M-x techo-sync-login).")
     ('account-invalid (format "Nothing opens: %s holds no account ID." (cadr why)))
     ('not-owner "Another Emacs syncs this account: quit it, then run the command \
@@ -8902,8 +8907,8 @@ one unless given; ID names the Note the request is for.  KIND is
 wait, `probe' for the probe, nil for any other.  One
 request is on the wire at a time.  Inside an event the request goes on
 the wire once the event commits, never before (`techo-sync--event').  A
-transport that signals is answered (:error not-sent).  Return the
-token."
+transport that signals is answered (:error not-sent :signalled t): it
+may have sent the request first.  Return the token."
   (when techo-sync--out
     (error "Techo: a request is already on the wire: %s"
            (plist-get techo-sync--out :label)))
@@ -8922,7 +8927,7 @@ token."
                                                             handler sent answer)))))
                      (error (techo-sync--answered
                              token request label handler sent
-                             (list :error 'not-sent
+                             (list :error 'not-sent :signalled t
                                    :detail (techo-http--redact
                                             (error-message-string problem)
                                             authorized)))))))))
@@ -18201,14 +18206,21 @@ Only this server's entries are forgotten from the cache first.  From
                              (and user (list :user user))))))
       (and entry (cons (plist-get entry :user) (techo-sync--secret entry))))))
 
+;; Emacs 31's; Emacs 30 has none.
+(defvar auth-source-ignore-non-existing-file)
+
 (defun techo-sync--key-save (host port user secret)
   "Store SECRET for HOST, PORT and USER; believe it only when read back.
-Return non-nil when it was.  From `techo-shell-key-save'."
+Return non-nil when it was.  A file of `auth-sources' that is not there
+yet is made, as Emacs 30 does: Emacs 31 leaves it out, unless
+`auth-source-ignore-non-existing-file' is nil.  From
+`techo-shell-key-save'."
   (techo-sync--quietly
     (condition-case nil
-        (let* ((entry (car (auth-source-search :max 1 :create t :host host
-                                               :port port :user user
-                                               :secret secret)))
+        (let* ((entry (car (let ((auth-source-ignore-non-existing-file nil))
+                             (auth-source-search :max 1 :create t :host host
+                                                 :port port :user user
+                                                 :secret secret))))
                (save (plist-get entry :save-function)))
           (when save (funcall save))
           (equal (cdr (techo-sync--key-read host port user)) secret))
@@ -18425,25 +18437,146 @@ its key was made (`techo-sync--leave-new-key'), is left no more."
 
 ;;;; The data directory and the login's wait
 
-(defconst techo-sync-sync-markers '(".stfolder" ".dropbox")
-  "Files a sync tool puts at the top of a folder it syncs.
-Syncthing's and Dropbox's, as the tools document them.")
+(defconst techo-sync-sync-markers
+  '((".stfolder" . file-exists-p)
+    (".dropbox" . techo-sync--dropbox-marker-p)
+    (".dropbox.cache" . file-directory-p))
+  "What a sync tool puts at the top of a folder it syncs: (NAME . TEST).
+TEST is the predicate the name must pass.  Syncthing's and Dropbox's,
+as the tools are believed to do, not checked against them here.")
+
+(defun techo-sync--dropbox-marker-p (name)
+  "Return non-nil when NAME, a `.dropbox', is the mark of a synced folder.
+NAME is in a directory named by its true name.
+Dropbox puts a file or a directory of that name in a folder it syncs,
+so one of any kind counts, a symlink to nothing too.  All but one: the
+directory `.dropbox' in the home directory itself is Dropbox's own
+settings."
+  (or (file-symlink-p name)
+      (and (file-exists-p name)
+           (not (and (file-directory-p name)
+                     (equal (file-name-directory name)
+                            (file-name-as-directory (file-truename "~"))))))))
+
+(defun techo-sync--dropbox-info ()
+  "Return the name of the file in which Dropbox names the folders it syncs."
+  (expand-file-name ".dropbox/info.json" "~"))
+
+(defun techo-sync--dropbox-folders ()
+  "Return the true names of the folders Dropbox's info.json names, or nil.
+It is a JSON object of accounts, in UTF-8, each an object with its
+folder's `path', and with a `root_path', it is believed, for a team's
+folder above it.  A file that is missing, cannot be read or is of another form
+names none, and so does a path that is no absolute local name once
+expanded.  Nothing signals, and nothing in the file is evaluated."
+  (let ((info (techo-sync--dropbox-info)) (folders nil))
+    (condition-case nil
+        (when (file-regular-p info)
+          ;; What is no object signals here, and names none.
+          (maphash (lambda (_ account)
+                     (dolist (key '("path" "root_path"))
+                       (let ((path (and (hash-table-p account) (gethash key account))))
+                         (when (and (stringp path) (string-prefix-p "/" path))
+                           (condition-case nil
+                               ;; Expanded with no handler, which a remote name would call.
+                               (let ((path (let ((file-name-handler-alist nil))
+                                             (expand-file-name path))))
+                                 (unless (file-remote-p path)
+                                   (push (file-name-as-directory (file-truename path)) folders)))
+                             (error nil))))))
+                   (with-temp-buffer
+                     (let ((coding-system-for-read 'utf-8))
+                       (insert-file-contents info))
+                     (json-parse-buffer))))
+      (error nil))
+    (nreverse folders)))
+
+(defun techo-sync-data-dir-ground (data)
+  "Return the name by which DATA is known to be in a synced folder, or nil.
+By DATA's true name.  One of macOS's own places for synced folders,
+Library/CloudStorage and Library/Mobile Documents, when DATA is in it:
+by the name alone, no file is looked at.  Else a marker of
+`techo-sync-sync-markers' in DATA or in a directory above it.  Else a
+folder that Dropbox names as its own (`techo-sync--dropbox-folders')."
+  (let ((dir (file-name-as-directory (file-truename data)))
+        (case-fold-search t))
+    (if (string-match "/Library/\\(?:CloudStorage\\|Mobile Documents\\)/" dir)
+        (substring dir 0 (match-end 0))
+      (or (techo-sync--marker-above dir)
+          (let ((folder (seq-find (lambda (folder)
+                                    (string-prefix-p folder dir
+                                                     (file-name-case-insensitive-p dir)))
+                                  (techo-sync--dropbox-folders))))
+            (and folder (format "%s, which %s names" (directory-file-name folder)
+                                (techo-sync--dropbox-info))))))))
+
+(defun techo-sync--marker-above (dir)
+  "Return the first marker of `techo-sync-sync-markers' in DIR or above it, or nil.
+DIR is a true name that ends in a slash."
+  (let ((found nil))
+    (while (and dir (not found))
+      (setq found (seq-some (pcase-lambda (`(,marker . ,test))
+                              (let ((name (expand-file-name marker dir)))
+                                (and (funcall test name) name)))
+                            techo-sync-sync-markers))
+      (let ((up (file-name-directory (directory-file-name dir))))
+        (setq dir (and up (not (equal up dir)) up))))
+    found))
+
+(defun techo-sync--data-dir-why (data)
+  "Return why the directory DATA may not hold Techo's data, or nil.
+\(remote) for a remote name, or (synced GROUND) when it is under a
+folder a tool syncs, GROUND being the name that shows it
+\(`techo-sync-data-dir-ground')."
+  (if (file-remote-p data)
+      '(remote)
+    (let ((ground (techo-sync-data-dir-ground data)))
+      (and ground (list 'synced ground)))))
 
 (defun techo-sync-data-dir-refusal (data)
-  "Return why the directory DATA may not hold Techo's data, or nil.
-`remote' for a remote name; `synced' when DATA, or a directory above
-it, holds one of `techo-sync-sync-markers'.  From
-`techo-shell-data-dir-refusal', without the Techo directory's grounds."
-  (cond ((file-remote-p data) 'remote)
-        ((let ((dir (file-name-as-directory (file-truename data))) (found nil))
-           (while (and dir (not found))
-             (setq found (seq-some (lambda (marker)
-                                     (file-exists-p (expand-file-name marker dir)))
-                                   techo-sync-sync-markers))
-             (let ((up (file-name-directory (directory-file-name dir))))
-               (setq dir (and up (not (equal up dir)) up))))
-           found)
-         'synced)))
+  "Return `remote' or `synced', why DATA may not hold Techo's data, or nil.
+From `techo-shell-data-dir-refusal', without the Techo directory's
+grounds, and with rules of its own for what shows a synced folder
+\(`techo-sync-data-dir-ground')."
+  (car (techo-sync--data-dir-why data)))
+
+(defun techo-sync--data-dir-words (why)
+  "Return WHY, as `techo-sync--data-dir-why' gives it, in words."
+  (pcase why
+    (`(synced ,ground) (format "under a synced folder (%s)" ground))
+    (_ "remote")))
+
+(defun techo-sync--dangling-link (name)
+  "Return words for a symlink to nothing at NAME or above it, or nil.
+NAME is absolute, with no slash at its end."
+  (let ((found nil))
+    (while (and name (not found))
+      (let ((target (file-symlink-p name))
+            (up (directory-file-name (file-name-directory name))))
+        (when (and target (not (file-exists-p name)))
+          (setq found (format "%s is a symbolic link to %s, which is not there" name target)))
+        (setq name (and (not (equal up name)) up))))
+    found))
+
+(defun techo-sync--make-data-dir ()
+  "Make `techo-data-directory' if it is not there, with its parents.
+Each one made is the user's alone.  A login does so before it asks or
+sends anything, so that no key is made that this machine cannot keep.
+When it cannot be made, is no directory or cannot be written, signal
+`techo-sync-not-open' with `data-dir', `unusable', its name and why."
+  (let* ((dir (directory-file-name (expand-file-name techo-data-directory)))
+         (why (or (techo-sync--dangling-link dir)
+                  (condition-case problem
+                      (unless (file-exists-p dir)
+                        (with-file-modes #o700
+                          (make-directory dir t))
+                        nil)
+                    (file-error (error-message-string problem)))
+                  (cond ((not (file-directory-p dir)) "it is not a directory")
+                        ((not (and (file-writable-p dir) (file-accessible-directory-p dir)))
+                         "it is not writable")))))
+    (when why
+      (signal 'techo-sync-not-open (list 'data-dir 'unusable dir why)))))
 
 ;;;; The scope: DATA/account names it
 
@@ -18590,7 +18723,8 @@ cannot be written the wait holds for this session, and the log says so."
             (when techo-data-directory
               (techo-sync--log 'user "The login's wait is kept for this session \
 only: `techo-data-directory' is %s."
-                               (techo-sync-data-dir-refusal techo-data-directory)))
+                               (techo-sync--data-dir-words
+                                (techo-sync--data-dir-why techo-data-directory))))
           (let ((dir (file-name-directory file)) (create-lockfiles nil))
             (unless (file-directory-p dir)
               (with-file-modes #o700 (make-directory dir t)))
@@ -18616,8 +18750,8 @@ opened first, so an earlier session's restart is taken before anything
 is sent.  With no scope yet (no login on this data directory), it is
 a password login, and the account's scope is made once the server says
 whose the key is (`techo-sync--first-scope').  When no store can open
-otherwise, nothing is sent, and the outcome says why
-\(`techo-sync--command')."
+otherwise, or the data directory cannot be used, nothing is sent, and
+the outcome says why \(`techo-sync--command')."
   (interactive)
   (let ((problem (techo-sync-server-problem techo-sync-server
                                             techo-sync-allow-plain-http))
@@ -18696,8 +18830,11 @@ clears the password read.  A stored key is looked up only by the user
 the store names: with no scope yet, or a store that names no key (a
 login cut short, a key it could not store, a logout), it is a password
 login.  A read for no user would return whatever key was saved last
-for the server, another account's included."
-  (let* ((scope (techo-sync--open-or-none))
+for the server, another account's included.  With no scope yet the data
+directory is made first (`techo-sync--make-data-dir')."
+  (let* ((scope (or (techo-sync--open-or-none)
+                    ;; No scope yet: its directory first, before any request.
+                    (progn (techo-sync--make-data-dir) nil)))
          (address (techo-sync--server-address))
          (user (and scope (techo-sync--key-user)))
          (stored (and user
@@ -18742,6 +18879,8 @@ written unencrypted to %s.  Go on? " file))))
                  (techo-sync--log-login-wait address))
                 ;; Told when it was found (`techo-sync--lock-lost').
                 ((eq outcome 'lock-lost))
+                ;; Told with its reason (`techo-sync--login-1').
+                ((eq outcome 'not-sent))
                 (t (techo-sync--log 'user "%s"
                                     (or (alist-get outcome techo-sync--login-messages)
                                         ;; A reason no store opened.
@@ -18753,9 +18892,28 @@ written unencrypted to %s.  Go on? " file))))
   (techo-sync--log 'user "Too many login tries: wait %d seconds, then log in \
 again." (techo-sync--login-wait address)))
 
+(defun techo-sync--never-sent (answer)
+  "Return why the request ANSWER is for never started, in words, or nil.
+Only two kinds are sure: a transport's own refusal, and a curl that did
+not start (`techo-http-curl-transport' answers `not-sent' for nothing
+else).  Any other failure, url.el's `not-sent' and a signal too, may
+have come after the request went.  The words are this client's own: an
+error's may quote the request, a login's password included."
+  (let ((ours (memq techo-http-transport
+                    '(techo-http-url-transport techo-http-curl-transport))))
+    (pcase (plist-get answer :error)
+      ('refused (or (and ours (plist-get answer :detail)) "the transport refused it"))
+      ((and 'not-sent
+            (guard (and (eq techo-http-transport 'techo-http-curl-transport)
+                        (not (plist-get answer :signalled)))))
+       (format "the curl program, %s, could not be started in %s"
+               techo-http-curl-program default-directory)))))
+
 (defun techo-sync--login-1 (email password address)
   "Log in as EMAIL with PASSWORD and keep the key for ADDRESS, (HOST . PORT).
-Return the outcome."
+Return the outcome.  `not-sent' is a request that never started
+\(`techo-sync--never-sent'): no key was made, and the person is told
+why here."
   (let* ((name (format "Emacs on %s, %s" (system-name) (format-time-string "%F")))
          (name (substring name 0 (min 64 (length name))))
          (request (techo-http-make-request
@@ -18763,8 +18921,13 @@ Return the outcome."
                    `((email . ,email) (password . ,password) (name . ,name))))
          (answer (techo-sync--call request "login"))
          (json (techo-sync--json answer))
-         (outcome (techo-sync-login-outcome (plist-get answer :status)
-                                            (alist-get 'code json))))
+         (unsent (techo-sync--never-sent answer))
+         (outcome (if unsent
+                      'not-sent
+                    (techo-sync-login-outcome (plist-get answer :status)
+                                              (alist-get 'code json)))))
+    (when unsent
+      (techo-sync--log 'user "Not logged in, nothing was sent: %s." unsent))
     (clear-string (plist-get request :body))
     (when (eq outcome 'rate-limited)
       (let ((seconds (techo-sync-retry-after

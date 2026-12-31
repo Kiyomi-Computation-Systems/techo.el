@@ -161,6 +161,9 @@ removed is the one made, whatever buffer is current when BODY ends
   (declare (indent 0) (debug t))
   `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
           (default-directory techo-sync-test--dir)
+          ;; The real home's Dropbox settings are not read (slice M4b7).
+          (process-environment (cons (concat "HOME=" techo-sync-test--dir)
+                                     process-environment))
           ;; Org's ID table, empty, and its file, this directory's (slice M4b3).
           (org-id-locations-file (expand-file-name "org-id-locations"))
           (org-id-locations nil) (org-id-files nil) (org-id--locations-checksum nil)
@@ -10891,6 +10894,225 @@ However many digits it has (slice M2c2's review)."
                 (should-not (techo-sync-data-dir-refusal data))))))
       (delete-directory top t))))
 
+;; The first login on a new machine (slice M4b7).
+
+(defmacro techo-sync-test-in-home (home &rest body)
+  "Run BODY with HOME the true name of a new directory, removed after.
+It is the user's home directory meanwhile; the real one is not read."
+  (declare (indent 1) (debug (symbolp body)))
+  `(let* ((,home (file-name-as-directory
+                  (file-truename (make-temp-file "techo-home" t))))
+          (process-environment (cons (concat "HOME=" ,home) process-environment)))
+     (unwind-protect (progn ,@body)
+       (delete-directory ,home t))))
+
+(ert-deftest techo-sync-test-a-marker-in-a-synced-folder-is-a-ground ()
+  "A `.dropbox' of any kind, a `.dropbox.cache' directory, any `.stfolder'.
+Each counts in the directory, two levels up and through a symlink, and
+the ground found is its name."
+  (dolist (case '((".dropbox" directory t) (".dropbox" file t) (".dropbox" link t)
+                  (".dropbox" dangling t)
+                  (".dropbox.cache" directory t) (".dropbox.cache" file nil)
+                  (".stfolder" directory t) (".stfolder" file t)))
+    (pcase-let ((`(,marker ,kind ,synced) case))
+      (dolist (at '("a/b/techo" "a"))
+        (techo-sync-test-in-home home
+          (let* ((data (expand-file-name "a/b/techo" home))
+                 (link (expand-file-name "link" home))
+                 (name (expand-file-name marker (expand-file-name at home))))
+            (make-directory data t)
+            (make-directory (expand-file-name "settings" home))
+            (make-symbolic-link (expand-file-name "a/b" home) link)
+            (pcase kind
+              ('directory (make-directory name))
+              ('file (write-region "" nil name nil 'silent))
+              ('link (make-symbolic-link (expand-file-name "settings" home) name))
+              ('dangling (make-symbolic-link (expand-file-name "gone" home) name)))
+            (dolist (asked (list data (expand-file-name "techo" link)))
+              (should (equal (list case at (techo-sync-data-dir-refusal asked)
+                                   (techo-sync-data-dir-ground asked))
+                             (list case at (and synced 'synced) (and synced name)))))))))))
+
+(ert-deftest techo-sync-test-dropbox-s-settings-in-the-home-directory-are-no-ground ()
+  "The directory `.dropbox' in the home directory itself, and that alone.
+A file there is a marker.  So is a directory of that name in a Dropbox
+folder below, and the home directory may be named by a symlink."
+  (techo-sync-test-in-home home
+    (let ((settings (expand-file-name ".dropbox" home))
+          (data (expand-file-name ".local/share/techo" home))
+          (inside (expand-file-name "Dropbox/techo" home)))
+      (make-directory settings)
+      (make-directory (expand-file-name "Dropbox/.dropbox" home) t)
+      (should-not (techo-sync-data-dir-refusal data))
+      (should (equal (techo-sync-data-dir-ground inside)
+                     (expand-file-name "Dropbox/.dropbox" home)))
+      (let ((link (make-temp-name (directory-file-name home))))
+        (make-symbolic-link home link)
+        (unwind-protect
+            (with-environment-variables (("HOME" link))
+              (should-not (techo-sync-data-dir-refusal "~/.local/share/techo"))
+              (should-not (techo-sync-data-dir-refusal data)))
+          (delete-file link)))
+      (delete-directory settings)
+      (write-region "" nil settings nil 'silent)
+      (should (equal (techo-sync-data-dir-ground data) settings)))))
+
+(ert-deftest techo-sync-test-the-folders-dropbox-names-are-synced ()
+  "Each path in ~/.dropbox/info.json is a synced folder, with no marker in it.
+One account's or two, moved elsewhere, named by a symlink, not there
+yet.  The ground names the folder and the file."
+  (techo-sync-test-in-home home
+    (let ((info (expand-file-name ".dropbox/info.json" home))
+          (own (expand-file-name ".local/share/techo" home)))
+      (make-directory (expand-file-name ".dropbox" home))
+      (make-directory (expand-file-name "moved/Box" home) t)
+      (make-symbolic-link (expand-file-name "moved/Box" home) (expand-file-name "box" home))
+      (dolist (case '((("Dropbox") "Dropbox/techo" "Dropbox")
+                      (("Dropbox") "Dropbox" "Dropbox")
+                      (("Dropbox") "Dropbox2/techo" nil)
+                      (("Dropbox" "Work/Dropbox (Kiyomi)") "Work/Dropbox (Kiyomi)/a/techo"
+                       "Work/Dropbox (Kiyomi)")
+                      (("Dropbox" "Work/Dropbox (Kiyomi)") "Dropbox/techo" "Dropbox")
+                      (("moved/Box") "moved/Box/techo" "moved/Box")
+                      (("moved/Box") "Dropbox/techo" nil)
+                      (("box") "moved/Box/techo" "moved/Box")
+                      (("moved/Box") "box/techo" "moved/Box")))
+        (pcase-let ((`(,paths ,data ,folder) case))
+          (with-temp-file info
+            (insert (json-serialize
+                     (cl-loop for path in paths for account in '(personal business)
+                              collect (list account (cons 'path (expand-file-name path home))
+                                            '(host . 7) '(is_team . :false))))))
+          (should (equal (list case (techo-sync-data-dir-ground (expand-file-name data home))
+                               (techo-sync-data-dir-refusal own))
+                         (list case
+                               (and folder (format "%s, which %s names"
+                                                   (expand-file-name folder home) info))
+                               nil))))))))
+
+(ert-deftest techo-sync-test-info-json-is-read-as-utf-8 ()
+  "A folder's name that is not ASCII is known, whatever coding is preferred."
+  (techo-sync-test-in-home home
+    (let ((folder (expand-file-name "Dr\u00f6pbox" home))
+          (coding-system-for-read nil))
+      (make-directory (expand-file-name ".dropbox" home))
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (format "{\"personal\": {\"path\": \"%s\"}}" folder) nil
+                      (expand-file-name ".dropbox/info.json" home) nil 'silent))
+      (with-coding-priority '(iso-latin-1)
+        (should (eq (techo-sync-data-dir-refusal (expand-file-name "techo" folder))
+                    'synced))))))
+
+(ert-deftest techo-sync-test-a-remote-path-in-info-json-is-never-looked-up ()
+  "Nor one that is remote only once its .. or its slashes are taken out.
+Its handler is asked whether it is remote, and nothing else."
+  (dolist (path '("/fake:h:/x" "/a/../fake:h:/x" "//fake:h:/x"))
+    (techo-sync-test-in-home home
+      (make-directory (expand-file-name ".dropbox" home))
+      (with-temp-file (expand-file-name ".dropbox/info.json" home)
+        (insert (format "{\"personal\": {\"path\": %S, \"root_path\": %S}}" path path)))
+      (let* ((asked nil)
+             (file-name-handler-alist
+              (cons (cons "\\`/fake:"
+                          (lambda (operation &rest _)
+                            (push operation asked)
+                            (if (eq operation 'file-remote-p) "/fake:h:"
+                              (error "The host was called"))))
+                    file-name-handler-alist)))
+        (should-not (techo-sync-data-dir-refusal (expand-file-name "techo" home)))
+        (should (equal (list path (remq 'file-remote-p asked)) (list path nil)))))))
+
+(ert-deftest techo-sync-test-a-root-path-in-info-json-is-synced ()
+  "A team's root folder, `root_path', is a synced folder as `path' is."
+  (techo-sync-test-in-home home
+    (let ((root (expand-file-name "Kiyomi Dropbox" home)))
+      (make-directory (expand-file-name ".dropbox" home))
+      (with-temp-file (expand-file-name ".dropbox/info.json" home)
+        (insert (format "{\"business\": {\"path\": \"%s/Ada\", \"root_path\": %S}}"
+                        root root)))
+      (dolist (data '("Team/techo" "Ada/techo"))
+        (should (equal (list data (techo-sync-data-dir-refusal (expand-file-name data root)))
+                       (list data 'synced))))
+      (should-not (techo-sync-data-dir-refusal (expand-file-name "techo" home))))))
+
+(ert-deftest techo-sync-test-an-info-json-of-another-form-refuses-nothing ()
+  "Dropbox's info.json missing, a directory, unreadable, malformed or strange.
+Nothing is refused by it, nothing signals, and nothing in it is
+evaluated.  A strange account does not hide a sound one."
+  (techo-sync-test-in-home home
+    (let ((info (expand-file-name ".dropbox/info.json" home))
+          (data (expand-file-name "Dropbox/techo" home))
+          (default-directory home) (looked nil)
+          (truename (symbol-function 'file-truename)))
+      (make-directory (expand-file-name ".dropbox" home))
+      (cl-flet ((ground () (condition-case problem (techo-sync-data-dir-ground data)
+                             (error (list 'signalled problem)))))
+        (should-not (ground))
+        (make-directory info)
+        (should-not (ground))
+        (delete-directory info)
+        (dolist (text '("" "{" "nil" "null" "7" "[]" "[{\"path\": \"/\"}]" "\"/\""
+                        "{\"personal\": \"/\"}" "{\"personal\": {\"path\": 7}}"
+                        "{\"personal\": {\"path\": null}}" "{\"personal\": {\"path\": \"\"}}"
+                        "{\"personal\": {\"path\": \"Dropbox\"}}"
+                        "{\"personal\": {\"path\": \"/ssh:host.invalid:/\"}}"
+                        "{\"personal\": {\"path\": \"/\\u0000\"}}"
+                        "#.(error \"evaluated\")"))
+          (with-temp-file info (insert text))
+          ;; A remote path is not looked up: that would call the host.
+          (cl-letf (((symbol-function 'file-truename)
+                     (lambda (name &rest args)
+                       (push name looked)
+                       (if (file-remote-p name) name (apply truename name args)))))
+            (should (equal (list text (ground)) (list text nil)))))
+        (should-not (seq-some #'file-remote-p looked))
+        (with-temp-file info
+          (insert (format "{\"a\": 7, \"b\": {\"path\": 7}, \"d\": {\"path\": \"/\\u0000\"}, \
+\"c\": {\"path\": %S}}"
+                          (expand-file-name "Dropbox" home))))
+        (should (ground))
+        (set-file-modes info 0)
+        (unless (file-readable-p info)
+          (should-not (ground)))))))
+
+(ert-deftest techo-sync-test-macos-s-own-synced-places-are-refused-by-path ()
+  "Under Library/CloudStorage or Library/Mobile Documents, by the true name alone.
+The ground is that directory.  A name that only looks like one is none."
+  (techo-sync-test-in-home home
+    (dolist (case '(("Library/CloudStorage/Dropbox/techo" "Library/CloudStorage/")
+                    ("Library/Mobile Documents/x/techo" "Library/Mobile Documents/")
+                    ("Library/CloudStorage" "Library/CloudStorage/")
+                    ("library/cloudstorage/Dropbox/techo" "library/cloudstorage/")
+                    ("Library/Application Support/techo" nil)
+                    ("Library/CloudStorage2/techo" nil)
+                    ("MyLibrary/CloudStorage/techo" nil)
+                    ("CloudStorage/techo" nil)))
+      (let ((data (expand-file-name (car case) home))
+            (ground (and (cadr case) (expand-file-name (cadr case) home))))
+        (should (equal (list case (techo-sync-data-dir-refusal data)
+                             (techo-sync-data-dir-ground data))
+                       (list case (and ground 'synced) ground)))))
+    ;; Through a symlink.
+    (make-directory (expand-file-name "Library/CloudStorage/d" home) t)
+    (make-symbolic-link (expand-file-name "Library/CloudStorage/d" home)
+                        (expand-file-name "link" home))
+    (should (eq (techo-sync-data-dir-refusal (expand-file-name "link/techo" home)) 'synced))))
+
+(ert-deftest techo-sync-test-a-data-directory-not-used-names-its-ground ()
+  "The words for each reason a data directory is not used: why, and where."
+  (let ((techo-data-directory "/home/ada/Dropbox/techo"))
+    (should (equal (techo-sync--not-open-message '(data-dir remote))
+                   "Nothing opens: `techo-data-directory' is remote; keep it on a local \
+disk that no tool syncs."))
+    (should (equal (techo-sync--not-open-message
+                    '(data-dir synced "/home/ada/Dropbox/.dropbox"))
+                   "Nothing opens: `techo-data-directory' is under a synced folder \
+(/home/ada/Dropbox/.dropbox); keep it on a local disk that no tool syncs."))
+    (should (equal (techo-sync--not-open-message
+                    '(data-dir unusable "/x/techo" "Creating directory: Permission denied, /x/techo"))
+                   "Nothing was sent: the data directory /x/techo cannot be used \
+(Creating directory: Permission denied, /x/techo)."))))
+
 (defun techo-sync-test-429 (retry-after)
   "Return a script of one login refused with 429 and RETRY-AFTER, or no header."
   (list (lambda (_)
@@ -10978,13 +11200,16 @@ the person is told it is not kept.  A 429 with no wait keeps none."
         (should (equal (techo-sync-test-paths) '("/v1/login")))
         (should-not (file-exists-p "synced/techo"))
         ;; A new session has no file to read: the login goes.  A refused
-        ;; directory opens no store: the login is refused, sending nothing.
+        ;; directory, or one that cannot be made (slice M4b7), opens no
+        ;; store: the login is refused, sending nothing.
         (techo-sync-reset)
-        (if (eq case 'synced)
+        (if (memq case '(synced unwritable))
             (progn
               (should (eq (techo-sync-login "ada@example.com" "pass word") 'data-dir))
               (should (equal (techo-sync-test-paths) '("/v1/login")))
-              (should (techo-sync-test-logged "`techo-data-directory' is under a synced"))
+              (should (techo-sync-test-logged (if (eq case 'synced)
+                                                  "`techo-data-directory' is under a synced"
+                                                "cannot be used")))
               (should-not (file-exists-p "synced/techo")))
           (let ((techo-sync-test-script (techo-sync-test-429 nil)))
             (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
@@ -11607,6 +11832,9 @@ removed after, by name (slice M3d2)."
   (declare (indent 0) (debug t))
   `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
           (default-directory techo-sync-test--dir)
+          ;; The real home's Dropbox settings are not read (slice M4b7).
+          (process-environment (cons (concat "HOME=" techo-sync-test--dir)
+                                     process-environment))
           ;; Org's ID table, empty, and its file, this directory's (slice M4b3).
           (org-id-locations-file (expand-file-name "org-id-locations"))
           (org-id-locations nil) (org-id-files nil) (org-id--locations-checksum nil)
@@ -11698,7 +11926,8 @@ cannot be written is `bind-failed', and nothing signals."
 
 (ert-deftest techo-sync-test-a-first-login-makes-the-scope ()
   "With no scope yet, a login is a password login: no stored key is read.
-Nothing is made before `GET /v1/account' answers.  Then the scope's
+Only the data directory, empty, is made before `GET /v1/account'
+answers.  Then the scope's
 directory, the user's alone, with its lock and its store, and
 DATA/account naming the account; then the key is stored, and the
 session signed in under the lock."
@@ -11736,7 +11965,8 @@ session signed in under the lock."
 
 (ert-deftest techo-sync-test-a-failed-first-login-leaves-no-scope ()
   "A first login that keeps no key leaves no scope open, and settles the key.
-A wrong password, or no answer to whose the key is: nothing is made.
+A wrong password, or no answer to whose the key is: nothing is made but
+the data directory, empty (slice M4b7).
 DATA/account naming another account by the time the scope is bound
 \(another login won): the fresh key is revoked, the file stays as it
 is, and what was opened is closed.  A key auth-source cannot store:
@@ -11747,7 +11977,7 @@ signalled, and nothing is bound."
     (let ((techo-sync-test-script
            (list (lambda (_) (techo-sync-test-answer 401 '((code . "invalid_credentials")))))))
       (should (eq (techo-sync-login "ada@example.com" "wrong") 'credentials))
-      (should-not (file-exists-p techo-data-directory))))
+      (should (directory-empty-p techo-data-directory))))
   (dolist (case '(account other-account not-stored scope-failed))
     (techo-sync-test-scoped
       (when (eq case 'scope-failed)
@@ -11778,7 +12008,7 @@ signalled, and nothing is bound."
         (should (equal (list techo-sync--store techo-sync--lock techo-sync--key) '(nil nil nil)))
         (should-not (file-exists-p "authinfo"))
         (pcase case
-          ('account (should-not (file-exists-p techo-data-directory)))
+          ('account (should (directory-empty-p techo-data-directory)))
           ('scope-failed
            (should-not (file-exists-p file))
            (should (techo-sync-test-logged "\\`The account's store could not be opened: "))
@@ -11863,6 +12093,125 @@ told its name."
       (should (equal (directory-files techo-data-directory nil "\\`[^.]") '("account")))
       (should (= (techo-sync-test-count (concat (regexp-quote file) " holds no account ID")) 2))
       (should-not techo-sync-test-sent))))
+
+(ert-deftest techo-sync-test-a-login-makes-the-data-directory-before-it-sends ()
+  "A data directory not there is made, with its parents, the user's alone.
+It is there when the login's request goes, and the login signs in."
+  (techo-sync-test-scoped
+    (let* ((techo-data-directory (expand-file-name "new/deep/techo"))
+           (made 'unasked)
+           (script (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key))
+           (techo-sync-test-script
+            (cons (lambda (request)
+                    (setq made (mapcar #'file-modes
+                                       (list "new" "new/deep" techo-data-directory)))
+                    (funcall (car script) request))
+                  (cdr script))))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+      (should (equal made '(#o700 #o700 #o700))))))
+
+(ert-deftest techo-sync-test-a-data-directory-that-cannot-be-used-sends-nothing ()
+  "Not made, not a directory, not writable, or a symlink to nothing.
+The person is told the directory and the reason, and nothing goes.  No
+password is asked for, and a lost answer is not spoken of."
+  (dolist (case '(("plain-file/techo" "exists") ("plain-file" "not a directory")
+                  ("read-only" "not writable") ("read-only/techo" "Permission denied")
+                  ("dangling" "dangling is a symbolic link to .*gone, which is not there")
+                  ("dangling/techo" "dangling is a symbolic link to .*gone, which is not there")))
+    (techo-sync-test-scoped
+      (write-region "" nil "plain-file" nil 'silent)
+      (make-directory "read-only")
+      (set-file-modes "read-only" #o500)
+      (make-symbolic-link (expand-file-name "gone") "dangling")
+      (let ((techo-data-directory (expand-file-name (car case)))
+            (techo-sync-test-script
+             (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+        (cl-letf (((symbol-function 'read-passwd)
+                   (lambda (&rest _) (ert-fail (list case "a password asked for")))))
+          (should (equal (list case (techo-sync-login "ada@example.com"))
+                         (list case 'data-dir))))
+        (should-not techo-sync-test-sent)
+        (should (equal (list case (and (techo-sync-test-logged
+                                        (concat (regexp-quote techo-data-directory)
+                                                " cannot be used (.*" (cadr case)))
+                                       t))
+                       (list case t)))
+        (should-not (techo-sync-test-logged "No answer"))))))
+
+;; url.el's own, bound here before it is loaded.
+(defvar url-debug)
+(defvar url-request-data)
+
+(ert-deftest techo-sync-test-a-login-that-never-started-is-not-lost ()
+  "Not sent, and so no key made: what the transports themselves refuse.
+url.el's while the variable `url-debug' is on, and curl's when no curl
+runs.  The
+person is told the reason, and not that a key may have been made."
+  (dolist (case '((techo-http-url-transport "url-debug is on")
+                  (techo-http-curl-transport "curl program, .*no-such-curl, could not be started")))
+    (techo-sync-test-scoped
+      (let ((techo-http-transport (car case))
+            (techo-http-curl-program (expand-file-name "no-such-curl"))
+            (url-debug t))
+        (should (equal (list case (techo-sync-login "ada@example.com" "pass word"))
+                       (list case 'not-sent)))
+        (should (techo-sync-test-logged (concat "nothing was sent: .*" (cadr case))))
+        (should-not (techo-sync-test-logged "a key may have been made"))))))
+
+(ert-deftest techo-sync-test-a-login-that-may-have-gone-is-lost-and-tells-no-secret ()
+  "Any other failure may have come after the request went: a key may be made.
+An answer that is an error, and a signal from a transport or from
+url.el, whatever they carry: a signal that quotes the request, printed
+or in its data, puts neither the email nor the password in the log or
+in a message."
+  (let ((said nil))
+    (cl-labels
+        ((quoting (form)
+           (lambda (request &rest _)
+             (let ((request (if (stringp request)
+                                (list request url-request-data) request)))
+               (if (eq form 'printed) (error "Bad request: %S" request)
+                 (signal 'wrong-type-argument (list 'stringp request))))))
+         (check (case)
+           (let ((outcome (techo-sync-login "ada@example.com" "pass word")))
+             (should-not (string-match-p "ada@example\\|pass word"
+                                         (format "%S %S %S" techo-sync-log
+                                                 techo-sync-requests said)))
+             (should (equal (list case outcome) (list case 'lost)))
+             (should (equal (list case (and (techo-sync-test-logged "a key may have been made")
+                                            t))
+                            (list case t))))))
+      (cl-letf* ((message (symbol-function 'message))
+                 ((symbol-function 'message)
+                  (lambda (format &rest args)
+                    (when format (push (apply #'format format args) said))
+                    (apply message format args))))
+        (dolist (answer '((:error curl :detail "exit 7: ada@example.com")
+                          (:error no-answer :detail "pass word") (:error timeout)
+                          (:error not-sent :detail "pass word")))
+          (techo-sync-test-scoped
+            (let ((techo-sync-test-script (list (lambda (_) answer))))
+              (check answer))))
+        (dolist (form '(printed data))
+          (dolist (at '(techo-http-curl-transport url-retrieve))
+            (techo-sync-test-scoped
+              (require 'url)
+              (let ((techo-http-transport (if (eq at 'url-retrieve) #'techo-http-url-transport
+                                            at)))
+                (cl-letf (((symbol-function at) (quoting form)))
+                  (check (list form at)))))))))))
+
+(ert-deftest techo-sync-test-a-first-login-makes-the-auth-file ()
+  "With no auth-source file yet, the key is stored in a new one.
+Emacs 31 leaves out a file that is not there, unless told not to."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script
+           (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+      (should-not (file-exists-p "authinfo"))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+      (should (file-exists-p "authinfo"))
+      (should (equal (techo-sync--key-read "techo.test" "80" techo-sync-test-k1)
+                     (cons techo-sync-test-k1 techo-sync-test-key))))))
 
 ;;;; The scope on disk: the review's fix round (M1b3b)
 
