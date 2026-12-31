@@ -929,7 +929,10 @@ Decision 4, closing D10. `techo-body-merge` merges two edits of a body:
   automatic merge puts the local body back, marks the node for review
   against that remote revision, and sends nothing on its own. Slice 0i
   did not list this record; M2b adds it to the store.
-- **A conflict** is a review `prose`, with the conflicting hunks.
+- **A conflict** is a review `prose`, with the conflicting hunks. Taking the
+  server's version writes over the node's text in the file, so the
+  text it held is kept first, byte for byte, until the person drops it: a file node's whole
+  file, a heading's subtree alone ([one-note.md](one-note.md#a-review-shown-and-the-texts-kept-at-takes-m4c1), M4c1).
 
 ## Where each queue step comes from
 

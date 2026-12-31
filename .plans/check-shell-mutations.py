@@ -385,8 +385,9 @@ MUTANTS = (
      "     (error (ignore\n             (format \"an error while applying the feed: %s\""),
     # Since M1c1 the record's first write before the file's is the intent's commit, so the base moves there.
     (SYNC, 'base-before-write',
-     '(plist-put (copy-sequence record)\n                                                          :intent intent))',
-     '(plist-put (plist-put (copy-sequence record) :base node)\n'
+     # M4c1: re-pointed; the record committed holds the text a take replaces.
+     '(plist-put (copy-sequence copied)\n                                                          :intent intent))',
+     '(plist-put (plist-put (copy-sequence copied) :base node)\n'
      '                                                          :intent intent))'),
     (SYNC, 'sync-unsynced-write-told-as-failed', "                (techo-note-not-synced\n",
      "                (techo-note-never-signalled\n"),
@@ -832,7 +833,7 @@ MUTANTS = (
     # the open and at each poll; the restart leaves an intended file to that recovery; leftover temporaries.
     (SYNC, 'intent-not-committed',
      '                       (techo-store-put-record techo-sync--store id\n'
-     '                                               (plist-put (copy-sequence record)\n'
+     '                                               (plist-put (copy-sequence copied)\n'
      '                                                          :intent intent))))',
      '                       nil))'),
     (SYNC, 'intent-before-and-after-swapped',
@@ -840,8 +841,8 @@ MUTANTS = (
      "(list :after (plist-get read :hash)\n                           :before (techo-sync--node-hash record text)"),
     (SYNC, 'intent-without-its-mark',
      "                           :mark (or took (plist-get (techo-store-sync techo-sync--store)\n"
-     "                                                     :synced))))\n             (buffers (techo-note-buffers file))",
-     "                           :mark nil))\n             (buffers (techo-note-buffers file))"),
+     "                                                     :synced))))\n             ;; The text the file held at a take",
+     "                           :mark nil))\n             ;; The text the file held at a take"),
     (SYNC, 'recovery-labels-the-base-with-the-mark-now',
      '                   (plist-put :base-mark (plist-get intent :mark))',
      '                   (plist-put :base-mark\n'
@@ -889,8 +890,8 @@ MUTANTS = (
      "          (wrong-number-of-arguments (techo-sync--say-once\n                  (cons 'intent id) 'user"),
     (SYNC, 'recovery-drops-silently',
      "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
-     "write is dropped\" name what)",
-     '      (ignore name what)'),
+     "write is dropped%s\" name what\n",
+     '      (ignore name what\n'),
     (SYNC, 'recovery-keeps-a-changed-intent',
      "      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n"
      "      (techo-sync--log 'user \"%s changed after",
@@ -1749,10 +1750,10 @@ MUTANTS = (
     (SYNC, 'recovery-takes-other-bytes',
      "      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n"
      "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
-     "write is dropped\" name what)))))",
+     "write is dropped%s\" name what\n",
      "      (techo-sync--acknowledge id record intent (plist-get read :text) hash)\n"
      "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
-     "write is dropped\" name what)))))"),
+     "write is dropped%s\" name what\n"),
     # M2b2: one command for every review.  A review keeps the node its read showed and that answer's mark; keep
     # mine rests the Note on them, its agreement what the node means for the file, so the file's text goes, in
     # one commit with its dispatch; take theirs writes the node through the feed's write and its
@@ -1788,7 +1789,7 @@ MUTANTS = (
     (SYNC, 'resolve-outside-an-event', '  (let ((said (techo-sync--event\n               (lambda ()',
      '  (let ((said (funcall\n               (lambda ()'),
     # M3b4b: re-pointed; a review `parent' is resolved on its own path first.
-    (SYNC, 'take-sends', '             (theirs (techo-sync--take-theirs file))\n', ''),
+    (SYNC, 'take-sends', '          (theirs (techo-sync--take-theirs file))\n', ''),
     (SYNC, 'take-keeps-the-review',
      '                                    (review (techo-sync--without-key\n'
      '                                             (techo-sync--review-ended taken) :old-copy))\n', ''),
@@ -1826,7 +1827,7 @@ MUTANTS = (
     (SYNC, 'review-resume-keeps-the-stop', '      (when (or (plist-get record :stopped) (plist-get record :waiting))\n',
      '      (when (and nil (or (plist-get record :stopped) (plist-get record :waiting)))\n'),
     # M3d2's review: re-pointed; a keep's write of a block asks the same.
-    (SYNC, 'take-busy-under-any-command', "(own (and took (eq this-command 'techo-sync-resolve)))",
+    (SYNC, 'take-busy-under-any-command', "(own (and took (techo-sync--resolving-p)))",
      '(own (and took t))'),
     # M2b3: Decide and the line merge after a final 412.  The merge's cell bound; Decide's facts, each
     # branch; the head read after a 412, a stale head a fault; nothing agreed the server did not take
@@ -2121,10 +2122,11 @@ MUTANTS = (
     # `restored', so it and `undone-review-refused-under-another-mark' each hold one kind to the mark.
     (SYNC, 'review-restored-refused-under-another-mark', "'(restored undone)))", "'(undone)))"),
     # M2d2 round 2: re-pointed past the argument that says the file was deleted.
-    (SYNC, 'resolve-keeps-without-the-synced-mark', '                                  record read nil (techo-sync--modified-p file)\n                                  (plist-get (techo-store-sync techo-sync--store) :synced)\n',
-     '                                  record read nil (techo-sync--modified-p file) nil\n'),
-    (SYNC, 'resolve-takes-without-the-synced-mark', '                   record (techo-sync--resolve-read record file) t nil\n                   (plist-get (techo-store-sync techo-sync--store) :synced)\n',
-     '                   record (techo-sync--resolve-read record file) t nil nil\n'),
+    # M4c1: both re-pointed; a keep is judged against what a view showed, and a take reads its file once.
+    (SYNC, 'resolve-keeps-without-the-synced-mark', '                                      record read nil (techo-sync--modified-p file)\n                                      (plist-get (techo-store-sync techo-sync--store) :synced)\n',
+     '                                      record read nil (techo-sync--modified-p file) nil\n'),
+    (SYNC, 'resolve-takes-without-the-synced-mark', '                   record read t nil\n                   (plist-get (techo-store-sync techo-sync--store) :synced)\n',
+     '                   record read t nil nil\n'),
     (SYNC, 'merge-under-a-missed-restore', '     ((not (equal (plist-get record :base-mark) synced))\n      ;; Rule 2',
      '     ((and nil (not (equal (plist-get record :base-mark) synced)))\n      ;; Rule 2'),
     # M3a1: re-pointed to the TECHO_AT Decide merges as one value.
@@ -2757,14 +2759,14 @@ MUTANTS = (
      '                    nil)\n                (techo-sync-note-hold record))'),
     (SYNC, 'forget-misses-a-note-in-its-trash', '  (let* ((record (techo-sync--node-at file))\n         (enrolled',
      '  (let* ((record (techo-sync--record-of-file file))\n         (enrolled'),
-    (SYNC, 'forget-says-a-stranger-was-synced', "        ((or record enrolled)\n         (techo-sync--log 'user \"%s is no longer synced\"",
-     "        (t\n         (techo-sync--log 'user \"%s is no longer synced\""),
+    (SYNC, 'forget-says-a-stranger-was-synced', "        ((or record enrolled)\n         (techo-sync--log 'user \"%s is no longer synced%s\"",
+     "        (t\n         (techo-sync--log 'user \"%s is no longer synced%s\""),
     (SYNC, 'resume-misses-a-note-in-its-trash', '  (let ((record (techo-sync--node-at file)) (own nil) (held nil))',
      '  (let ((record (techo-sync--record-of-file file)) (own nil) (held nil))'),
     # M3b4b: re-pointed; the record is read once, for the review `parent' too.
-    (SYNC, 'resolve-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (let ((record (techo-sync--node-at file)))',
+    (SYNC, 'resolve-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (techo-sync--resolve file theirs)',
      # M3c4: split; it drops the mapping to the local trash alone, the node at point kept.
-     '     (let ((record (techo-sync--node-at file)))'),
+     '     (techo-sync--resolve file theirs)'),
     (SYNC, 'undo-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (if (null (techo-sync--node-at file))\n         (techo-sync--log \'user "%s is not synced: there is no merge to undo"',
      # M3c4: split; it drops the mapping to the local trash alone, the node at point kept.
      '     (if (null (techo-sync--node-at file))\n         (techo-sync--log \'user "%s is not synced: there is no merge to undo"'),
@@ -3029,8 +3031,8 @@ MUTANTS = (
      '                (limit (techo-sync--limit-passed (techo-sync--without-key merged :tag-marks) value)))'),
     (SYNC, 'mark-outlives-its-word', '     (if (equal kept marks) record (plist-put (copy-sequence record) :tag-marks kept))\n',
      '     (if (or t (equal kept marks)) record (plist-put (copy-sequence record) :tag-marks kept))\n'),
-    (SYNC, 'mark-dropped-at-the-hand-off', '    :lines-out :lines-held :tag-marks :tag-rewrites)\n',
-     '    :lines-out :lines-held :tag-rewrites)\n'),
+    (SYNC, 'mark-dropped-at-the-hand-off', '    :lines-out :lines-held :tag-marks :tag-rewrites :replaced)\n',
+     '    :lines-out :lines-held :tag-rewrites :replaced)\n'),
     (SYNC, 'older-save-sent-in-place-of-a-refused-word',
      '         (hold (plist-get record :prechecked))\n         (events\n',
      '         (hold (plist-get record :prechecked))\n'
@@ -5479,12 +5481,12 @@ MUTANTS = (
     (SYNC, 'rewrite-node-retried-while-marked', "         ('(upload . refused) (eq event 'retry)))\n       (techo-sync--rewrite-owed", "         ('(upload . refused) nil))\n       (techo-sync--rewrite-owed"),
     (SYNC, 'rewrite-mark-lost-at-a-restart', "       (let ((record (techo-store-record techo-sync--store id)))\n         (when (plist-get record :retry-at)\n",
      "       (let ((record (plist-put (techo-store-record techo-sync--store id) :tag-rewrites nil)))\n         (techo-store-put-record techo-sync--store id record)\n         (when (plist-get record :retry-at)\n"),
-    (SYNC, 'rewrite-mark-dropped-at-the-hand-off', '    :lines-out :lines-held :tag-marks :tag-rewrites)\n',
-     '    :lines-out :lines-held :tag-marks)\n'),
+    (SYNC, 'rewrite-mark-dropped-at-the-hand-off', '    :lines-out :lines-held :tag-marks :tag-rewrites :replaced)\n',
+     '    :lines-out :lines-held :tag-marks :replaced)\n'),
     (SYNC, 'rewrite-mark-outlives-its-word', '  (if (or (null (plist-get record :tag-rewrites)) (techo-sync--rewrites record value))\n',
      '  (if (progn (ignore value) t)\n'),
-    (SYNC, 'rewrite-mark-dropped-at-a-re-key', "                                      :tag-rewrites (plist-get old :tag-rewrites)))\n",
-     "                                      :tag-rewrites nil))\n"),
+    (SYNC, 'rewrite-mark-dropped-at-a-re-key', "                                      :tag-rewrites (plist-get old :tag-rewrites)\n",
+     "                                      :tag-rewrites nil\n"),
     (SYNC, 'rewrite-drops-a-merge-s-undo', "      (setq record (plist-put record :merge (plist-put (copy-sequence merge) :merged value))))\n    (dolist (name names)",
      "      (setq record (plist-put record :merge nil)))\n    (dolist (name names)"),
     (SYNC, 'rewrite-of-a-file-the-person-keeps', "       (not (techo-sync--chosen-p record))\n       (techo-sync--rewrites record)))",
@@ -5510,6 +5512,32 @@ MUTANTS = (
     (SYNC, 'tag-node-gone-by-a-read-not-watched', "           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))\n       t))",
      "           (plist-get record :gone)\n"
      "           (and (plist-get record :write-not-found) (eq (plist-get record :state) 'dead)))\n       t))"),
+    # M4c1: the text the file held when a take is about to replace it is kept in the intent's commit, beside the
+    # earlier ones; nothing but such a commit and the person's drop changes the list.  A key of the review's view acts on what it showed: the review, and the file's text.
+    (SYNC, 'take-keeps-no-copy', "(copied (if took (techo-sync-with-replaced", "(copied (if nil (techo-sync-with-replaced"),
+    (SYNC, 'copy-made-after-the-write',
+     '(plist-put (copy-sequence copied)\n                                                          :intent intent))',
+     '(plist-put (copy-sequence record)\n                                                          :intent intent))'),
+    (SYNC, 'take-overwrites-the-kept-texts',
+     "                 (cons (list :text text :revision revision :at time)\n                       (plist-get record :replaced))))))",
+     "                 (list (list :text text :revision revision :at time))))))"),
+    (SYNC, 'kept-text-dropped-by-recovery',
+     "                                             (plist-put record :review nil)\n                                           record)\n",
+     "                                             (plist-put record :review nil)\n"
+     "                                           (plist-put record :replaced (cdr (plist-get record :replaced))))\n"),
+    (SYNC, 'kept-texts-lost-at-the-hand-off', ":tag-marks :tag-rewrites :replaced)", ":tag-marks :tag-rewrites)"),
+    (SYNC, 'kept-texts-lost-at-a-re-key', "                                      :replaced (plist-get old :replaced)))",
+     "                                      :replaced nil))"),
+    (SYNC, 'kept-texts-dropped-unasked', "                  (yes-or-no-p (format \"%s kept of %s, which",
+     "                  (identity (format \"%s kept of %s, which"),
+    (SYNC, 'kept-text-dropped-unseen', "(seq-difference (plist-get now :replaced) kept)", "nil"),
+    (SYNC, 'view-keep-of-a-text-not-shown',
+     ";; Read again here: what goes is what was shown (M4c1).\n                        (problem (or (techo-sync--unshown record read)\n",
+     ";; Read again here: what goes is what was shown (M4c1).\n                        (problem (or nil\n"),
+    (SYNC, 'view-key-on-a-review-not-shown', "  (cond ((not (equal (plist-get shown :review) (plist-get now :review))) 'review)\n",
+     "  (cond (nil 'review)\n"),
+    (SYNC, 'view-key-on-a-text-not-shown', "        ((not (equal (plist-get shown :hash) (plist-get now :hash))) 'text)))",
+     "        (nil 'text)))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

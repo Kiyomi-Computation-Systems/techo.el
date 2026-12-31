@@ -1012,6 +1012,8 @@ for tags, IDs, moves and reviews.
 - **Slices:**
   - M4c0, done 2026-12-30: a test that failed under load. A backoff's
     pump timer outlived its spec; a test session now starts with none.
+  - M4c1, done 2026-12-31: the review shown as a diff before a choice,
+    and every text a take replaces kept until the person drops it.
 
 **M4 exit:** the tag and Org commands of body-contract.md's table each
 send what the table says, through `make check-e2e`.

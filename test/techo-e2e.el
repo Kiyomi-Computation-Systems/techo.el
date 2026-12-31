@@ -127,7 +127,9 @@
 ;; title's, the body's or the request's limit puts nothing on the wire,
 ;; the proxy's log says, and its save at the limit lands.  A TECHO_AT
 ;; set here reaches the other device; set on both sides, it goes to
-;; review and a resolve sends the file's (`techo-e2e-techo-at').  A
+;; review and a resolve sends the file's (`techo-e2e-techo-at').  A title
+;; changed on both sides is shown, then the server's taken from the view, the
+;; person's text kept (`techo-e2e-review-shown', slice M4c1).  A
 ;; content type the other device made text/markdown is reviewed
 ;; (`techo-e2e-content-type').  The phases that need a save the server
 ;; refuses send an empty tag now, which the client does not judge.
@@ -1912,6 +1914,58 @@ the person's TECHO_AT"
                (eql (alist-get 'revision node) (1+ theirs))
                (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record)))
           (techo-e2e-since mark) node record)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
+(defun techo-e2e-review-shown ()
+  "A review `title' shown, then taken from its view, on the real server (M4c1).
+shown.org's title is changed on both sides: a 412, the head read, a
+review.  The view shows both titles, and asks the server nothing.  Its
+key takes the server's version: the file holds the server's title, the
+kept copy the person's text byte for byte, and nothing is sent.  Then
+forgotten."
+  (let* ((id (techo-e2e-new-note "shown.org" (techo-e2e-plain-text "Shown")))
+         (file (techo-e2e-file "shown.org")) (mark nil) (theirs nil) (mine nil))
+    (setq theirs (techo-e2e-edit id "Shown, theirs" (alist-get 'body (techo-e2e-node id))))
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward "#+title: Shown ")
+      (replace-match "#+title: Shown, mine ")
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (setq mine (techo-e2e-bytes file))
+    (techo-e2e-check "review shown: the title changed on both sides: a 412, the head read, a review"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
+           (eq (plist-get (techo-sync-review-of (techo-sync-record id)) :kind) 'title)
+           (string-search "techo-sync-show-review" (or (techo-sync-behind file) "")))
+      (techo-e2e-since mark) (techo-sync-record id))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-show-review file)
+    (with-current-buffer techo-review-buffer
+      (let ((shown (buffer-string)))
+        (techo-e2e-check "review shown: the view holds both titles; nothing is asked or written"
+          (and (string-search "-#+title: Shown, mine " shown)
+               (string-search "+#+title: Shown, theirs\n" shown)
+               (null (techo-e2e-since mark)) (equal (techo-e2e-bytes file) mine))
+          shown (techo-e2e-since mark)))
+      (let ((this-command 'techo-review-take)) (call-interactively this-command)))
+    (techo-e2e-wait)
+    (let ((bytes (techo-e2e-bytes file)) (record (techo-sync-record id)))
+      (techo-e2e-check "review shown: taken from the view: the server's title in the file, the \
+person's text kept, nothing sent"
+        (and (null (techo-e2e-since mark))
+             (string-search "\n#+title: Shown, theirs\n" bytes)
+             (equal (mapcar (lambda (kept) (list (plist-get kept :text) (plist-get kept :revision)))
+                            (techo-sync-show-replaced file))
+                    (list (list mine theirs)))
+             (null (plist-get record :review)) (not (techo-sync-pending-p record))
+             (eql (plist-get (plist-get record :base) :revision) theirs))
+        (techo-e2e-since mark) bytes record))
+    (kill-buffer techo-review-buffer)
+    (kill-buffer techo-replaced-buffer)
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)))
@@ -7286,6 +7340,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-unknown-op)
     (techo-e2e-limits)
     (techo-e2e-techo-at)
+    ;; Slice M4c1: a review shown, and taken from its view.
+    (techo-e2e-review-shown)
     (techo-e2e-content-type)
     (techo-e2e-markdown)
     (techo-e2e-missing (techo-e2e-trash))

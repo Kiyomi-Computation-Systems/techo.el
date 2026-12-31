@@ -1331,7 +1331,8 @@ earlier build kept has no node, and a Note not in review no review."
         (should (equal (list (plist-get review :revision) (plist-get review :node)
                              (plist-get review :mark))
                        (list 1 older "m1")))
-        (should (techo-sync-test-said "nothing is sent or written: M-x techo-sync-resolve keeps \
+        (should (techo-sync-test-said "nothing is sent or written: M-x techo-sync-show-review shows both sides; \
+M-x techo-sync-resolve keeps \
 the file and sends it on top of the server's version; C-u M-x techo-sync-resolve takes the \
 server's version into the file\\'"
                                       (plist-get review :words)))))
@@ -5231,7 +5232,7 @@ nothing to send and behind nothing."
             (with-current-buffer buffer
               (should (equal (techo-sync-test-buffer-state "* apples\n") '(t t nil t nil))))
             (should (= 1 (techo-sync-test-told "\\`n\\.org is resolved, taking the server's \
-revision 1 into the file; nothing is sent\\'")))
+revision 1 into the file; nothing is sent")))
             (let ((record (techo-sync-test-record)))
               (should (equal (list (plist-get record :review) (plist-get record :state)
                                    (plist-get (plist-get record :base) :revision)
@@ -5797,7 +5798,7 @@ the file and sends it on top of the head, as a new request."
                              :mark techo-sync-test-m0)))
         (should (eql (plist-get review :revision) 2))
         (should (techo-sync-test-said "\\`n\\.org and the server's revision 2 changed the same \
-lines of revision 1; nothing is sent or written: M-x techo-sync-resolve" (plist-get review :words))))
+lines of revision 1; nothing is sent or written: " (plist-get review :words))))
       (should (= 1 (techo-sync-test-told "\\`n\\.org is in review: ")))
       (techo-sync-resume "n.org")
       (should (= 1 (techo-sync-test-told "\\`n\\.org stays in review: ")))
@@ -7169,7 +7170,7 @@ server's version writes it into the file, and sends nothing."
                              :mark techo-sync-test-m1)))
         (should (techo-sync-test-said "\\`n\\.org held its write on revision 1 back when the \
 server was restored, and the server's version is not as it was then (it holds revision 1); \
-nothing is sent or written: M-x techo-sync-resolve" (plist-get review :words)))
+nothing is sent or written: " (plist-get review :words)))
         (should (= 1 (techo-sync-test-told "\\`n\\.org is in review: n\\.org held its write"))))
       (let ((held (plist-get (plist-get (techo-sync-test-record) :attempt) :rid))
             (this-command (and theirs 'techo-sync-resolve)))
@@ -7543,7 +7544,7 @@ the server's version writes the head into the file, and sends nothing."
                                nil 'idle 1))))
         (should (= 1 (techo-sync-test-told "\\`n\\.org is in review: n\\.org holds again what it \
 held before the merge of the server's revision 2; nothing is sent till it is resolved on the \
-server's revision 2: M-x techo-sync-resolve keeps the file")))
+server's revision 2: ")))
         (should (techo-sync-test-said "\\`in review, revision 2: .*C-u M-x techo-sync-resolve"
                                       (techo-sync-behind "n.org")))
         (techo-sync-test-reply (techo-sync-test-echoed
@@ -7710,7 +7711,7 @@ with it, and the Note stays in review."
         (when changed
           (should (techo-sync-test-said "\\`in review, revision 3: n\\.org changed while Techo was \
 undoing its merge, so it holds neither the merge nor what it held before; nothing is sent till it \
-is resolved on the server's revision 3: M-x techo-sync-resolve"
+is resolved on the server's revision 3: "
                                         (techo-sync-behind "n.org"))))
         (unless changed
           (techo-sync-undo-merge "n.org")
@@ -13195,7 +13196,12 @@ server's version, nor the take without it."
         (let ((record (techo-sync-test-record)))
           (if (eq where 'write)
               (should (equal (list (techo-sync-test-bytes "n.org") record)
-                             (list theirs (append before '(:intent nil)))))
+                             ;; With the text the cut take was to replace (M4c1).
+                             (list theirs (append before
+                                                  (list :replaced
+                                                        (list (list :text theirs :revision 1
+                                                                    :at (techo-sync-test-kept-at record)))
+                                                        :intent nil)))))
             (should (string-suffix-p "* backup\n" (techo-sync-test-bytes "n.org")))
             (should (equal (list (plist-get record :review) (plist-get record :intent)
                                  (plist-get (plist-get record :base) :revision)
@@ -17787,11 +17793,13 @@ version writes it as a read-only source block (slice M3d2)."
                                                         '(:revision 2 :content-type "text/org"))
                                              '(:reason at))
                    "n.org and the server's revision 2 both changed the TECHO_AT of revision 1; \
-nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it on top of the \
+nothing is sent or written: M-x techo-sync-show-review shows both sides; \
+M-x techo-sync-resolve keeps the file and sends it on top of the \
 server's version; C-u M-x techo-sync-resolve takes the server's version into the file"))
     (should (equal (techo-sync--review-words record '(:reason content-type))
                    "n.org is text/markdown on the server since its revision 2, where revision 1 \
-was text/org; nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it as \
+was text/org; nothing is sent or written: M-x techo-sync-show-review shows both sides; \
+M-x techo-sync-resolve keeps the file and sends it as \
 text/org on top of the server's version; C-u M-x techo-sync-resolve takes the server's version \
 into the file, its body a source block Emacs keeps read-only"))))
 
@@ -19676,7 +19684,8 @@ body text, which is sent")
     (should (equal (techo-sync--merge-in-the-way-words "n.org" 2 '(:refused local-anchor-lost))
                    (concat "n.org and the server's revision 2 merge cleanly, but a clock, a logbook, a \
 logged note or a clocktable in the file is under a heading or after a line that the merge renames \
-or removes, and Techo does not move them; nothing is sent or written: " moved "resolve; a logged \
+or removes, and Techo does not move them; nothing is sent or written: M-x techo-sync-show-review shows both sides; "
+                           moved "resolve; a logged \
 note moved off its heading's log position becomes body text, which is sent.  M-x \
 techo-sync-resolve keeps the file and sends it over the server's version, so make the file hold \
 the server's change too; C-u M-x techo-sync-resolve takes the server's version into the file, and \
@@ -25499,10 +25508,12 @@ the file with it, which reads its Tasks again, and the next poll writes it"
 before the bar in its #+TODO: line; save the file with it, which reads its Tasks again, and the \
 next poll writes it"
                 "t.org: Milk and the server's revision 2 both changed the deadline of revision 1; \
-nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it on top of the \
+nothing is sent or written: M-x techo-sync-show-review shows both sides; \
+M-x techo-sync-resolve keeps the file and sends it on top of the \
 server's version; C-u M-x techo-sync-resolve takes the server's version into the file"
                 "t.org: Milk and the server's revision 2 both changed the scheduled time of \
-revision 1; nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it on top \
+revision 1; nothing is sent or written: M-x techo-sync-show-review shows both sides; \
+M-x techo-sync-resolve keeps the file and sends it on top \
 of the server's version; C-u M-x techo-sync-resolve takes the server's version into the file"))))))
 
 ;;;; The review of slice M3c5: a file's context, a status both sides set
@@ -28001,7 +28012,7 @@ sent again")))
       (should (equal (funcall told "is in review")
                      "t.org: Milk is in review: t.org: Milk is DONE here and WONTDO on the server: \
 both sides changed its status since revision 1; nothing is sent or written.  M-x \
-techo-sync-resolve keeps DONE: the server's version is read again and merged into its heading, \
+techo-sync-show-review shows both sides; M-x techo-sync-resolve keeps DONE: the server's version is read again and merged into its heading, \
 its keyword kept, and its done goes on it.  C-u M-x techo-sync-resolve takes WONTDO into its \
 keyword, the text merged the same way, and no command goes"))
       (techo-sync-test-at-milk (techo-sync-resolve "t.org" nil (point)))
@@ -28037,7 +28048,8 @@ changed since, to DONE, so the server's is taken, and no command goes")))
       (techo-sync-test-strict)
       (should (equal (plist-get (techo-sync-test-milk-says :review) :words)
                      "t.org: Milk and the server's revision 2 changed the same lines of revision 1; \
-nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it on top of the \
+nothing is sent or written: M-x techo-sync-show-review shows both sides; \
+M-x techo-sync-resolve keeps the file and sends it on top of the \
 server's version: its keyword shows TODO, the status last agreed with the server, and the server's \
 has changed since, to DONE, so the server's is taken; C-u M-x techo-sync-resolve takes the server's \
 version into the file"))
@@ -28047,7 +28059,8 @@ version into the file"))
       (should (equal (funcall told "is not resolved yet")
                      "t.org: Milk is not resolved yet: both sides changed its status, so it is in \
 review of its status first: t.org: Milk is WONTDO here and DONE on the server: both sides changed \
-its status since revision 1; nothing is sent or written.  M-x techo-sync-resolve keeps WONTDO: the \
+its status since revision 1; nothing is sent or written.  M-x techo-sync-show-review shows both sides; \
+M-x techo-sync-resolve keeps WONTDO: the \
 server's version is read again and merged into its heading, its keyword kept, and its wontdo goes \
 on it.  C-u M-x techo-sync-resolve takes DONE into its keyword, the text merged the same way, and no \
 command goes")))
@@ -33611,7 +33624,7 @@ and a review `status', kept, take the file's links with it."
       (should (string-search "TECHO_RELATED" (techo-sync-test-bytes "n.org")))
       (when theirs
         (should (techo-sync-test-logged "is resolved, taking the server's revision 1 into the \
-file; nothing of its text is sent, and the links its file lists go\\'")))
+file; nothing of its text is sent, and the links its file lists go")))
       (should (equal (list theirs (plist-get (techo-sync-test-record) :review) (techo-sync-test-urls))
                      (list theirs nil (list (techo-sync-test-link-url
                                              "related" techo-sync-test-link-target)))))))
@@ -39959,7 +39972,8 @@ under Spring"
                            "its purge moved 1 of its nodes to the top level and put it in the \
 server's trash"
                            "p.org's purge waits for you: it still holds 2 nodes on the server, each \
-in the server's trash or of a kind Spring cannot hold.  Untrash and move each, file it elsewhere, \
+in the server's trash or of a kind Spring cannot hold.  M-x techo-sync-show-review shows both sides; \
+untrash and move each, file it elsewhere, \
 or purge it; then M-x techo-sync-resolve goes on with the purge, and M-x techo-sync-cancel drops \
 the rest of it, p.org staying active on the server"))))))
 
@@ -51173,6 +51187,935 @@ elsewhere arrives: a check of two refusals would check nothing."
             (advice-remove 'techo-note-heading-project keep)))
         (should (equal (list how refused) (list how nil)))
         (should (string-prefix-p (concat last "\n* TODO ") (techo-sync-test-bytes "t.org")))))))
+
+;;;; The review shown, and the texts kept at takes (M4c1)
+
+(defmacro techo-sync-test-with-review-buffer (&rest body)
+  "Run BODY, then kill the buffers of the review's view and of the kept texts."
+  (declare (indent 0) (debug t))
+  `(unwind-protect (progn ,@body)
+     (dolist (name (list techo-review-buffer techo-replaced-buffer))
+       (when (get-buffer name) (kill-buffer name)))))
+
+(defun techo-sync-test-review-put (id revision fields &optional reason mark)
+  "Put node ID, at rest, in a review for REASON, `prose' by default.
+On its base at REVISION, FIELDS, a plist, changing it, read under MARK,
+the one synced to by default."
+  (let* ((record (techo-sync-record id)) (node (copy-sequence (plist-get record :base))))
+    (cl-loop for (key value) on fields by #'cddr do (setq node (plist-put node key value)))
+    (setq node (plist-put node :revision revision))
+    (techo-store-put-record
+     techo-sync--store id
+     (plist-put (copy-sequence record) :review
+                (list :reason (or reason 'prose) :revision revision :words "Both changed it."
+                      :node node :mark (or mark techo-sync-test-m0))))))
+
+(defun techo-sync-test-mine-in-review ()
+  "Make n.org, put it in review on revision 2, \"* theirs\"; save \"* mine\" in it.
+Nothing is sent.  Return the file's text, the person's."
+  (techo-sync-test-created)
+  (techo-sync-test-review-put techo-sync-test-id 2 '(:body "* theirs\n"))
+  (techo-sync-test-save (techo-sync-test-text nil "* mine\n" "[]"))
+  (should-not techo-sync-test-wire)
+  (techo-sync-test-bytes "n.org"))
+
+(defun techo-sync-test-replaced-text (&optional id)
+  "Return the texts kept of node ID, the Note's by default, newest first."
+  (mapcar (lambda (kept) (plist-get kept :text))
+          (plist-get (techo-sync-record (or id techo-sync-test-id)) :replaced)))
+
+(defun techo-sync-test-kept-at (record)
+  "Return when RECORD's newest kept text was kept, checked to be a time just now."
+  (let ((at (plist-get (car (plist-get record :replaced)) :at)))
+    (should (and (floatp at) (< (abs (- (float-time) at)) 600)))
+    at))
+
+(defun techo-sync-test-review-text ()
+  "Return the text of the review's view."
+  (with-current-buffer techo-review-buffer (buffer-string)))
+
+(defun techo-sync-test-review-key (key)
+  "Press KEY in the review's view, its command the one under way."
+  (with-current-buffer techo-review-buffer
+    (let ((this-command (keymap-lookup techo-review-mode-map key)))
+      (call-interactively this-command))))
+
+(ert-deftest techo-sync-test-a-take-keeps-the-text-it-replaces ()
+  "Taking the server's version keeps the file's text, byte for byte, and says so.
+With the file open in a buffer, and with none.  The message names the
+command that shows it, and how many are kept."
+  (dolist (open '(nil t))
+    (techo-sync-test-session
+      (let* ((mine (techo-sync-test-mine-in-review))
+             (buffer (and open (find-file-noselect "n.org"))))
+        (unwind-protect
+            (progn
+              (let ((this-command 'techo-sync-resolve)) (techo-sync-resolve "n.org" t))
+              (should (equal (list open (techo-sync-test-bytes "n.org") (techo-sync-test-replaced-text)
+                                   (plist-get (car (plist-get (techo-sync-test-record) :replaced)) :revision)
+                                   (plist-get (techo-sync-test-record) :review) techo-sync-test-wire)
+                             (list open (techo-sync-test-text nil "* theirs\n" "[]") (list mine) 2 nil nil)))
+              (techo-sync-test-told-once "is kept: M-x techo-sync-show-replaced.*(1 kept now)"))
+          (when buffer (techo-sync-test-kill buffer)))))))
+
+(ert-deftest techo-sync-test-a-take-s-copy-is-durable-before-its-file-changes ()
+  "The copy commits with the take's write intent, so a kill never loses the text.
+Cut before the write: the intent and the copy are there, the file as it
+was; the next session retires the intent and the copy stays.  Cut after
+it: the next session ends the review, the copy the person's text, and
+tells them where it is."
+  (dolist (where '(write ack))
+    (techo-sync-test-scoped
+      (let ((mine (techo-sync-test-reviewed-on-disk)))
+        (should (eq (techo-sync-test-take-cut where) where))
+        (should (equal (list where (and (plist-get (techo-sync-test-record) :intent) t)
+                             (techo-sync-test-replaced-text))
+                       (list where t (list mine))))
+        (let ((told (techo-sync-test-reopened)))
+          (should (equal (list where (plist-get (techo-sync-test-record) :intent)
+                               (techo-sync-test-replaced-text)
+                               (equal (techo-sync-test-bytes "n.org") mine)
+                               (and (seq-some (lambda (words) (string-search "techo-sync-show-replaced" words))
+                                              told)
+                                    t))
+                         (list where nil (list mine) (eq where 'write) (eq where 'ack)))))))))
+
+(ert-deftest techo-sync-test-a-take-whose-commit-fails-changes-nothing ()
+  "The commit of a take's intent and copy fails: no file, buffer or copy changes.
+An earlier take's copy is there, and stays."
+  (techo-sync-test-session
+    (let* ((first (techo-sync-test-mine-in-review)))
+      (techo-sync-resolve "n.org" t)
+      (techo-sync-test-review-put techo-sync-test-id 3 '(:body "* theirs again\n"))
+      (techo-sync-test-save (techo-sync-test-text nil "* mine again\n"))
+      (let ((before (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org"))
+            (buffer (find-file-noselect "n.org")) (real (symbol-function 'techo-store-put-record)))
+        (unwind-protect
+            (progn
+              (cl-letf (((symbol-function 'techo-store-put-record)
+                         (lambda (store id record)
+                           (when (plist-get record :intent) (error "A stand-in failure"))
+                           (funcall real store id record))))
+                (should-error (let ((this-command 'techo-sync-resolve))
+                                (techo-sync-resolve "n.org" t))))
+              (should (equal (list (techo-sync-test-record) (techo-sync-test-replaced-text)
+                                   (techo-sync-test-bytes "n.org")
+                                   (with-current-buffer buffer (buffer-string)) techo-sync-test-wire)
+                             (list before (list first) bytes bytes nil))))
+          (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-every-take-keeps-its-text-beside-the-earlier-ones ()
+  "Each take adds the person's text to those kept, newest first; none goes.
+Edits, sent and answered, between two takes leave the list as it was.
+The message says how many are kept, and claims nothing of the others."
+  (techo-sync-test-session
+    (let ((first (techo-sync-test-mine-in-review)) (second nil))
+      (techo-sync-resolve "n.org" t)
+      (techo-sync-test-save (techo-sync-test-text nil "* edited\n"))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 3
+                                                                               '((body . "* edited\n")))))
+      (should (equal (techo-sync-test-replaced-text) (list first)))
+      (techo-sync-test-review-put techo-sync-test-id 4 '(:body "* theirs again\n"))
+      (techo-sync-test-save (setq second (techo-sync-test-text nil "* mine again\n")))
+      (setq techo-sync-log nil)
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list (techo-sync-test-replaced-text)
+                           (mapcar (lambda (kept) (plist-get kept :revision))
+                                   (plist-get (techo-sync-test-record) :replaced)))
+                     (list (list second first) '(4 2))))
+      (techo-sync-test-told-once "is kept: M-x techo-sync-show-replaced.*(2 kept now)")
+      (should (= 0 (techo-sync-test-told "in place of\\|earlier"))))))
+
+(defun techo-sync-test-taken-then-reviewed-on-disk ()
+  "On disk, take a version over \"* theirs\", then put n.org in review once more.
+Its file then holds \"* mine\", saved.  Return (FIRST . MINE): the copy
+the take kept, and the file's text."
+  (let ((first (techo-sync-test-reviewed-on-disk)))
+    (techo-sync-resolve "n.org" t)
+    (techo-sync-test-review-put techo-sync-test-id 2 '(:body "* newer\n") nil techo-sync-test-m1)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (should (equal (techo-sync-test-replaced-text) (list first)))
+    (cons first (techo-sync-test-bytes "n.org"))))
+
+(ert-deftest techo-sync-test-a-take-never-written-changes-no-kept-text ()
+  "A take cut before its write leaves the texts kept as its commit made them.
+The earlier take's is there, and the text this one was to replace, which
+the file still holds too.  Taken again, that text is not kept twice."
+  (techo-sync-test-scoped
+    (pcase-let ((`(,first . ,mine) (techo-sync-test-taken-then-reviewed-on-disk)))
+      (should (eq (techo-sync-test-take-cut 'write) 'write))
+      (techo-sync-test-reopened)
+      (should (equal (list (techo-sync-test-replaced-text) (techo-sync-test-bytes "n.org")
+                           (plist-get (techo-sync-test-record) :intent))
+                     (list (list mine first) mine nil)))
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list (techo-sync-test-replaced-text) (plist-get (techo-sync-test-record) :review))
+                     (list (list mine first) nil))))))
+
+(ert-deftest techo-sync-test-a-take-that-fails-loses-no-kept-text ()
+  "An earlier take's text outlives a later take whose write fails.
+The write fails before its rename, or another program changed the file
+as it began.  Then the person edits the file, saves, and a poll decides
+the write: every text is still kept, and no words claim the take
+replaced one.  Taken once more, the new text is kept with them."
+  (dolist (problem '((techo-note-write-failed "no room") (techo-note-changed-underneath "n.org")))
+    (techo-sync-test-session
+      (let ((first (techo-sync-test-mine-in-review))
+            (second (techo-sync-test-text nil "* mine again\n" "[]"))
+            (third (techo-sync-test-text nil "* mine at last\n" "[]")))
+        (techo-sync-resolve "n.org" t)
+        (techo-sync-test-review-put techo-sync-test-id 3 '(:body "* theirs again\n"))
+        (techo-sync-test-save second)
+        (setq techo-sync-log nil)
+        (cl-letf (((symbol-function 'techo-note-write)
+                   (lambda (&rest _) (signal (car problem) (cdr problem)))))
+          (techo-sync-resolve "n.org" t))
+        (should (equal (list problem (techo-sync-test-replaced-text) (techo-sync-test-bytes "n.org"))
+                       (list problem (list second first) second)))
+        (techo-sync-test-save third)
+        (techo-sync-poll)
+        (should (equal (list problem (techo-sync-test-replaced-text) (techo-sync-test-bytes "n.org")
+                             (plist-get (techo-sync-test-record) :intent)
+                             (techo-sync-test-told "replaced \\(the\\|by\\)\\|it replaced\\|in place of"))
+                       (list problem (list second first) third nil 0)))
+        (techo-sync-resolve "n.org" t)
+        (should (equal (list problem (techo-sync-test-replaced-text)
+                             (plist-get (techo-sync-test-record) :review))
+                       (list problem (list third second first) nil)))))))
+
+(ert-deftest techo-sync-test-an-edit-on-a-cut-take-loses-no-kept-text ()
+  "Cut after its write, one line added, opened and taken again: \"mine\" stays.
+Recovery cannot tell the take happened, for the file holds neither text.
+The second take replaces the server's version with that line in it, text
+of the person's too, so it is kept beside \"mine\" (the review's H1)."
+  (techo-sync-test-scoped
+    (let ((mine (techo-sync-test-reviewed-on-disk)) (edited nil))
+      (should (eq (techo-sync-test-take-cut 'ack) 'ack))
+      (setq edited (concat (techo-sync-test-bytes "n.org") "* one line more\n"))
+      (techo-sync-test-write-file "n.org" edited)
+      (techo-sync-test-reopened)
+      (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                           (and (plist-get (techo-sync-test-record) :review) t)
+                           (techo-sync-test-replaced-text))
+                     (list nil t (list mine))))
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list (plist-get (techo-sync-test-record) :review) (techo-sync-test-replaced-text))
+                     (list nil (list edited mine)))))))
+
+(ert-deftest techo-sync-test-the-same-version-taken-again-keeps-the-person-s-text ()
+  "Taking the same version again after a crash keeps the person's text, not it.
+Cut after the write; another program then changed the file, so recovery
+drops the intent, the review open; the file is put back to the server's
+text, and the version taken again.  It replaces nothing, so nothing is
+kept beside the person's text, and none is told.  With an edit on top,
+`techo-sync-test-an-edit-on-a-cut-take-loses-no-kept-text'."
+  (techo-sync-test-scoped
+    (let ((mine (techo-sync-test-reviewed-on-disk)) (server nil))
+      (should (eq (techo-sync-test-take-cut 'ack) 'ack))
+      (setq server (techo-sync-test-bytes "n.org"))
+      (techo-sync-test-write-file "n.org" (concat server "* another program's\n"))
+      (should (seq-some (lambda (words) (string-search "techo-sync-show-replaced" words))
+                        (techo-sync-test-reopened)))
+      (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                           (and (plist-get (techo-sync-test-record) :review) t) (techo-sync-test-replaced-text))
+                     (list nil t (list mine))))
+      (techo-sync-test-write-file "n.org" server)
+      (setq techo-sync-log nil)
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list (plist-get (techo-sync-test-record) :review) (techo-sync-test-replaced-text)
+                           (techo-sync-test-bytes "n.org") (techo-sync-test-told "is kept"))
+                     (list nil (list mine) server 0))))))
+
+(ert-deftest techo-sync-test-a-take-over-unedited-text-keeps-it-too ()
+  "A take keeps the text the file held, edited here or not, and displaces none.
+The version taken first stands in the file as the server sent it when
+another is taken over it: that text is kept, and \"mine\" with it."
+  (techo-sync-test-session
+    (let ((mine (techo-sync-test-mine-in-review)))
+      (techo-sync-resolve "n.org" t)
+      (techo-sync-test-review-put techo-sync-test-id 3 '(:body "* theirs again\n"))
+      (setq techo-sync-log nil)
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list (techo-sync-test-replaced-text) (techo-sync-test-bytes "n.org"))
+                     (list (list (techo-sync-test-text nil "* theirs\n" "[]") mine)
+                           (techo-sync-test-text nil "* theirs again\n" "[]"))))
+      (techo-sync-test-told-once "is kept: M-x techo-sync-show-replaced.*(2 kept now)"))))
+
+(ert-deftest techo-sync-test-a-text-the-server-lost-is-kept-by-a-take ()
+  "The text last agreed, which a restored server holds no more, is kept.
+The server came back from a backup, the file changed: a review.  The
+file is put back to the text agreed before the restore, and the
+server's version taken: that text is on no server and no more in the
+file, so the list holds it."
+  (techo-sync-test-scoped
+    (techo-sync-test-reviewed-on-disk)
+    (let ((agreed (techo-sync-test-text)))
+      (techo-sync-test-save agreed)
+      (let ((record (techo-sync-test-record)))
+        (should (plist-get record :review))
+        (should (equal (techo-sync--node-hash record agreed) (plist-get record :agreed-hash))))
+      (techo-sync-resolve "n.org" t)
+      (should (string-suffix-p "* backup\n" (techo-sync-test-bytes "n.org")))
+      (should (equal (techo-sync-test-replaced-text) (list agreed))))))
+
+(ert-deftest techo-sync-test-no-recovery-changes-the-kept-texts ()
+  "Whatever a cut write is decided to be, the texts kept stay as they were.
+Each branch of `techo-sync--recover-intent', by the intent's kind and by
+what the file holds: the bytes before it, those it wrote, others, or
+those it wrote under a buffer with unsaved edits."
+  (let ((kept '((:text "two" :revision 2 :at 2.0) (:text "one" :revision 1 :at 1.0)))
+        (met nil))
+    (dolist (case '((take before) (take after) (take other) (take held) (feed before) (feed after)
+                    (undo before) (undo after) (undo other) (apply before) (apply after) (apply other)
+                    (lines after) (lines other) (rewrite after) (rewrite other)
+                    (restore gone) (restore other) (restore after)))
+      (techo-sync-test-session
+        (let* ((mine (techo-sync-test-mine-in-review))
+               (after (techo-sync-test-text nil "* theirs\n" "[]"))
+               (record (techo-sync-test-record))
+               (hash (lambda (text) (techo-sync--node-hash record text)))
+               (review (plist-get record :review))
+               (intent (append (list :before (funcall hash mine) :after (funcall hash after)
+                                     :node (plist-get review :node) :mark (plist-get review :mark))
+                               (pcase (car case)
+                                 ('take '(:copied t)) ('undo '(:undo t)) ('apply '(:apply t))
+                                 ('lines '(:lines ((created . restored)))) ('rewrite '(:rewrite t))
+                                 ('restore '(:restore t)))))
+               (buffer nil))
+          (techo-store-put-record
+           techo-sync--store techo-sync-test-id
+           (append (list :replaced kept :intent intent)
+                   (pcase (car case)
+                     ('undo (list :merge (list :before mine :hash (funcall hash after)
+                                               :merged (plist-get record :save)
+                                               :mine (plist-get record :save)
+                                               :head (plist-get review :node)
+                                               :base (plist-get record :base))))
+                     ('apply (list :state 'merging :review nil :head (plist-get review :node)
+                                   :result (list :merged (plist-get record :save)))))
+                   record))
+          (pcase (cadr case)
+            ('before nil)
+            ('gone (delete-file "n.org"))
+            ('other (techo-sync-test-write-file "n.org" (concat after "* another's\n")))
+            (_ (techo-sync-test-write-file "n.org" after)
+               (when (eq (cadr case) 'held) (setq buffer (techo-sync-test-edited "n.org")))))
+          (unwind-protect
+              (techo-sync--recover-intent techo-sync-test-id (techo-sync-test-record))
+            (when buffer (techo-sync-test-kill buffer)))
+          (push (list case (and (plist-get (techo-sync-test-record) :intent) t)) met)
+          (should (equal (list case (plist-get (techo-sync-test-record) :replaced))
+                         (list case kept))))))
+    ;; Each was decided, but the one a buffer holds.
+    (should (equal (mapcar #'car (seq-filter #'cadr met)) '((take held))))))
+
+(ert-deftest techo-sync-test-a-key-acts-on-what-was-shown-or-not-at-all ()
+  "A key pressed in a view gone stale does nothing, says so, and draws it again.
+The review's revision, its restore mark, its kind, or the file's text
+moved since it was drawn: no request, no write, no change of the
+record.  Drawn again, the view shows what is there now, and the key
+then acts."
+  (dolist (key '("k" "t"))
+    (dolist (moved '(revision mark kind text))
+      (techo-sync-test-session
+        (techo-sync-test-with-review-buffer
+          (techo-sync-test-mine-in-review)
+          (techo-sync-show-review "n.org")
+          (pcase moved
+            ('revision (techo-sync-test-review-put techo-sync-test-id 3 '(:body "* unseen\n")))
+            ('mark (techo-sync-test-synced techo-sync-test-m1)
+                   (techo-sync-test-review-put techo-sync-test-id 2 '(:body "* unseen\n") nil
+                                               techo-sync-test-m1))
+            ('kind (techo-sync-test-review-put techo-sync-test-id 2 '(:body "* unseen\n") 'title))
+            ('text (techo-sync-test-write-file "n.org" (techo-sync-test-text nil "* unseen\n"))))
+          (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+            (setq techo-sync-log nil)
+            (should-not (string-search "unseen" (techo-sync-test-review-text)))
+            (techo-sync-test-review-key key)
+            (should (equal (list key moved (techo-sync-test-nothing-done-p techo-sync-test--dir before)
+                                 (techo-sync-test-told "changed since it was shown")
+                                 (and (string-search "unseen" (techo-sync-test-review-text)) t))
+                           (list key moved t 1 t)))
+            (techo-sync-test-review-key key)
+            (should (equal (list key moved (plist-get (techo-sync-test-record) :review)
+                                 (length techo-sync-test-wire))
+                           (list key moved nil (if (equal key "k") 1 0))))))))))
+
+(ert-deftest techo-sync-test-a-keep-sends-the-text-shown-or-nothing ()
+  "A keep from the view reads the file again, and sends it only as it was shown.
+The file replaced between the view's look and the keep's read: nothing
+is sent, the review stays, and the person is told.  By the command,
+which showed nothing, the file goes as it is (the review's L1)."
+  (dolist (from '(view command))
+    (techo-sync-test-session
+      (techo-sync-test-with-review-buffer
+        (techo-sync-test-mine-in-review)
+        (techo-sync-show-review "n.org")
+        (setq techo-sync-log nil)
+        (let ((real (symbol-function 'techo-sync--keep-mine)))
+          (cl-letf (((symbol-function 'techo-sync--keep-mine)
+                     (lambda (file)
+                       (techo-sync-test-write-file "n.org" (techo-sync-test-text nil "* unseen\n"))
+                       (funcall real file))))
+            (if (eq from 'view) (techo-sync-test-review-key "k") (techo-sync-resolve "n.org"))))
+        (should (equal (list from (length techo-sync-test-wire)
+                             (and (plist-get (techo-sync-test-record) :review) t)
+                             (techo-sync-test-told "changed since it was shown"))
+                       (if (eq from 'view) (list from 0 t 1) (list from 1 nil 0))))))))
+
+(ert-deftest techo-sync-test-each-read-of-a-keep-is-the-text-shown ()
+  "Every read a keep from the view makes is held to the text shown.
+The file changed just before each: by the keep's own judgement, by its
+write of the server's block, by the resolve of a review `status' or
+`parent', and by its event, whose read is the one sent, after the
+keep's own write of the server's keyword.  Nothing is sent or written
+over the change, and the review stays.  Not changed, each goes on,
+past the keep's own write too."
+  (pcase-dolist (`(,made ,before ,file ,old)
+                 '((keyword techo-sync--keep-mine-1 "t.org" "second")
+                   (keyword techo-sync--keep-mine "t.org" "second")
+                   (block techo-sync--keep-takes-block "n.org" "Mine")
+                   (status techo-sync--resolve-status "t.org" "Two litres")
+                   (parent techo-sync--resolve-parent "n.org" "Shopping")))
+    (dolist (changed '(t nil))
+      (techo-sync-test-session
+        (techo-sync-test-with-review-buffer
+          (pcase made
+            ('keyword (techo-sync-test-milk-in-a-prose-review
+                       (techo-sync-test-cancelled-milk "TODO" nil "first, mine\nsecond\nthird\n")))
+            ('block (techo-sync-test-created) (techo-sync-test-head-changed-the-block))
+            ('status (techo-sync-test-milk-both-changed))
+            ('parent (techo-sync-test-both-moved)))
+          (if (equal file "t.org") (techo-sync-test-at-milk (techo-sync-show-review file (point)))
+            (techo-sync-show-review file))
+          (setq techo-sync-log nil)
+          (let* ((text nil)
+                 (edit (lambda (&rest _)
+                         (when changed
+                           (setq text (string-replace old "Unseen" (techo-sync-test-bytes file)))
+                           (techo-sync-test-write-file file text)))))
+            (advice-add before :before edit)
+            (unwind-protect (techo-sync-test-review-key "k")
+              (advice-remove before edit))
+            (should (equal (list before changed (length techo-sync-test-wire)
+                                 (and changed (equal (techo-sync-test-bytes file) text))
+                                 (and (plist-get (techo-sync--record-of-file file) :review) t)
+                                 (techo-sync-test-told "changed since it was shown"))
+                           (if changed (list before t 0 t t 1) (list before nil 1 nil nil 0))))))))))
+
+(ert-deftest techo-sync-test-the-view-keeps-or-takes-as-the-command-does ()
+  "The key k sends the file; t writes the review's version, a copy kept.
+From the view, the file open in a buffer that takes the version too.
+The view then says there is no review."
+  (dolist (key '("k" "t"))
+    (techo-sync-test-session
+      (techo-sync-test-with-review-buffer
+        (let ((mine (techo-sync-test-mine-in-review)) (buffer (find-file-noselect "n.org")))
+          (unwind-protect
+              (progn
+                (techo-sync-show-review "n.org")
+                (techo-sync-test-review-key key)
+                (if (equal key "k")
+                    (should (equal (list (techo-sync-test-put-of (techo-sync-test-request))
+                                         (techo-sync-test-bytes "n.org") (techo-sync-test-replaced-text))
+                                   (list (list "\"2\"" techo-sync-test-m0 "* mine\n") mine nil)))
+                  (should (equal (list techo-sync-test-wire (techo-sync-test-bytes "n.org")
+                                       (with-current-buffer buffer (buffer-string))
+                                       (techo-sync-test-replaced-text))
+                                 (list nil (techo-sync-test-text nil "* theirs\n" "[]")
+                                       (techo-sync-test-text nil "* theirs\n" "[]") (list mine)))))
+                (should (string-search "not in review" (techo-sync-test-review-text)))
+                (setq techo-sync-log nil)
+                (techo-sync-test-review-key key)
+                (should (= 1 (length techo-sync-log))))
+            (techo-sync-test-kill buffer)))))))
+
+(ert-deftest techo-sync-test-the-view-s-keys-meet-the-command-s-refusals ()
+  "Unsaved edits refuse a keep, and hold a take, from the view as from \\`M-x'.
+The view says there are unsaved edits it does not show."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (let* ((mine (techo-sync-test-mine-in-review)) (buffer (techo-sync-test-edited "n.org")))
+        (unwind-protect
+            (progn
+              (techo-sync-show-review "n.org")
+              (should (string-search "unsaved edits" (techo-sync-test-review-text)))
+              (dolist (key '("k" "t"))
+                (setq techo-sync-log nil)
+                (techo-sync-test-review-key key)
+                (should (equal (list key (< 0 (techo-sync-test-told "has unsaved edits in a buffer"))
+                                     (techo-sync-test-bytes "n.org") (techo-sync-test-replaced-text)
+                                     (and (plist-get (techo-sync-test-record) :review) t)
+                                     techo-sync-test-wire)
+                               (list key t mine nil t nil)))))
+          (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-a-task-s-take-keeps-its-subtree-alone ()
+  "A Task's review shows, and its take keeps, its own subtree and no other text.
+Milk beside Bread, whose heading is edited and not saved to the
+server's knowledge: Bread's text is as it was.  From the view, and by
+the command."
+  (dolist (how '(view command))
+    (techo-sync-test-session
+      (techo-sync-test-with-review-buffer
+        (techo-sync-test-tasks-created)
+        (techo-sync-test-review-put techo-sync-test-task-a 2 '(:body "Theirs.\n"))
+        (let* ((milk (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Mine.\n"))
+               (bread (techo-sync-test-task techo-sync-test-task-b "Bread" :body "Rye, not saved here.\n")))
+          (techo-sync-test-save (techo-sync-test-two-tasks milk) "t.org")
+          (techo-sync-test-write-file "t.org" (techo-sync-test-two-tasks milk bread))
+          (techo-sync-test-at-milk (techo-sync-show-review "t.org" (point)))
+          (let ((shown (techo-sync-test-review-text)))
+            (should (equal (mapcar (lambda (part) (and (string-search part shown) t))
+                                   '("-Mine." "+Theirs." "Bread" "Rye"))
+                           '(t t nil nil))))
+          (if (eq how 'view) (techo-sync-test-review-key "t")
+            (techo-sync-test-at-milk (techo-sync-resolve "t.org" t (point))))
+          (should (equal (list how (techo-sync-test-replaced-text techo-sync-test-task-a)
+                               (techo-sync-test-replaced-text techo-sync-test-task-b)
+                               (techo-sync-test-bytes "t.org"))
+                         (list how (list milk) nil
+                               (techo-sync-test-two-tasks
+                                (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Theirs.\n")
+                                bread)))))))))
+
+(ert-deftest techo-sync-test-a-body-not-org-is-shown-and-its-take-kept ()
+  "A review over a body that is not Org shows it as the block a take writes.
+The Org text the file held is kept; and taken back to Org, the block."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-created)
+      (techo-sync-test-review-put techo-sync-test-id 2 '(:content-type "text/markdown" :body "* apples\n")
+                                  'content-type)
+      (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+      (techo-sync-show-review "n.org")
+      (should (string-search "+#+begin_src markdown\n+,* apples\n" (techo-sync-test-review-text)))
+      (techo-sync-test-review-key "t")
+      (let ((block (techo-sync-test-markdown-text nil nil ",* apples\n")))
+        (should (equal (list (techo-sync-test-replaced-text) (techo-sync-test-bytes "n.org"))
+                       (list (list (techo-sync-test-text nil "* mine\n")) block)))
+        (techo-sync-test-review-put techo-sync-test-id 3 '(:content-type "text/org" :body "* org\n")
+                                    'content-type)
+        (setq block (string-replace "#+title: Shopping" "#+title: Mine" block))
+        (techo-sync-test-save block)
+        (techo-sync-show-review "n.org")
+        (techo-sync-test-review-key "t")
+        (should (equal (techo-sync-test-replaced-text)
+                       (list block (techo-sync-test-text nil "* mine\n"))))
+        (should (string-search "* org\n" (techo-sync-test-bytes "n.org")))))))
+
+(defun techo-sync-test-fields-reviewed ()
+  "Put n.org in a review `fields': its create landed, its TECHO_AT set elsewhere.
+Return the file's text, the person's."
+  (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+  (let ((first (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request")))))
+        (one (techo-sync-test-node techo-sync-test-id 1 '((body . "* one\n")))))
+    (techo-sync-test-save (techo-sync-test-text nil "* two\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-looked-up (techo-sync-test-rid first)
+                               (techo-sync-test-found (techo-sync-test-rid first) 1 one))
+    (techo-sync-test-reply (techo-sync-test-copy 1 '((body . "* one\n"))))
+    (techo-sync-test-head-read 2 '((body . "* one\n") (props . ((at . "2026-12-02")))))
+    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'fields))
+    (techo-sync-test-bytes "n.org")))
+
+(ert-deftest techo-sync-test-a-fields-review-is-resolved-both-ways ()
+  "A review `fields', a create's node given a TECHO_AT elsewhere, ends either way.
+Shown with that line.  Kept, the file goes on the server's revision;
+taken, the file holds the server's, and the person's text is kept."
+  (dolist (key '("k" "t"))
+    (techo-sync-test-session
+      (techo-sync-test-with-review-buffer
+        (let ((mine (techo-sync-test-fields-reviewed)))
+          (techo-sync-show-review "n.org")
+          (should (string-search "+:TECHO_AT: 2026-12-02\n" (techo-sync-test-review-text)))
+          (techo-sync-test-review-key key)
+          (should-not (plist-get (techo-sync-test-record) :review))
+          (if (equal key "k")
+              (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                             (list "\"2\"" techo-sync-test-m0 "* two\n")))
+            (should (equal (list techo-sync-test-wire (techo-sync-test-replaced-text)
+                                 (and (string-search ":TECHO_AT: 2026-12-02\n"
+                                                     (techo-sync-test-bytes "n.org"))
+                                      (string-suffix-p "* one\n" (techo-sync-test-bytes "n.org"))))
+                           (list nil (list mine) t)))))))))
+
+(ert-deftest techo-sync-test-every-review-about-text-is-shown-as-a-diff ()
+  "Each reason about text shows the lines of the file and of the server's version.
+As the take would write that version, the reason and its revision with
+them, and what a key acts on: the review and the file's hash."
+  (dolist (case '((prose nil (:body "* theirs\n") "* theirs\n")
+                  (title nil (:title "Theirs") "#+title: Theirs\n")
+                  (tags nil (:tags ["theirs"]) ":TECHO_TAGS: [\"theirs\"]\n")
+                  (at nil (:props ((at . "2026-12-02"))) ":TECHO_AT: 2026-12-02\n")
+                  (old-copy nil (:body "* theirs\n") "* theirs\n")
+                  (fields nil (:props ((at . "2026-12-02"))) ":TECHO_AT: 2026-12-02\n")
+                  (content-type nil (:content-type "text/markdown")
+                                ":TECHO_CONTENT_TYPE: text/markdown\n")
+                  (restored nil (:body "* theirs\n") "* theirs\n")
+                  (undone t (:body "* theirs\n") "* theirs\n")))
+    (pcase-let* ((`(,kind ,undone ,fields ,line) case)
+                 (text (techo-sync-test-text nil "* mine\n"))
+                 (node (techo-sync-test-parsed-node 7))
+                 (record nil))
+      (cl-loop for (key value) on fields by #'cddr
+               do (setq node (plist-put node key value)))
+      (setq record (techo-sync-test-in-review
+                    :review (append (and (not (memq kind '(restored undone))) (list :reason kind))
+                                    (list :undone undone :revision 7 :words "The words." :node node
+                                          :mark "m1"))))
+      (let ((shown (techo-sync-review-shown record (list :text text :hash "h"))))
+        (should (equal (list kind (plist-get shown :kind) (plist-get shown :revision)
+                             (and (member (cons 'new line) (plist-get shown :lines)) t)
+                             (plist-get shown :sides) (plist-get shown :stuck)
+                             (plist-get shown :shown))
+                       (list kind kind 7 t nil nil
+                             (list :review (list kind 7 "m1") :hash "h"))))
+        ;; The two sides are the file, byte for byte, and what a take writes.
+        (should (equal (cl-loop for (which . said) in (plist-get shown :lines)
+                                unless (eq which 'new) concat said)
+                       text))))))
+
+(ert-deftest techo-sync-test-a-review-of-a-heading-s-own-fields-is-shown-as-a-diff ()
+  "A Task's dates and a Contact's block, reviewed, are shown as lines too.
+Its own subtree alone, against the same as a take would write it."
+  (pcase-dolist (`(,kind ,id ,file ,at ,props ,line)
+                 `((deadline ,techo-sync-test-task-a "t.org" "Milk" ((deadline . "2026-12-02"))
+                             "+DEADLINE: <2026-12-02")
+                   (scheduled ,techo-sync-test-task-a "t.org" "Milk" ((scheduled . "2026-12-03"))
+                              "+SCHEDULED: <2026-12-03")
+                   (contact ,techo-sync-test-task-b "c.org" "Maya"
+                            ((emails (e1 (address . "maya@example.org")))) "maya@example.org")))
+    (techo-sync-test-session
+      (techo-sync-test-with-review-buffer
+        (if (eq kind 'contact) (techo-sync-test-maya-made) (techo-sync-test-tasks-created))
+        (techo-sync-test-review-put id 2 (list :props props) kind)
+        (with-current-buffer (find-file-noselect file)
+          (unwind-protect (progn (search-forward at) (techo-sync-show-review file (point)))
+            (techo-sync-test-kill (current-buffer))))
+        (let ((text (techo-sync-test-review-text)))
+          (should (equal (list kind (and (string-search (format ": %s, the server's revision 2" kind) text) t)
+                               (and (string-search line text) t) (string-search "Bread" text))
+                         (list kind t t nil))))))))
+
+(ert-deftest techo-sync-test-a-review-the-file-cannot-take-shows-its-fields ()
+  "A version the file cannot hold is still shown, its fields one to a line.
+And why it cannot be written."
+  (let* ((node (plist-put (techo-sync-test-parsed-node 7 "* theirs\n#+title: no\n") :title "Theirs"))
+         (record (techo-sync-test-in-review
+                  :review (list :reason 'prose :revision 7 :words "w" :node node :mark "m1")))
+         (shown (techo-sync-review-shown
+                 record (list :text (techo-sync-test-text nil "* mine\n") :hash "h"))))
+    (should (string-search "body-has-title" (plist-get shown :why)))
+    (dolist (line '((old . "Title: Shopping\n") (new . "Title: Theirs\n")
+                    (old . "* mine\n") (new . "* theirs\n")))
+      (should (member line (plist-get shown :lines))))))
+
+(ert-deftest techo-sync-test-a-review-of-the-parent-or-status-shows-a-line-a-side ()
+  "The reviews `parent' and `status' show a line a side; a take keeps no copy.
+Their take writes one property or keyword, no text of the person's; the
+same keys call the existing resolutions."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-both-moved)
+      (techo-sync-show-review "n.org")
+      (should (string-match-p "The file: +under Winter edition\nThe server: +under Spring\n"
+                              (techo-sync-test-review-text)))
+      (techo-sync-test-review-key "t")
+      (should (equal (list (and (string-search (techo-sync-test-spring-line)
+                                               (techo-sync-test-bytes "n.org"))
+                                t)
+                           (plist-get (techo-sync-test-record) :review) (techo-sync-test-replaced-text))
+                     '(t nil nil)))))
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-milk-both-changed)
+      (techo-sync-test-at-milk (techo-sync-show-review "t.org" (point)))
+      (should (string-match-p "The file: +DONE\nThe server: +WONTDO\n" (techo-sync-test-review-text)))
+      (techo-sync-test-review-key "t")
+      (should (equal (list (techo-sync-test-bytes "t.org") (techo-sync-test-milk-says :review)
+                           (techo-sync-test-replaced-text techo-sync-test-task-a))
+                     (list (techo-sync-test-milk-file "CANCELLED") nil nil))))))
+
+(ert-deftest techo-sync-test-a-folder-s-review-is-shown-and-goes-on ()
+  "A folder's purge in review `has_children' shows what waits; k goes on with it.
+The key t has no version to take, and says so, nothing changed."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-winter-made)
+      (techo-sync-test-winter-purge-asked)
+      (techo-sync-test-reply (techo-sync-test-moved 1 1))
+      (techo-sync-test-reply (techo-sync-test-moved 0 1))
+      (techo-sync-show-review "p.org")
+      (should (string-match-p "The file: +.*purge.*\nThe server: +.*1 node"
+                              (techo-sync-test-review-text)))
+      (let ((before (techo-sync-test-winter)))
+        (techo-sync-test-review-key "t")
+        (should (equal (list (techo-sync-test-winter) techo-sync-test-wire) (list before nil))))
+      (techo-sync-test-review-key "k")
+      (should (equal (seq-take (techo-sync-test-children-of (techo-sync-test-request)) 2)
+                     (list "POST" (techo-sync-test-children-url)))))))
+
+(ert-deftest techo-sync-test-a-folder-s-key-acts-on-the-count-shown ()
+  "A folder's purge goes on from the view only with the count of nodes it showed.
+Another node came into the folder since: the key k sends nothing, says
+so, and the view shows the new count; pressed again, it goes on."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-winter-made)
+      (techo-sync-test-winter-purge-asked)
+      (techo-sync-test-reply (techo-sync-test-moved 1 1))
+      (techo-sync-test-reply (techo-sync-test-moved 0 1))
+      (techo-sync-show-review "p.org")
+      (let* ((winter (techo-sync-test-winter)) (folder (plist-get winter :life-folder)))
+        (should (= 1 (plist-get folder :left)))
+        (techo-store-put-record techo-sync--store (plist-get winter :id)
+                                (plist-put (copy-sequence winter) :life-folder
+                                           (plist-put (copy-sequence folder) :left 2))))
+      (setq techo-sync-log nil)
+      (techo-sync-test-review-key "k")
+      (should (equal (list techo-sync-test-wire (techo-sync-test-told "review changed since it was shown")
+                           (and (string-search "2 nodes left" (techo-sync-test-review-text)) t))
+                     '(nil 1 t)))
+      (techo-sync-test-review-key "k")
+      (should (= 1 (length techo-sync-test-wire))))))
+
+(ert-deftest techo-sync-test-a-review-neither-key-resolves-says-the-way-out ()
+  "Reviews `identity' and `props-held', and one with no version: no choice.
+Each view says the way out the resolve command says, offers no key, and
+a key pressed sends and writes nothing."
+  (dolist (case '(identity props-held no-version))
+    (techo-sync-test-session
+      (techo-sync-test-with-review-buffer
+        (pcase case
+          ('identity (techo-sync-test-save (techo-sync-test-text))
+                     (techo-sync-test-reply (techo-sync-test-echoed
+                                             412 '((code . "precondition_failed"))))
+                     (techo-sync-show-review "n.org"))
+          ('props-held
+           (techo-sync-test-maya-made)
+           (techo-sync-test-save (techo-sync-test-people (techo-sync-test-contact nil "Met.\n"))
+                                 "c.org")
+           (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+           (techo-sync-test-reply (techo-sync-test-maya-raw "{\"x-later\":1.5}"))
+           (with-current-buffer (find-file-noselect "c.org")
+             (unwind-protect (progn (search-forward "Maya") (techo-sync-show-review "c.org" (point)))
+               (kill-buffer))))
+          (_ (techo-sync-test-created)
+             (techo-store-put-record techo-sync--store techo-sync-test-id
+                                     (plist-put (techo-sync-test-record) :review
+                                                '(:revision 1 :words "An earlier build's.")))
+             (techo-sync-show-review "n.org")))
+        (let ((text (techo-sync-test-review-text))
+              (before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+          (should (equal (list case
+                               (and (string-search (pcase case
+                                                     ('identity "another node")
+                                                     ('props-held "+Title: Maya Lin")
+                                                     (_ "no server version"))
+                                                   text)
+                                    t)
+                               (and (string-match-p "techo-sync-forget\\|forget the Note" text) t)
+                               (string-search "k keeps" text))
+                         (list case t t nil)))
+          (dolist (key '("k" "t")) (techo-sync-test-review-key key))
+          (should (equal (list case (techo-sync-test-nothing-done-p techo-sync-test--dir before))
+                         (list case t))))))))
+
+(ert-deftest techo-sync-test-the-views-write-nothing-and-send-nothing ()
+  "The review's view and the copy's, drawn and drawn again, change nothing.
+No file, record or field, and nothing is sent, with a request due that
+a pump would send.  Each buffer is read-only, and shown when asked."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (techo-sync-test-mine-in-review)
+      (techo-sync-resolve "n.org" t)
+      (techo-sync-test-review-put techo-sync-test-id 3 '(:body "* theirs again\n"))
+      (techo-sync-test-save (techo-sync-test-text nil "* mine again\n"))
+      (let ((techo-sync-replay-limit 100))
+        (techo-store-put-replay techo-sync--store (techo-store-replay-from-start 5))
+        (should (techo-sync--replay-due-p))
+        (let ((before (techo-sync-test-what-is-kept techo-sync-test--dir)))
+          (sleep-for 0.02)
+          (save-window-excursion
+            (save-current-buffer
+              (techo-sync-show-review "n.org" nil t)
+              (should (equal (list (buffer-name) buffer-read-only) (list techo-review-buffer t)))
+              (revert-buffer)))
+          (save-window-excursion
+            (save-current-buffer
+              (techo-sync-show-replaced "n.org" nil t)
+              (should (equal (list (buffer-name) buffer-read-only) (list techo-replaced-buffer t)))))
+          (should (techo-sync-test-nothing-done-p techo-sync-test--dir before)))))))
+
+(defun techo-sync-test-shown-kept ()
+  "Return the texts in the buffer of the kept texts, in its order, as they are."
+  (with-current-buffer techo-replaced-buffer
+    (let ((texts nil) (match nil))
+      (goto-char (point-min))
+      (while (setq match (text-property-search-forward 'techo-replaced t t))
+        (push (buffer-substring-no-properties (prop-match-beginning match) (prop-match-end match))
+              texts))
+      (nreverse texts))))
+
+(ert-deftest techo-sync-test-show-replaced-shows-every-text-byte-for-byte ()
+  "Each text kept is in the buffer, newest first, byte for byte.
+Each under a line that says which revision was being taken and when, and
+claims no more: not that it was replaced.  A node with none kept, and a
+file not synced, are said to have none."
+  (techo-sync-test-session
+    (techo-sync-test-with-review-buffer
+      (let ((mine (techo-sync-test-mine-in-review))
+            (again (string-trim-right (techo-sync-test-text nil "* mine again"))))
+        (should-not (techo-sync-show-replaced "n.org"))
+        (techo-sync-test-told-once "has no text kept")
+        (techo-sync-resolve "n.org" t)
+        (techo-sync-test-review-put techo-sync-test-id 3 '(:body "* theirs again\n"))
+        (techo-sync-test-save again)
+        (techo-sync-resolve "n.org" t)
+        (should (equal (mapcar (lambda (kept) (plist-get kept :text)) (techo-sync-show-replaced "n.org"))
+                       (list again mine)))
+        (should (equal (techo-sync-test-shown-kept) (list again mine)))
+        (with-current-buffer techo-replaced-buffer
+          (let ((text (buffer-string)) (day (format-time-string "%F")))
+            (should (string-match-p
+                     (concat "\\`n\\.org: 2 texts kept\n\n==== Kept " day " [0-9:]+, when the server's \
+revision 3 was being taken\n\\(?:.*\n\\)+==== Kept " day " [0-9:]+, when the server's revision 2 was being \
+taken\n")
+                     text))
+            (should-not (string-match-p "replaced" text))))
+        (write-region "#+title: M\n" nil "m.org" nil 'silent)
+        (dolist (show '(techo-sync-show-replaced techo-sync-drop-replaced techo-sync-show-review))
+          (setq techo-sync-log nil)
+          (should-not (funcall show "m.org"))
+          (techo-sync-test-told-once "m\\.org is not synced"))
+        (setq techo-sync-log nil)
+        (should-not (techo-sync-show-review "n.org"))
+        (techo-sync-test-told-once "n\\.org is not in review")))))
+
+(ert-deftest techo-sync-test-drop-replaced-asks-then-removes ()
+  "`techo-sync-drop-replaced' says how many texts there are, asks, and drops them.
+Answered no, nothing changes.  The rest of the record and the file stay
+as they were, and nothing is sent.  A text kept while the question was
+open, by a take nobody asked about, stays."
+  (techo-sync-test-session
+    (let ((mine (techo-sync-test-mine-in-review)))
+      (techo-sync-resolve "n.org" t)
+      (let ((before (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org")))
+        (should (equal (mapcar (lambda (prompt) (string-prefix-p "1 text kept of n.org" prompt))
+                               (techo-sync-test-answering nil (techo-sync-drop-replaced "n.org")))
+                       '(t)))
+        (should (equal (techo-sync-test-record) before))
+        (should (= 1 (length (techo-sync-test-answering
+                                 (progn (techo-store-put-record
+                                         techo-sync--store techo-sync-test-id
+                                         (plist-put (copy-sequence before) :replaced
+                                                    (cons '(:text "new" :revision 9 :at 9.0)
+                                                          (plist-get before :replaced))))
+                                        t)
+                               (techo-sync-drop-replaced "n.org")))))
+        (should (equal (techo-sync-test-replaced-text) '("new")))
+        (setq techo-sync-log nil)
+        (should (= 1 (length (techo-sync-test-answering t (techo-sync-drop-replaced "n.org")))))
+        (techo-sync-test-told-once "1 text kept of it is dropped")
+        (should (equal (list (plist-put (copy-sequence (techo-sync-test-record)) :replaced nil)
+                             (techo-sync-test-replaced-text) (techo-sync-test-bytes "n.org")
+                             techo-sync-test-wire (and mine t))
+                       (list (plist-put (copy-sequence before) :replaced nil) nil bytes nil t)))
+        (should-not (techo-sync-test-answering t (techo-sync-drop-replaced "n.org")))))))
+
+(ert-deftest techo-sync-test-forget-takes-the-copy-and-says-so ()
+  "Forgetting a node drops the texts kept of it, and its words say how many.
+A Note, and a Task at its heading.  With none they say nothing of any."
+  (dolist (copied '(t nil))
+    (techo-sync-test-session
+      (techo-sync-test-mine-in-review)
+      (when copied (techo-sync-resolve "n.org" t))
+      (setq techo-sync-log nil)
+      (techo-sync-forget "n.org")
+      (should (equal (list copied (techo-sync-test-record)
+                           (techo-sync-test-told "no longer synced")
+                           (techo-sync-test-told "no longer synced; 1 text kept"))
+                     (list copied nil 1 (if copied 1 0)))))
+    (techo-sync-test-session
+      (techo-sync-test-tasks-created)
+      (techo-sync-test-review-put techo-sync-test-task-a 2 '(:body "Theirs.\n"))
+      (techo-sync-test-save (techo-sync-test-two-tasks
+                             (techo-sync-test-task techo-sync-test-task-a "Milk" :body "Mine.\n"))
+                            "t.org")
+      (when copied (techo-sync-test-at-milk (techo-sync-resolve "t.org" t (point))))
+      (setq techo-sync-log nil)
+      (with-current-buffer (find-file-noselect "t.org")
+        (unwind-protect (progn (search-forward "Milk") (techo-sync-forget "t.org" nil (point)))
+          (techo-sync-test-kill (current-buffer))))
+      (should (equal (list copied (techo-sync-test-milk-says)
+                           (techo-sync-test-told "no longer synced")
+                           (techo-sync-test-told "no longer synced; 1 text kept"))
+                     (list copied nil 1 (if copied 1 0)))))))
+
+(ert-deftest techo-sync-test-a-re-key-carries-the-kept-texts-to-the-upload ()
+  "The new node made from the same text keeps the texts kept at takes.
+From the re-key on to the create's 201, whose hand-off builds the
+upload's record anew (the review's M1).  The old node's record holds
+them no more, so a drop at the new one leaves none."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((kept '((:text "two" :revision 2 :at 2.0) (:text "one" :revision 1 :at 1.0))))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (copy-sequence (techo-sync-test-record)) :replaced kept))
+      (techo-rekey "n.org")
+      (let ((new (techo-sync-test-new-node)))
+        (should (equal (list (plist-get (techo-sync-record new) :machine)
+                             (plist-get (techo-sync-record new) :replaced)
+                             (plist-get (techo-sync-test-record) :replaced))
+                       (list 'create kept nil)))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                201 (techo-sync-test-node new 1 `((body . ,techo-sync-test-unsent)))))
+        (should (equal (list (plist-get (techo-sync-record new) :machine)
+                             (plist-get (techo-sync-record new) :replaced)
+                             (plist-get (techo-sync-test-record) :replaced))
+                       (list 'upload kept nil)))))))
+
+(ert-deftest techo-sync-test-a-re-key-cut-leaves-the-kept-texts-in-one-record ()
+  "A re-key killed anywhere leaves the texts whole, in one record or the other.
+The commit that makes the new node's record takes them off the old
+one's.  Killed before the write or before that commit, the old node
+has them; after it, the new one.  The next open leaves them there."
+  (dolist (where '(techo-sync--node-write techo-sync--rekey-acknowledge techo-sync--pump))
+    (techo-sync-test-scoped
+      (techo-sync-test-purged-on-disk)
+      (let* ((kept '((:text "two" :revision 2 :at 2.0) (:text "one" :revision 1 :at 1.0)))
+             (held (lambda () (list where (plist-get (techo-sync-test-record) :replaced)
+                                    (plist-get (techo-sync-record (techo-sync-test-new-node))
+                                               :replaced)))))
+        (techo-store-put-record techo-sync--store techo-sync-test-id
+                                (plist-put (copy-sequence (techo-sync-test-record)) :replaced kept))
+        (should (techo-sync-test-killed-in where (techo-rekey "n.org")))
+        (should (equal (funcall held) (if (eq where 'techo-sync--pump) (list where nil kept)
+                                        (list where kept nil))))
+        (techo-sync-test-reopened)
+        (should (equal (funcall held) (list where nil kept)))))))
+
+(ert-deftest techo-sync-test-the-words-of-a-review-name-its-view-first ()
+  "Every announcement of a review names `techo-sync-show-review' first.
+The one spec that holds these words for the family."
+  (let* ((org (techo-sync-test-parsed-node 2))
+         (record (techo-sync-test-in-review :head org :review nil))
+         (task (list :file "/n/t.org" :save '(:kind "task" :title "Milk" :props ((status . "DONE")))
+                     :base '(:revision 1 :props nil))))
+    (dolist (words (list (techo-sync--ways-out org record)
+                         (techo-sync--ways-out '(:revision 2 :content-type "text/markdown") record)
+                         (techo-sync--review-words record '(:reason prose))
+                         (techo-sync--review-words record '(:reason props-held))
+                         (techo-sync--merge-in-the-way-words "n.org" 2 '(:refused local-anchor-lost))
+                         (techo-sync--status-review-words task '(:revision 2 :props ((status . "WONTDO"))))
+                         (techo-sync--parent-review-words record org)
+                         (techo-sync--identity-words record)
+                         (techo-sync--children-review-words
+                          (list :file "/n/p.org" :base '(:state "active") :life-folder '(:left 1)
+                                :move '(:state review :reason has_children)))))
+      (should (equal (list words (and (string-match "M-x \\([a-z-]+\\)" words) (match-string 1 words)))
+                     (list words "techo-sync-show-review"))))))
 
 (provide 'techo-sync-test)
 
