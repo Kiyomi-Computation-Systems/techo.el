@@ -1750,3 +1750,23 @@ rule that avoids it.
 - **Rule:** `techo-sync--key-save` binds the option to nil around its
   `:create` search. Emacs 30 has no such variable, so it is declared
   special with a bare `defvar` first.
+
+## A backoff's timer outlives its test and pumps in a later one
+
+- **Expected:** a spec's session ends with the spec, so a later spec sees
+  only its own requests.
+- **Happened:** a backoff arms a one-shot `techo-sync--pump-timer` that
+  `techo-sync--close` does not cancel. One armed for 30 s by
+  `techo-sync-test-backoffs-of-the-mark` came due, on a busy machine, in
+  the `sleep-for` of
+  `techo-sync-test-links-writes-no-file-changes-no-record-sends-nothing`,
+  and sent the replay page that was due there. Alone, or on a quiet
+  machine, it passed.
+- **See it again:** take the `cancel-function-timers` line out of
+  `techo-sync-test-session`. In one Emacs run the first spec, spin
+  without waiting until just under 30 s have passed, then run the second:
+  28 of 200 failed, with starts spread over the 0.8 s around that mark.
+  Reproduced 2026-12-30 on Emacs 30.2.
+- **Rule:** `techo-sync-test-session` cancels every pump timer as it
+  starts. When a spec fails only in the suite or under load, look at
+  `timer-list` for timers an earlier spec armed.

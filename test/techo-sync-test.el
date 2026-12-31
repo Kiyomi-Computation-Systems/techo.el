@@ -157,7 +157,9 @@ poll arm it (`techo-sync-test-poll-every').  No replay
 \(`techo-sync-replay-limit' nil), so a start again or a login sends no
 page of it; the replay's specs turn it on (slice M3d5).  The directory
 removed is the one made, whatever buffer is current when BODY ends
-\(slice M3d2)."
+\(slice M3d2).  No pump timer of an earlier spec is left: a backoff's
+outlives its session, and would send what is due in this one (slice
+M4c0)."
   (declare (indent 0) (debug t))
   `(let* ((techo-sync-test--dir (file-name-as-directory (make-temp-file "techo-sync-test" t)))
           (default-directory techo-sync-test--dir)
@@ -184,6 +186,7 @@ removed is the one made, whatever buffer is current when BODY ends
           (techo-sync-test-script nil)
           (techo-sync-test-sent nil))
      (techo-sync-reset)
+     (cancel-function-timers #'techo-sync--pump-timer)
      ;; No key sequence under way, however the specs are run (M2c3).
      (clear-this-command-keys t)
      (techo-sync--open)
