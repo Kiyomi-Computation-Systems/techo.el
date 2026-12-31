@@ -23862,8 +23862,9 @@ absent, empty or not to be looked in (`techo-sync--dir-status') may
 come back with the bytes it had.  Reads the disk and the buffers."
   (let ((file (plist-get record :file)))
     (cond ((plist-get record :trash) "it is in its local trash")
-          ((and file (or (file-exists-p file) (techo-sync--modified-p file)
-                         (not (eq (techo-sync--dir-status (file-name-directory file)) 'there))))
+          ;; The directory first: a buffer's look signals in one closed.
+          ((and file (or (not (eq (techo-sync--dir-status (file-name-directory file)) 'there))
+                         (file-exists-p file) (techo-sync--modified-p file)))
            nil)
           (t "its file is gone"))))
 
@@ -24085,6 +24086,13 @@ the next pump: an answer, a poll, a push."
                        (techo-sync--name record)
                        (plist-get (plist-get record :head) :revision) why))))
 
+(defconst techo-sync--cannot-write-beginnings
+  '(:version "the server's version cannot be written into "
+    :merge "the merge cannot be written into ")
+  "How the words of a version a file cannot hold begin.
+`:version', those of `techo-sync--cannot-write-words'; `:merge', the
+merge's own.  The makers and `techo-sync--status-behind' share them.")
+
 (defun techo-sync--merge-problem (record read local)
   "Return why RECORD's file cannot take a merge now, or nil.
 READ is the file as `techo-sync--node-read' gives it, and LOCAL the Note
@@ -24165,7 +24173,9 @@ written or sent.  Forget the Note, then enrol it again"))))
           ;; A Task's status no keyword of its file shows (decision C7): the
           ;; merge waits till one does, and is made again then (slice M3c5).
           ((guard (techo-sync--keyword-refusal-p injected))
-           (techo-sync--apply-held id (format "the merge cannot be written into it: %s"
+           (techo-sync--apply-held id (format "%sit: %s"
+                                              (plist-get techo-sync--cannot-write-beginnings
+                                                         :merge)
                                               (techo-sync--keyword-words
                                                injected (plist-get record :head)
                                                "the merge is made again"))))
@@ -29325,6 +29335,1079 @@ M-x techo-sync-show-replaced shows: drop for good? "
                           (techo-sync--copy-count count) (if (= count 1) "is" "are")))))
    position))
 
+;;;; The status list and the tags view (slice M4c3)
+
+;; `techo-status' lists every node here that needs the person, or waits, and
+;; `techo-tags-view' the nodes here with one tag.  Both are worked out from the
+;; records each time: nothing is stored, written or sent.  One node's row is
+;; `techo-sync-status-row''s, pure, on what `techo-sync--status-facts' read for
+;; it; `techo-sync-status-of' is the two together, for the list and for
+;; whatever else shows how one node stands, so that they cannot disagree.
+
+(defconst techo-sync-status-families
+  '((act . "Needs you")
+    (wait . "Waits, and goes on by itself")
+    (kept . "Kept here only")
+    (unread . "Could not be worked out"))
+  "The families of the status list's rows, in its order: (FAMILY . HEADING).
+`act', only the person ends it; `wait', it ends by itself, at a poll or
+an answer; `kept', at rest by the person's choice; `unread', an error
+stood in the way of its row.  The cause decides: a row whose words ask
+the person for something is in `act', whatever its state.  HEADING is
+its part's in the list.")
+
+(defconst techo-sync-status-states
+  '((unread unread)
+    (write-held act)
+    (promotion act techo-sync-resume techo-promote-abandon)
+    (two-files act)
+    (missing act techo-missing)
+    (id-changed act)
+    (context act)
+    (choice act techo-rekey techo-keep-local techo-missing)
+    (stopped act techo-sync-resume)
+    (review act techo-sync-show-review techo-sync-resolve techo-sync-cancel techo-sync-forget)
+    (refused act techo-sync-retry techo-sync-cancel)
+    (limit act techo-sync-send-tag-as-typed techo-sync-strip-tag techo-sync-revert-body)
+    (orphaned act techo-sync-cancel)
+    (trash act techo-sync-resume techo-untrash)
+    (promoted act)
+    (blocked act techo-sync-poll)
+    (links act techo-sync-retry techo-links)
+    (unexplained act techo-sync-resume)
+    (tag-stopped act techo-tags-resume techo-tags-cancel)
+    (writing wait techo-sync-poll)
+    (purge-waits wait techo-sync-cancel)
+    (promoted-waits wait)
+    (rewrite wait techo-sync-poll)
+    (behind wait techo-sync-resume techo-sync-poll techo-sync-forget)
+    (local-trash wait techo-sync-poll techo-sync-forget)
+    (waiting wait)
+    (no-rule wait techo-sync-resume)
+    (sending wait techo-sync-poll)
+    (links-wait wait techo-links)
+    (line wait techo-sync-poll)
+    (tag-under-way wait techo-tags-cancel techo-sync-poll)
+    (kept kept techo-rekey techo-missing))
+  "Every state of a status list's row: (STATE FAMILY COMMAND...).
+FAMILY is one of `techo-sync-status-families': the family of a row of
+STATE, but `act' for one of `wait' whose cause now asks the person for
+something, as the fact `:hand' says (`techo-sync--status-facts').  The
+COMMANDs are every one a row of STATE may name, the
+first the one it names first; a row names those that would work on it
+now (`techo-sync-status-row').  With none, the person ends it in its
+file, and its words say how.")
+
+(defun techo-sync-status-row (record facts)
+  "Return the status list's row of RECORD's node, or nil when it needs none.
+FACTS is what `techo-sync--status-facts' read for it.  The row is a
+plist, each key always there:
+
+  `:id'       the node's ID;
+  `:name'     its short name (`techo-sync--name');
+  `:title'    its latest save's title, else its server version's, or nil;
+  `:file'     its file (`:file');
+  `:family'   its state's, by `techo-sync-status-states'; but `act' when
+              the fact `:hand' names its state, and as clause 24 has it;
+  `:state'    a state of `techo-sync-status-states';
+  `:kind'     what of that state, a symbol, or nil (below);
+  `:words'    why, a string;
+  `:commands' the commands that end it, first the one to name, a list of
+              symbols among its state's; nil when a save alone does.
+
+The words may also name a command that is for another place or a later
+time; `:commands' holds those the key can run at the row's node now.
+
+A node has one row, the first of these that fits; `(STATE KIND)' where
+KIND is not nil.  A FACT is one of FACTS' keys, said as its words.
+
+   1. nil: purged from here (`techo-sync--purged-here-p'), or `:rekeyed'
+      with no `:intent';
+   2. `write-held': `:intent' with `:held'; `techo-sync--intent-words';
+   3. `writing': `:rekeyed', or `techo-sync--arriving-p'; the same words;
+   4. `promotion': `:promotion'; the fact `:promotion';
+   5. `two-files': `:conflict'; its ID is in two files, the other named;
+      when that is `:file' itself, twice in the one, in the words of
+      `techo-sync--twice-words', a pair's when it has an Org ID;
+   6. `kept', the fact `:missing' of the kind `kept': its words;
+      `techo-rekey' only while `techo-sync-rekey-offer' has `rekey' and
+      not `:lost', then `techo-missing';
+   7. `(missing KIND)': the fact `:missing' of the kind `unavailable';
+   8. `id-changed': `:id-changed' while the fact `:ids' stands, its words;
+      else the row is one below;
+   9. `(missing KIND)': the fact `:missing' of the kind `deleted',
+      `unmanaged', `archive' or `gone', its words; or of any other kind
+      but `folder-trashed' while the fact `:lost' stands and a clause
+      below gives the node a row: its file is gone, so what that row
+      names cannot be run; or `(missing heading)', `:missing' on RECORD,
+      `techo-sync--own-hold''s words;
+  10. `context': `:held-context'; `techo-sync--own-hold''s words;
+      in 9 and 10 those are of RECORD with no `:stopped' and no
+      `:id-changed', which would be told in their place;
+  11. `writing': any other `:intent'; `techo-sync--intent-words';
+  12. `choice': `techo-sync-rekey-offer' offers any;
+      `techo-sync--choice-words'; `techo-rekey' for `rekey', then
+      `techo-keep-local' for `keep', each only when offered; then
+      `techo-missing';
+  13. `stopped': `:stopped', its words; but while the fact `:put-back'
+      stands, those, and no command: a resume then would send an older
+      save, or nothing, and the file stay unsynced;
+  14. `(review KIND)': `techo-sync-review-of', its `:kind'; `:words' of
+      its `:review', after the revision; `techo-sync-show-review' and
+      `techo-sync-resolve', but for a KIND `identity', and a review with
+      no server version to rest on (`:node' nil), `techo-sync-forget' in
+      the resolve's place, and for `props-held' the first alone;
+  15. `(review has-children)': the fact `:children';
+      `techo-sync-show-review', `techo-sync-resolve' and
+      `techo-sync-cancel';
+  16. `(refused purge)': `:refused' in `:life-folder', the fact
+      `:folder'; `(refused step)': `techo-sync--life-refused-words';
+      `(refused move)': any other `:move' that rests refused
+      (`techo-sync--step-refused-p'), naming the parent it asks for
+      (`techo-sync--move-wanted', `techo-sync--parent-words'); each
+      with both commands; `(refused save)': `:state' `refused', that a
+      save changed, or the retry, sends it; the retry alone, for a
+      cancel of a save is itself refused.  While the fact `:retry'
+      stands, each says that in place of its own words, and has no retry;
+  17. `(limit RULE)': `techo-sync-precheck-hold', its `:rule';
+      `techo-sync--limit-words', then `techo-sync--hold-tail'; for
+      `tag-refused' `techo-sync-send-tag-as-typed', and
+      `techo-sync-strip-tag' when `techo-tags-strip-fe0f' mends its
+      `:word'; `techo-sync-revert-body' when the tail names it; else none;
+  18. `purge-waits': the fact `:folder';
+  19. `(promoted WHY)' or `promoted-waits': the fact `:dependency', (WHY .
+      WORDS); the second when WHY is `pending';
+  20. `(orphaned create)' or `(orphaned move)': the fact `:held' is
+      `orphaned', and the fact `:wait' its words; a move, its `:machine'
+      `upload', has no command, for a cancel would be refused;
+  21. `trash': the fact `:trash'; `techo-untrash', and before it
+      `techo-sync-resume' while `techo-sync--unread-past-trash', which its
+      words then name;
+  22. `rewrite': the fact `:rewrite';
+  23. `(blocked REASON)': `:blocked' while `:behind' stands, its `:why';
+  24. `(behind settle)': `:settle' and `:behind'; `(behind status)': the
+      fact `:status'; `(behind merge)': `:state' `merging', the fact
+      `:behind' or that the merge is written at a poll; `(behind feed)':
+      `:behind', its revision (`techo-sync--waiting-number'); `(behind
+      settle)' too for `:settle' alone.  The first and the last but one
+      say why by the fact `:behind', or with none `:behind''s `:why'; when
+      the words name `techo-sync-resume', it is the first command and the
+      family `act';
+  25. `local-trash': the fact `:missing' of the kind `held', its words;
+      in it and in 24 `techo-sync-poll', then `techo-sync-forget' when the
+      words name it, as those of a trash file edited by hand do;
+  26. `waiting': the fact `:wait';
+  27. `no-rule': `:waiting', its `:why';
+  28. `(sending out)': `:in-flight' or `:owed', its answer not in yet;
+      `(sending due)': the fact `:step' is `moving', to be sent;
+  29. `unexplained': the fact `:step' is anything else, not nil, and the
+      words name it;
+  30. `links' or `links-wait': the fact `:links', (ACT . WORDS), the first
+      when ACT is non-nil;
+  31. `line': the fact `:lines', the drawer lines named as the file has
+      them (TECHO_TAGS, TECHO_CONTENT_TYPE, or a Contact's block).
+
+Else nil: a node at rest, a clean one in the server's trash, or a clean
+one under a folder there.  RECORD is not changed.  Pure."
+  (cl-flet* ((row (state kind words commands)
+              (list :id (plist-get record :id)
+                    :name (techo-sync--name record)
+                    :title (or (plist-get (plist-get record :save) :title)
+                               (plist-get (plist-get record :base) :title))
+                    :file (plist-get record :file)
+                    :family (if (memq state (plist-get facts :hand))
+                                'act
+                              (cadr (assq state techo-sync-status-states)))
+                    :state state
+                    :kind kind
+                    :words words
+                    :commands commands))
+            (poll-and-forget (words)
+              (cons 'techo-sync-poll
+                    (and (string-search "techo-sync-forget" words) '(techo-sync-forget))))
+             (behind-row (kind words)
+               ;; Words that name the resume ask the person for it.
+               (if (string-search "techo-sync-resume" words)
+                   (plist-put (row 'behind kind words
+                                   (cons 'techo-sync-resume (poll-and-forget words)))
+                              :family 'act)
+                 (row 'behind kind words (poll-and-forget words)))))
+    (let* ((intent (plist-get record :intent))
+           (missing (plist-get facts :missing))
+           (offer (techo-sync-rekey-offer record))
+           (review (techo-sync-review-of record))
+           (limit (techo-sync-precheck-hold record))
+           (dependency (plist-get facts :dependency))
+           (behind (plist-get record :behind))
+           (why (or (plist-get facts :behind) (plist-get behind :why) "not read yet"))
+           (lost (plist-get facts :lost))
+           (retry (plist-get facts :retry))
+           (step (plist-get facts :step))
+           (links (plist-get facts :links))
+           (lines (plist-get facts :lines)))
+      (cond
+       ((or (techo-sync--purged-here-p record)
+            (and (plist-get record :rekeyed) (not intent)))
+        nil)
+       ((plist-get intent :held)
+        (row 'write-held nil (techo-sync--intent-words record) nil))
+       ((or (plist-get record :rekeyed) (techo-sync--arriving-p record))
+        (row 'writing nil (techo-sync--intent-words record) '(techo-sync-poll)))
+       ((plist-get record :promotion)
+        (row 'promotion nil (plist-get facts :promotion)
+             '(techo-sync-resume techo-promote-abandon)))
+       ((plist-get record :conflict)
+        (row 'two-files nil
+             (if (equal (plist-get record :conflict) (plist-get record :file))
+                 (techo-sync--twice-words (file-name-nondirectory (plist-get record :file))
+                                          (plist-get record :id)
+                                          (techo-sync--own-org-id record))
+               (format "its ID is in two files, the other %s: keep one of the two and save"
+                       (abbreviate-file-name (plist-get record :conflict))))
+             nil))
+       ((eq (car missing) 'kept)
+        (row 'kept nil (cdr missing)
+             (append (and (memq 'rekey offer) (not lost) '(techo-rekey))
+                     '(techo-missing))))
+       ((eq (car missing) 'unavailable)
+        (row 'missing 'unavailable (cdr missing) '(techo-missing)))
+       ((and (plist-get record :id-changed) (plist-get facts :ids))
+        (row 'id-changed nil (plist-get facts :ids) nil))
+       ;; The file gone: what a later row names cannot be run there.
+       ((or (memq (car missing) '(deleted unmanaged archive gone))
+            (and missing lost (not (eq (car missing) 'folder-trashed))
+                 ;; Only when a later clause gives a row at all.
+                 (techo-sync-status-row record (plist-put (copy-sequence facts) :lost nil))))
+        (row 'missing (car missing) (cdr missing) '(techo-missing)))
+       ((or (plist-get record :missing) (plist-get record :held-context))
+        ;; Its own cause, not the stop's or the edited ID's.
+        (let ((own (techo-sync--own-hold
+                    (plist-put (plist-put (copy-sequence record) :stopped nil)
+                               :id-changed nil))))
+          (if (plist-get record :missing)
+              (row 'missing 'heading own '(techo-missing))
+            (row 'context nil own nil))))
+       (intent
+        (row 'writing nil (techo-sync--intent-words record) '(techo-sync-poll)))
+       (offer
+        (row 'choice nil (techo-sync--choice-words record)
+             (append (and (memq 'rekey offer) '(techo-rekey))
+                     (and (memq 'keep offer) '(techo-keep-local))
+                     '(techo-missing))))
+       ((and (plist-get record :stopped) (plist-get facts :put-back))
+        (row 'stopped nil (plist-get facts :put-back) nil))
+       ((plist-get record :stopped)
+        (row 'stopped nil (plist-get record :stopped) '(techo-sync-resume)))
+       (review
+        (let ((kind (plist-get review :kind)))
+          (row 'review kind
+               (format "in review, revision %s: %s"
+                       (plist-get (plist-get record :review) :revision)
+                       (plist-get (plist-get record :review) :words))
+               (cond ((eq kind 'props-held) '(techo-sync-show-review))
+                     ((or (eq kind 'identity) (not (plist-get review :node)))
+                      '(techo-sync-show-review techo-sync-forget))
+                     (t '(techo-sync-show-review techo-sync-resolve))))))
+       ((plist-get facts :children)
+        (row 'review 'has-children (plist-get facts :children)
+             '(techo-sync-show-review techo-sync-resolve techo-sync-cancel)))
+       ((plist-get (plist-get record :life-folder) :refused)
+        (row 'refused 'purge (or retry (plist-get facts :folder))
+             (if retry '(techo-sync-cancel) '(techo-sync-retry techo-sync-cancel))))
+       ((techo-sync--life-refused-words record)
+        (row 'refused 'step (or retry (techo-sync--life-refused-words record))
+             (if retry '(techo-sync-cancel) '(techo-sync-retry techo-sync-cancel))))
+       ((techo-sync--step-refused-p record)
+        (let ((wanted (techo-sync--move-wanted record)))
+          (row 'refused 'move
+               (or retry
+                   (format "%s's %s was refused by the server: M-x techo-sync-retry sends it \
+again; M-x techo-sync-cancel drops it" (techo-sync--name record)
+                           (if wanted
+                               (concat "move " (techo-sync--parent-words (car wanted)))
+                             (techo-sync--op-words
+                              (techo-sync--step-op (plist-get record :move))))))
+               (if retry '(techo-sync-cancel) '(techo-sync-retry techo-sync-cancel)))))
+       ((eq (plist-get record :state) 'refused)
+        (row 'refused 'save
+             (or retry
+                 (format "the server refused %s's last save: a save that changes it, or M-x \
+techo-sync-retry, sends it" (techo-sync--name record)))
+             (and (not retry) '(techo-sync-retry))))
+       (limit
+        (let ((tail (techo-sync--hold-tail limit)))
+          (row 'limit (plist-get limit :rule)
+               (concat (techo-sync--limit-words limit) "; " tail)
+               (cond ((techo-sync--tag-rule-p limit)
+                      (cons 'techo-sync-send-tag-as-typed
+                            (and (techo-tags-strip-fe0f (plist-get limit :word))
+                                 '(techo-sync-strip-tag))))
+                     ((string-search "techo-sync-revert-body" tail)
+                      '(techo-sync-revert-body))))))
+       ((plist-get facts :folder)
+        (row 'purge-waits nil (plist-get facts :folder) '(techo-sync-cancel)))
+       (dependency
+        (if (eq (car dependency) 'pending)
+            (row 'promoted-waits nil (cdr dependency) nil)
+          (row 'promoted (car dependency) (cdr dependency) nil)))
+       ((and (eq (plist-get facts :held) 'orphaned) (plist-get facts :wait))
+        (if (eq (plist-get record :machine) 'upload)
+            (row 'orphaned 'move (plist-get facts :wait) nil)
+          (row 'orphaned 'create (plist-get facts :wait) '(techo-sync-cancel))))
+       ((plist-get facts :trash)
+        (row 'trash nil (plist-get facts :trash)
+             (if (techo-sync--unread-past-trash record)
+                 '(techo-sync-resume techo-untrash)
+               '(techo-untrash))))
+       ((plist-get facts :rewrite)
+        (row 'rewrite nil (plist-get facts :rewrite) '(techo-sync-poll)))
+       ((and (plist-get record :blocked) behind)
+        (row 'blocked (plist-get record :blocked) (plist-get behind :why) '(techo-sync-poll)))
+       ((and (plist-get record :settle) behind)
+        (behind-row 'settle (format "to read again since the feed started again: %s" why)))
+       ((plist-get facts :status)
+        (behind-row 'status (plist-get facts :status)))
+       ((eq (plist-get record :state) 'merging)
+        (behind-row 'merge (or (plist-get facts :behind)
+                               "the server's version is merged into its file at a poll")))
+       (behind
+        (behind-row 'feed (format "revision %s waits: %s" (techo-sync--waiting-number record)
+                                  why)))
+       ((plist-get record :settle)
+        (behind-row 'settle "it is to be read again since the feed started again"))
+       ((eq (car missing) 'held)
+        (row 'local-trash nil (cdr missing) (poll-and-forget (cdr missing))))
+       ((plist-get facts :wait)
+        (row 'waiting nil (plist-get facts :wait) nil))
+       ((plist-get record :waiting)
+        (row 'no-rule nil (plist-get (plist-get record :waiting) :why) '(techo-sync-resume)))
+       ((or (plist-get record :in-flight) (plist-get record :owed))
+        (row 'sending 'out "its request is out, the answer not in yet" '(techo-sync-poll)))
+       ((eq step 'moving)
+        (row 'sending 'due "it is to be sent" '(techo-sync-poll)))
+       (step
+        (row 'unexplained nil (format "it has a step not sent, for a reason not explained: %s" step)
+             '(techo-sync-resume)))
+       (links
+        (if (car links)
+            (row 'links nil (cdr links) '(techo-sync-retry techo-links))
+          (row 'links-wait nil (cdr links) '(techo-links))))
+       (lines
+        (row 'line nil
+             (format "a poll puts back or rewrites its %s"
+                     (mapconcat (lambda (line)
+                                  (pcase (car line)
+                                    (:tags "TECHO_TAGS line")
+                                    (:content-type "TECHO_CONTENT_TYPE line")
+                                    (:props "TECHO_CONTACT block")))
+                                lines ", "))
+             '(techo-sync-poll)))))))
+
+(defun techo-sync-status-tag-row (command words)
+  "Return the status list's row of COMMAND, a tag's rename or removal not ended.
+A row as `techo-sync-status-row' gives it, of no node: `:id', `:title'
+and `:file' nil, `:seq' COMMAND's, `:name' the tag as shown
+\(`techo-tags-shown'), and `:words' WORDS, where it stands
+\(`techo-sync--tag-command-words').  `tag-stopped' when its phase is
+`stalled', with both commands; else `tag-under-way', the cancel, then
+`techo-sync-poll', which its words name when polling is off.
+`:kind' is its phase.  Pure."
+  (let ((stalled (eq (plist-get command :phase) 'stalled)))
+    (list :id nil
+          :seq (plist-get command :seq)
+          :name (techo-tags-shown (plist-get command :from))
+          :title nil
+          :file nil
+          :family (if stalled 'act 'wait)
+          :state (if stalled 'tag-stopped 'tag-under-way)
+          :kind (plist-get command :phase)
+          :words words
+          :commands (if stalled
+                        '(techo-tags-resume techo-tags-cancel)
+                      '(techo-tags-cancel techo-sync-poll)))))
+
+(defun techo-sync-status-unread-row (id record why)
+  "Return the status list's row of node ID, whose own could not be worked out.
+RECORD is its record, nil when that could not be read; WHY the error's
+words, which `:words' holds.  The state is `unread', with no kind and
+no command; `:name', `:title' and `:file' are RECORD's, and with no
+RECORD, or none a name can be made of, `:name' is ID.  Never signals.
+Pure."
+  (list :id id
+        :name (or (ignore-errors (and record (techo-sync--name record))) id)
+        :title (ignore-errors (or (plist-get (plist-get record :save) :title)
+                                  (plist-get (plist-get record :base) :title)))
+        :file (ignore-errors (plist-get record :file))
+        :family 'unread
+        :state 'unread
+        :kind nil
+        :words why
+        :commands nil))
+
+(defun techo-sync-status-sorted (rows)
+  "Return ROWS in the status list's order, whatever order they came in.
+By family, as `techo-sync-status-families' has them; in one, a tag's
+command before any node, by its `:seq'; then by `:file', `:name' and
+`:id', as strings, a nil one first.  ROWS is not changed.  Pure."
+  (sort (copy-sequence rows)
+        :key (lambda (row)
+               (list (seq-position techo-sync-status-families (plist-get row :family)
+                                   (lambda (family name) (eq (car family) name)))
+                     (if (plist-get row :seq) 0 1)
+                     (or (plist-get row :seq) 0)
+                     (or (plist-get row :file) "")
+                     (or (plist-get row :name) "")
+                     (or (plist-get row :id) "")))))
+
+(defun techo-sync--status-facts (record)
+  "Return what the status row of RECORD's node needs beside RECORD, a plist.
+Each key's value is nil when it does not hold:
+
+  `:missing'    (KIND . WORDS), its row in the missing list
+                (`techo-sync-missing-kind' on `techo-sync--missing-facts');
+  `:ids'        `techo-sync--ids-held-words';
+  `:promotion'  `techo-sync--promotion-words', while `:promotion' stands;
+  `:children'   `techo-sync--children-review-words';
+  `:folder'     `techo-sync--folder-waits-words';
+  `:held'       `techo-sync-held';
+  `:wait'       `techo-sync--wait-words';
+  `:trash'      `techo-sync--trash-words';
+  `:dependency' (WHY . WORDS), `techo-sync--dependency-why' and
+                `techo-sync--dependency-words';
+  `:rewrite'    `techo-sync--rewrite-words';
+  `:status'     `techo-sync--status-waits-words';
+  `:step'       `techo-sync--tag-wait-reason', while the node has a step
+                left (`techo-sync--step-left-p');
+  `:links'      (ACT . WORDS): `techo-sync--links-words', ACT non-nil when
+                an edge open is stalled, or its end is `held' or `moot'
+                (`techo-queue-edge-end'), so that it does not go by itself;
+  `:lines'      `techo-sync--lines-owed';
+  `:lost'       t when its file, or a Task's heading, is not to be found:
+                `:missing''s facts have neither `:there' nor `:unmanaged';
+  `:put-back'   for a node that is a whole file: while `:stopped' stands
+                and its file, there, projects to a node of another ID
+                than its own or another kind (`techo-sync--kind-clash'):
+                that it is to be put back, the ID or the kind named, and
+                the file saved, and that the node can be resumed then; it
+                names no command; nil for a text that does not project;
+  `:retry'      `techo-sync--retry-problem', while a save, a step or a
+                folder's purge of it rests refused; for a refused move
+                not a lifecycle step, with none, its
+                `techo-sync--retry-disk-problem';
+  `:behind'     why a newer version is not in its file, as it is now, while
+                `:behind' stands or the node is `merging':
+                what keeps the file from taking one now
+                (`techo-sync--file-problem', `techo-sync--write-blocked',
+                and for a merge `techo-sync--merge-problem'), not asked
+                of a node with a local edit that is not `merging'
+                (`techo-sync-local-edit-p'), whose edit goes first; else
+                the record's words, when they are of a version the file
+                cannot hold (`techo-sync--cannot-write-words', or the
+                merge's own); else that a poll tries again, and the
+                record's words as what the last one found;
+  `:hand'       those of the states `behind', `rewrite', `waiting' and
+                `local-trash' the person alone ends now, a list: `behind'
+                when `:behind' is of the first two sorts; `rewrite' when
+                `techo-sync--rewrite-problem' gives a cause; `waiting' for
+                a move behind an edit given up, `:wait' with no `:held';
+                `local-trash' when `techo-sync-move-problem' gives one.
+
+`:status' is worked out with the fact `:behind' for the record's words,
+which it repeats.  Reads the store, the disk and the buffers; writes and
+sends nothing."
+  (let* ((id (plist-get record :id))
+         (disk (techo-sync--missing-facts record))
+         (held (techo-sync-held record))
+         (parent-wait (techo-sync--wait-words record))
+         (rewrite (techo-sync--rewrite-words record))
+         (behind (techo-sync--status-behind record)))
+    (list :missing (techo-sync-missing-kind record disk)
+          :ids (techo-sync--ids-held-words record)
+          :promotion (and (plist-get record :promotion) (techo-sync--promotion-words record))
+          :children (techo-sync--children-review-words record)
+          :folder (techo-sync--folder-waits-words record)
+          :held held
+          :wait parent-wait
+          :trash (techo-sync--trash-words record)
+          :dependency (when-let* ((why (techo-sync--dependency-why record)))
+                        (cons why (techo-sync--dependency-words record)))
+          :rewrite rewrite
+          :status (techo-sync--status-waits-words
+                   (if (and behind (plist-get record :behind))
+                       (plist-put (copy-sequence record) :behind
+                                  (plist-put (copy-sequence (plist-get record :behind))
+                                             :why (cdr behind)))
+                     record))
+          :step (and (techo-sync--step-left-p id) (techo-sync--tag-wait-reason record))
+          :links (when-let* ((words (techo-sync--links-words record)))
+                   (let* ((edges (seq-filter #'techo-sync--edge-open-p (plist-get record :edges)))
+                          (context (techo-sync--edge-context id edges)))
+                     (cons (and (seq-some (lambda (edge)
+                                            (or (plist-get edge :stalled)
+                                                (memq (techo-queue-edge-end edge context)
+                                                      '(held moot))))
+                                          edges)
+                                t)
+                           words)))
+          :lines (techo-sync--lines-owed record)
+          :lost (not (or (plist-get disk :there) (plist-get disk :unmanaged)))
+          :put-back (techo-sync--status-put-back record disk)
+          :retry (and (or (eq (plist-get record :state) 'refused)
+                          (techo-sync--step-refused-p record)
+                          (plist-get (plist-get record :life-folder) :refused))
+                      (or (techo-sync--retry-problem record)
+                          ;; As `techo-sync--retry-1' judges it.
+                          (and (eq (plist-get (plist-get record :move) :state) 'refused)
+                               (not (techo-sync--life-step-p record))
+                               (techo-sync--retry-disk-problem record))))
+          :behind (cdr behind)
+          :hand (append
+                 (and (memq (car behind) '(file cannot)) '(behind))
+                 (and rewrite
+                      (techo-sync--rewrite-problem record (techo-sync--write-read record))
+                      '(rewrite))
+                 (and parent-wait (not held) '(waiting))
+                 (and (eq (plist-get disk :dir) 'there)
+                      (when-let* ((direction (techo-sync-move-owed record)))
+                        (techo-sync-move-problem (techo-sync--move-facts record direction)))
+                      '(local-trash))))))
+
+(defun techo-sync--status-put-back (record disk)
+  "Return what is to be put back in the file of RECORD's stopped node, or nil.
+DISK is `techo-sync--missing-facts' of RECORD.  A node that is a whole
+file, stopped, its file there and its text projecting
+\(`techo-sync--node-project') to a node of another ID or kind: the
+words name it, say to save, and name no command.  Nil for a text that
+does not project."
+  (let ((file (plist-get record :file))
+        (id (plist-get record :id)))
+    (when (and (plist-get record :stopped) (not (techo-sync--heading-p record))
+               (plist-get disk :there) (file-readable-p file))
+      (when-let* ((text (plist-get (techo-sync--write-read record) :text))
+                  (value (plist-get (techo-sync--node-project record text) :value)))
+        (if (not (equal (plist-get value :id) id))
+            (format "%s: its file holds another ID than its node's: put the ID %s back and save \
+the file; it can be resumed then" (techo-sync--name record) id)
+          (let ((clash (techo-sync--kind-clash record value)))
+            (and clash
+                 (format "%s: %s: put the kind back to %s and save the file; it can be resumed \
+then" (techo-sync--name record) clash (techo-sync--kind-of record)))))))))
+
+(defun techo-sync--status-behind (record)
+  "Return why a newer version is not in RECORD's file, as (SORT . WORDS); or nil.
+Only while `:behind' stands or the node is `merging', and a merge only
+with its `:apply-held'.  SORT is `file', what keeps the file from taking
+one now; `cannot', a version the file cannot hold, by the record; or
+`poll', what the last poll found, which a poll tries again.  Writes
+nothing."
+  (let* ((merging (eq (plist-get record :state) 'merging))
+         (why (if merging
+                  (plist-get record :apply-held)
+                (plist-get (plist-get record :behind) :why))))
+    (when (if merging why (plist-get record :behind))
+      (let ((problem (and (or merging (not (techo-sync-local-edit-p record)))
+                          (techo-sync--status-file-problem record merging))))
+        (cond (problem (cons 'file problem))
+              ((null why) nil)
+              ((or (string-prefix-p (plist-get techo-sync--cannot-write-beginnings :version) why)
+                   (string-prefix-p (plist-get techo-sync--cannot-write-beginnings :merge) why))
+               (cons 'cannot why))
+              (t (cons 'poll (format "a poll tries again; the last one found: %s" why))))))))
+
+(defun techo-sync--status-file-problem (record merging)
+  "Return why RECORD's file cannot take a server version now, or nil.
+MERGING non-nil: the version is a merge's head, judged as
+`techo-sync--apply-merge' does.  Writes nothing: the block of a write is
+asked by `techo-sync--write-blocked', not `techo-sync--write-problem'."
+  (let ((file (plist-get record :file)))
+    (or (techo-sync--file-problem record merging (and merging (plist-get record :head)))
+        (techo-sync--write-blocked file (techo-note-blocked file))
+        (when-let* ((read (and merging (techo-sync--write-read record))))
+          (techo-sync--merge-problem
+           record read
+           (and (plist-get read :text)
+                (plist-get (techo-sync--node-project record (plist-get read :text)) :value)))))))
+
+(defun techo-sync-status-of (id)
+  "Return the status row of node ID now, or nil when it needs none.
+`techo-sync-status-row' on its record and its facts, both read now; nil
+too when no record of ID is held here.  The one entry point for a node:
+the list's rows are these, and so is any mark of a node.  Any error on
+the way, its record's read among them, gives
+`techo-sync-status-unread-row' instead, and is logged at `step'; only
+`techo-sync-not-open' goes on up, for the command to tell.  Reads the
+store and the disk; writes and sends nothing."
+  (let ((record nil))
+    (condition-case why
+        (progn
+          (setq record (techo-sync-record id))
+          (and record (techo-sync-status-row record (techo-sync--status-facts record))))
+      (techo-sync-not-open (signal (car why) (cdr why)))
+      (error
+       (techo-sync--log 'step "The status of %s could not be worked out: %s"
+                        id (error-message-string why))
+       (techo-sync-status-unread-row id record (error-message-string why))))))
+
+(defun techo-sync--status-tag-of (command)
+  "Return the status row of COMMAND, a tag's; or its `unread' one on an error.
+The error is logged at `step'; `techo-sync-not-open' goes on up."
+  (condition-case why
+      (techo-sync-status-tag-row command (techo-sync--tag-command-words command))
+    (techo-sync-not-open (signal (car why) (cdr why)))
+    (error
+     (let* ((seq (plist-get command :seq))
+            (row (techo-sync-status-unread-row nil nil (error-message-string why))))
+       (techo-sync--log 'step "The status of the tag's command %s could not be worked out: %s"
+                        seq (error-message-string why))
+       (setq row (plist-put row :name (or (ignore-errors (techo-tags-shown
+                                                          (plist-get command :from)))
+                                          (format "%s" seq))))
+       (plist-put row :seq seq)))))
+
+(defun techo-sync--status-now ()
+  "Return the status list's rows now, in its order; the store open first.
+Each node's held here (`techo-sync-status-of'), and each tag command's
+not ended (`techo-sync--tag-commands', `techo-sync-status-tag-row'), by
+`techo-sync-status-sorted'.  An error at a tag's command is its own row's
+too: `techo-sync-status-unread-row''s, of no node, `:seq' the command's
+and `:name' the tag's or its number, and is logged at `step'; only
+`techo-sync-not-open' goes on up.  Reads the store and the disk; writes and
+sends nothing."
+  (let ((store (techo-sync--open)))
+    (techo-sync-status-sorted
+     (append (delq nil (mapcar #'techo-sync-status-of (techo-store-ids store)))
+             (mapcar #'techo-sync--status-tag-of (techo-sync--tag-commands))))))
+
+(defconst techo-status-buffer "*Techo status*"
+  "The name of the status list's buffer (`techo-status').")
+
+(defvar-keymap techo-status-mode-map
+  :doc "Keys of the status list (`techo-status')."
+  :parent special-mode-map
+  "RET" #'techo-status-visit
+  "x" #'techo-status-act
+  "g" #'revert-buffer)
+
+(define-derived-mode techo-status-mode special-mode "Techo status"
+  "The nodes here that need you, or wait, and why.
+Shown only: drawing the list writes and sends nothing.
+\\<techo-status-mode-map>\\[techo-status-visit] visits a line's node; \\[techo-status-act] asks which of the
+commands that end its state to run, and runs it; \\[revert-buffer] works the list out
+again."
+  (setq-local revert-buffer-function #'techo-status--revert))
+
+(defun techo-status--commands (row)
+  "Return the commands of ROW there are, in its order.
+One not defined in this Emacs, as `techo-sync-show-review' before it is
+built, is left out."
+  (seq-filter #'fboundp (plist-get row :commands)))
+
+(defun techo-status--line (row)
+  "Insert the status list's line of ROW, and keep ROW on it."
+  (let ((name (plist-get row :name))
+        (title (plist-get row :title))
+        (file (plist-get row :file))
+        (command (car (techo-status--commands row))))
+    (insert (propertize
+             (concat
+              (string-replace
+               "\n" " "
+               (concat "  " name
+                       (and title (not (string-search title name)) (format " (%s)" title))
+                       (and file (concat "  " (abbreviate-file-name file)))
+                       (format "  %s%s: %s" (plist-get row :state)
+                               (if (plist-get row :kind) (format " %s" (plist-get row :kind)) "")
+                               (plist-get row :words))
+                       (and command (format "  [M-x %s]" command))))
+              "\n")
+             'techo-status-row row))))
+
+(defun techo-status--draw (rows)
+  "Draw ROWS, the status list's, in the current buffer, point at its start.
+First, when they stand, why the feed stopped (`techo-sync-feed-stop')
+and why nothing is sent now (`techo-sync-down'): they hold every node,
+and are no node's row.  Then a part for each family that has rows, in
+their order, under its heading (`techo-sync-status-families'); a row is
+one line, kept on it as the text property `techo-status-row': its name,
+with its title when the name does not hold it, its file as
+`abbreviate-file-name' gives it, its state and kind, its words, and the
+name of the first of `techo-status--commands', as a person calls it.  A
+line end in a row's words is shown as a space.  With no rows, that no node
+synced here needs the person or waits.  Asks nothing of a remote file
+name."
+  (let ((inhibit-read-only t)
+        (non-essential t))
+    (erase-buffer)
+    (when (techo-sync-feed-stop)
+      (insert "The feed stopped: " (techo-sync-feed-stop) "\n"))
+    (when-let* ((down (techo-sync-down)))
+      (insert down "\n"))
+    (unless rows
+      (insert "No node synced here needs you or waits.\n"))
+    (pcase-dolist (`(,family . ,heading) techo-sync-status-families)
+      (when-let* ((some (seq-filter (lambda (row) (eq (plist-get row :family) family)) rows)))
+        (insert "\n" (propertize heading 'face 'bold) "\n")
+        (dolist (row some)
+          (techo-status--line row))))
+    (goto-char (point-min))))
+
+(defun techo-status--revert (&rest _)
+  "Work the status list out again, for its buffer's `revert-buffer'.
+Point stays on its line.  When no store opens the person is told why,
+and the lines stay (`techo-sync--command')."
+  (let ((line (line-number-at-pos)))
+    (techo-sync--command (lambda () (techo-status--draw (techo-sync--status-now))))
+    (goto-char (point-min))
+    (forward-line (1- line))))
+
+(defun techo-status--refresh-open ()
+  "Work the status list out again in its buffer, when there is one."
+  (when-let* ((buffer (get-buffer techo-status-buffer)))
+    (with-current-buffer buffer (techo-status--revert))))
+
+;;;###autoload
+(defun techo-status (&optional show)
+  "List the nodes here that need the person, or wait, and why.
+Return the rows, as `techo-sync-status-row' gives them, in the list's
+order.  Worked out from the records and the disk now: nothing is
+stored, written or sent (slice M4c3).  They go to the buffer
+`techo-status-buffer' (`techo-status-mode'):
+\\<techo-status-mode-map>\\[techo-status-visit] visits a node, \\[techo-status-act] runs a command that ends its
+state, \\[revert-buffer] works them out again.  SHOW, non-nil when called
+interactively: the buffer is shown.  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list t))
+  (techo-sync--command
+   (lambda ()
+     (let ((rows (techo-sync--status-now)))
+       (with-current-buffer (get-buffer-create techo-status-buffer)
+         (techo-status-mode)
+         (techo-status--draw rows))
+       (when show (pop-to-buffer techo-status-buffer))
+       rows))))
+
+(defun techo-status--row-at-point ()
+  "Return the row of the status list's line at point, or signal a user error."
+  (or (get-text-property (line-beginning-position) 'techo-status-row)
+      (user-error "Techo: no node on this line")))
+
+(defun techo-status-visit ()
+  "Visit the node of the status list's line at point, as `techo-links-visit' does.
+A tag's rename or removal is no node: the person is told so."
+  (interactive)
+  (let ((row (techo-status--row-at-point)))
+    (if (null (plist-get row :id))
+        (techo-sync--log 'user "%s is a tag, so there is no file to visit" (plist-get row :name))
+      (techo-sync--command (lambda () (techo-links--visit row))))))
+
+(defun techo-status--same-row (row)
+  "Return ROW as it is now when nothing of it changed, else nil (R6).
+Worked out again by its `:id' (`techo-sync-status-of'), or for a tag's
+command by its `:seq', and compared whole with `equal': another state,
+kind or reason is another row.  When it changed, or the node is held
+here no more, the person is told that it is not as the list showed it,
+how it is now, and that nothing was done; and the list is worked out
+again (`techo-status--refresh-open').  Nil too when no store opens,
+which `techo-sync--command' tells.  Writes and sends nothing."
+  (let ((found (techo-sync--command
+                (lambda ()
+                  (list (if-let* ((id (plist-get row :id)))
+                            (techo-sync-status-of id)
+                          (when-let* ((command (techo-sync--tag-command (plist-get row :seq))))
+                            (techo-sync-status-tag-row
+                             command (techo-sync--tag-command-words command)))))))))
+    ;; A symbol: no store opened, and the person was told why.
+    (when (consp found)
+      (let ((now (car found)))
+        (if (equal now row)
+            now
+          (techo-sync--log 'user "%s is not as the list showed it: %s; nothing was done, and the \
+list is worked out again" (plist-get row :name)
+                           (if now (plist-get now :words) "it has no row any more"))
+          (techo-status--refresh-open)
+          nil)))))
+
+(defun techo-status--buffer (file)
+  "Return the buffer a row's command is called in, for the node's FILE.
+A live buffer that visits it, under any name (`techo-note-buffers'),
+FILE's own before another, else one Emacs holds to visit it
+\(`find-buffer-visiting'): taken as it is, and never read again.  Only
+with none is FILE visited (`find-file-noselect')."
+  (let ((buffers (techo-note-buffers file))
+        (truename (file-truename file)))
+    (or (seq-find (lambda (buffer) (equal (buffer-file-name buffer) file)) buffers)
+        (seq-find (lambda (buffer)
+                    (equal (file-truename (buffer-file-name buffer)) truename))
+                  buffers)
+        (car buffers)
+        (find-buffer-visiting file)
+        (find-file-noselect file))))
+
+(defun techo-status--call-at (row command)
+  "Call COMMAND here when the node at point is ROW's; else say nothing was run.
+The current buffer visits the node's file (`techo-sync--node-at').  A
+Task file with point in no Task holds another node too."
+  (if (equal (plist-get (condition-case nil
+                            (techo-sync--node-at (buffer-file-name) (point))
+                          (user-error nil))
+                        :id)
+             (plist-get row :id))
+      (call-interactively command)
+    (if (equal (file-truename (buffer-file-name)) (file-truename (plist-get row :file)))
+        (techo-sync--log 'user "%s: another node is at its place in %s now, so nothing was run"
+                         (plist-get row :name) (file-name-nondirectory (buffer-file-name)))
+      (techo-sync--log 'user "%s: its file is open under another name, %s, so nothing was run"
+                       (plist-get row :name) (abbreviate-file-name (buffer-file-name))))))
+
+(defun techo-status--resume-tags (row)
+  "Call `techo-tags-resume' when the command it takes is ROW's, by `:seq'.
+It takes the first command stopped; else say that nothing was run."
+  (let ((found (techo-sync--command
+                (lambda ()
+                  (techo-sync--open)
+                  (list (seq-find (lambda (record) (eq (plist-get record :phase) 'stalled))
+                                  (techo-sync--tag-commands)))))))
+    ;; A symbol: no store opened, and the person was told why.
+    (when (consp found)
+      (if (eql (plist-get (car found) :seq) (plist-get row :seq))
+          (call-interactively 'techo-tags-resume)
+        (techo-sync--log 'user "%s: it is not the first tag's command stopped, which a resume \
+takes, so nothing was run" (plist-get row :name))))))
+
+(defun techo-status--run (row command)
+  "Call COMMAND, one of ROW's, on ROW's node, as if the person had there.
+By `call-interactively', so that what COMMAND asks and refuses stands,
+the prefix argument passed on.
+`techo-missing', `techo-sync-poll' and a tag's command take no node, and
+are called where point is; but `techo-tags-resume' takes the first
+command stopped, so when that is not ROW's, by `:seq', it is not called.
+Any other is called with the buffer visiting the node's file current: a
+live one when there is one (`techo-note-buffers', under the file's own
+name before another), taken as it is, its unsaved edits with it.  It is
+never read again nor reverted, nor is the person asked to: only a file no
+buffer visits is visited (`find-file-noselect').  For a Task point is in
+its heading, found by its ID there (`techo-sync--heading-of', the buffer
+widened for the look): never by ROW's line or an older position.  Last,
+`techo-sync--node-at' at that place must give ROW's node.  Point in that
+buffer is put back after.  A file not there, a heading not in it once, or
+another node at the place is said, COMMAND is not called, and the caller
+works the list out again."
+  (cond
+   ((eq command 'techo-tags-resume) (techo-status--resume-tags row))
+   ((or (null (plist-get row :id)) (memq command '(techo-missing techo-sync-poll)))
+    (call-interactively command))
+   (t
+    (let* ((record (techo-sync--command (lambda () (techo-sync-record (plist-get row :id)))))
+           (file (and (consp record) (plist-get record :file))))
+      (cond
+       ;; A symbol: no store opened, and the person was told why.
+       ((and record (symbolp record)))
+       ((not (and file (techo-sync--there-p file)))
+        (techo-sync--log 'user "%s: %s is not there, so nothing was run" (plist-get row :name)
+                         (if file (abbreviate-file-name file) "its file")))
+       (t
+        (with-current-buffer (techo-status--buffer file)
+          (save-excursion
+            (save-restriction
+              (if (not (techo-sync--heading-p record))
+                  (techo-status--call-at row command)
+                (let ((found (techo-sync--heading-of
+                              record (techo-sync--file-nodes
+                                      (save-restriction
+                                        (widen)
+                                        (buffer-substring-no-properties (point-min)
+                                                                        (point-max)))))))
+                  (if (plist-get found :refused)
+                      (techo-sync--log 'user "%s: its heading is not found once in %s, so nothing \
+was run" (plist-get row :name) (file-name-nondirectory file))
+                    (let ((at (1+ (plist-get (plist-get found :node) :start))))
+                      (unless (<= (point-min) at (point-max)) (widen))
+                      (goto-char at)
+                      (techo-status--call-at row command))))))))))))))
+
+(defun techo-status-act ()
+  "Run a command that ends the state of the status list's line at point.
+The person is asked which, of `techo-status--commands', the first the
+default, even when there is one: the key alone writes and sends nothing
+\(R6).  Then, after the answer, the row is worked out again
+\(`techo-status--same-row'), and one that changed is told and nothing is
+run; else the command is (`techo-status--run'), and the list is worked
+out again.  A row with no command says its words: a save of its file
+ends it."
+  (interactive)
+  (let* ((row (techo-status--row-at-point))
+         (commands (techo-status--commands row))
+         ;; The minibuffer's commands leave their own prefix argument.
+         (prefix current-prefix-arg))
+    (if (null commands)
+        (techo-sync--log 'user "%s: %s" (plist-get row :name) (plist-get row :words))
+      (let* ((names (mapcar #'symbol-name commands))
+             (command (intern (completing-read (format "Run for %s: " (plist-get row :name))
+                                               names nil t nil nil (car names)))))
+        (when-let* ((now (techo-status--same-row row)))
+          (let ((current-prefix-arg prefix))
+            (techo-status--run now command))
+          (techo-status--refresh-open))))))
+
+;;; The nodes here with a tag (decision C4)
+
+(defun techo-sync--tags-here (record)
+  "Return the tags RECORD's node has here, a list of stored forms.
+Its latest save's, sent or not, as far as the client can prove their
+stored form (`techo-sync--effective-tags' with its base's tags and its
+`:tag-ack'); with no save, its base's.  Techo's tags alone, the
+TECHO_TAGS line's: a heading's own Org tags are local text, which no
+record holds.  Pure."
+  (let ((save (plist-get record :save))
+        (base (plist-get (plist-get record :base) :tags)))
+    (append (if save
+                (techo-sync--effective-tags (plist-get save :tags) base (plist-get record :tag-ack))
+              base)
+            nil)))
+
+(defun techo-sync-tags-rows (records tag)
+  "Return a row for each of RECORDS whose node has TAG here, in a stable order.
+TAG is a stored form, compared whole with `techo-sync--tags-here'.  A
+row is a plist, `:id', `:name', `:title' and `:file' as
+`techo-sync-status-row' has them, and `:away': `trashed' for a node in
+the server's trash as the missing list judges it
+\(`techo-sync--trashed-row-p'), so not once the feed showed it out;
+`gone' for one purged there or that it does not hold (`:purged',
+`:gone'), else nil.  By `:file', `:name' and `:id'.
+Not a node whose file is its own no more (`techo-sync--retired-p').  Pure."
+  (let (rows)
+    (dolist (record records)
+      (when (and (not (techo-sync--retired-p record))
+                 (member tag (techo-sync--tags-here record)))
+        (push (list :id (plist-get record :id)
+                    :name (techo-sync--name record)
+                    :title (or (plist-get (plist-get record :save) :title)
+                               (plist-get (plist-get record :base) :title))
+                    :file (plist-get record :file)
+                    :away (cond ((or (plist-get record :purged) (plist-get record :gone)) 'gone)
+                                ((techo-sync--trashed-row-p record) 'trashed)))
+              rows)))
+    (sort rows :key (lambda (row)
+                      (list (or (plist-get row :file) "")
+                            (or (plist-get row :name) "")
+                            (or (plist-get row :id) ""))))))
+
+(defun techo-sync--tags-known ()
+  "Return the tags known here, to complete on: a sorted list (TAG . COUNT).
+The account's as last read (`:account-tags') and those the nodes here
+have (`techo-sync--tags-here'), by `techo-tags-candidates'.  Reads the
+store, and asks the server nothing."
+  (let ((store (techo-sync--open)))
+    (techo-tags-candidates
+     (techo-store-field store :account-tags)
+     (mapcar (lambda (id) (techo-sync--tags-here (techo-sync-record id)))
+             (techo-store-ids store)))))
+
+(defun techo-sync--tags-view (typed)
+  "Return the tags view of TYPED, a tag as the person typed it.
+\(:tag TAG :rows ROWS): TAG its stored form where the client can prove
+it from the tags known here (`techo-tags-classify'), else as typed, and
+ROWS `techo-sync-tags-rows' for it.  Reads the store alone."
+  (let* ((class (techo-tags-classify typed (mapcar #'car (techo-sync--tags-known))))
+         (tag (if (eq (car class) 'proven) (cdr class) typed)))
+    (list :tag tag
+          :rows (techo-sync-tags-rows
+                 (mapcar #'techo-sync-record (techo-store-ids (techo-sync--open)))
+                 tag))))
+
+(defconst techo-tags-view-buffer "*Techo tag*"
+  "The name of the tags view's buffer (`techo-tags-view').")
+
+(defvar-local techo-tags-view--tag nil
+  "The tag the tags view's buffer shows, as `techo-tags-view' was given it.")
+
+(defvar-keymap techo-tags-view-mode-map
+  :doc "Keys of the tags view (`techo-tags-view')."
+  :parent special-mode-map
+  "RET" #'techo-tags-view-visit
+  "g" #'revert-buffer)
+
+(define-derived-mode techo-tags-view-mode special-mode "Techo tag"
+  "The nodes synced on this machine that have a tag.
+Shown only: nothing is written or sent.
+\\<techo-tags-view-mode-map>\\[techo-tags-view-visit] visits a line's node; \\[revert-buffer] works the list out again."
+  (setq-local revert-buffer-function #'techo-tags-view--revert))
+
+(defun techo-tags-view--draw (view)
+  "Draw VIEW, as `techo-sync--tags-view' gives it, in the current buffer.
+The tag as shown (`techo-tags-shown'); what is not listed: a node never
+synced to this machine, and a heading's own Org tags, which are not
+Techo's; then a line for each row, kept on it as the text property
+`techo-tags-view-row': its name, its title when the name does not hold
+it, its file, and that it is in the server's trash or deleted there,
+when it is.  With no rows, that no node here has the tag."
+  (let ((inhibit-read-only t)
+        (non-essential t))
+    (erase-buffer)
+    (insert (format "Nodes here with the tag %s\n" (techo-tags-shown (plist-get view :tag)))
+            "\nNot listed: a node never synced to this machine, and a heading's Org's own \
+tags, which are not Techo's.\n\n")
+    (unless (plist-get view :rows)
+      (insert "No node here has the tag.\n"))
+    (dolist (row (plist-get view :rows))
+      (let ((name (plist-get row :name))
+            (title (plist-get row :title)))
+        (insert (propertize
+                 (concat "  " name
+                         (and title (not (string-search title name)) (format " (%s)" title))
+                         "  " (abbreviate-file-name (plist-get row :file))
+                         (pcase (plist-get row :away)
+                           ('trashed "  in the server's trash")
+                           ('gone "  deleted on the server"))
+                         "\n")
+                 'techo-tags-view-row row))))
+    (goto-char (point-min))))
+
+(defun techo-tags-view--revert (&rest _)
+  "Work the tags view out again, for its buffer's `revert-buffer'.
+Of the same tag.  Point stays on its line.  When no store opens the
+person is told why, and the lines stay."
+  (let ((line (line-number-at-pos))
+        (tag techo-tags-view--tag))
+    (techo-sync--command (lambda () (techo-tags-view--draw (techo-sync--tags-view tag))))
+    (goto-char (point-min))
+    (forward-line (1- line))))
+
+;;;###autoload
+(defun techo-tags-view (tag &optional show)
+  "Show the nodes synced on this machine that have TAG.
+Return the view, as `techo-sync--tags-view' gives it.  From the records
+alone, offline: the server is asked nothing, and a node never synced to
+this machine is not listed, as the view says.  Interactively TAG is
+asked for, completing on the tags known here (`techo-sync--tags-known',
+`techo-sync--read-tag-word').  An empty TAG is a user error.  They go to
+the buffer `techo-tags-view-buffer' (`techo-tags-view-mode').  SHOW,
+non-nil when called interactively: the buffer is shown.  When no store
+opens, return why (`techo-sync--command')."
+  (interactive (list (let ((known (techo-sync--command #'techo-sync--tags-known)))
+                       (if (listp known)
+                           (techo-sync--read-tag-word "Nodes here with the tag: " nil known)
+                         (user-error "Techo: no session is open")))
+                     t))
+  (when (string-empty-p tag)
+    (user-error "Techo: no tag given"))
+  (techo-sync--command
+   (lambda ()
+     (let ((view (techo-sync--tags-view tag)))
+       (with-current-buffer (get-buffer-create techo-tags-view-buffer)
+         (techo-tags-view-mode)
+         (setq techo-tags-view--tag tag)
+         (techo-tags-view--draw view))
+       (when show (pop-to-buffer techo-tags-view-buffer))
+       view))))
+
+(defun techo-tags-view-visit ()
+  "Visit the node of the tags view's line at point, as `techo-links-visit' does."
+  (interactive)
+  (let ((row (or (get-text-property (line-beginning-position) 'techo-tags-view-row)
+                 (user-error "Techo: no node on this line"))))
+    (techo-sync--command (lambda () (techo-links--visit row)))))
+
 ;;;; The missing list and restore (slice M2d2)
 
 (defun techo-sync--trash-claimer (truename)
@@ -29340,23 +30423,36 @@ file: a later trash of that Note takes the name with its ID
              when (and (plist-get record :trash) (equal (plist-get record :file) truename))
              return record)))
 
-(defun techo-sync--dir-words (dir where)
+(defun techo-sync--dir-words (dir where &optional hold)
   "Return why a Note's directory cannot be looked in, in words; or nil.
 DIR is how it is, as `techo-sync--dir-status' tells it: `there', or
 `absent', `empty', `remote' or `unreadable'; WHERE is the directory as
 the person reads it.  An empty directory is what an unmounted mount
 point shows: a restore there could put a version older than the
 mounted file's under it, so only the prefix restores there, the person
-saying they emptied it.  Pure."
+saying they emptied it.  HOLD, why a restore would be refused now
+\(`techo-sync--restore-hold'), or nil: with it, `absent' and `empty'
+name no restore, and say HOLD in its place.  A HOLD that itself says to
+mount the directory again, as `techo-sync--rewrite-away' does, is said
+alone, after that nothing can be restored now: so that is said once, and
+once what to do if the person deleted it.  Pure."
   (pcase dir
     ('there nil)
     ('remote (format "its directory, %s, is remote, and Techo does not look there" where))
     ('unreadable (format "its directory, %s, cannot be read" where))
+    ;; A hold that says to mount it says the rest too.
+    ((guard (and hold (string-search "mount it again" hold)))
+     (format "it cannot be restored now: %s" hold))
     ('empty (format "its directory, %s, is empty (unmounted?): mount it again; if you emptied \
-it yourself, C-u M-x techo-restore-local-copy (C-u r in M-x techo-missing) restores it anyway"
-                    where))
+it yourself, %s" where
+                    (if hold
+                        (format "it cannot be restored now: %s" hold)
+                      "C-u M-x techo-restore-local-copy (C-u r in M-x techo-missing) restores it \
+anyway")))
     (_ (format "its directory, %s, is not there (unmounted?): mount it again; if you deleted \
-it, making it again lets a restore go" where))))
+it, %s" where (if hold
+                  (format "it cannot be restored now: %s" hold)
+                "making it again lets a restore go")))))
 
 (defun techo-sync--heading-restore-words (record)
   "Return why RECORD's Task, a heading gone from its file, is not restored now.
@@ -29436,16 +30532,16 @@ the record still keeps the text it last saved.  Nil for a Note that
 fits none: its file is where it was.  Pure."
   (let* ((file (abbreviate-file-name (plist-get record :file)))
          (there (plist-get facts :there))
+         (hold (techo-sync--restore-hold record))
          ;; Held for its IDs: an empty directory does not end that (slice M4b2b).
          (away (or (techo-sync--held-away-words record (plist-get facts :dir))
-                   (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where))))
+                   (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where) hold)))
          ;; Held where it is by the Note itself, then deleted here.
          (lost (and (not there) (not (plist-get record :trash)) (not (plist-get facts :unmanaged))))
          (lost-words (if (plist-get record :save)
                          "and its file is gone from disk too: the text it last saved is kept \
 only in Techo's record of it"
-                       "and its file is gone from disk too: nothing of it is kept here"))
-         (hold (techo-sync--restore-hold record)))
+                       "and its file is gone from disk too: nothing of it is kept here")))
     (cond ;; A Task made elsewhere, arriving: its heading is not appended yet
           ;; (slice M3c8c).
           ((techo-sync--arriving-p record) nil)
@@ -30081,22 +31177,23 @@ the server's body, and local text in the file in the way
 person can do (slice M3c1); so does a Task's status no keyword of its
 file shows, NODE the server's version (`techo-sync--keyword-words',
 slice M3c5); any other refusal names its rule and detail.  Pure."
-  (let ((rule (plist-get refusal :refused)))
+  (let ((rule (plist-get refusal :refused))
+        (begin (plist-get techo-sync--cannot-write-beginnings :version)))
     (cond ((techo-sync--keyword-refusal-p refusal)
-           (format "the server's version cannot be written into %s: %s" name
+           (format "%s%s: %s" begin name
                    (techo-sync--keyword-words refusal node)))
           ((eq rule 'body-local-syntax)
-           (format "the server's version cannot be written into %s: %s; take it out on the \
-device that wrote it, and the next version is written" name (techo-sync--unwritable-words refusal)))
+           (format "%s%s: %s; take it out on the \
+device that wrote it, and the next version is written" begin name (techo-sync--unwritable-words refusal)))
           ((techo-sync--fixed-here-p refusal local)
-           (format "the server's version cannot be written into %s: %s; %s" name
+           (format "%s%s: %s; %s" begin name
                    (techo-sync--in-the-way-words refusal "this version")
                    (techo-sync--in-the-way-fix refusal "poll again")))
           ;; A Contact's props the file cannot hold (slice M3d8).
           ((eq rule 'props-inexact)
-           (format "the server's version cannot be written into %s: %s; the file is as it was, \
-and a later version that holds none is written" name (techo-sync--refusal-words refusal)))
-          (t (format "the server's version cannot be written into %s: %s %s" name
+           (format "%s%s: %s; the file is as it was, \
+and a later version that holds none is written" begin name (techo-sync--refusal-words refusal)))
+          (t (format "%s%s: %s %s" begin name
                      rule (or (plist-get refusal :detail) ""))))))
 
 (defun techo-sync--keyword-words (refusal node &optional then)
@@ -30449,9 +31546,9 @@ restore, and the list."
   (let* ((file (plist-get record :file)) (name (file-name-nondirectory file))
          (dir (file-name-directory file))
          (status (techo-sync--dir-status dir))
+         (hold (techo-sync--restore-hold record))
          (away (or (techo-sync--held-away-words record status)
-                   (techo-sync--dir-words status (abbreviate-file-name dir))))
-         (hold (techo-sync--restore-hold record)))
+                   (techo-sync--dir-words status (abbreviate-file-name dir) hold))))
     (cond (away (format "the file of an enrolled Note, %s, is gone: %s" name away))
           (hold (format "the file of an enrolled Note, %s, is gone, and it cannot be restored \
 now: %s" name hold))

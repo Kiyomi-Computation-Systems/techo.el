@@ -18,6 +18,14 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-show-replaced` shows the kept texts, newest first, and
   `M-x techo-sync-drop-replaced` drops them. Forgetting the note or
   heading drops them too, and says so.
+- `M-x techo-status` lists every Note, Task and folder that needs you or
+  is waiting, why, and the command that ends it. `x` on a line asks which
+  command to run there; `RET` visits it.
+- `M-x techo-tags-view` lists the nodes synced on this machine that have a
+  Techo tag. It works offline.
+- A Note whose folder is missing or empty no longer names a restore that
+  would be refused, and a folder that cannot be searched no longer stops
+  `M-x techo-missing`.
 - Dropbox's settings folder, `~/.dropbox`, no longer stops Techo. A data
   directory is refused where Techo finds a Dropbox or Syncthing marker,
   in a folder Dropbox's own settings name, and in macOS's folders for

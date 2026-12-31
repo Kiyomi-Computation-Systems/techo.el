@@ -180,7 +180,8 @@ close-out under **Close-outs**, newest first.
   check (B4), done. **M4b is done.** M4c0 (2026-12-30): a test
   that failed under load. M4c1 (2026-12-31): the review shown, the
   replaced text kept. M4c2 (2026-12-31): a move by command.
-  **Next:** M4c3, the status list and the tags view.
+  M4c3 (2026-12-31): the status list and the tags view.
+  **Next:** M4c4, the marks.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -313,6 +314,48 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M4 slice M4c3: the status list and the tags view (2026-12-31)
+
+- **Built:** `techo-status` lists every node here that needs
+  the person or waits, why, and the commands that end it;
+  `x` asks which to run, `RET` visits. `techo-tags-view`
+  lists the nodes held here with one tag, offline. Both are
+  worked out from the records each time: nothing is stored,
+  written or sent.
+- **One pure function** gives a node's row
+  (`techo-sync-status-row`), in four families: act, wait,
+  kept, unread. `techo-sync-status-of` is the entry point
+  the marks use.
+- **Review:** one Opus reader, read-only. **High, cured:**
+  `x` could discard unsaved edits through Emacs's reread
+  prompt; the live buffer is now used as it is, never
+  reread. Mediums: a resume that hid an edited ID,
+  commands that led nowhere, wrong words for a hold of
+  one's own. Two fix rounds; the second only for what the
+  first opened.
+- **Found when stacked on M4c1:** a folder purge's row
+  named the review's view in its words and did not offer
+  it. It does now.
+- **No new mutants:** the list writes and sends nothing
+  (10,306 rows swept by the reviewer, no side effect). One
+  mutant was re-pointed.
+- **Limits recorded** (body-contract.md, "Limits (M4c3)"):
+  a stale row after a trash is let go, whose resume sends
+  nothing; rows that name commands for another place.
+- **Built in parallel:** an Opus designer, skeleton, tests
+  and the fix round's tests (about 565k tokens); Sonnet
+  fillers and fixers (about 790k); the reviewer about 325k.
+- **The gate, run once at the top of the stack (M4c2, M4c3
+  and M4c4 together), each part exit 0, 53 minutes:** `make
+  check-slice` 1,904 s (2,658 tests; shell 1,980 of 1,984
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 177 s, 983 checks; the 0k and trash trips one
+  in two 954 s (68 and 81 points); the tags trip one in two
+  113 s (21 points); the login specs on Emacs 31.1, 28 of
+  28, 6 s. **This slice's own tree was not gated alone:** its
+  suite and round trip passed before stacking, and the
+  mutation record is the stack's.
 
 ### M4 slice M4c2: a move by command (2026-12-31)
 
