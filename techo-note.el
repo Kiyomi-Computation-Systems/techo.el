@@ -706,6 +706,19 @@ one (slice M3b3b); the prototype `techo-body--parent' refuses it."
          (id (if (techo-note--match "\\`[-0-9A-Fa-f]+\\'" raw) (downcase raw) raw)))
     (and (techo-note-v7-p id) id)))
 
+(defun techo-note-parent-written (value)
+  "Return the ID in VALUE, a TECHO_PARENT line's, whatever its form.
+X of `[[id:X]]' or `[[id:X][DESCRIPTION]]', and VALUE itself when it is
+no such link: by the pattern of `techo-note--parent-id', but with X
+as written, its case kept, and no check that it is a node ID.  For an
+Org ID there, which that function refuses.  Nil for nil or \"\".  Pure;
+slice M4c2."
+  (unless (member value '(nil ""))
+    (if (techo-note--match
+         "\\`\\[\\[id:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\]\\'" value)
+        (match-string 1 value)
+      value)))
+
 (defun techo-note--parent-line (id title)
   "Return the TECHO_PARENT value naming node ID, with TITLE as its description.
 `[[id:ID][TITLE]]'; `[[id:ID]]' when TITLE is nil, empty, or holds a
@@ -3567,6 +3580,83 @@ than TEXT in anything but LINES, or in them than VALUE,
                  (equal (plist-put want :props nil) (plist-put (copy-sequence now) :props nil)))
             (list :text new)
           (techo-note--refuse 'unrepresentable :changed))))))
+
+(defun techo-note-parent-value (text shape)
+  "Return the TECHO_PARENT value of TEXT's node as it is written, or nil.
+TEXT is a file node's whole text, SHAPE `file', or one heading's whole
+subtree, SHAPE `heading'.  The value is the string after the key, \"\"
+for an empty line, whether or not it names a node ID: it is read from
+the node's own drawer (`techo-note--node-drawer'), not by a projection,
+which refuses one that names none.  Nil when there is no such line, and
+for a drawer the contract does not read.  Never signals or throws.
+Pure; slice M4c2."
+  (let ((value (catch 'techo-note-refused
+                 (techo-note--drawer-get
+                  (plist-get (techo-note--node-drawer text (eq shape 'heading)) :drawer)
+                  "TECHO_PARENT"))))
+    ;; A refusal is thrown as a plist: no line's value.
+    (and (stringp value) value)))
+
+(defun techo-note-with-parent (text shape parent &optional title context config)
+  "Return TEXT with its node filed under PARENT, nothing else changed: (:text NEW).
+TEXT and SHAPE are as `techo-note-parent-value' takes them; CONTEXT, a
+heading's file's, and CONFIG, its projection's, as
+`techo-note-with-lines' does.  PARENT is a node ID in lower case, or nil
+for the top level; TITLE is its title, or nil.
+
+- The line names PARENT already (`techo-note--parent-id': its case and
+  its description do not count), or PARENT is nil and there is no line
+  or an empty one: NEW is TEXT, byte for byte.
+- PARENT nil else: the TECHO_PARENT line is taken out, no empty one left.
+- Else the line's value is made `techo-note--parent-line' of PARENT and
+  TITLE, in its place, its key's case and its indentation kept; with no
+  line there, a new one goes last in the drawer.
+
+What the line held before need not read as a parent: an Org ID there,
+`parent-invalid', is replaced, or taken out, as any other value is.
+Every other byte of TEXT stays.
+
+NEW is given only when it is checked.  TEXT with its TECHO_PARENT line
+taken out must project to a value (`techo-note-project', or
+`techo-note-heading-project' for a heading), and NEW to that same value
+but for `:parent', which must be PARENT.  Else nothing is given but
+\(:refused RULE :detail DETAIL): the drawer's rule or the projection's,
+given back as it is, or `unrepresentable' (`:changed') for a difference.
+Pure; slice M4c2."
+  (catch 'techo-note-refused
+    (let* ((heading (eq shape 'heading))
+           (context (and heading (or context (techo-note-file-context text))))
+           (found (techo-note--node-drawer text heading))
+           (start (plist-get found :start)) (drawer (plist-get found :drawer))
+           (old (techo-note--drawer-get drawer "TECHO_PARENT"))
+           (render (lambda (changed)
+                     (concat (substring text 0 start) (techo-note--drawer-render changed)
+                             (substring text (+ start (length (techo-note--drawer-render
+                                                              drawer)))))))
+           (project (lambda (text)
+                      (let ((read (if heading
+                                      (techo-note-heading-project text 0 (length text) context config)
+                                    (techo-note-project text config))))
+                        (when (plist-get read :refused) (throw 'techo-note-refused read))
+                        (plist-get read :value))))
+           (bare (funcall render (techo-note--drawer-set drawer "TECHO_PARENT" nil)))
+           (want (copy-sequence (funcall project bare))))
+      (if (if parent
+              (and old (equal (techo-note--parent-id old) parent))
+            (member old '(nil "")))
+          (list :text text)
+        (let* ((new (if parent
+                        (funcall render (techo-note--drawer-set
+                                         drawer "TECHO_PARENT"
+                                         (techo-note--parent-line parent title)))
+                      bare))
+               (now (funcall project new)))
+          (when parent (setq want (plist-put want :parent parent)))
+          (if (and (techo-note--json-equal (plist-get want :props) (plist-get now :props))
+                   (equal (plist-put (copy-sequence want) :props nil)
+                          (plist-put (copy-sequence now) :props nil)))
+              (list :text new)
+            (techo-note--refuse 'unrepresentable :changed)))))))
 
 (defun techo-note--names-id-p (subtree id)
   "Return non-nil when the drawer of SUBTREE, a heading's, has an `ID' line of ID.

@@ -437,6 +437,36 @@ key and the body; a redirect followed sends the body to any host."
       (delete-file techo-http-curl-program)
       (delete-file args))))
 
+(ert-deftest techo-http-test-only-curl-s-own-5-6-and-7-prove-the-server-not-reached ()
+  "R7 (slice M4c2): not reached is curl's own exit 5, 6 or 7, and nothing else.
+Another exit may come after the request went; so may a signal, whose
+number can be 7 too.  A failed connection of url.el's proves nothing.
+The proof needs a curl told neither to retry nor to follow."
+  (let ((request (techo-http-make-request "POST" "http://127.0.0.1:1/x" nil '((a . "b")))))
+    (dolist (case '(("exit 5" 5 t) ("exit 6" 6 t) ("exit 7" 7 t)
+                    ("exit 28" 28 nil) ("exit 35" 35 nil) ("exit 52" 52 nil) ("exit 56" 56 nil)
+                    ("kill -7 $$" nil nil) ("kill -6 $$" nil nil)))
+      (let ((techo-http-curl-program
+             (techo-http-test-program (concat "cat > /dev/null\n" (car case)))))
+        (unwind-protect
+            (let ((answer (techo-http-test-call #'techo-http-curl-transport request)))
+              (should (equal (list (car case) (plist-get answer :error) (plist-get answer :exit)
+                                   (and (techo-http-not-reached-p answer) t))
+                             (list (car case) 'curl (nth 1 case) (nth 2 case)))))
+          (delete-file techo-http-curl-program))))
+    (let ((refused (techo-http-test-call #'techo-http-url-transport request)))
+      (should (equal (list (plist-get refused :error) (techo-http-not-reached-p refused))
+                     '(no-answer nil)))))
+  (dolist (answer '((:error curl :detail "exit 7: ") (:error no-answer :exit 7) (:error timeout)
+                    (:error not-sent) (:error refused) (:status 200) (:status 502)))
+    (should (equal (list answer (techo-http-not-reached-p answer)) (list answer nil))))
+  (should-not (seq-some (lambda (word) (string-match-p "retry\\|location" word))
+                        (append (techo-http-curl-command)
+                                (split-string (techo-http-curl-config
+                                               (techo-http-make-request
+                                                "GET" "http://127.0.0.1:1/x" nil nil))
+                                              "\n")))))
+
 (ert-deftest techo-http-test-no-failure-carries-the-key ()
   "Forced failures on both transports: no detail holds the key or the body.
 Not even curl's own error lines, when they quote the body or the bare key."

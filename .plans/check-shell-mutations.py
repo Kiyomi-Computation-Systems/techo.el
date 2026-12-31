@@ -5538,6 +5538,13 @@ MUTANTS = (
      "  (cond (nil 'review)\n"),
     (SYNC, 'view-key-on-a-text-not-shown', "        ((not (equal (plist-get shown :hash) (plist-get now :hash))) 'text)))",
      "        (nil 'text)))"),
+    # M4c2: techo-move changes the node it was asked on, and only where the ground did not move.
+    (SYNC, 'move-found-by-point', "(now (techo-sync--move-target (plist-get node :id)))",
+     "(now (techo-sync--move-target))"),
+    (SYNC, 'move-over-a-changed-line', "(unless (equal (plist-get now :line) (plist-get node :line))",
+     "(unless t"),
+    (SYNC, 'move-into-another-node-s-text', "(when (and id (not (equal (plist-get value :id) id)))",
+     "(when (and nil id (not (equal (plist-get value :id) id)))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

@@ -165,9 +165,14 @@ starts a login (decided in M0). Its steps, per the guide's "Log in":
 5. The answer means one thing (`techo-shell-login-outcome`). A `201` is a
    key. A `500`, a gateway's `502` or `504`, a timeout or no answer may
    have made a key: `lost`, not refused. Only a request that surely never
-   started made none: `not-sent`, for the transport's own refusal or a
-   curl that did not start. Any other error, a signal too, is `lost`. No
-   error's own text is shown: it may quote the password (slice M4b7).
+   reached the server made none: `not-sent`, for three: the transport's own
+   refusal, a curl that did not start, and curl's own exit 5, 6 or 7 (the
+   proxy or host not resolved, not connected; slice M4c2). Curl is given one
+   URL and told neither to retry nor to follow, and reads no `~/.curlrc`. A
+   curl killed by a signal is `lost`, whatever its number, and so is every
+   failure of url.el's, which can send again by itself. Any other error is
+   `lost`. No error's own text is shown: it may quote the password (slice
+   M4b7).
 6. With the key, ask `GET /v1/account`. With a scope, the account must be
    the scope's, or the fresh key is revoked with itself and the login
    refused. With none, take that account's locks, open its store, bind
@@ -258,6 +263,7 @@ by its ID; the transport's own logging is 0k's.
 | The account has 100 keys | `409` `too_many_keys` | "The account has 100 keys: revoke one, then log in." | Revoke a key from a device that still works (`techo-sync-keys` lists and revokes; `last_used` counts writes only, so a reading device looks unused). With no working key, the operator's `techo user password` revokes all |
 | The server is busy | `503` `unavailable`, `Retry-After: 5` | "The server is busy: log in again in a few seconds." | Log in again |
 | A malformed request | `400`, `413`, `415` | "The server refused the login request." | The local checks make these a client bug |
+| The server could not be reached (curl only) | none | that nothing was sent, and that the server could not be reached | Log in again |
 | A `500`, `502`, `504`, a timeout, no answer | none promised | "No answer to the login: a key may have been made; it is revoked if it comes." | Log in again; a late answer's key is revoked with itself |
 | No answer to `GET /v1/account` after a `201` | none | nothing yet | Asked again with back-off; the key is held in memory. Disabled meanwhile, the key is named to the user |
 | A 401 on any other request | `401` `unauthorized` ("Authenticate") | "The server refused the key: log in again. Edits are kept." | Log in. The queue is kept, nothing is sent, the key is dropped from the store and from `auth-source` where the backend can, and revoked by the next key (`401-signs-out`) |

@@ -4747,6 +4747,177 @@ heading."
            (cl-notany #'techo-sync-record ids))
       (techo-e2e-since mark) (techo-e2e-bytes file))))
 
+;;;; Saves that send nothing (slice M4c2)
+
+(defun techo-e2e-saves-that-send-nothing ()
+  "Check that local text, and a refused save, send nothing (slice M4c2).
+quiet.org, a Task file with NEXT a keyword, its Tasks \"Quiet milk\"
+and \"Quiet bread\", and a plain heading \"Later\".  Each step is saved
+and pushed: only GETs, no line told as `stop' or `refused', the edit in
+the file, the server's revisions as they were.  1. TODO to NEXT.  2. A
+priority cookie.  3. A native Org tag.  4. \"Quiet milk\" refiled under
+\"Later\".  quiet-n.org, a Note: each is refused by its rule and sends
+nothing, though its title is edited in the same save.  5. Its
+TECHO_CONTENT_TYPE made text/markdown and its body one source block:
+`content-type-changed'; its first text saved again, at rest; the type
+alone edited: `foreign-body-malformed'; put back.  6. Its TECHO_KIND
+made project: stopped with `identity-changed'; the line put back is not
+enough; resumed, at rest, nothing written on the server.  Then the
+files are forgotten."
+  (let* ((file (techo-e2e-write "quiet.org"
+                                (concat "#+title: Quiet\n#+TODO: TODO NEXT | DONE CANCELLED\n"
+                                        "* TODO Quiet milk\nTwo litres.\n"
+                                        "* TODO Quiet bread\nA loaf.\n* Later\n")))
+         (stamp (truncate (* 1000 (float-time))))
+         (nid (techo-sync-uuid stamp))
+         (nfile (techo-e2e-write "quiet-n.org"
+                                 (concat ":PROPERTIES:\n:ID: " nid "\n:TECHO_KIND: note\n"
+                                         ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                         (techo-e2e-plain-text "Quiet note"))))
+         (ids nil) (revisions nil) (mark nil) (start nil) (first nil) (revision nil) (title nil))
+    (cl-flet* ((quiet (since) (cl-every (lambda (r) (equal (car r) "GET")) since))
+               (revisions () (mapcar (lambda (id) (alist-get 'revision (techo-e2e-node id))) ids))
+               (save (edit)
+                 (techo-e2e-limit-save nfile edit)
+                 (techo-sync-push)
+                 (techo-e2e-wait))
+               (put-back ()
+                 (save (lambda ()
+                         (let ((inhibit-read-only t))
+                           (erase-buffer)
+                           (insert first))))))
+      (techo-e2e-enrol-tasks file)
+      (techo-e2e-wait)
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-in-tasks file (lambda () (techo-e2e-enrol-heading "Quiet milk")
+                                 (techo-e2e-enrol-heading "Quiet bread")))
+      (setq ids (techo-e2e-task-ids file))
+      (techo-e2e-check "quiet saves: the two Tasks are made"
+        (and (= 2 (length ids))
+             (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201) ("PUT" "/v1/nodes/ID" 201))))
+        (techo-e2e-since mark) ids)
+      (setq revisions (revisions))
+      ;; 1 to 4: local text, each (NAME EDIT WHAT-THE-FILE-HOLDS).
+      (dolist (step (list
+                     (list "quiet saves: TODO to NEXT sends nothing"
+                           (lambda ()
+                             (search-forward "* TODO Quiet milk")
+                             (replace-match "* NEXT Quiet milk" t t))
+                           "^\\* NEXT Quiet milk$")
+                     (list "quiet saves: a priority cookie sends nothing"
+                           (lambda ()
+                             (search-forward "* NEXT ")
+                             (insert "[#A] "))
+                           "^\\* NEXT \\[#A\\] Quiet milk$")
+                     (list "quiet saves: a native Org tag sends nothing"
+                           (lambda ()
+                             (search-forward "Quiet milk")
+                             (end-of-line)
+                             (insert " :home:"))
+                           "^\\* NEXT \\[#A\\] Quiet milk[ \t]+:home:$")
+                     (list "quiet saves: a refile within the file sends nothing"
+                           (lambda ()
+                             (re-search-forward "^\\* Later$")
+                             (let ((later (match-beginning 0))
+                                   (org-bookmark-names-plist nil))
+                               (goto-char (point-min))
+                               (search-forward "Quiet milk")
+                               (org-refile nil nil (list "Later" (buffer-file-name) nil later))))
+                           "^\\* Later\n\n*\\*\\* NEXT \\[#A\\] Quiet milk[ \t]+:home:$")))
+        (pcase-let ((`(,name ,edit ,holds) step))
+          (setq start (float-time) mark (techo-e2e-mark))
+          (techo-e2e-in-tasks file edit)
+          (techo-sync-push)
+          (techo-e2e-wait)
+          (let ((told (seq-filter (lambda (l) (and (>= (car l) start)
+                                                   (memq (nth 1 l) '(stop refused))))
+                                  techo-sync-log))
+                (now (revisions)))
+            (techo-e2e-check name
+              (and (quiet (techo-e2e-since mark))
+                   (null told)
+                   (string-match-p holds (techo-e2e-bytes file))
+                   (equal now revisions))
+              (techo-e2e-since mark) told (techo-e2e-bytes file) revisions now))))
+      ;; 5. A type line edited, the body made one block of it.
+      (techo-e2e-enrol nfile)
+      (techo-e2e-wait)
+      (setq first (techo-e2e-bytes nfile))
+      (let ((node (techo-e2e-node nid)))
+        (setq revision (alist-get 'revision node) title (alist-get 'title node)))
+      (techo-e2e-check "quiet saves: the Note is made and at rest"
+        (and revision (techo-e2e-agreed-p nfile nid))
+        (techo-sync-record nid))
+      (setq start (float-time) mark (techo-e2e-mark))
+      (save (lambda ()
+              (techo-e2e-set-property "TECHO_CONTENT_TYPE" "text/markdown")
+              (funcall (techo-e2e-retitled "Quiet turned"
+                                           "#+begin_src markdown\nA line.\n#+end_src\n"))))
+      (techo-e2e-check "quiet saves: a type and its block edited is told content-type-changed, \
+and sends nothing"
+        (and (quiet (techo-e2e-since mark))
+             (< 0 (techo-e2e-told-since start "quiet-n\\.org.*content-type-changed"))
+             (eql (alist-get 'revision (techo-e2e-node nid)) revision))
+        (techo-e2e-since mark) (seq-take techo-sync-log 6) (techo-sync-record nid))
+      (setq mark (techo-e2e-mark))
+      (put-back)
+      (techo-e2e-check "quiet saves: the first text saved again sends nothing, at rest"
+        (and (quiet (techo-e2e-since mark))
+             (null (techo-sync-precheck-hold (techo-sync-record nid)))
+             (techo-e2e-agreed-p nfile nid))
+        (techo-e2e-since mark) (techo-sync-record nid))
+      (setq start (float-time) mark (techo-e2e-mark))
+      (save (lambda ()
+              (techo-e2e-set-property "TECHO_CONTENT_TYPE" "text/markdown")
+              (funcall (techo-e2e-retitled "Quiet retyped"))))
+      (techo-e2e-check "quiet saves: the type alone edited is told foreign-body-malformed, and \
+sends nothing"
+        (and (quiet (techo-e2e-since mark))
+             (< 0 (techo-e2e-told-since start "quiet-n\\.org.*foreign-body-malformed"))
+             (eql (alist-get 'revision (techo-e2e-node nid)) revision))
+        (techo-e2e-since mark) (seq-take techo-sync-log 6) (techo-sync-record nid))
+      (setq mark (techo-e2e-mark))
+      (put-back)
+      (techo-e2e-check "quiet saves: the type put back sends nothing, at rest"
+        (and (quiet (techo-e2e-since mark)) (techo-e2e-agreed-p nfile nid))
+        (techo-e2e-since mark) (techo-sync-record nid))
+      ;; 6. Last: the Note stays stopped until it is resumed.
+      (setq start (float-time) mark (techo-e2e-mark))
+      (save (lambda ()
+              (techo-e2e-set-property "TECHO_KIND" "project")
+              (funcall (techo-e2e-retitled "Quiet rekinded"))))
+      (techo-e2e-check "quiet saves: a kind edited is told, the Note stopped with \
+identity-changed, nothing sent"
+        (and (quiet (techo-e2e-since mark))
+             (< 0 (techo-e2e-told-since start "quiet-n\\.org.*identity-changed"))
+             (string-search "identity-changed"
+                            (or (plist-get (techo-sync-record nid) :stopped) "")))
+        (techo-e2e-since mark) (seq-take techo-sync-log 6) (techo-sync-record nid))
+      (put-back)
+      (techo-e2e-check "quiet saves: the line put back is not enough: still stopped, nothing sent"
+        (and (quiet (techo-e2e-since mark))
+             (plist-get (techo-sync-record nid) :stopped))
+        (techo-e2e-since mark) (techo-sync-record nid))
+      (techo-sync-resume nfile)
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node nid)))
+        (techo-e2e-check "quiet saves: resumed, the Note is at rest and nothing was written on \
+the server"
+          (and (quiet (techo-e2e-since mark))
+               (techo-e2e-agreed-p nfile nid)
+               (eql (alist-get 'revision node) revision)
+               (equal (alist-get 'title node) title))
+          (techo-e2e-since mark) node (techo-sync-record nid)))
+      (with-current-buffer (find-file-noselect file)
+        (dolist (heading '("Quiet milk" "Quiet bread"))
+          (goto-char (point-min))
+          (search-forward heading)
+          (techo-sync-forget file nil (point)))
+        (save-buffer)
+        (kill-buffer))
+      (techo-e2e-wait)
+      (techo-sync-forget nfile))))
+
 ;;;; The tag editor (slice M4a5)
 
 (defun techo-e2e-task-tagged (file title id)
@@ -6361,6 +6532,84 @@ the head is read again, and nothing more is sent; both agree"
         (techo-e2e-since mark) node bytes (techo-sync-record nid)))
     (dolist (file (list nfile wfile qfile pfile)) (techo-sync-forget file))))
 
+;;;; A move by command (slice M4c2)
+
+(defun techo-e2e-move-by-command ()
+  "A Note moved by `techo-move', its folder chosen by title (slice M4c2).
+mc-p.org, a Project titled \"Chosen here\", and mc-n.org, a Note at
+the top level, made here and at rest.  1. mc-n.org visited, `techo-move'
+with \"Chosen here\" chosen: a push sends no write, the file's bytes are
+as before, and the buffer, modified, holds the TECHO_PARENT line.
+2. Saved: one `POST .../move'; the other device finds it under the
+Project, and the Note agrees.  3. The same with \"Top level (no
+parent)\": one more move, the server's parent null.  Then the files are
+forgotten."
+  (let* ((stamp (truncate (* 1000 (float-time))))
+         (pid (techo-sync-uuid stamp)) (nid (techo-sync-uuid (1+ stamp)))
+         ;; Its title exact: it is the label chosen.
+         (pfile (techo-e2e-write "mc-p.org"
+                                 (concat ":PROPERTIES:\n:ID: " pid "\n:TECHO_KIND: project\n"
+                                         ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                         "#+title: Chosen here\n* body " techo-e2e-scripts "\n")))
+         (nfile (techo-e2e-write "mc-n.org" (concat ":PROPERTIES:\n:ID: " nid "\n:TECHO_KIND: note\n"
+                                                    ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                                    (techo-e2e-plain-text "Moved by command"))))
+         (mark nil) (sent nil) (before nil) (buffer nil))
+    (cl-flet ((writes (since) (seq-remove (lambda (r) (equal (car r) "GET")) since))
+              (choose (label)
+                (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) label)))
+                  (with-current-buffer buffer
+                    (goto-char (point-min))
+                    (call-interactively #'techo-move)))))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (dolist (file (list pfile nfile)) (techo-e2e-enrol file))
+      (techo-e2e-wait)
+      (techo-e2e-check "move by command: the Project and the Note are made and at rest"
+        (and (techo-e2e-agreed-p pfile pid) (techo-e2e-agreed-p nfile nid))
+        (techo-sync-record pid) (techo-sync-record nid))
+      ;; 1. Chosen, not saved: nothing is written anywhere but the buffer.
+      (setq mark (techo-e2e-mark) before (techo-e2e-bytes nfile)
+            buffer (find-file-noselect nfile))
+      (choose "Chosen here")
+      (techo-sync-push)
+      (techo-e2e-wait)
+      (techo-e2e-check "move by command: unsaved, no write is sent; the file as it was, the \
+buffer modified and naming the Project"
+        (and (null (writes (techo-e2e-since mark)))
+             (equal (techo-e2e-bytes nfile) before)
+             (buffer-modified-p buffer)
+             (string-search (concat "\n:TECHO_PARENT: [[id:" pid "]")
+                            (with-current-buffer buffer (buffer-string))))
+        (techo-e2e-since mark) (with-current-buffer buffer (buffer-string)))
+      ;; 2. Saved: one move.
+      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+      (with-current-buffer buffer (save-buffer))
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node nid)))
+        (techo-e2e-check "move by command: saved, one move; the other device finds the Note \
+under the Project, the file agreeing"
+          (and (equal (writes (techo-e2e-since mark)) '(("POST" "/v1/nodes/ID/move" 200)))
+               (= 1 (length (techo-e2e-posts-since sent)))
+               (equal (alist-get 'parent node) pid)
+               (techo-e2e-agreed-p nfile nid))
+          (techo-e2e-since mark) node (techo-sync-record nid)))
+      ;; 3. The top level, chosen.
+      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+      (choose techo-sync-move-top)
+      (with-current-buffer buffer (save-buffer))
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node nid)))
+        (techo-e2e-check "move by command: the top level chosen and saved, one more move; the \
+server's parent is null"
+          (and (equal (writes (techo-e2e-since mark)) '(("POST" "/v1/nodes/ID/move" 200)))
+               (= 1 (length (techo-e2e-posts-since sent)))
+               (eq (alist-get 'parent node) :null)
+               (techo-e2e-agreed-p nfile nid))
+          (techo-e2e-since mark) node (techo-sync-record nid))))
+    (kill-buffer buffer)
+    (dolist (file (list nfile pfile)) (techo-sync-forget file))))
+
 ;;;; The restore mark: a real techo restore
 
 (defun techo-e2e-append (name line)
@@ -7370,9 +7619,13 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-moved-elsewhere)
     (techo-e2e-moves)
     (techo-e2e-move-met)
+    ;; Slice M4c2: a move by command, the folder chosen by title.
+    (techo-e2e-move-by-command)
     (techo-e2e-trashed-folder)
     (techo-e2e-local-text)
     (techo-e2e-tasks)
+    ;; Slice M4c2: saves of local text, and refused ones, send nothing.
+    (techo-e2e-saves-that-send-nothing)
     (techo-e2e-promotion)
     (techo-e2e-arrivals)
     (techo-e2e-attaches)
