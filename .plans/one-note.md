@@ -429,7 +429,8 @@ server's version it was decided on, and the mark of the answer that
 showed it. `M-x techo-sync-resolve` keeps the file: in one commit
 the Note rests on that version, and the file goes as an ordinary
 edit, `If-Match` that revision under that mark. With `C-u` it takes
-that version into the file, as a feed write does, and sends nothing.
+that version into the file, as a feed write does, and sends nothing; the
+text the file held is kept (M4c1, [below](#a-review-shown-and-the-texts-kept-at-takes-m4c1)).
 
 | Resolve meets | What happens |
 |---|---|
@@ -3107,6 +3108,76 @@ has is asked of first, each once.
 - A node whose text does not read, a Contact's broken block among them, is mended
   before its tags can be set here.
 
+## A review shown, and the texts kept at takes (M4c1)
+
+`M-x techo-sync-show-review` on a node in review shows both sides, then `k` keeps
+the file, `t` takes the server's version and `q` leaves the choice for later. It
+is read-only, writes nothing, and asks the server nothing: the server's side is
+the version the review stored. Every message that announces a review names it
+first (`techo-sync--show-way`).
+
+- **What is shown** (`techo-sync-review-shown`, pure but for a parent's name): a
+  line diff of the node's own text in the saved file against that text as a take
+  would write it. A version the file cannot hold is shown by its fields, with why.
+- **R2, a key acts on what was shown.** It carries the review's kind, revision and
+  restore mark, and the hash of the node's bytes in the file. If any is another
+  now, nothing is done, the person is told, and the view is drawn again
+  (`techo-sync-review-moved`). Then `techo-sync-resolve`'s own refusals apply.
+- **A keep sends what was shown.** `k` reads the file again and refuses unless its
+  bytes hash as the view's did (`techo-sync--hash-shown`).
+- **R1, the text is durable first.** The node's bytes as read, a heading's subtree
+  alone, go on its record in the write intent's commit. If that commit fails, no
+  buffer or file changes. From `M-x`, `C-u techo-sync-resolve` keeps them too.
+- **Rule K: Techo never drops or overwrites a kept text.** Every text the
+  file held when a take was about to replace it is kept until the person drops it.
+  `:replaced` on the record is a list, newest first, of
+  `(:text TEXT :revision N :at TIME)`, N the revision being taken. Only a take's
+  commit adds to it (`techo-sync-with-replaced`). No recovery, failed write,
+  later take or acknowledgement changes it, so nothing has to judge whether a
+  cut take happened.
+- **Nothing is added** when the take changes no byte of the node, or when the
+  newest kept text is these bytes already, as when a failed take is made again.
+  Both are about bytes in hand. A text the person never edited is kept too: a
+  server restored from a backup may hold it no more.
+- **`M-x techo-sync-show-replaced`** shows every text, newest first, read-only,
+  each under "Kept TIME, when the server's revision N was being taken". It claims
+  no more: a cut take may not have replaced it. It never writes the file.
+- **`M-x techo-sync-drop-replaced`** says how many there are, asks, and removes
+  those it asked about. A text kept while the question was open stays.
+- **Forget** is the only other thing that removes them. Its message says how many;
+  it warns and does not refuse. A re-key moves the whole list to the new
+  node's record, in the commit that makes it, so it is never in two; the
+  hand-off at its create's 201 carries it (`techo-sync--hand-off-keys`).
+- **Nothing sends, hashes or projects** the list.
+
+| Review | Shown as | A take writes over text |
+|---|---|---|
+| `prose`, `title`, `tags`, `at`, `deadline`, `scheduled`, `contact`, `content-type`, `fields`, `restored`, `undone`, `old-copy` | a diff | yes: the text the file held is kept |
+| `parent`, `status` | one line a side | no: one property or keyword is written, then the text is merged, which has its own undo |
+| `has_children` | one line a side; `k` goes on with the purge | no version to take |
+| `identity` | one line a side; the way out, no key | cannot be taken |
+| `props-held` | a diff by field; the way out, no key | cannot be taken |
+| kept by an earlier build, no version stored | its words; forget and enrol | cannot be taken |
+
+A review of reason `state` cannot be reached here: only the core's
+`techo-queue-rebase` makes one, and the shell never calls it
+([Production differs](#production-differs)). A run of the whole shell suite with
+that function counted saw no call, and no such review stored.
+
+### Limits (M4c1)
+
+- The list has no bound but the person's: each text is whole, and stays in the
+  store until they drop it. Some may be texts they never edited.
+- A take that never wrote the file leaves its text in the list too, the same as
+  the file's.
+- The view shows the saved file. Unsaved edits are not in it; it says so. A keep
+  is refused for them, and a take waits.
+- A Task whose heading is gone from its file cannot be pointed at, so neither its
+  review nor its kept texts can be shown until the heading is back.
+- The words that a forget drops the texts come with the forget, not before it.
+- An edit of more than `techo-note-anchor-max-distance` lines is shown as all of
+  the old lines, then all of the new, between the common ends.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -3288,7 +3359,8 @@ the store holds. The key is in `auth-source`.
   it. It is not sent by itself: it looks the same as a change made outside
   Emacs (M5b's scan).
 - **Recovered:** a worker's write cut after its intent's commit (M1c1): the
-  next session retires it, or syncs the file and acknowledges it.
+  next session retires it, or syncs the file and acknowledges it. The text
+  a take is to replace commits with that intent, so it is there either way (M4c1).
 - **Lost:** the logs; and a save made in a new session before the store
   opens, since the save hook comes back with the store. The next save sends
   it.
@@ -3629,10 +3701,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 2,117 shell ERT specifications (M4b5): the shell with a fake
+- `make test` runs 2,166 shell ERT specifications (M4c1): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1970 mutants: 1966 killed, 4
+- [The mutation record](shell-mutations.md): 1981 mutants: 1977 killed, 4
   survived; it says why under "Survivors". The first slices' share, as
   history: M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

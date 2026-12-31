@@ -289,6 +289,7 @@
 
 (require 'auth-source)
 (require 'cl-lib)
+(require 'diff-mode)
 (require 'org-id)
 (require 'seq)
 (require 'subr-x)
@@ -4512,7 +4513,7 @@ the Note and save again"
     :source :archiving :archiving-from :old-copy :life
     :rekey-of :rekeyed :org-id :kept-local
     :review :settle :owed :in-flight :retry-at :promotion :dependency :edges :links :props-ack
-    :lines-out :lines-held :tag-marks :tag-rewrites)
+    :lines-out :lines-held :tag-marks :tag-rewrites :replaced)
   "The keys a create record hands to its upload record as they are, when set.
 Besides those each hand-off builds anew (`techo-sync--hand-off',
 `techo-sync--hand-off-decided'): what the feed left waiting past the
@@ -4532,11 +4533,12 @@ acknowledgment (`:props-ack', slice M3d8), as the tag acknowledgment
 is handed over.  And the lines the person took out of its drawer, and
 those its file holds (`:lines-out', `:lines-held', slice M4a2).  And the
 renames of a tag its save is still to follow (`:tag-rewrites', slice
-M4a8).  And the file an archived heading came from, where Org said it
-archived it and on what, its mark as an older copy, and an archive
-wished before the node was made (`:source', `:archiving',
-`:archiving-from', `:old-copy', `:life', slice M3e7).  And a re-key's marks
-\(slice M3e2): a new node's old one (`:rekey-of'), which offers it
+M4a8).  And the texts kept at takes, which a re-key gave the new
+node (`:replaced', slice M4c1).  And the file an archived heading
+came from, where Org said it archived it and on what, its mark as an
+older copy, and an archive wished before the node was made (`:source',
+`:archiving', `:archiving-from', `:old-copy', `:life', slice M3e7).  And a
+re-key's marks (slice M3e2): a new node's old one (`:rekey-of'), which offers it
 keep-local alone if it is purged in turn, and the person's choice
 \(`:rekeyed', `:kept-local'), which
 holds a node back for good (`techo-sync--rekey-held').  A spec reads
@@ -6901,6 +6903,10 @@ them.  Reads the store; slice M3e5."
                      (concat (string-join (butlast parts) ", ") " and " (car (last parts)))
                    (car parts))))))
 
+(defconst techo-sync--show-way "M-x techo-sync-show-review shows both sides; "
+  "What the words of every review name first (`techo-sync-show-review').
+Slice M4c1.")
+
 (defun techo-sync--children-review-p (record)
   "Return non-nil when RECORD's folder purge is in the review `has_children'.
 Its queue-table record rests there (D11, slice M3e5).  Pure."
@@ -6919,7 +6925,7 @@ drops the rest of it (D11).  Reads the store; slice M3e5."
            (folder (plist-get record :life-folder))
            (left (plist-get folder :left))
            (parent (plist-get folder :parent)))
-      (format "%s's purge waits for you: %s.  Untrash and move each, file it elsewhere, or purge \
+      (format "%s's purge waits for you: %s.  %suntrash and move each, file it elsewhere, or purge \
 it; then M-x techo-sync-resolve goes on with the purge, and M-x techo-sync-cancel drops the rest \
 of it, %s staying %s on the server"
               name
@@ -6929,7 +6935,7 @@ of a kind %s cannot hold" left (if (eql left 1) "" "s")
                           (if parent (techo-sync--parent-name parent) "the top level"))
                 "a node came into it on the server before its DELETE, which the server refused \
 \(409 has_children)")
-              name (plist-get (plist-get record :base) :state)))))
+              techo-sync--show-way name (plist-get (plist-get record :base) :state)))))
 
 (defun techo-sync--folder-question (record)
   "Return the one question a purge of RECORD's folder asks the person.
@@ -7389,11 +7395,11 @@ keyword, the text merged the same way, and sends no command.  Pure."
   (let ((mine (or (car (techo-sync--finished (plist-get record :save))) "TODO"))
         (there (or (alist-get 'status (plist-get node :props)) "TODO")))
     (format "%s is %s here and %s on the server: both sides changed its status since revision \
-%s; nothing is sent or written.  M-x techo-sync-resolve keeps %s: the server's version is read \
+%s; nothing is sent or written.  %sM-x techo-sync-resolve keeps %s: the server's version is read \
 again and merged into its heading, its keyword kept, and its %s goes on it.  C-u M-x \
 techo-sync-resolve takes %s into its keyword, the text merged the same way, and no command goes"
             (techo-sync--name record) mine there (plist-get (plist-get record :base) :revision)
-            mine (techo-sync--status-op mine) there)))
+            techo-sync--show-way mine (techo-sync--status-op mine) there)))
 
 (defun techo-sync--status-review (id)
   "Put node ID's Task, in the upload's review `status', at rest.
@@ -7513,7 +7519,8 @@ again."
          (read (techo-sync--resolve-read record file))
          (text (plist-get read :text))
          (value (and text (plist-get (techo-sync--node-project record text) :value)))
-         (problem (or (techo-sync-resolve-problem
+         (problem (or (techo-sync--unshown record read)
+                      (techo-sync-resolve-problem
                        record read theirs (techo-sync--modified-p file)
                        (plist-get (techo-store-sync techo-sync--store) :synced)
                        (not (techo-sync--there-p file)))
@@ -7669,12 +7676,13 @@ server's parent writes it into the file and drops the move, the text
 merged either way.  Pure but for the parents' names, read from the
 store."
   (format "%s is %s on the server, moved there while a move of its own was to be made, and its \
-TECHO_PARENT puts it %s; nothing is sent or written.  M-x techo-sync-resolve keeps the file's \
+TECHO_PARENT puts it %s; nothing is sent or written.  %sM-x techo-sync-resolve keeps the file's \
 parent: the server's version is read again, its text merged into the file, and the move goes on \
 it.  C-u M-x techo-sync-resolve takes the server's parent into the file's TECHO_PARENT and drops \
 the move, the text merged the same way"
           (techo-sync--name record) (techo-sync--parent-words (plist-get head :parent))
-          (techo-sync--parent-words (plist-get (plist-get record :save) :parent))))
+          (techo-sync--parent-words (plist-get (plist-get record :save) :parent))
+          techo-sync--show-way))
 
 (defun techo-sync--parent-review (id)
   "Put node ID's Note, handed off on a third parent, in a review `parent'.
@@ -7803,7 +7811,8 @@ again."
          (read (techo-sync--resolve-read record file))
          (text (plist-get read :text))
          (value (and text (plist-get (techo-sync--node-project record text) :value)))
-         (problem (or (techo-sync-resolve-problem
+         (problem (or (techo-sync--unshown record read)
+                      (techo-sync-resolve-problem
                        record read theirs (techo-sync--modified-p file)
                        (plist-get (techo-store-sync techo-sync--store) :synced)
                        (not (techo-sync--there-p file)))
@@ -10586,6 +10595,16 @@ and a record's `:hash' and `:agreed-hash', hold.  Pure."
      (let ((node (plist-get (techo-sync--heading-of record (techo-sync--file-nodes text)) :node)))
        (and node (techo-note-node-hash text (plist-get node :start) (plist-get node :end)))))))
 
+(defun techo-sync--node-text (record text)
+  "Return the text of RECORD's node in TEXT, its file's text, byte for byte.
+A file node's is the whole of TEXT; a heading's, its subtree; nil when
+TEXT holds no heading of its ID, or two.  Pure (slice M4c1)."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file text)
+    ('heading
+     (let ((node (plist-get (techo-sync--heading-of record (techo-sync--file-nodes text)) :node)))
+       (and node (substring text (plist-get node :start) (plist-get node :end)))))))
+
 (defun techo-sync--node-inject (record text value &optional parent-title)
   "Write VALUE into RECORD's node in TEXT, its file's text: the file's new text.
 \(:text NEW), NEW the whole file's, or (:refused RULE :detail DETAIL),
@@ -10831,6 +10850,32 @@ the store's read of the file's kind (slice M3d8)."
           ((and (not contacts) (equal kind "contact"))
            (format "%s is a Task file, and a heading of it is a Contact: a Task file holds Tasks only, so it was not sent; move the heading to a Contact file (C-u M-x techo-sync-enrol, kind contacts)" (file-name-nondirectory name))))))
 
+(defvar techo-sync--hash-shown nil
+  "The hash of the node's bytes a view's command acts on, or nil for any.
+Bound by the review's view while its key resolves: a keep whose file
+holds other bytes when it is read is refused (`techo-sync--unshown').
+A keep that writes the file first sets it to the bytes it wrote (slice
+M4c1).")
+
+(defun techo-sync--unshown (record read)
+  "Return why RECORD's file, as READ, is not what its review's view showed.
+Nil when it is, or when no view's key is under way
+\(`techo-sync--hash-shown', slice M4c1)."
+  (and techo-sync--hash-shown
+       (not (equal (plist-get read :hash) techo-sync--hash-shown))
+       (format "%s: the file changed since it was shown, so it was not resolved: choose again"
+               (techo-sync--name record))))
+
+(defun techo-sync--shown-written (record text)
+  "Take TEXT, a keep's own write into RECORD's file, as what the view showed.
+Nothing when no view's key is under way (`techo-sync--hash-shown')."
+  (when techo-sync--hash-shown
+    (setq techo-sync--hash-shown (techo-sync--node-hash record text))))
+
+(defvar techo-sync--node-shown nil
+  "The ID of the node a view's command acts on, or nil.
+Bound by the review's view while its key resolves (slice M4c1).")
+
 (defun techo-sync--node-at (file &optional position)
   "Return the record of the node at POSITION in FILE, or nil when none is synced.
 For the commands that take a file.  POSITION is a position in the
@@ -10843,14 +10888,21 @@ the Task whose heading holds POSITION, the innermost managed one
 \(`techo-sync--managed-at', slice M3c4), by its ID; nil when that
 heading is not synced yet; and a user error with POSITION in no
 managed heading, or none given.  POSITION nil is the one the command
-under way was given (`techo-sync--position').  Reads the store."
-  (if (not (techo-sync--task-file-p file))
-      (or (car (techo-sync--records-of-file file)) (techo-sync--record-of-trashed file))
-    (let ((at (techo-sync--task-at file position)))
-      (unless (plist-get at :heading)
-        (user-error "Techo: %s is a Task file, and point is in none of its Tasks: put point \
+under way was given (`techo-sync--position').  A command of a view
+takes the node it shows, when that is one of FILE's, no buffer or
+point needed (`techo-sync--node-shown', slice M4c1).  Reads the store."
+  (let ((shown (and techo-sync--node-shown (null position)
+                    (techo-sync-record techo-sync--node-shown))))
+    (cond
+     ((and shown (equal (plist-get shown :file) file)) shown)
+     ((not (techo-sync--task-file-p file))
+      (or (car (techo-sync--records-of-file file)) (techo-sync--record-of-trashed file)))
+     (t
+      (let ((at (techo-sync--task-at file position)))
+        (unless (plist-get at :heading)
+          (user-error "Techo: %s is a Task file, and point is in none of its Tasks: put point \
 in the Task's heading or under it" (file-name-nondirectory file)))
-      (plist-get at :record))))
+        (plist-get at :record))))))
 
 (defun techo-sync--task-at (file &optional position)
   "Return what is at POSITION in FILE, a Task file, its buffer the current one.
@@ -13578,8 +13630,8 @@ seen whether it landed.  C-u M-x techo-sync-forget forgets it anyway" (techo-syn
           (t
            (techo-store-drop-record techo-sync--store (plist-get record :id))
            (techo-sync--log 'user "%s is no longer synced, its heading gone from %s: nothing was \
-sent, and nothing is deleted on the server" (techo-sync--name record)
-(file-name-nondirectory file)))))))))
+sent, and nothing is deleted on the server%s" (techo-sync--name record)
+(file-name-nondirectory file) (techo-sync--copy-gone-words record)))))))))
 
 (defun techo-sync--unmanage-heading (file heading text)
   "Take HEADING, never synced, out of FILE's Tasks; TEXT is the buffer's.
@@ -14386,10 +14438,12 @@ arm is no Task file's (slice M3c4's review)."
                            (remove (file-truename file) (techo-sync-field :enrolled)))
     (unless (techo-sync-field :enrolled)
       (remove-hook 'after-save-hook #'techo-sync--after-save)))
-  (cond (words (techo-sync--log 'user "%s" words))
+  ;; The text a take kept goes with the record: said (slice M4c1).
+  (cond (words (techo-sync--log 'user "%s%s" words (techo-sync--copy-gone-words record)))
         ((or record enrolled)
-         (techo-sync--log 'user "%s is no longer synced"
-                          (if record (techo-sync--name record) (file-name-nondirectory file))))
+         (techo-sync--log 'user "%s is no longer synced%s"
+                          (if record (techo-sync--name record) (file-name-nondirectory file))
+                          (techo-sync--copy-gone-words record)))
         (t (techo-sync--log 'user "%s was not synced" (file-name-nondirectory file))))
   (techo-sync--modes-settle))
 
@@ -14646,8 +14700,10 @@ sends it.  With a prefix argument, THEIRS: that server version is
 written into the file, and an open buffer, as a feed write is
 \(`techo-sync--write-target'), and nothing is sent; what holds a feed
 write, such as unsaved edits, leaves the review as it was, saying
-why.  A review `parent', both devices having moved the Note, is
-resolved on its parent alone, the text merged either way
+why.  The text the file held is kept first
+\(`techo-sync-show-replaced', slice M4c1); `techo-sync-show-review' shows
+both sides first.  A review `parent', both devices having moved the
+Note, is resolved on its parent alone, the text merged either way
 \(`techo-sync--resolve-parent', slice M3b4b): keeping the file keeps
 its TECHO_PARENT and sends the move; THEIRS writes the server's parent
 into it and drops the move.  A review `status', both devices having
@@ -14672,19 +14728,26 @@ In a Task file it takes the Task at POSITION, point when interactive
      (techo-sync--open)
      ;; A Note in its local trash, named by its old name (slice M2d1).
      (setq file (techo-sync--note-file file))
-     (let ((record (techo-sync--node-at file)))
-       (cond ((null record)
-              (techo-sync--log 'user "%s is not synced: there is nothing to resolve"
-                               (file-name-nondirectory file)))
-             ;; A folder's purge in its review `has_children' (slice M3e5, D11).
-             ((techo-sync--children-review-p record) (techo-sync--folder-resolve file theirs))
-             ((eq (plist-get (techo-sync-review-of record) :kind) 'parent)
-              (techo-sync--resolve-parent file theirs))
-             ;; Both sides changed a Task's status (slice M3c7).
-             ((eq (plist-get (techo-sync-review-of record) :kind) 'status)
-              (techo-sync--resolve-status file theirs))
-             (theirs (techo-sync--take-theirs file))
-             (t (techo-sync--keep-mine file))))) position))
+     (techo-sync--resolve file theirs)) position))
+
+(defun techo-sync--resolve (file theirs)
+  "Resolve the review of FILE's node, keeping the file or taking THEIRS.
+By the review's kind, as `techo-sync-resolve' says.  The node is the
+one at the command's position, or the one a view shows
+\(`techo-sync--node-shown')."
+  (let ((record (techo-sync--node-at file)))
+    (cond ((null record)
+           (techo-sync--log 'user "%s is not synced: there is nothing to resolve"
+                            (file-name-nondirectory file)))
+          ;; A folder's purge in its review `has_children' (slice M3e5, D11).
+          ((techo-sync--children-review-p record) (techo-sync--folder-resolve file theirs))
+          ((eq (plist-get (techo-sync-review-of record) :kind) 'parent)
+           (techo-sync--resolve-parent file theirs))
+          ;; Both sides changed a Task's status (slice M3c7).
+          ((eq (plist-get (techo-sync-review-of record) :kind) 'status)
+           (techo-sync--resolve-status file theirs))
+          (theirs (techo-sync--take-theirs file))
+          (t (techo-sync--keep-mine file)))))
 
 (defun techo-sync--resolve-read (record &optional file)
   "Return RECORD's node read from FILE, or nil when it cannot be read.
@@ -14733,11 +14796,12 @@ told once it committed, or why it was refused."
          ;; Both bodies not Org: the version's block goes into the file
          ;; first (slice M3d2's review).
          (blocks (and record (techo-sync--both-blocks-p record value (plist-get review :node))))
-         (problem (and (or (memq status '(take third)) blocks)
-                       (techo-sync-resolve-problem
-                        record read nil (techo-sync--modified-p file)
-                        (plist-get (techo-store-sync techo-sync--store) :synced)
-                        (not (techo-sync--there-p file)))))
+         (problem (or (techo-sync--unshown record read)
+                      (and (or (memq status '(take third)) blocks)
+                           (techo-sync-resolve-problem
+                            record read nil (techo-sync--modified-p file)
+                            (plist-get (techo-store-sync techo-sync--store) :synced)
+                            (not (techo-sync--there-p file))))))
          (why (or problem
                   (and (eq status 'take) (techo-sync--keep-takes-status record read value))
                   ;; Last, and only when the keep goes on: met by a third
@@ -14785,6 +14849,7 @@ of slice M3c7).  Return the words of why nothing was written, or nil."
                     ;; Renamed, its directory not synced: the file holds the keyword.
                     (techo-note-not-synced nil)
                     (techo-note-error (error-message-string failure))))))
+    (unless why (techo-sync--shown-written record (plist-get new :text)))
     (and why (format "%s's review was not resolved: %s; nothing was changed"
                      (techo-sync--name record) why))))
 
@@ -14831,10 +14896,12 @@ into the Task's keyword first, over MINE, the status last agreed."
                  (let* ((record (techo-sync--conflict-settled
                                  (techo-sync--node-at file)))
                         (read (techo-sync--resolve-read record file))
-                        (problem (techo-sync-resolve-problem
-                                  record read nil (techo-sync--modified-p file)
-                                  (plist-get (techo-store-sync techo-sync--store) :synced)
-                                  (not (techo-sync--there-p file)))))
+                        ;; Read again here: what goes is what was shown (M4c1).
+                        (problem (or (techo-sync--unshown record read)
+                                     (techo-sync-resolve-problem
+                                      record read nil (techo-sync--modified-p file)
+                                      (plist-get (techo-store-sync techo-sync--store) :synced)
+                                      (not (techo-sync--there-p file))))))
                    (if problem
                        problem
                      (let* ((resolved (techo-sync--released
@@ -14893,10 +14960,14 @@ Written as a feed write is, outside any event (`techo-sync--write-target'):
 the write intent commits, then the file and an open buffer take it,
 then the acknowledgement ends the review, taking the link lines the
 file keeps as the person's (slice M3d4's first review), and what that
-asks for goes.  Held, the review stays."
+asks for goes.  The text the file held is kept with the record first,
+ and they are told how to see it
+\(`techo-sync-show-replaced', slice M4c1).
+Held, the review stays."
   (let* ((record (techo-sync--conflict-settled (techo-sync--node-at file)))
+         (read (techo-sync--resolve-read record file))
          (problem (techo-sync-resolve-problem
-                   record (techo-sync--resolve-read record file) t nil
+                   record read t nil
                    (plist-get (techo-store-sync techo-sync--store) :synced)
                    (not (techo-sync--there-p file)))))
     (if problem
@@ -14913,7 +14984,7 @@ asks for goes.  Held, the review stays."
 taken: %s.  C-u M-x techo-sync-resolve tries again" (techo-sync--name record) revision
                                (plist-get (plist-get after :behind) :why))
             (techo-sync--log 'user "%s is resolved, taking the server's revision %s into \
-the file%s%s; %s" (techo-sync--name record) revision
+the file%s%s; %s%s" (techo-sync--name record) revision
                              ;; Its parent line the server's: the move is dropped (M3b4b).
                              (if moving
                                  (format ", its TECHO_PARENT among it, so its move %s is dropped"
@@ -14936,7 +15007,13 @@ the file%s%s; %s" (techo-sync--name record) revision
                                                 (format " once the next poll has read the \
 server's revision %s" (techo-sync--waiting-number after))
                                               "")))
-                                   (t "nothing is sent")))
+                                   (t "nothing is sent"))
+                             ;; The text it held, kept now or before (slice M4c1).
+                             (if (or (not (equal (plist-get after :replaced)
+                                                 (plist-get record :replaced)))
+                                     (techo-sync--copy-kept-p after (plist-get read :text)))
+                                 (concat ".  " (techo-sync--copy-words after))
+                               ""))
             ;; Its link lines may ask for a link now (slice M3d4's first
             ;; review): only then the wire is asked.
             (when (or (techo-sync--link-due after) (techo-sync--life-wanted after))
@@ -19766,6 +19843,7 @@ Slice M3d2's review.")
 
 (defun techo-sync--ways-out (node &optional record restored)
   "Return the ways out of a review decided on NODE, in words.
+First, what shows it (`techo-sync--show-way', slice M4c1).
 Both (`techo-sync--review-ways-out'); an Org file over a NODE that is
 not Org says what each does to the body (`techo-sync--foreign-ways-out',
 slices M3a1 and M3d2); a block over a NODE that is Org, that no keep
@@ -19801,22 +19879,24 @@ Pure but for the parent's name, read from the store."
                          (techo-sync--keep-move-words (car moving)))))
     (when (and commanding (equal (techo-sync--op-status (car commanding)) there))
       (setq commanding nil))
-    (cond ((and (techo-sync--foreign-p node)
-                (not (techo-sync--foreign-p
-                      (list :content-type (techo-sync--file-type record save)))))
-           techo-sync--foreign-ways-out)
-          ;; A block over an Org version: no keep sends it (slice M3d2's review).
-          ((and node save (not (techo-sync--foreign-p node))
-                (techo-sync--foreign-p (list :content-type (techo-sync--file-type record save))))
-           techo-sync--block-over-org-ways-out)
-          ((or moving commanding (not (equal keep "")))
-           (concat "M-x techo-sync-resolve keeps the file and sends it on top of the server's \
+    (concat
+     techo-sync--show-way
+     (cond ((and (techo-sync--foreign-p node)
+                 (not (techo-sync--foreign-p
+                       (list :content-type (techo-sync--file-type record save)))))
+            techo-sync--foreign-ways-out)
+           ;; A block over an Org version: no keep sends it (slice M3d2's review).
+           ((and node save (not (techo-sync--foreign-p node))
+                 (techo-sync--foreign-p (list :content-type (techo-sync--file-type record save))))
+            techo-sync--block-over-org-ways-out)
+           ((or moving commanding (not (equal keep "")))
+            (concat "M-x techo-sync-resolve keeps the file and sends it on top of the server's \
 version" keep "; C-u M-x techo-sync-resolve takes the server's version into the file"
-                   (and moving (format ", its TECHO_PARENT among it, which drops the move %s"
-                                       (techo-sync--parent-words (car moving))))
-                   (and commanding (format ", its keyword among it, which drops the %s"
-                                           (car commanding)))))
-          (t techo-sync--review-ways-out))))
+                    (and moving (format ", its TECHO_PARENT among it, which drops the move %s"
+                                        (techo-sync--parent-words (car moving))))
+                    (and commanding (format ", its keyword among it, which drops the %s"
+                                            (car commanding)))))
+           (t techo-sync--review-ways-out)))))
 
 (defun techo-sync--keep-status (record value node &optional restored)
   "Return what keeping RECORD's file VALUE does to its Task's status, against NODE.
@@ -20015,10 +20095,10 @@ details, its TECHO_CONTACT block, of revision %s" now since)))
 They cannot go into the file, so neither way out of a review works:
 only the way on that does is named (`techo-sync--props-held-way-on',
 slice M3d8).  Pure."
-  (format "%s met the server's revision %s, whose %s; nothing is sent or written: %s"
+  (format "%s met the server's revision %s, whose %s; nothing is sent or written: %s%s"
           (techo-sync--name record) (plist-get (plist-get record :head) :revision)
           (techo-sync--props-held-words (plist-get (plist-get record :head) :props-held))
-          (techo-sync--props-held-way-on)))
+          techo-sync--show-way (techo-sync--props-held-way-on)))
 
 (defun techo-sync--undo-in-the-way-words (name refusal)
   "Return why NAME's merge is not undone when local text is in the way.
@@ -20037,10 +20117,10 @@ does.  Keeping the file sends it over the server's change, which the
 file must hold too; taking the server's version drops the file's own
 change.  Neither merges again.  Pure."
   (format "%s and the server's revision %s merge cleanly, but %s; nothing is sent or written: \
-%s.  M-x techo-sync-resolve keeps the file and sends it over the server's version, so make the \
+%s%s.  M-x techo-sync-resolve keeps the file and sends it over the server's version, so make the \
 file hold the server's change too; C-u M-x techo-sync-resolve takes the server's version into \
 the file, and the file's own change is not kept"
-          name revision (techo-sync--in-the-way-words refusal "the merge")
+          name revision (techo-sync--in-the-way-words refusal "the merge") techo-sync--show-way
           (techo-sync--in-the-way-fix refusal "resolve")))
 
 (defun techo-sync--new-task-way (record)
@@ -20065,17 +20145,18 @@ but for the store's read (`techo-sync--new-task-way')."
       (let ((what (if (equal (techo-sync--kind-of record) "contact") "Contact" "Task")))
         (format "%s's ID is already used on the server by a node this %s's creates did not \
 make: it may copy another %s, or have been synced before and forgotten.  Nothing more is \
-sent for it, and its heading is kept as it is.  M-x techo-sync-forget at its heading gives \
+sent for it, and its heading is kept as it is.  %sM-x techo-sync-forget at its heading gives \
 the heading a new %s, changing nothing else in it, and stops syncing the old one; then %s to \
 send it as a new %s.  The node on the server is left as it is"
-                (techo-sync--name record) what what (techo-sync--id-line-name record)
+                (techo-sync--name record) what what techo-sync--show-way
+                (techo-sync--id-line-name record)
                 (techo-sync--new-task-way record) what))
     (format "%s's ID is already used on the server by a node this Note's creates did not \
 make: it may copy another Note's file, or have been synced before and forgotten.  Nothing \
-more is sent for it, and its file is kept as it is.  M-x techo-sync-forget gives the file \
+more is sent for it, and its file is kept as it is.  %sM-x techo-sync-forget gives the file \
 a new %s, changing nothing else in it, and stops syncing it; enrol it then to send it as a \
 new Note.  The node on the server is left as it is" (techo-sync--name record)
-            (techo-sync--id-line-name record))))
+            techo-sync--show-way (techo-sync--id-line-name record))))
 
 (defun techo-sync--id-line-name (record)
   "Return the property RECORD's node ID is in: TECHO_ID beside an Org ID.
@@ -20114,8 +20195,8 @@ nothing was changed" name (or (techo-sync--org-id-edited-words record text)
          (techo-sync--change-buffer text (plist-get new :text))
          (techo-store-drop-record techo-sync--store (plist-get record :id))
          (techo-sync--log 'user "%s has a new %s, %s, in its heading, and the old one is no \
-longer synced: %s to send it as a new Task" name (techo-sync--id-line-name record) id
-(techo-sync--new-task-way record))))))))
+longer synced: %s to send it as a new Task%s" name (techo-sync--id-line-name record) id
+(techo-sync--new-task-way record) (techo-sync--copy-gone-words record))))))))
 
 (defun techo-sync--id-changed-to (file id)
   "Return the record of FILE's Task whose ID was edited in place to ID, or nil.
@@ -20137,7 +20218,8 @@ Refused while a Note's edit waits for RECORD's Task (R2,
            (techo-sync--log 'user "%s" refusal)
          (techo-store-drop-record techo-sync--store (plist-get record :id))
          (techo-sync--log 'user "%s, whose ID this heading had, is no longer synced: save the \
-file to send the heading, %s, as a new Task" (techo-sync--name record) id))))))
+file to send the heading, %s, as a new Task%s" (techo-sync--name record) id
+                          (techo-sync--copy-gone-words record)))))))
 
 (defun techo-sync--identity-p (record)
   "Return non-nil when RECORD is a create in the review `identity'."
@@ -20739,7 +20821,8 @@ nil."
                                                                      (plist-get node :content-type)))
                                             (techo-sync--held-title (plist-get value :parent)))))
          (buffers (techo-note-buffers file))
-         (why (cond ((null value) "it cannot be read as a Note now")
+         (why (cond ((techo-sync--unshown record read))
+                    ((null value) "it cannot be read as a Note now")
                     ((not blocks) "its file changed as the keep read it, and its body is no \
 longer a block that is not Org: resolve again, which judges the file as it is now")
                     (held nil)
@@ -20748,7 +20831,7 @@ longer a block that is not Org: resolve again, which judges the file as it is no
                     ((techo-sync--write-problem (plist-get record :id) record))
                     ((techo-sync--judge-buffers file buffers (plist-get read :text)
                                                 (techo-sync--busy-p
-                                                 (eq this-command 'techo-sync-resolve))))
+                                                 (techo-sync--resolving-p))))
                     (t (condition-case failure
                            (progn
                              (techo-sync--check-lock)
@@ -20758,6 +20841,7 @@ longer a block that is not Org: resolve again, which judges the file as it is no
                          ;; Renamed, its directory not synced: the file holds the block.
                          (techo-note-not-synced nil)
                          (techo-note-error (error-message-string failure)))))))
+    (unless (or held why) (techo-sync--shown-written record (plist-get new :text)))
     (cond (held (techo-sync--keep-body-words record held))
           (why (format "%s's review was not resolved: %s; nothing was changed"
                        (techo-sync--name record) why)))))
@@ -22978,7 +23062,9 @@ one stretch (`techo-note-replace-and-write'): the buffer visiting the
 file, if any, takes the text in an open change group; the write intent
 commits alone: the node's hash as read, the hash of its bytes to be
 written (`techo-sync--node-hash'), NODE and the mark it was read
-under; the worker's write
+under, and, when the person takes NODE, the text the file held, kept
+in the same commit (`techo-sync-with-replaced', slice M4c1); the
+worker's write
 \(`techo-note-write'), checked against the file as read just before;
 the buffer's change accepted, and the buffer marked saved.  Only then
 is NODE the base and the written text's projection agreed, in a commit
@@ -23069,9 +23155,18 @@ merged into the file once the save goes to the server" (file-name-nondirectory f
                            ;; the one synced to for the feed's read.
                            :mark (or took (plist-get (techo-store-sync techo-sync--store)
                                                      :synced))))
+             ;; The text the file held at a take, kept with the record from
+             ;; the intent's commit on (slice M4c1).
+             (copied (if took (techo-sync-with-replaced record (plist-get read :text) text
+                                                        (plist-get node :revision) (float-time))
+                       record))
+             ;; For the words of its recovery alone.
+             (intent (if (and took (techo-sync--copy-kept-p copied (plist-get read :text)))
+                         (append intent (list :copied t))
+                       intent))
              (buffers (techo-note-buffers file))
              ;; The person's own resolve under way is no command to wait for.
-             (own (and took (eq this-command 'techo-sync-resolve)))
+             (own (and took (techo-sync--resolving-p)))
              ;; Judged again, last, as the buffers are now, and whether
              ;; Emacs is in the middle of a command: nothing from here to
              ;; the change reads input, runs a timer or takes process output.
@@ -23087,7 +23182,7 @@ merged into the file once the save goes to the server" (file-name-nondirectory f
                      (lambda ()
                        ;; The write intent, in a commit of its own before the write.
                        (techo-store-put-record techo-sync--store id
-                                               (plist-put (copy-sequence record)
+                                               (plist-put (copy-sequence copied)
                                                           :intent intent))))
                   (techo-note-buffer-refused
                    (techo-sync--fall-behind
@@ -23116,12 +23211,64 @@ the next poll tries again" (file-name-nondirectory file)))
             (let ((words (techo-sync--type-taken-words
                           record base node
                           (techo-sync--body-not-agreed-p record (plist-get value :body)))))
-              (techo-sync--acknowledge id record intent text (plist-get receipt :hash) settle)
+              (techo-sync--acknowledge id copied intent text (plist-get receipt :hash) settle)
               (techo-sync--log 'step "%s: revision %s written from the server"
                                (techo-sync--name record) (plist-get node :revision))
               (when words (techo-sync--log 'user "%s" words)))
             ;; A trash or an untrash just acknowledged moves the file now.
             (unless took (techo-sync--owed-move id)))))))))
+
+(defun techo-sync--resolving-p ()
+  "Return non-nil when the command under way is the person's own resolve.
+`techo-sync-resolve', or a key of the review's view (slice M4c1)."
+  (memq this-command '(techo-sync-resolve techo-review-keep techo-review-take)))
+
+(defun techo-sync-with-replaced (record old new revision time)
+  "Return RECORD keeping the text its file held as REVISION is taken.
+OLD is its file's text as read just before, NEW as it will be written.
+`:replaced' is the list of the texts kept, newest first, each (:text
+TEXT :revision REVISION :at TIME), TEXT the node's own in its file,
+byte for byte (`techo-sync--node-text').  Only a take's commit adds to
+it, here, and only the person takes from it
+\(`techo-sync-drop-replaced', a forget): no failed write, recovery or
+later take does, so no one need judge whether a take was made.
+RECORD itself when there is nothing to keep: the take changes no byte
+of the node, or the newest kept is this text already, a take made
+again.  Whether the person edited the text is not asked: one the server
+sent is kept too, for it may hold it no more, restored from a backup.
+Pure (slice M4c1)."
+  (let ((text (techo-sync--node-text record old)))
+    (if (or (null text)
+            (equal text (techo-sync--node-text record new))
+            (techo-sync--copy-kept-p record old))
+        record
+      (plist-put (copy-sequence record) :replaced
+                 (cons (list :text text :revision revision :at time)
+                       (plist-get record :replaced))))))
+
+(defun techo-sync--copy-kept-p (record text)
+  "Return non-nil when RECORD's newest kept text is its node's in TEXT.
+TEXT is its file's.  Pure (slice M4c1)."
+  (let ((newest (car (plist-get record :replaced))))
+    (and newest text (equal (plist-get newest :text) (techo-sync--node-text record text)))))
+
+(defun techo-sync--copy-words (record)
+  "Return, in words, that the text RECORD's node held is kept, and where.
+With how many are kept now.  Pure (slice M4c1)."
+  (format "The text it held before is kept: M-x techo-sync-show-replaced shows it (%d kept now)"
+          (length (plist-get record :replaced))))
+
+(defun techo-sync--copy-gone-words (record)
+  "Return what forgetting RECORD does to the texts kept of it, or \"\".
+In words that end a sentence.  Pure (slice M4c1)."
+  (let ((count (length (plist-get record :replaced))))
+    (if (zerop count) ""
+      (format "; %s kept when the server's version was being taken %s gone with it"
+              (techo-sync--copy-count count) (if (= count 1) "is" "are")))))
+
+(defun techo-sync--copy-count (count)
+  "Return COUNT kept texts in words: \"1 text\", \"2 texts\".  Pure."
+  (format "%d text%s" count (if (= count 1) "" "s")))
 
 (defun techo-sync--body-not-agreed-p (record body)
   "Return non-nil when BODY, RECORD's file's as projected, is not the one agreed.
@@ -25852,6 +25999,8 @@ it otherwise than its record (`techo-sync--context-held-words', slice
 M3c5's reviews): written, or edited on top since, the intent waits,
 its words those of the context, till it is back or the Task is
 forgotten.  Reading the same, it is acknowledged, the context taken.
+No branch changes the texts kept at
+takes (`:replaced', `techo-sync-with-replaced', slice M4c1).
 The scope's lock is checked before anything is synced or
 written."
   (let* ((non-essential t)
@@ -25944,6 +26093,11 @@ written into it; its write intent is retired" name what))
          intent (plist-get read :text) hash)
         (techo-sync--log 'step "%s: revision %s written from the server, \
 acknowledged" name (plist-get (plist-get intent :node) :revision))
+        ;; A take cut short: the person is told where the text is (slice M4c1).
+        (when (plist-get intent :copied)
+          (techo-sync--log 'user "%s is resolved: the server's revision %s was taken into the \
+file before Techo stopped.  %s" name (plist-get (plist-get intent :node) :revision)
+                           (techo-sync--copy-words record)))
         ;; The person asked for a restore: it is done (slice M2d2).
         (when (plist-get intent :restore)
           (techo-sync--log 'user "%s" (techo-sync--restored-words
@@ -25968,7 +26122,10 @@ write is dropped, and the Note is in review: %s" name what (plist-get review :wo
      (t
       (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
       (techo-sync--log 'user "%s changed after Techo began to write %s into it: that \
-write is dropped" name what)))))
+write is dropped%s" name what
+                       (if (plist-get intent :copied)
+                           (concat ".  " (techo-sync--copy-words record))
+                         ""))))))
 
 (defun techo-sync--intent-held (id record words)
   "Keep the write intent of RECORD, node ID's, written but held for WORDS.
@@ -27213,7 +27370,9 @@ it.  N's create goes once this commits, by the pump.  Its own event."
                                       :state (plist-get techo-machine-create :initial)
                                       :hash hash :sends 0 :rekey-of id
                                       ;; Its text is the same (slice M4a8).
-                                      :tag-rewrites (plist-get old :tag-rewrites)))
+                                      :tag-rewrites (plist-get old :tag-rewrites)
+                                      ;; So are the texts kept at takes (slice M4c1).
+                                      :replaced (plist-get old :replaced)))
                         text)))
              (techo-sync--lines-noted made text))
            value))
@@ -27224,7 +27383,10 @@ it.  N's create goes once this commits, by the pump.  Its own event."
          ;; Made active, as every node is, then archived: it is in an
          ;; archive file (slice M3e7).
          (when (plist-get old :source) (techo-sync--life-wished new 'archive))
-         (techo-store-put-record techo-sync--store id (plist-put old :intent nil))
+         ;; The texts kept went to the new node's record, above, in this commit:
+         ;; never in two records, so a drop there leaves none (slice M4c1).
+         (techo-store-put-record techo-sync--store id
+                                 (plist-put (plist-put old :intent nil) :replaced nil))
          (techo-sync--log 'user "%s is sent as a new node, %s: its drawer keeps its Org ID, %s, so \
 an id: link to it still opens it; nothing that names %s on the server is moved to the new node"
                           (techo-sync--name old) new id id)
@@ -28354,6 +28516,387 @@ file is not there, has nothing to visit: the person is told so."
                    (let ((at (1+ (plist-get (plist-get found :node) :start))))
                      (unless (<= (point-min) at (point-max)) (widen))
                      (goto-char at)))))))))
+
+;;;; A review shown, and the texts kept at takes (slice M4c1)
+
+(defconst techo-review-buffer "*Techo review*"
+  "The name of the review's view's buffer (`techo-sync-show-review').")
+
+(defconst techo-replaced-buffer "*Techo replaced text*"
+  "The name of the buffer of the texts kept at takes (`techo-sync-show-replaced').")
+
+(defconst techo-review-context 3
+  "How many lines the same on both sides the review's view keeps by a change.")
+
+(defun techo-sync--review-fields (value)
+  "Return the text of VALUE, a node's, its fields one to a line, then its body.
+For a version its file cannot hold.  Pure (slice M4c1)."
+  (let ((props (plist-get value :props)))
+    (concat (format "Title: %s\n" (or (plist-get value :title) ""))
+            ;; `:keep', a file with no line of them, says nothing of them.
+            (let ((tags (plist-get value :tags)))
+              (if (eq tags :keep) "" (format "Tags: %s\n" (string-join (append tags nil) " "))))
+            (format "Content type: %s\n" (or (plist-get value :content-type) "text/org"))
+            (mapconcat (lambda (prop) (format "%s: %s\n" (car prop) (cdr prop)))
+                       (and (proper-list-p props) (seq-filter #'consp props)) "")
+            "\n" (plist-get value :body))))
+
+(defun techo-sync--review-lines (record node text projected)
+  "Return how NODE differs from RECORD's node in TEXT: (:lines LINES :why WHY).
+LINES as `techo-note-diff' gives them: the node's own text, against the
+same as taking NODE would write it.  WHY nil; or, in words, why NODE
+cannot be written there: LINES are then of the fields of each side
+\(`techo-sync--review-fields'), PROJECTED the file's.  TEXT nil: the file
+could not be read.  Pure but for the parent's name, read from the store
+\(slice M4c1)."
+  (let* ((mine (and text (techo-sync--node-text record text)))
+         (new (and mine (techo-sync--node-inject
+                         record text (techo-sync--node-value node record)
+                         (techo-sync--held-title (plist-get node :parent))))))
+    (if (plist-get new :text)
+        (list :lines (techo-note-diff mine (techo-sync--node-text record (plist-get new :text))))
+      (list :lines (techo-note-diff (cond ((plist-get projected :value)
+                                           (techo-sync--review-fields (plist-get projected :value)))
+                                          (mine)
+                                          (t ""))
+                                    (techo-sync--review-fields node))
+            :why (if mine
+                     (format "The server's version cannot be written into the file as it is (%s): \
+its fields are shown" (techo-sync--refusal-words new))
+                   "The file's text cannot be read: the server's version alone is shown")))))
+
+(defun techo-sync--review-sides (record kind node value)
+  "Return (FILE . SERVER), a line for each side of RECORD's review; or nil.
+For a KIND that is not about text: `parent', `status', `identity' and
+`has_children'.  NODE is the server's version, VALUE the file's.  Pure
+but for the parents' names, read from the store (slice M4c1)."
+  (pcase kind
+    ('parent (cons (if value (techo-sync--parent-words (plist-get value :parent)) "not readable")
+                   (techo-sync--parent-words (plist-get node :parent))))
+    ('status (cons (if value (or (car (techo-sync--finished value)) "TODO") "not readable")
+                   (or (alist-get 'status (plist-get node :props)) "TODO")))
+    ('identity '("a new node, not made on the server" . "another node, there under this ID"))
+    ('has_children
+     (let ((left (plist-get (plist-get record :life-folder) :left)))
+       (cons "its purge, asked for here, waits"
+             (if left (format "%d node%s left in it, which the purge cannot move" left
+                              (if (eql left 1) "" "s"))
+               "a node came into it before its DELETE"))))))
+
+(defun techo-sync-review-shown (record read)
+  "Return the view of RECORD's review for `techo-sync-show-review', or nil.
+READ is its file as `techo-sync--node-read' gives it, nil when it could
+not be read.  A plist: `:name'; `:kind', the review's reason
+\(`techo-sync-review-of', or `has_children'); `:revision', the server's;
+`:words', the review's own; `:lines', the file's node against that
+version as a take would write it, and `:why' when it cannot
+\(`techo-sync--review-lines'); or `:sides', one line each, for a review
+not about text (`techo-sync--review-sides'); `:stuck', in words, why
+neither way out works, or nil; and `:shown', what a key acts on, by
+which it is refused once either is another
+\(`techo-sync-review-moved'): (:review (KIND REVISION MARK) :hash
+HASH), HASH the node's bytes' in the file.  Pure but for the parents'
+names, read from the store (slice M4c1)."
+  (let* ((children (techo-sync--children-review-p record))
+         (review (techo-sync-review-of record))
+         (kind (if children 'has_children (plist-get review :kind)))
+         (node (if children (plist-get record :base) (plist-get review :node)))
+         (revision (or (plist-get node :revision) (plist-get (plist-get record :review) :revision)))
+         (text (plist-get read :text))
+         (projected (and text (techo-sync--node-project record text)))
+         (sides (techo-sync--review-sides record kind node (plist-get projected :value))))
+    (when kind
+      (append
+       (list :name (techo-sync--name record) :kind kind :revision revision
+             :words (string-replace techo-sync--show-way ""
+                                    (or (if children (techo-sync--children-review-words record)
+                                          (plist-get (plist-get record :review) :words))
+                                        ""))
+             :sides sides
+             :stuck (and (not children)
+                         (or (memq kind '(identity props-held)) (null node))
+                         (string-replace techo-sync--show-way ""
+                                         (techo-sync-resolve-problem record read)))
+             :shown (list :review (append (list kind revision (plist-get review :mark))
+                                          (and children
+                                               (list (plist-get (plist-get record :life-folder)
+                                                                :left))))
+                          :hash (plist-get read :hash)))
+       (and node (null sides) (techo-sync--review-lines record node text projected))))))
+
+(defun techo-sync-review-moved (shown now)
+  "Return what changed from SHOWN to NOW, `:shown' of two views; nil for nothing.
+`review', the review is another, by its kind, its revision or its
+restore mark, or is there no more; or `text', the file's.  A choice is
+about what was shown, so either refuses it.  Pure (slice M4c1)."
+  (cond ((not (equal (plist-get shown :review) (plist-get now :review))) 'review)
+        ((not (equal (plist-get shown :hash) (plist-get now :hash))) 'text)))
+
+(defvar-local techo-review--node nil
+  "The ID of the node the review's view shows.")
+
+(defvar-local techo-review--shown nil
+  "What the review's view shows, by which its keys act.
+`:shown' of `techo-sync-review-shown'; nil for a node not in review.")
+
+(defvar-keymap techo-review-mode-map
+  :doc "Keys of the review's view (`techo-sync-show-review')."
+  :parent special-mode-map
+  "k" #'techo-review-keep
+  "t" #'techo-review-take
+  "g" #'revert-buffer)
+
+(define-derived-mode techo-review-mode special-mode "Techo review"
+  "A review: the file's text and the server's version, and the choice of one.
+\\<techo-review-mode-map>\\[techo-review-keep] keeps the file, \\[techo-review-take] \
+takes the server's version, \\[revert-buffer] draws the view again,
+\\[quit-window] leaves the choice for later."
+  (setq-local revert-buffer-function #'techo-review--revert))
+
+(defun techo-review--keys (shown)
+  "Return the line of the view that names its keys, for SHOWN.  Pure."
+  (pcase (plist-get shown :kind)
+    ((guard (plist-get shown :stuck)) (concat (plist-get shown :stuck) ".\n\nq quits"))
+    ('has_children "k goes on with the purge, q quits; M-x techo-sync-cancel drops the rest of it")
+    ((and kind (or 'parent 'status))
+     (format "k keeps the file's %s, t takes the server's, q quits; the text is merged either way"
+             kind))
+    (_ "k keeps the file and sends it, t takes the server's version into the file, q quits.\n\
+A take keeps the text the file held: M-x techo-sync-show-replaced shows it")))
+
+(defun techo-review--insert-line (which line)
+  "Insert LINE of the diff, a string or a count, marked as WHICH side's it is."
+  (let ((text (if (eq which 'skip) (format "    (%d lines the same)\n" line)
+                (concat (pcase which ('old "-") ('new "+") (_ " ")) line
+                        (if (string-suffix-p "\n" line) "" "\n\\ no newline at its end\n")))))
+    (insert (pcase which
+              ('old (propertize text 'face 'diff-removed))
+              ('new (propertize text 'face 'diff-added))
+              ('skip (propertize text 'face 'shadow))
+              (_ text)))))
+
+(defun techo-review--draw (record shown)
+  "Draw SHOWN, as `techo-sync-review-shown' gives it, in the current buffer.
+Of RECORD's review; SHOWN nil: it is in none.  RECORD nil: its node is
+synced here no more."
+  (let ((inhibit-read-only t))
+    (setq techo-review--shown (plist-get shown :shown))
+    (erase-buffer)
+    (cond
+     ((null record) (insert "This node is no longer synced here.\n"))
+     ((null shown) (insert (techo-sync--name record) " is not in review.\n"))
+     (t
+      (insert (propertize (format "Review of %s: %s%s" (plist-get shown :name) (plist-get shown :kind)
+                                  (if (plist-get shown :revision)
+                                      (format ", the server's revision %s" (plist-get shown :revision))
+                                    ""))
+                          'face 'bold)
+              "\n\n" (techo-review--keys shown) ".\n\n")
+      (when (techo-sync--modified-p (plist-get record :file))
+        (insert "The file has unsaved edits in a buffer, which are not shown here.\n\n"))
+      (when (plist-get shown :why) (insert (plist-get shown :why) ".\n\n"))
+      (when (plist-get shown :sides)
+        (insert "The file:    " (car (plist-get shown :sides))
+                "\nThe server:  " (cdr (plist-get shown :sides)) "\n"))
+      (when (plist-get shown :lines)
+        (insert "- the file's   + the server's\n\n")
+        (pcase-dolist (`(,which . ,line)
+                       (techo-note-diff-short (plist-get shown :lines) techo-review-context))
+          (techo-review--insert-line which line)))
+      ;; Said in the keys' place already, when neither key works.
+      (unless (plist-get shown :stuck)
+        (insert "\nWhy: " (plist-get shown :words) "\n"))))
+    (goto-char (point-min))))
+
+(defun techo-review--view (record)
+  "Return RECORD's review as it is now (`techo-sync-review-shown').
+Reads its file from the disk, and the store; asks the server nothing."
+  (and record (techo-sync-review-shown record (techo-sync--resolve-read record))))
+
+(defun techo-review--revert (&rest _)
+  "Draw the review's view again, for its buffer's `revert-buffer'.
+Point stays on its line.  When no store opens the person is told why,
+and the lines stay."
+  (let ((line (line-number-at-pos)))
+    (techo-sync--command
+     (lambda ()
+       (techo-sync--open)
+       (let ((record (techo-sync-record techo-review--node)))
+         (techo-review--draw record (techo-review--view record)))))
+    (forward-line (1- line))))
+
+;;;###autoload
+(defun techo-sync-show-review (file &optional position show)
+  "Show the review of FILE's node: its text here, and the server's version.
+A diff of the node's text in the saved file against the server's
+version the review was decided on, as a take would write it; for a
+review not about text, one line for each side.  In the buffer
+`techo-review-buffer' (`techo-review-mode'):
+\\<techo-review-mode-map>\\[techo-review-keep] keeps the file and \
+\\[techo-review-take] takes the server's version, as `techo-sync-resolve'
+does.  Shown only: nothing is written or sent, and the server is asked
+nothing.  Return what is shown (`techo-sync-review-shown'), or nil for a
+node not in review, which the person is told.
+In a Task file the node is the Task at POSITION, point when
+interactive.  SHOW, non-nil when called interactively: the buffer is
+shown.  When no store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
+                     (point) t))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let* ((record (techo-sync--node-at (techo-sync--note-file file)))
+            (shown (techo-review--view record)))
+       (cond
+        ((null record)
+         (techo-sync--log 'user "%s is not synced: it has no review to show"
+                          (techo-links--unsynced-name file))
+         nil)
+        ((null shown)
+         (techo-sync--log 'user "%s is not in review: there is nothing to choose"
+                          (techo-sync--name record))
+         nil)
+        (t
+         (with-current-buffer (get-buffer-create techo-review-buffer)
+           (techo-review-mode)
+           (setq techo-review--node (plist-get record :id))
+           (techo-review--draw record shown))
+         (when show (pop-to-buffer techo-review-buffer))
+         shown))))
+   position))
+
+(defun techo-review--choose (theirs)
+  "Resolve the review in the current buffer, keeping the file or THEIRS.
+Only as it was shown: when the review or the file's text is another
+now (`techo-sync-review-moved'), nothing is done, the person is told,
+and the view is drawn again.  Else as `techo-sync-resolve' does it,
+what that refuses refused, and the view is drawn again."
+  (unless techo-review--node (user-error "Techo: this buffer shows no review"))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let* ((record (techo-sync-record techo-review--node))
+            (now (techo-review--view record)))
+       (cond
+        ((null record)
+         (techo-sync--log 'user "This node is no longer synced here: there is nothing to resolve"))
+        ((techo-sync-review-moved techo-review--shown (plist-get now :shown))
+         (techo-sync--log 'user "%s: %s changed since it was shown, so nothing was done; the view \
+shows it as it is now: choose again" (techo-sync--name record)
+                          (if (eq 'text (techo-sync-review-moved techo-review--shown
+                                                                 (plist-get now :shown)))
+                              "the file" "the review")))
+        (t
+         (techo-sync--ask-now)
+         (let ((techo-sync--node-shown techo-review--node)
+               (techo-sync--hash-shown (or (plist-get techo-review--shown :hash) 'unread)))
+           (techo-sync--resolve (plist-get record :file) theirs))))
+       (revert-buffer)))))
+
+(defun techo-review-keep ()
+  "Keep the file of the review shown, and send it: `techo-sync-resolve'."
+  (interactive nil techo-review-mode)
+  (techo-review--choose nil))
+
+(defun techo-review-take ()
+  "Take the server's version of the review shown: `techo-sync-resolve', a prefix.
+The text the file held is kept (`techo-sync-show-replaced')."
+  (interactive nil techo-review-mode)
+  (techo-review--choose t))
+
+;;;###autoload
+(defun techo-sync-show-replaced (file &optional position show)
+  "Show the texts of FILE's node kept when the server's version was taken.
+A take is \\[universal-argument] \\[techo-sync-resolve], or its key in the
+review's view (`techo-sync-show-review').  Each time one is about to
+replace the text the file held, that text is kept first, and stays till
+\\[techo-sync-drop-replaced] or a forget.  Read-only, in the buffer
+`techo-replaced-buffer', newest first, each under a line that says when
+it was kept and which revision was being taken: copy from it what is
+wanted.  No file is written and nothing is sent.  Return the list
+\(`techo-sync-with-replaced'); nil when none is kept, which the person is
+told.  In a Task file the node is the Task at POSITION, point when
+interactive.  SHOW, non-nil when called interactively: the buffer is
+shown.  When no store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
+                     (point) t))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let* ((record (techo-sync--replaced-at file))
+            (kept (plist-get record :replaced)))
+       (when kept
+         (with-current-buffer (get-buffer-create techo-replaced-buffer)
+           (techo-sync--draw-replaced record))
+         (when show (pop-to-buffer techo-replaced-buffer)))
+       kept))
+   position))
+
+(defun techo-sync--replaced-at (file)
+  "Return the record of FILE's node for the commands of its kept texts.
+Nil when it is not synced or keeps none, which the person is told."
+  (let ((record (techo-sync--node-at (techo-sync--note-file file))))
+    (cond ((null record)
+           (techo-sync--log 'user "%s is not synced: no text of it is kept"
+                            (techo-links--unsynced-name file))
+           nil)
+          ((null (plist-get record :replaced))
+           (techo-sync--log 'user "%s has no text kept: none was, when the server's version was \
+taken, or it was dropped" (techo-sync--name record))
+           nil)
+          (t record))))
+
+(defun techo-sync--draw-replaced (record)
+  "Draw the texts kept of RECORD's node in the current buffer, newest first.
+Each text has the property `techo-replaced', its lines the file's byte
+for byte; the lines between are Techo's."
+  (special-mode)
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (insert (format "%s: %s kept\n" (techo-sync--name record)
+                    (techo-sync--copy-count (length (plist-get record :replaced)))))
+    (dolist (kept (plist-get record :replaced))
+      (let ((text (plist-get kept :text)))
+        (insert "\n" (propertize (format "==== Kept %s, when the server's revision %s was being \
+taken" (format-time-string "%F %R" (plist-get kept :at)) (plist-get kept :revision))
+                                 'face 'bold)
+                "\n"
+                (propertize text 'techo-replaced t))
+        (unless (string-suffix-p "\n" text) (insert "\n\\ no newline at its end\n")))))
+  (goto-char (point-min)))
+
+;;;###autoload
+(defun techo-sync-drop-replaced (file &optional position)
+  "Drop the texts of FILE's node kept when the server's version was taken.
+Says how many there are and asks, yes or no; then they are gone for
+good.  Nothing else drops them but a forget.  A text kept since the
+question was asked is not dropped with them.  The file is not changed
+and nothing is sent.  In a Task file the node is the Task at POSITION,
+point when interactive.  When no store opens, return why
+\(`techo-sync--command')."
+  (interactive (list (or (buffer-file-name) (user-error "Techo: this buffer visits no file"))
+                     (point)))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (let* ((record (techo-sync--replaced-at file))
+            (kept (plist-get record :replaced))
+            (count (length kept)) (name (and record (techo-sync--name record))))
+       (when (and record
+                  (yes-or-no-p (format "%s kept of %s, which \
+M-x techo-sync-show-replaced shows: drop for good? "
+                                       (techo-sync--copy-count count) name)))
+         (techo-sync--event
+          (lambda ()
+            (let ((now (techo-sync-record (plist-get record :id))))
+              (when now
+                (techo-store-put-record
+                 techo-sync--store (plist-get record :id)
+                 (plist-put (copy-sequence now) :replaced
+                            (seq-difference (plist-get now :replaced) kept)))))))
+         (techo-sync--log 'user "%s: %s kept of it %s dropped" name
+                          (techo-sync--copy-count count) (if (= count 1) "is" "are")))))
+   position))
 
 ;;;; The missing list and restore (slice M2d2)
 

@@ -1776,6 +1776,54 @@ removed and added, having looked no further.  Pure."
                 (t (setq y (1+ y) e (1- e))))))
       map)))
 
+(defun techo-note-diff (old new)
+  "Return the lines of the texts OLD and NEW as (WHICH . LINE), in order.
+WHICH is `same', a line of both, `old', of OLD alone, or `new', of NEW
+alone; LINE keeps its newline, which a last line may lack.  The lines
+not `new' are OLD, byte for byte, and those not `old' are NEW.  Matched
+by Myers' diff; past `techo-note-anchor-max-distance' lines removed and
+added, only the lines common to both ends are, all between them
+replaced.  Pure (slice M4c1)."
+  (pcase-let* ((a (vconcat (techo-note--lines old))) (b (vconcat (techo-note--lines new)))
+               (`(,x ,y) (techo-note--line-codes (list a b)))
+               (`(,pre . ,suf) (techo-note--ends x y))
+               (n (length a)) (m (length b)) (j 0) (lines nil)
+               (map (techo-note--diff x y techo-note-anchor-max-distance)))
+    (dotimes (i n)
+      (let ((to (cond (map (aref map i))
+                      ((< i pre) i)
+                      ((>= i (- n suf)) (+ i (- m n))))))
+        (if (null to) (push (cons 'old (aref a i)) lines)
+          (while (< j to)
+            (push (cons 'new (aref b j)) lines)
+            (setq j (1+ j)))
+          (push (cons 'same (aref a i)) lines)
+          (setq j (1+ to)))))
+    (while (< j m)
+      (push (cons 'new (aref b j)) lines)
+      (setq j (1+ j)))
+    (nreverse lines)))
+
+(defun techo-note-diff-short (lines context)
+  "Return LINES, `techo-note-diff''s, with each long run of `same' lines cut.
+CONTEXT lines are kept beside each change, and (skip . COUNT) stands
+for the COUNT cut between.  Pure (slice M4c1)."
+  (let ((out nil) (rest lines) (first t))
+    (while rest
+      (if (not (eq (caar rest) 'same))
+          (push (pop rest) out)
+        (let ((run nil))
+          (while (eq (caar rest) 'same) (push (pop rest) run))
+          (setq run (nreverse run))
+          (let* ((head (if first 0 context)) (tail (if rest context 0))
+                 (cut (- (length run) head tail)))
+            (if (<= cut 1) (dolist (line run) (push line out))
+              (dolist (line (seq-take run head)) (push line out))
+              (push (cons 'skip cut) out)
+              (dolist (line (seq-drop run (- (length run) tail))) (push line out))))))
+      (setq first nil))
+    (nreverse out)))
+
 (defun techo-note--diff-late (a b limit)
   "Match A and B as `techo-note--diff' does, from their ends.
 The alignment `techo-note--lcs-late' takes, or nil past LIMIT.  Pure."

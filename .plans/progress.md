@@ -178,8 +178,8 @@ close-out under **Close-outs**, newest first.
   (2026-12-29): promotion. M4b6 (2026-12-29): M4b's exit. M4b7
   (2026-12-30): the first login on a new machine, and the owner's hand
   check (B4), done. **M4b is done.** M4c0 (2026-12-30): a test
-  that failed under load. **Next:** M4c1, the review shown and the
-  replaced text kept.
+  that failed under load. M4c1 (2026-12-31): the review shown, the
+  replaced text kept. **Next:** M4c2, a move by command.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -313,6 +313,76 @@ A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
 
+### M4 slice M4c1: the review shown, the replaced text kept (2026-12-31)
+
+- **The owner's decisions for M4c (2026-12-30):** C1 every
+  review a person can reach gets its view; C2 the view is a
+  read-only diff; C3 a take keeps the text it replaces; C4
+  the tags view lists nodes held here; C5 marks, no
+  mode-line counts; C6 deferred; C7 link counts go in
+  M4c4's header line, and the Contact form and
+  `org-capture` are not in M4c and are not placed; C8 the
+  exit in M4b6's form. No contract questions.
+- **Built:** `techo-sync-show-review`, a read-only diff of
+  the file's text and the server's, with `k` keep, `t`
+  take, `q`, `g`; `techo-sync-show-replaced` and
+  `techo-sync-drop-replaced`.
+- **The fault cured:** a take wrote the server's version
+  over the file's saved, unsent text and kept nothing
+  (M4c0's close-out). The text the file held is now kept in
+  the same commit as the take's write intent.
+- **C3 changed in count, by the review's findings; the
+  owner was told and can reverse it.** The plan kept one
+  copy a node. The review broke that four ways: a retake
+  after a cut take put the server's text in the one copy; a
+  re-key lost it at the 201; a failed write and a save
+  destroyed an earlier copy; the copy became the server's
+  text. One rule replaced the cases: **Techo never drops or
+  overwrites a kept text; every take that changes a byte
+  appends what the node held, unless the newest copy holds
+  exactly those bytes; only the person removes** (the drop
+  command, which asks, and a forget).
+- **A second guard was taken out, not added to.** The first
+  fix round skipped the append when the file matched the
+  agreed text. The re-check found that loses text after a
+  server restore. The skip is gone: the list may hold a
+  text the person never edited, and the words say "the text
+  the file held".
+- **A key acts on what was shown:** a key of the view
+  carries the review, its revision, the restore mark and
+  the node text's hash; if any moved, it does nothing and
+  shows the new state. Each of the five reads behind a keep
+  has its test, seen failing with its guard removed.
+- **A re-key moves the list** in the commit that makes the
+  new record; cut at three instants, the whole list is in
+  exactly one record.
+- **C1's `state` review cannot be reached:**
+  `techo-queue-rebase` is called by nothing in the shell
+  (0 calls in 1,820 specs), and blocked writes were closed
+  in M2c1. No view was built for it.
+- **Eleven mutants**, on the append, the commit it rides
+  in, the hand-off, the re-key, the drop's question and the
+  view's keys.
+- **Review:** one Opus reader, read-only: one high, three
+  medium, all in the one-copy rule. One fix round, a
+  bounded re-check (the restore hole), a second bounded
+  round, no third pass.
+- **Not done:** a re-keyed node in review `identity` still
+  has no way out (M4b's limit); the list has no bound but
+  the person's.
+- **Agents:** the builder, Opus, about 800k tokens over
+  three rounds, 2 h 16 min; the reviewer, Opus, about 314k
+  over two passes.
+- **The gate, each part exit 0, 55 minutes:** `make
+  check-slice` 2,047 s (2,520 tests; shell 1,977 of 1,981
+  mutants killed, store 75 of 75, queue 428 of 429); the
+  round trip 177 s, 931 checks; the 0k and trash trips one
+  in two 967 s (68 and 80 points); the tags trip one in two
+  115 s (21 points); the login specs on Emacs 31.1, 27 of
+  27, 6 s. Other agents ran single tests beside it. At the
+  55-minute line: if the next gate passes it, the 0k and
+  trash trips go to one point in three.
+
 ### M4 slice M4c0: a test that failed under load (2026-12-30)
 
 - **M4c is planned,** and the owner answered its eight
@@ -344,7 +414,8 @@ current when a later slice merged.
   `C-u M-x techo-sync-resolve` writes the server's version
   over the file's saved, unsent text, and keeps no copy;
   the buffer's undo list is emptied. M4c1 cures it (the
-  review shown first, the replaced text kept).- **The gate, each part exit 0, 53 minutes:** `make
+  review shown first, the replaced text kept).
+- **The gate, each part exit 0, 53 minutes:** `make
   check-slice` 1,855 s (2,485 tests; shell 1,966 of 1,970
   mutants killed, store 75 of 75, queue 428 of 429); the
   round trip 177 s, 927 checks; the 0k and trash trips one

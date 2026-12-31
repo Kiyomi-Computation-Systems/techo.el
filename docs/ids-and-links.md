@@ -39,7 +39,8 @@ For something with both lines:
 | The `TECHO_ID` line is lost, the `ID` line as it was | `M-x techo-sync-enrol` again, and save: the same line comes back. **Not after a forget:** Techo no longer knows it, and enrolling makes a second one. Put the old line back by hand |
 | You copied a file or heading, both lines too | in the copy, take the `TECHO_ID` line out and change the `ID`. Save, then enrol it. Then save the original again. Until then edits to either may not be sent |
 | You want to stop syncing it | `M-x techo-sync-forget`; for a heading, save after. The `ID` lines stay, and so does the node on the server. With one of two lines missing it is refused: put it back, save (this sends the text), then forget again |
-| You want a forgotten heading back | save, `M-x techo-sync-attach` on it, and save again. If it differs from the server, nothing is sent until you choose: `M-x techo-sync-resolve` sends yours over the server's; `C-u M-x techo-sync-resolve` puts the server's in your file |
+| You want a forgotten heading back | save, `M-x techo-sync-attach` on it, and save again. If it differs from the server, nothing is sent until you choose: `M-x techo-sync-show-review` shows both, `k` sends yours over the server's, `t` puts the server's in your file. `M-x techo-sync-resolve` and `C-u M-x techo-sync-resolve` do the same |
+| You took the server's version and want back the text the file held | `M-x techo-sync-show-replaced` shows every text Techo kept; copy what you need. `M-x techo-sync-drop-replaced` deletes them |
 
 A forgotten file cannot be attached. Enrol it, and Techo tells you its ID is taken:
 forget it once more for a new Techo ID, then enrol it as a new note.

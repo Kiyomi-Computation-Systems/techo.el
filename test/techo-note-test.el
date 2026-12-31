@@ -6955,6 +6955,39 @@ already there, a text with no drawer."
                    (list :text (techo-note-test-lines-note
                                 nil "  :TECHO_CONTENT_TYPE: text/markdown\n" block))))))
 
+(ert-deftest techo-note-test-a-diff-holds-both-texts-byte-for-byte ()
+  "The lines not new are the old text, those not old the new one; shared ones same.
+A last line with no newline, an empty side, and an edit past the diff's
+bound, whose common ends are still the same, among them."
+  (let* ((many (lambda (word) (mapconcat (lambda (i) (format "%s %d\n" word i))
+                                         (number-sequence 0 techo-note-anchor-max-distance) "")))
+         (far (list (concat "head\n" (funcall many "a") "tail\n")
+                    (concat "head\n" (funcall many "b") "tail\n"))))
+    (pcase-dolist (`(,old ,new ,same)
+                   `(("a\nb\nc\n" "a\nB\nc\n" ("a\n" "c\n"))
+                     ("a\nb" "a\nb\n" ("a\n"))
+                     ("" "a\n" nil) ("a\n" "" nil) ("" "" nil)
+                     ("x\na\nb\n" "a\nb\nx\n" ("a\n" "b\n"))
+                     (,@far ("head\n" "tail\n"))))
+      (let ((lines (techo-note-diff old new)))
+        (cl-flet ((side (but) (cl-loop for (which . line) in lines
+                                       unless (eq which but) concat line)))
+          (should (equal (list (side 'new) (side 'old)
+                               (cl-loop for (which . line) in lines
+                                        when (eq which 'same) collect line))
+                         (list old new same))))))))
+
+(ert-deftest techo-note-test-a-short-diff-keeps-lines-beside-a-change ()
+  "Runs of the same are cut to the lines beside a change, the rest counted.
+One line is never cut for a count."
+  (let ((same (lambda (n) (make-list n '(same . "s\n")))) (change '((old . "a\n") (new . "b\n"))))
+    (should (equal (techo-note-diff-short (append (funcall same 5) change (funcall same 6) change
+                                                  (funcall same 3))
+                                          2)
+                   (append '((skip . 3)) (funcall same 2) change (funcall same 2) '((skip . 2))
+                           (funcall same 2) change (funcall same 3))))
+    (should (equal (techo-note-diff-short (funcall same 4) 2) '((skip . 4))))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

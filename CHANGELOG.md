@@ -9,6 +9,15 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Changed
 
+- `M-x techo-sync-show-review` shows a review before you choose: a diff
+  of your text and the server's. `k` keeps yours, `t` takes the server's,
+  `q` decides later. If either side changed since it was shown,
+  the key does nothing and you see the new state.
+- Taking the server's version no longer loses the text the file held. Techo
+  keeps it, whether you had edited it or not, until you drop it.
+  `M-x techo-sync-show-replaced` shows the kept texts, newest first, and
+  `M-x techo-sync-drop-replaced` drops them. Forgetting the note or
+  heading drops them too, and says so.
 - Dropbox's settings folder, `~/.dropbox`, no longer stops Techo. A data
   directory is refused where Techo finds a Dropbox or Syncthing marker,
   in a folder Dropbox's own settings name, and in macOS's folders for
