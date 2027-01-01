@@ -18,7 +18,8 @@ PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 STORE, SYNC = 'techo-store.el', 'techo-sync.el'
 FILES = ('techo-machine.el', 'techo-queue.el', STORE, 'techo-http.el', 'techo-note.el', 'techo-tags.el', SYNC,
-         'test/techo-store-test.el')
+         # Its own specs list the package's files.
+         'techo-pieces.el', 'test/techo-store-test.el')
 ERT = 'store-ert'
 
 OPEN = ("  (let ((problem (techo-store-floor-problem)))\n"
