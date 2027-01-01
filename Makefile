@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations check-frozen-sites mutation-records check-records check-tag-normalization check-server check-e2e check-login-host check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary dist check-version check-install
+.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes probe-responsiveness check-frozen-mutations check-frozen-sites mutation-records check-records check-tag-normalization check-server check-e2e check-login-host check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary dist check-version check-install
 
 .DEFAULT_GOAL := help
 
@@ -87,7 +87,7 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-record-rules.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
 	$(PYTHON) -B test/check-kill-sample.py
-	$(BATCH) -l test/techo-machine-test.el -l test/techo-tags-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l test/techo-machine-test.el -l test/techo-tags-test.el -l test/techo-pieces-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
 
 # The M0 prototypes' own specs, out of the gates since 2026-12-19
 # (.plans/README.md, "What gates a merge"): the canary runs them.
@@ -97,12 +97,12 @@ check-prototypes: ## Run the M0 prototypes' ERT specs (tags, incoming writes, lo
 
 checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
 	@scripts/require-tools "$(GOAL)" $(EMACS)
-	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-queue.el techo-store.el techo-http.el techo-note.el techo-tags.el techo-sync.el techo.el test/techo-machine-test.el test/techo-tags-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-queue-test.el test/techo-queue-trace-test.el test/techo-e2e.el test/techo-lint.el scripts/release.el scripts/check-install.el
+	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-queue.el techo-store.el techo-http.el techo-note.el techo-tags.el techo-pieces.el techo-sync.el techo.el test/techo-machine-test.el test/techo-tags-test.el test/techo-pieces-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-queue-test.el test/techo-queue-trace-test.el test/techo-e2e.el test/techo-lint.el scripts/release.el scripts/check-install.el
 
 # What the tarball ships, by name: dist fails on any other techo*.el at
 # the root.  A checkout that package-vc installed from also holds the two
 # generated ones, which are not sources.
-PACKAGE_EL = techo.el techo-http.el techo-machine.el techo-note.el techo-queue.el techo-store.el techo-sync.el techo-tags.el
+PACKAGE_EL = techo.el techo-http.el techo-machine.el techo-note.el techo-pieces.el techo-queue.el techo-store.el techo-sync.el techo-tags.el
 STRAY_EL = $(filter-out $(PACKAGE_EL) %-pkg.el %-autoloads.el,$(wildcard techo*.el))
 VERSION = $(shell sed -n 's/^;; Version: *//p' techo.el)
 PKG = techo-$(VERSION)
@@ -158,7 +158,7 @@ check-models: ## Run the bounded protocol and incoming state explorations, side 
 	  'machine_traces.py --check-explored test/traces upload' \
 	  'machine_traces.py --check-explored test/traces queue'
 
-check-probes: ## Run the local-save, promotion, owner-lock and store probes, which kill child Emacs processes, and time the scan
+check-probes: ## Run the local-save, promotion, owner-lock and store probes, which kill child Emacs processes, and time the scan and the production code
 	@scripts/require-tools "$(GOAL)" $(EMACS)
 	$(BATCH) -l $(PLANS)/probe-save-recovery.el -f techo-probe-save-recovery
 	$(BATCH) -l $(PLANS)/probe-task-promotion.el -f techo-probe-task-promotion
@@ -166,6 +166,13 @@ check-probes: ## Run the local-save, promotion, owner-lock and store probes, whi
 	$(BATCH) -l $(PLANS)/probe-owner-lock.el -f techo-probe-owner-lock
 	$(BATCH) -l $(PLANS)/probe-scan-budget.el -f techo-probe-scan-budget
 	$(BATCH) -l $(PLANS)/probe-store-kill.el -f techo-probe-store-kill
+	$(MAKE) --no-print-directory probe-responsiveness
+
+# In check-probes, so in the canary, and in no gate: it measures time, and
+# jobs that share the machine change that.  It fails on no figure yet.
+probe-responsiveness: ## Print what production blocks Emacs for with 200 and 2,000 Notes, a line per row over 50 ms; TECHO_PROBE_SIZES="200 2000"
+	@scripts/require-tools "$(GOAL)" $(EMACS)
+	$(BATCH) -l $(PLANS)/probe-responsiveness.el -f techo-probe-responsiveness
 
 # The suites of the M0 prototypes and of the models, each mutant against
 # its whole suite (.plans/mutation_runner.py): out of the gates, run by
