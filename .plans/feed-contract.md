@@ -40,7 +40,7 @@ read the client's own way), which the guide has since corrected.
 
 | The guide ("Keeping a copy") | The client ([incoming.md](incoming.md)) |
 |---|---|
-| The first time: `/latest`, read the list, then each node's body and links, then page from the kept cursor; or page from no `after` | [bootstrap.md](bootstrap.md): replay, or a scan of all three states |
+| The first time: `/latest`, read the list, then each node's body and links, then page from the kept cursor; or page from no `after` | [bootstrap.md](bootstrap.md): the replay, from no `after`; the scan of all three states is not built (P4, 2027-01-01) |
 | Save a page's cursor only after its items are applied and its reads done | The reads owed commit with the cursor in one transaction: kept across a crash the same way |
 | 1. Apply items in order | [Receiving a page](incoming.md#receiving-a-page) |
 | 2. Never skip a link item; skip another only when holding `node.revision` or above | [Links](incoming.md#links) |
@@ -64,8 +64,8 @@ read the client's own way), which the guide has since corrected.
   last synced to means the database was restored. So does a `412`
   `restored`. Sync again, as after the feed's `410`." The core keeps the
   mark synced to and the marks synced away from, and treats a new one as a
-  `410` (M1r2, [restore-mark.md](restore-mark.md)); the shell sends none and
-  reads none until M1r3.
+  `410` (M1r2, [restore-mark.md](restore-mark.md)); the shell sends and
+  reads it since M1r3.
 - **A node read**, `GET /v1/nodes/{id}`: the node with its body and its
   `ETag`. A `404`: no such node, another account's, or deleted ("What can
   go wrong with a node"); after a delete, every route answers `404` for
@@ -97,5 +97,26 @@ Read at the pin. The client relies on none of it unless a question in
 
 Named specifications, the bounded model and the mutants are in
 [incoming.md](incoming.md#verification), with their figures and bounds,
-and the [mutation record](feed-contract-mutations.md). No client run
-against the real feed exists yet: that is slice 0k.
+and the [mutation record](feed-contract-mutations.md). `make check-e2e`
+runs the client against the real feed since slice 0k.
+
+## Questions for the guide
+
+From M5's plan. Each was reported to the owner 2027-01-01, and is not in the
+guide at the pin. None blocks: the client is right either way.
+
+1. **What the list way costs** ("Keeping a copy"). Add: "The first way reads
+   each node's links too, so it makes at least two requests a node." The
+   guide says only that a small `latest.seq` is quicker to replay, so a
+   reader picks the list too early. The client replays always.
+2. **Listing all three states** ("Keeping a copy"). Add: "List
+   `?state=archived` and `?state=trashed` too, and the first way holds every
+   node, as the second does." The guide describes the list for active nodes
+   only. The client does not list.
+3. **The server's version.** Add: "This guide needs Techo VERSION or later",
+   and a route that answers the version. The guide names neither, so the
+   client can say "no mark was shown", not "your server is too old".
+4. **How long an old revision is kept** (the revisions list). Add: "A kept
+   copy is never dropped while its node exists." Needed only if old
+   revisions are ever read to judge an adopted file; nothing reads them
+   today.

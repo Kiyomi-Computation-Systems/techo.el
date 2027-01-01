@@ -8,7 +8,17 @@ to it where it decides something.
 
 ## Local files
 
-Each installation has one configurable Techo directory, defaulting to `techo/` under `org-directory`. Note, Project and Journal files live in that tree. Explicitly configured capture files, such as an existing `todos.org` or `contacts.org`, may live outside it. These paths are local to each installation.
+Each installation has one configurable Techo directory, defaulting to `techo/` under `org-directory`. Note, Project and Journal files live in that tree. Explicitly configured capture files, such as an existing `todos.org` or `contacts.org`, may live outside it. These paths are local to each installation. No option for the Techo directory exists in production yet (noted 2027-01-01): M5 slice A1 builds it.
+
+A downloaded Note, Project or Journal is named from its title, flat in that directory: `shopping.org`. If the name is taken, `shopping-` and the last 8 characters of the ID (the first ones are a time, which nodes made together share). It is never renamed later ([P9](milestones.md#the-owners-decisions-for-m5-2027-01-01), 2027-01-01; M5 slices A2 and A5). A name is **taken** when any of these holds:
+
+- anything is at it, a dangling link too, compared without regard to case;
+- its `_trash` or `_archive` name exists;
+- a live buffer visits it, saved or not;
+- its auto-save file or its lock link is there;
+- another record or a write intent names it.
+
+A name the scan would skip is never used ([which files](local-boundary.md#l7-l12-l15-the-scan)), nor one with `/` or a control character, one Windows reserves, or one over about 200 bytes. A title that leaves nothing gives the kind and the ID's end.
 
 Discovery is limited to this tree and the named capture files. Capture or enrollment marks a participating file or heading with a Techo kind and node ID. Unmarked files and headings remain ordinary Org content. Syncing a heading in a shared file preserves the surrounding content.
 

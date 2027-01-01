@@ -207,8 +207,10 @@ file. A store an earlier session left takes the restart first:
   named: an enrolled file whose bytes are not those its record last took gets
   one line, "n.org changed since Techo last took it: a save may have been cut
   short when the last session ended.  Save it again to send it". It is not
-  sent by itself: it looks the same as a change made outside Emacs, which
-  the scan decides (M5b). A file whose record holds a write intent is not
+  sent by itself: it looks the same as a change made outside Emacs. From M5
+  slice B1 on it is: such changes go by themselves, 20 or fewer
+  ([P18](milestones.md#the-owners-decisions-for-m5-2027-01-01),
+  2027-01-01). A file whose record holds a write intent is not
   named: its recovery decides it. A file that is gone is left to the
   messages that already name it.
 - **A blocked Note is named** (M1c2): a record holding `:blocked`, the

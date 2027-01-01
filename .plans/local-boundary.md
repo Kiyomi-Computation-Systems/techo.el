@@ -414,7 +414,10 @@ A chunk of 25 files took 45 ms at worst: a collection alone is 25 to
 0.9 s in one go, running `org-mode-hook` 2,000 times. The index
 transaction and the routine pass run as one block each, at the cost
 above (J11). A person's own configuration makes garbage collection slower
-than `-Q` does; no chunk size can hide one collection.
+than `-Q` does; no chunk size can hide one collection. So M5's 50 ms
+counts Techo's own work, a collection named apart ([P5](milestones.md#the-owners-decisions-for-m5-2027-01-01),
+2027-01-01). These are the prototype's blocks: production has no scan yet,
+and its own are larger ([M5c](milestones.md#m5c-responsiveness)).
 
 ## L8: changes made outside Emacs
 
@@ -450,15 +453,23 @@ file to pass over sooner.
   agreed image, and not the base, is a backup or git restore putting back
   text the server has moved past (`techo-lb-classify-node`); it is never
   uploaded. The store keeps the hashes of older agreed images (J8).
+  Production's `:agreed-hash` cannot serve (noted 2027-01-01): it hashes
+  the node's bytes, LOGBOOK and other local-only text among them, so an old
+  version with another LOGBOOK would not match. The history hashes the
+  value Techo sends (M5 slice G2).
 - **The bulk guard.** When more than 20 nodes changed outside Emacs in one
   pass, none is uploaded: all are held until the person says to send
-  them (J4). Rollbacks go to review either way.
+  them (J4). Rollbacks go to review either way. Since 2027-01-01 the
+  count runs from the last quiet pass, not over one ([P18](milestones.md#the-owners-decisions-for-m5-2027-01-01)): a
+  sync tool bringing 500 files over ten minutes is many small passes.
 
 ## Two running clients on one synced tree (decision 9)
 
 Decision 9: one client plus a file-sync tool is supported through the
 detection above; two running clients on one synced tree are detected and
-refused. 0f's `.techo-lock` is a local lock a sync tool does not carry, so
+refused. Production builds this after 0.1.0 ([P2](milestones.md#the-owners-decisions-for-m5-2027-01-01),
+2027-01-01), and changes one rule: the client whose session began later
+stops, not both (P19). 0f's `.techo-lock` is a local lock a sync tool does not carry, so
 the signal must travel with the files:
 
 1. Each running client counts its next heartbeat in its store, commits,
@@ -470,11 +481,13 @@ the signal must travel with the files:
    moves while this client watches, by this client's clock, is a live
    client: both stop syncing and say so (`techo-lb-peers-decide`). A
    refused client keeps watching, and syncs again once the other stops
-   moving for two periods.
+   moving for two periods. It must go on beating too (corrected
+   2027-01-01): were it to stop, each would read the other as gone, both
+   would start again, and so on every two periods.
 3. A running heartbeat seen first, and recent by its writer's clock, is
    watched for two periods before this client syncs (J6); one that does
    not move for two periods is stale (a crash, or a client that stopped
-   syncing); `stopped` is forgotten at once. A sync tool's conflict copy
+   beating); `stopped` is forgotten at once. A sync tool's conflict copy
    of a heartbeat file is read as the heartbeat of an unnamed other
    installation and judged the same way.
 4. Clock skew can only delay: liveness is read on this client's clock;
@@ -523,8 +536,9 @@ rewrite happens in the person's save hook, never in a worker write.
 prototype does each but two. J10 is built in production only (M1c2,
 `techo-note-newer-auto-save`). J11 is not built
 either: the index transaction and the routine pass still run as one block
-each ([the budget](#the-budget-l12), `probe-scan-budget.el`); M5c splits
-them ([milestones.md](milestones.md)).
+each ([the budget](#the-budget-l12), `probe-scan-budget.el`), in the
+prototype alone. Production builds both in pieces from the start, the scan
+in M5 slice A4 and the pass in B1 ([milestones.md](milestones.md)).
 
 | # | Choice | Recommendation | Alternative |
 |---|---|---|---|

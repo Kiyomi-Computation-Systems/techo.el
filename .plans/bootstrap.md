@@ -4,8 +4,11 @@ Status: **proposed**, rewritten in slice 0h of [M0](m0.md), 2026-12-02. A
 fresh installation, and every rebuild after a 410 or a proven rollback,
 reads the account through the guide's "Keeping a copy"
 ([feed-contract.md](feed-contract.md)). What the client does with each page
-and read is [incoming.md](incoming.md); production is M4/M5 in the
-[worker plan](production-worker-and-feed.md).
+and read is [incoming.md](incoming.md). In production the replay runs at
+every new store since M3d5, and keeps a head for every node; writing the
+nodes as Org files is M5a's ([milestones.md](milestones.md#m5a-bootstrap)).
+**Since 2027-01-01 the client bootstraps by replay only** ([P4](milestones.md#the-owners-decisions-for-m5-2027-01-01)):
+the scan below is not built.
 
 ## Two ways in
 
@@ -30,10 +33,11 @@ above an active node included (body-contract.md's D4).
 in one of the three lists, or was made after the scan began, so its row is
 in the replay. A node that changes state during the scan is in no list or
 two; either way its change is after the kept cursor, so the replay meets
-it (a non-create item: rule 5 reads its links). Choose the scan for large
-accounts once its per-node read cost is measured against replay's bytes;
-no cutoff is settled. 0k did not measure it; M5a does
-([milestones.md](milestones.md)).
+it (a non-create item: rule 5 reads its links). What matters is not the
+account's size but its changes for each node: the scan reads every node's
+links, one request or more a node, which the replay brings along. So the
+scan makes fewer requests only past about 100 changes a node (calculated
+2027-01-01, not measured; M5 slice A7 records the real figures).
 
 An empty scan still replays. Existing files are matched by node ID within
 the configured scope; occupied paths, unrelated text, unsaved buffers and

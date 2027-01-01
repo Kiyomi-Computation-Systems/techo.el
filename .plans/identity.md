@@ -109,6 +109,14 @@ cannot stop it (`techo-id-marker-binds-once`). Any file error is
 `bind-failed`, with a way out. The marker travels with the tree, so a
 login for another account is refused before anything is read or sent.
 
+**Since 2027-01-01 the marker does not choose the scope**
+([P14](milestones.md#the-owners-decisions-for-m5-2027-01-01)):
+a data directory holds one account, named in
+`DATA/account`, and the tree's `.techo-account` must agree with it. A second
+account needs a second data directory and a second tree. The cases below are
+the prototype's, where the marker alone names the account. M5 slice A3
+builds them under the new rule.
+
 The cases:
 
 - **First login, no scope yet.** No marker: `no-scope`, no lock. Login
@@ -147,7 +155,10 @@ The cases:
 ### Logging in
 
 `techo-login` is a command; nothing logs in on its own, and a 401 never
-starts a login (decided in M0). Its steps, per the guide's "Log in":
+starts a login (decided in M0). Since 2027-01-01 one thing may
+([P24](milestones.md#the-owners-decisions-for-m5-2027-01-01),
+M5 slice G5): `(techo-start)` in the person's init file signs in with the
+stored key, never with a password. A login's steps, per the guide's "Log in":
 
 1. Refuse locally when the client is off, another Emacs owns the scope or
    the tree, it is already signed in, or a 429's wait has not passed. The
@@ -566,7 +577,7 @@ migrated and reopened while the locks are held.
 | Needs | Floor | Why | Verified |
 |---|---|---|---|
 | SQLite | 3.39.3 | Decided 2026-11-29 ([production plan](production-worker-and-feed.md#ownership-and-module-contracts)): what the container's Emacs links; Emacs has no runtime choice. EXCLUSIVE locking, WAL, `busy_timeout` and the cursor API all run on it here | Run, 3.39.3 |
-| Emacs | **30.1** | Native JSON is always there from 30.1: NEWS, "Native JSON support is now always available; libjansson is no longer used". Before it, `json-available-p` could be nil: JSON needed a build with libjansson, and every answer is JSON. The Org contract is held to the Org that 30.2 bundles, 9.7.11 | Run on 30.2 only. 30.1 is not in the container (decision I10) |
+| Emacs | **30.1** | Native JSON is always there from 30.1: NEWS, "Native JSON support is now always available; libjansson is no longer used". Before it, `json-available-p` could be nil: JSON needed a build with libjansson, and every answer is JSON. The Org contract is held to the Org that 30.2 bundles, 9.7.11 | Run on 30.2 in the container, and on 30.1 by CI since M1d5 (specs and lint; decision I10) |
 | Built-in SQLite | Emacs 29.1 | NEWS.29: "Emacs can be built with built-in support for accessing SQLite databases"; `sqlite-available-p` says whether it was | Below the floor |
 | `with-sqlite-transaction` rolls back on error | Emacs 29.2 | NEWS.29, "Incompatible Lisp Changes in Emacs 29.2" | Below the floor |
 | Org | 9.7 | The parser the Org contract reads | 9.7.11 run; what 30.1 bundles is not verified |
@@ -879,7 +890,7 @@ byte-compile with no warning.
   are refused (0c's `412` path).
 - **Not verified here:** `C-g` during a busy wait; `xdg-data-home` on
   macOS and Windows; the Secret Service and `auth-source-pass` backends
-  (the read-back covers them); Emacs 30.1.
+  (the read-back covers them).
 
 ## Decisions flagged for the owner
 
