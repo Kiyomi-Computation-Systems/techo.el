@@ -1,0 +1,60 @@
+#!/bin/sh
+# scripts/check-install TARBALL
+#
+# Installs Techo the two ways a person does, each into an empty HOME under
+# build/check-install, and then loads it in a second Emacs:
+#
+#   tar       M-x package-install-file on TARBALL
+#   checkout  what M-x package-vc-install does after it has cloned; the
+#             clone is copied from this tree, so no git or network
+#
+# `make check-install' runs it from the repository root; EMACS names the
+# Emacs.
+set -eu
+
+root=$PWD
+work=$root/build/check-install
+case $1 in
+  /*) tarball=$1 ;;
+  *) tarball=$root/$1 ;;
+esac
+EMACS=${EMACS:-emacs}
+
+rm -rf "$work"
+
+# emacs_in HOME ARG...: a fresh Emacs whose HOME is $work/HOME.
+emacs_in() {
+  home=$work/$1
+  shift
+  mkdir -p "$home/tmp"
+  (cd "$home" &&
+     env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u EMACSLOADPATH \
+       HOME="$home" TMPDIR="$home/tmp" \
+       timeout 300 "$EMACS" -Q --batch -l "$root/scripts/check-install.el" "$@")
+}
+
+emacs_in tar -f techo-check-install-tarball "$tarball"
+emacs_in tar -f techo-check-install-fresh
+
+# A clone is the whole tree.
+clone=$work/checkout/.emacs.d/elpa/techo
+mkdir -p "$clone"
+for entry in "$root"/* "$root"/.elpaignore; do
+  case $entry in
+    "$root"/build) ;;
+    *) if [ -e "$entry" ]; then cp -R "$entry" "$clone/"; fi ;;
+  esac
+done
+
+# A clone has .plans/ too.  A stand-in for it: one file that warns when
+# compiled, so the check fails if Emacs compiles a dot directory.
+mkdir "$clone/.plans"
+cat >"$clone/.plans/stand-in.el" <<'END'
+;;; stand-in.el --- Must not be compiled -*- lexical-binding: t; -*-
+(defun techo-stand-in () (techo-stand-in 1))
+END
+
+emacs_in checkout -f techo-check-install-checkout
+emacs_in checkout -f techo-check-install-fresh
+
+echo "check-install: the tarball and a checkout install and load"
