@@ -67,8 +67,9 @@ out and logged once, and the record is put all the same: that version, put
 back later, would read as an edit.
 
 **What reads the mark.** The passes of a poll and the pump read only what is
-not at rest; a save reads its file's records too, at rest or not. At a
-session's first poll, and every tenth after, a sweep asks the same predicates
+not at rest, and since M5 slice G5 so do the restart and the look for held
+words as a session opens; a save reads its file's records too, at rest or not.
+Right after the open, and at every tenth poll, a sweep asks the same predicates
 of every record, in short pieces. A mark found wrong is taken off and logged,
 and a record an older store left unmarked is marked. A record that fails is
 logged once, and the sweep goes on to the next. So an edit wrongly marked at
@@ -236,7 +237,9 @@ file. A store an earlier session left takes the restart first:
   earlier session runs.
 - Saves of the enrolled files are taken again (the save hook).
 - **A save cut by the kill** (the file written, its event not committed) is
-  named: an enrolled file whose bytes are not those its record last took gets
+  named, soon after the open and not in it (M5 slice G5): the sweep checks
+  each file, in short pieces, and one not yet checked takes no write from the
+  server. An enrolled file whose bytes are not those its record last took gets
   one line, "n.org changed since Techo last took it: a save may have been cut
   short when the last session ended.  Save it again to send it". It is not
   sent by itself: it looks the same as a change made outside Emacs. From M5
@@ -251,8 +254,9 @@ file. A store an earlier session left takes the restart first:
   checked first; a poll that finds the cause gone drops it, and so does an
   acknowledgement. The open does not check afresh.
 - **Write intents are decided, and leftover temporary files removed**
-  (M1c1), after the steps above: each regular `.techo-write-*` file beside
-  an enrolled Note's file, the one a symbolic link names, goes.
+  (M1c1), after the steps above; the files since M5 slice G5 by the sweep, or
+  as a file beside them is first checked: each regular `.techo-write-*` file
+  beside an enrolled Note's file, the one a symbolic link names, goes.
 - Nothing is sent before the login. The login keeps a stored cursor: it does
   not read the feed's end again. A new store's login reads it, and then the
   sync, due since the store holds no mark, reads `GET /v1/changes/latest`
@@ -316,8 +320,9 @@ copies; macOS, where nothing asks for `F_FULLFSYNC`.
   and is taken again every 5 seconds. From a timer or an answer the error
   still escapes, as before.
 - **A save before the store opens** in a session is not seen: the hook comes
-  back with the store. The next save sends it; the restart names the file
-  only if the store opens after that save.
+  back with the store. `(techo-start)` in the init file opens it as Emacs
+  starts (M5 slice G5). Without that, the next save sends it; the next session
+  names the file only if the store opens after that save.
 - **Size:** a record is printed and written whole at each put, and read whole
   at each get; an event does both several times. A Note of 0.56 MiB costs 14
   to 25 ms a put and 18 ms a read (container, tmpfs, 2026-12-07).

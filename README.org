@@ -16,6 +16,14 @@ local database of its own for offline work and sync management.
 - The =sync= program, to write changes from the server to your files.
 - =curl= is optional.
 
+** Start with Emacs
+
+Log in once with =M-x techo-sync-login=. Then put this at the end of your init file:
+
+#+begin_src emacs-lisp
+(techo-start)
+#+end_src
+
 ** Documentation
 
 See [[file:docs/][docs/]].

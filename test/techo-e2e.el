@@ -4037,6 +4037,38 @@ Then all three are forgotten."
       (techo-e2e-check "org IDs: forgotten, none is synced"
         (cl-notany #'techo-sync-record (list id task-id oats))))))
 
+(defun techo-e2e-start ()
+  "End the session, run `techo-start' as a new Emacs does, and save a Note.
+The save comes before the server answered whose the key is: it is sent
+once, after the sign-in, with no command (slice M5 G5)."
+  (let* ((id (techo-e2e-new-note "start.org" "#+title: Start\n* one\n"))
+         (file (techo-e2e-file "start.org")) (mark nil))
+    (techo-e2e-wait)
+    (techo-sync-reset)
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-check "start: the store opens, and the sign-in is under way"
+      (and (eq (techo-start) 'signing-in) techo-sync--store (null techo-sync--key)))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-max))
+      (insert "* two\n")
+      (save-buffer)
+      ;; Before anything waits: the server's answer comes in a wait.
+      (techo-e2e-check "start: a save before the sign-in is kept, not sent"
+        (and (null techo-sync--key) (techo-sync-pending-p (techo-sync-record id)))
+        (techo-sync-record id))
+      (kill-buffer))
+    (let ((deadline (+ (float-time) 30)))
+      (while (and (techo-sync-pending-p (techo-sync-record id)) (< (float-time) deadline))
+        (accept-process-output nil 0.02)))
+    (techo-e2e-wait)
+    (techo-e2e-check "start: signed in with the stored key, the save went once"
+      (and techo-sync--key
+           (equal (seq-filter (lambda (sent) (equal (car sent) "PUT")) (techo-e2e-since mark))
+                  '(("PUT" "/v1/nodes/ID" 200)))
+           (equal (alist-get 'body (techo-e2e-node id)) "* one\n* two\n"))
+      (techo-e2e-since mark) (techo-e2e-node id) techo-sync-log)
+    (techo-sync-forget file)))
+
 (defun techo-e2e-folder-text (id kind title &optional at)
   "Return a KIND file's text for node ID with TITLE: its drawer, title and body.
 AT, when given, is a TECHO_AT line's value, the file's own in a folder."
@@ -7816,6 +7848,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-identity)
     ;; Slice M4b2: a file and a heading with an Org ID of their own.
     (techo-e2e-org-ids)
+    ;; Slice M5 G5: the start from the init file.
+    (techo-e2e-start)
     (techo-e2e-folders)
     (techo-e2e-parents)
     (techo-e2e-moved-elsewhere)

@@ -93,6 +93,9 @@ Calls `package-vc''s own functions, past the clone."
   (unless (and (commandp 'techo-sync-login)
                (autoloadp (symbol-function 'techo-sync-login)))
     (techo-check-install--fail "techo-sync-login is not an autoloaded command"))
+  ;; What an init file calls (slice M5 G5).
+  (unless (and (commandp 'techo-start) (autoloadp (symbol-function 'techo-start)))
+    (techo-check-install--fail "techo-start is not an autoloaded command"))
   (require 'techo)
   (let ((file (symbol-file 'techo 'provide)))
     (unless (and file (file-in-directory-p file package-user-dir))

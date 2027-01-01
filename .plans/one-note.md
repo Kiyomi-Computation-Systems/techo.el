@@ -3370,7 +3370,9 @@ the store holds. The key is in `auth-source`.
   moved, so the next poll reads it again and skips what was applied. A
   stalled sync is shown again at each sign-in.
 - **Named, not sent:** a save cut by the kill after its file was written and
-  before its commit. The next session names the file: save it again to send
+  before its commit. The next session names the file, soon after its open:
+  the files are checked then, in short pieces, and one not yet checked takes
+  no write from the server (M5 slice G5). Save it again to send
   it. It is not sent by itself: it looks the same as a change made outside
   Emacs. From M5 slice B1 on both are sent, 20 or fewer
   ([P18](milestones.md#the-owners-decisions-for-m5-2027-01-01), 2027-01-01).
@@ -3380,9 +3382,12 @@ the store holds. The key is in `auth-source`.
 - **Lost:** the logs.
 - **Not a crash's alone** (corrected 2027-01-01): a save made in a new
   session before the store opens is not taken, since the save hook comes
-  back with the store. That is so after every restart of Emacs, until a
-  Techo command opens the store. The text is in the file; the next save
-  sends it. `techo-start` cures it (M5 slice G5, [P24](milestones.md#the-owners-decisions-for-m5-2027-01-01)).
+  back with the store. With `(techo-start)` in the init file the store opens
+  as Emacs starts, so such a save is kept, and sent once signed in (M5 slice
+  G5, [P24](milestones.md#the-owners-decisions-for-m5-2027-01-01)).
+  Without that line it is so after every restart of Emacs, until a Techo
+  command opens the store: the text is in the file, and the next save sends
+  it.
 
 `make check-e2e-kills` kills three trips after each of their commits,
 file writes and moves, and at each answer to a write the server
@@ -3723,10 +3728,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 2,347 shell ERT specifications (M5g4): the shell with a fake
+- `make test` runs 2,369 shell ERT specifications (M5g5): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1998 mutants: 1994 killed, 4
+- [The mutation record](shell-mutations.md): 2006 mutants: 2002 killed, 4
   survived; it says why under "Survivors". The first slices' share, as
   history: M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

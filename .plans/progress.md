@@ -27,8 +27,8 @@ close-out under **Close-outs**, newest first.
 - **M1 to M4 are built** ([milestones.md](milestones.md)). What is left
   is M5, planned 2027-01-01
   ([its groups](milestones.md#m5-bootstrap-and-readiness)): G groundwork,
-  A bootstrap, B outside changes, C responsiveness, D release. G1 to G4
-  are done (2027-01-01). Next: G5, opening a session. The design, models and
+  A bootstrap, B outside changes, C responsiveness, D release. Group G
+  is done (G1 to G5, 2027-01-01). Next: group A. The design, models and
   prototypes are under `.plans/`, indexed by the [plan map](README.md) with
   their bounds.
 - **The contracts M0 decided:** one operation queue
@@ -188,8 +188,10 @@ close-out under **Close-outs**, newest first.
   replaced text kept. M4c2 (2026-12-31): a move by command.
   M4c3 (2026-12-31): the status list and the tags view.
   M4c4 (2026-12-31): the marks. M4c5 (2026-12-31): M4c's exit.
-  **M4c is done, and M4 with it.** M5 slices G1 to
-  G4 (2027-01-01) are done. **Next:** M5 slice G5, opening a session.
+  **M4c is done, and M4 with it.** M5's
+  group G, slices G1 to G5 (2027-01-01), is done. **Next:** group A,
+  bootstrap: slices A1, the tree, and A2, the scan, which can run side
+  by side.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -322,6 +324,155 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M5 slice G5: opening a session (2027-01-01)
+
+- **Built:** the open returns at once. It reads the enrolled list
+  once, not once a record, and no file. `techo-sync--restarted`
+  and `techo-sync--held-words-told` read only the awake records:
+  both are in the frozen list, with the clauses `restart` and
+  `held-word` in `techo-sync--wanted`.
+- **One job after the open,** in pieces, no transaction across
+  one: it checks each file, removes leftovers, fills Org's ID
+  table and judges the marks. So G4's first sweep is at the
+  open, not at the first poll (P21 settled); the first poll
+  starts one only when the opening one did not end well. The
+  timer's first poll waits for the checks; a person's own poll
+  does not.
+- **The rule: a file not yet checked takes no write from the
+  server.**
+  - `techo-sync--check-file` checks such a file there and then,
+    with one read, even for a file of many Tasks, and refuses
+    the write if the check fails.
+  - It is asked before an intent commits
+    (`techo-sync--judge-buffers`), at the write seam
+    (`techo-sync--node-write`, `techo-sync--promote-write`) and
+    before a move's intent.
+  - "Checked" means looked at, and the person told. It does not
+    mean unchanged: what stops an overwrite is still the
+    comparison of bytes at the write.
+  - A person's save in a file not yet checked is taken at once,
+    and is its check.
+- **Exempt from it:**
+  - `techo-sync--keep-create`: it makes a new file, never over
+    one;
+  - a restore: it makes a file where there is none;
+  - `techo-sync--recover-move`: a move changes no bytes, and is
+    decided by what is at its two names;
+  - the recovery of a write cut short: it judges the file
+    itself, and is its check.
+- **`techo-start`** (P24), for the init file: it opens the store
+  and signs in with the stored key, never with a password.
+  Nothing signals out of it. A save after the start and before
+  the sign-in is kept, and sent after it (P26's first fix). It
+  never waits for the server: the account, `latest` when there
+  is no cursor, and the revoke of each key left are requests
+  with handlers. A login or a logout ends a start under way.
+
+  | Case | What the person is told | The store |
+  |---|---|---|
+  | No account file | Log in first, `M-x techo-sync-login` | not opened |
+  | Another Emacs syncs the account | Quit it, then run the command again | not opened |
+  | Emacs or SQLite under the floor | Why; nothing was sent | not opened |
+  | No key stored | Saves are kept; `M-x techo-sync-login` sends them | open |
+  | The key cannot be read | Saves are kept; `M-x techo-start` tries again | open |
+  | Offline, or no usable answer | The same | open |
+  | The server refuses the key | Log in with the password; that key is never sent again | open |
+
+- **The floors** (P26's third fix): Emacs's and SQLite's are
+  checked before any request of a login, and before a password
+  is asked for.
+- **Figures** (`make probe-responsiveness`: container, Emacs
+  30.2, Notes of 2 KB at rest, store on disk; ms):
+
+  | | Before | After |
+  |---|---|---|
+  | Restart, 2,000 Notes | 3,771 to 3,834 | 5.9 to 7.9 |
+  | Restart, 200 Notes | 143 to 172 | 4.5 to 6.5 |
+  | The longest later piece, 2,000 Notes | none | 37 to 46 |
+
+  About 31 of that piece is one garbage collection. The 3.8 s
+  was, for the most part, the enrolled list read once a record;
+  then leftovers, 572; Org's ID table, 176; held words, 124.
+  Only the status list is still over 50 ms (C1).
+- **Tests:** 22 new specs, 16 and then 6 in the fix round; 2,770
+  tests in the suite. One older spec is replaced: a quit during
+  Org's table now waits for the piece.
+- **Every spec runs the opening sweep at once,** by advice,
+  unless it turns that off. The reviewer ran the suite with the
+  sweep left undone: 2,010 of 2,027 pass, and the 17 that fail
+  assert the sweep's own work.
+- **Eight new mutants** (shell 2,006), each run alone and killed:
+  `unchecked-file-written`, `seam-writes-an-unchecked-file`,
+  `checks-ended-early-mark-every-file`,
+  `save-before-the-sign-in-not-kept`, `login-under-a-floor`,
+  `logout-leaves-a-start`, `unchecked-file-moved`,
+  `unchecked-file-s-intent-commits`.
+- **The round trip** gains the step `techo-e2e-start`: restart,
+  start, save, sent once.
+- **Said plainly:** in the first round the builder wrote most of
+  the code before its specs, then watched each spec fail on the
+  old code and under ten breakages.
+- **Review:** one Opus reader, read-only, on a plain copy; one
+  fix round; one re-check. It found no path that loses,
+  overwrites or sends text twice. It ran:
+  - a file changed while Emacs was closed, and polled before its
+    check: kept, nothing sent, the person told;
+  - the same, then saved on top: one request, against the agreed
+    revision, with the outside text in it.
+- **Fixed in the round:**
+  - the new round-trip step judged "kept, not sent" after a wait
+    in which the sign-in completes, and would have failed the
+    gate on url.el. **A flaw in the coordinator's brief:** it
+    asked for the step, not for a check that its wait helper
+    suits the window;
+  - a logout during a start was undone by the late answer;
+  - after a restore killed inside its write, a poll before the
+    checks was blocked as hard-linked, and the person told to
+    remove Techo's own temporary file: a file's check now
+    removes the leftovers beside it;
+  - three of the four askers of `techo-sync--check-file` were
+    held by no test: two now have a spec and a mutant, and the
+    restore's call is gone;
+  - a start could block Emacs for up to 40 s inside a timer, when
+    the store held no cursor and the server went silent. Now it
+    sends requests with handlers; for that the login's body
+    moved into `techo-sync--login-now`, and
+    `techo-sync--signed-in-1` was split;
+  - a dropped start said nothing;
+  - the comment in the code on what "checked" means.
+- **The re-check:** all seven cured; nothing new that loses, overwrites
+  or double-sends text, signs in the wrong account, or sends a key where
+  it should not go. The password login is unchanged: 15 scripted logins
+  on the old and the new file gave the same requests, keys, stored
+  fields and log. A save, a poll, a second start, a logout, a login and
+  a close were each tried at each of a start's three steps: a save goes
+  once, after the last. The round-trip step was read, not run.
+- **Limits:**
+  - an Emacs started offline does not sign in by itself: saves
+    are kept, and the person runs `M-x techo-start`. **Put to
+    the owner;**
+  - if the opening job fails midway, a later sweep finishes the
+    file checks, and Org's table waits for the next session;
+  - with `techo-data-directory` nil the store is in memory;
+  - a slow file system cannot be interrupted during a piece.
+- **Not run:** a real `.gpg` key file, a real init file, a real
+  second Emacs holding the lock, macOS.
+- **Agents:** the builder, Opus (about 275k tokens, 73 minutes,
+  and a fix round of about 92k and 68 minutes); the reviewer,
+  Opus (about 288k tokens, 12 minutes, before its re-check).
+- **The gate:** `make check-slice` 2403 s (2,770 tests; shell 2006
+  mutants, 2002 killed, the four known equivalents; store 80 of 80;
+  queue 428 of 429); the round trip 180 s, 986 checks, with the new
+  step for `techo-start`; the 0k and trash kill trips, one point in
+  two, 977 s; the tags trip 115 s; `check-login-host` 29 of 29.
+  `check-slice` stopped at its site check: the round trip's breakage
+  `kills-cursor-replaced-at-login` still named the login as it was
+  before this slice. It was re-pointed, as the store's mutant had
+  been, and the three steps from there were run again alone: the
+  sites, the frozen sites and the records. The other parts exit 0.
+  61 minutes in all, a minute over, with another program's builds on
+  the machine.
 
 ### M5 slice G4: nodes at rest are skipped (2027-01-01)
 

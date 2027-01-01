@@ -540,10 +540,12 @@ A pass that looks for work, or a lookup by a key no record at rest has."
                                             file '(techo-sync--ids-awake
                                                    techo-store-ids-not-at-rest))))
                    '(("techo-store.el" techo-store-ids-not-at-rest techo-store-ids-not-at-rest)
+                     ("techo-sync.el" techo-sync--restarted techo-sync--ids-awake)
                      ("techo-sync.el" techo-sync--ids-awake techo-sync--ids-awake)
                      ("techo-sync.el" techo-sync--ids-awake techo-store-ids-not-at-rest)
                      ("techo-sync.el" techo-sync--sweep-step techo-sync--ids-awake)
                      ("techo-sync.el" techo-sync--swept techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--held-words-told techo-sync--ids-awake)
                      ("techo-sync.el" techo-sync--next-work techo-sync--ids-awake)
                      ("techo-sync.el" techo-sync--saved-tasks techo-sync--ids-awake)
                      ("techo-sync.el" techo-sync--archives-polled techo-sync--ids-awake)

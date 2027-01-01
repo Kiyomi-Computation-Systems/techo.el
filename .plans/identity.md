@@ -155,10 +155,20 @@ The cases:
 ### Logging in
 
 `techo-login` is a command; nothing logs in on its own, and a 401 never
-starts a login (decided in M0). Since 2027-01-01 one thing may
-([P24](milestones.md#the-owners-decisions-for-m5-2027-01-01),
-M5 slice G5): `(techo-start)` in the person's init file signs in with the
-stored key, never with a password. A login's steps, per the guide's "Log in":
+starts a login (decided in M0). Since 2027-01-01 one thing signs in at
+Emacs's start ([P24](milestones.md#the-owners-decisions-for-m5-2027-01-01),
+built in M5 slice G5): `(techo-start)` in the person's init file. That line
+is the person asking. It uses the stored key, never a password, and asks for
+none; with no key it opens the store only, and says so. It waits for no
+answer. Offline it does not try again by itself, unlike `verifying` below:
+saves are kept, and the person runs `M-x techo-start`. A login or a logout
+ends a start under way.
+
+Before any request of a login, and before a password is asked for, the
+[floors](#the-floor) are checked (M5 slice G5): an Emacs or SQLite too old to
+keep a store sends nothing, so no key is made that could not be kept.
+
+A login's steps, per the guide's "Log in":
 
 1. Refuse locally when the client is off, another Emacs owns the scope or
    the tree, it is already signed in, or a 429's wait has not passed. The
