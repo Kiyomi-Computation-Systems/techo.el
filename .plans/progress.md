@@ -25,7 +25,10 @@ close-out under **Close-outs**, newest first.
   Where the shell differs from an owner decision is listed in
   [one-note.md](one-note.md#production-differs).
 - **M1 to M4 are built** ([milestones.md](milestones.md)). What is left
-  is M5; the design, models and prototypes are under `.plans/`, indexed
+  is M5, planned 2027-01-01
+  ([its groups](milestones.md#m5-bootstrap-and-readiness)): G groundwork,
+  A bootstrap, B outside changes, C responsiveness, D release. Next:
+  slices G1 to G3. The design, models and prototypes are under `.plans/`, indexed
   by the [plan map](README.md) with their bounds.
 - **The contracts M0 decided:** one operation queue
   ([operations.md](operations.md)); the Org contract
@@ -183,7 +186,7 @@ close-out under **Close-outs**, newest first.
   replaced text kept. M4c2 (2026-12-31): a move by command.
   M4c3 (2026-12-31): the status list and the tags view.
   M4c4 (2026-12-31): the marks. M4c5 (2026-12-31): M4c's exit.
-  **M4c is done, and M4 with it.** **Next:** M5, which has no plan yet.
+  **M4c is done, and M4 with it.** **Next:** M5 slices G1 to G3.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -316,6 +319,31 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M5 slice M5r: the plan in the records (2027-01-01)
+
+- **No code.** milestones.md's M5 is re-cut into five groups
+  (G groundwork, A bootstrap, B outside changes,
+  C responsiveness, D release) and "After 0.1.0", about 21
+  slices before the release.
+- **The owner's 27 decisions** (P1 to P27, all as
+  recommended, 2027-01-01) are a table there, with what each
+  changes of an earlier decision.
+- **Three faults in production, named:** a Note made on
+  another device never arrives (read in the code); an old
+  version put back by git, then edited and saved, is sent
+  over the newer text (read, **not run**); every record is
+  read to find work, so 2,000 Notes at rest block a poll
+  about 1.4 s (one probe run, Emacs 31.1, no disk flush).
+- **Stale lines corrected** in nine plan files; four gaps in
+  the guide's text recorded in feed-contract.md, reported to
+  the owner, not in the guide.
+- **Planned in parallel:** four Opus planners, read-only
+  (about 1,082k tokens, 4 to 6 minutes each); the records,
+  Opus (about 189k).
+- **Checks:** `make check-records` and `make check-help`
+  exit 0. **The gate was not run:** no file that runs
+  changed.
 
 ### M4 slice M4c5: M4c's exit (2026-12-31)
 

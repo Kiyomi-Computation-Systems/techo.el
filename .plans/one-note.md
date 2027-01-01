@@ -1394,7 +1394,9 @@ Task arrives when it next changes.
   once the capture file can take them, each is read by one `GET`
   before the page, in feed order. Past 100 this is said, and a
   Task arrives at its next change. Tasks older than this
-  device's cursor wait for the bootstrap (M5a).
+  device's cursor wait for the bootstrap (M5a). M5 slices A5 and
+  A6 end both (planned 2027-01-01): a node with no record here is
+  owed until it arrives, and the bound goes.
 - **The protocol:** the record and the intent (`:intent (:arrival
   t …)`) in one commit before any write; the marker; the guarded
   append (`techo-sync--capture-append`); the acknowledgment, which
@@ -3328,19 +3330,26 @@ bytes; a page of 100 items 36,171.
 **Decode and parse**, a node of 1,015,568 bytes in every script: UTF-8
 decode 2.7 to 4.1 ms, JSON parse 1.8 to 2.2 ms, JSON serialize 1.0 to
 1.8 ms; the Org projection of a 1 MiB Note 45 to 75 ms, an inject into
-it 138 to 173 ms. A page of 100 items: parse 0.2 to 0.5 ms, the whole
+it 138 to 173 ms. The projection's figure holds for one shape of text only
+(corrected 2027-01-01): in one probe run on Emacs 31.1, no disk flush,
+1 MiB of prose took 20 to 54 ms and 1 MiB of 21,000 short headings about
+1,050 ms. A page of 100 items: parse 0.2 to 0.5 ms, the whole
 answer handled in 0.6 to 1.6 ms.
 
-**Worst pause on the main thread.** A timer every 2 ms, while the shell
-works: url.el 10 to 36 ms, curl 11 to 14 ms. The longest answer handler:
+**Worst pause on the main thread,** with the round trip's few Notes. With
+2,000 it is far longer, since each poll, answer and save reads every record
+([M5c](milestones.md#m5c-responsiveness); said here since 2027-01-01). A
+timer every 2 ms, while the shell works: url.el 10 to 36 ms, curl 11 to
+14 ms. The longest answer handler:
 url.el 11 to 46 ms, curl 11 to 12 ms. The save hook on a small Note:
 url.el 3 to 35 ms, curl 4 to 40 ms. Two things make the long ones, and
 neither is the transport: garbage collection (10 collections a run with
 either, about 13 ms each, landing in whatever runs: with url.el more
 often in a handler, with curl in a save), and the remote edit's write
 (inject, fsync, and a directory `sync` run as a blocking subprocess),
-which varies with the disk. A 1 MiB Note would pause a save for its
-projection, 45 to 75 ms.
+which varies with the disk. A 1 MiB Note pauses a save for
+more than its projection: 172 ms for a later save of prose, 447 ms for the
+first (2026-12-31, one run each, Emacs 31.1, no disk flush).
 
 ## What a crash loses
 
@@ -3361,13 +3370,17 @@ the store holds. The key is in `auth-source`.
 - **Named, not sent:** a save cut by the kill after its file was written and
   before its commit. The next session names the file: save it again to send
   it. It is not sent by itself: it looks the same as a change made outside
-  Emacs (M5b's scan).
+  Emacs. From M5 slice B1 on both are sent, 20 or fewer
+  ([P18](milestones.md#the-owners-decisions-for-m5-2027-01-01), 2027-01-01).
 - **Recovered:** a worker's write cut after its intent's commit (M1c1): the
   next session retires it, or syncs the file and acknowledges it. The text
   a take is to replace commits with that intent, so it is there either way (M4c1).
-- **Lost:** the logs; and a save made in a new session before the store
-  opens, since the save hook comes back with the store. The next save sends
-  it.
+- **Lost:** the logs.
+- **Not a crash's alone** (corrected 2027-01-01): a save made in a new
+  session before the store opens is not taken, since the save hook comes
+  back with the store. That is so after every restart of Emacs, until a
+  Techo command opens the store. The text is in the file; the next save
+  sends it. `techo-start` cures it (M5 slice G5, [P24](milestones.md#the-owners-decisions-for-m5-2027-01-01)).
 
 `make check-e2e-kills` kills three trips after each of their commits,
 file writes and moves, and at each answer to a write the server
@@ -3662,8 +3675,9 @@ decide each Note's step; around them:
   0i case's production twin is listed in
   [local-boundary.md](local-boundary.md#production-twins-slice-m2c1).
 - **Polling:** built: the client-wide back-off (M2c2) and the poll
-  timer (M2c3); the directory sync and the
-  1 MiB projection off the main thread (M5c).
+  timer (M2c3). Not built: the directory sync off the main thread, after
+  0.1.0 and only if it measures slow (P23). A 1 MiB Note's projection stays
+  at the save ([P22](milestones.md#the-owners-decisions-for-m5-2027-01-01), 2027-01-01).
 
 ## Decisions to revisit
 

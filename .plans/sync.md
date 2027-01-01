@@ -10,7 +10,7 @@ Saving writes the Org file locally. A background sync processes changes per node
 
 ## First sync
 
-A fresh installation downloads every node in the account, active, archived and trashed, including its full content ([bootstrap.md](bootstrap.md)), so the entire notebook is available offline. Before creating local files or headings, match existing managed nodes by ID within the [configured directory and capture files](org-format.md#local-files). If a destination filename is already occupied by unrelated content, choose an unused filename and preserve the existing file. On a returning installation, routine pulls respect the missing-local records described below.
+A fresh installation downloads every node in the account, active, archived and trashed, including its full content ([bootstrap.md](bootstrap.md)), so the entire notebook is available offline. One exception, decided 2027-01-01 ([P11](milestones.md#the-owners-decisions-for-m5-2027-01-01)): a trashed Task or Contact gets a row and no text on disk until it is untrashed. Before creating local files or headings, match existing managed nodes by ID within the [configured directory and capture files](org-format.md#local-files). If a destination filename is already occupied by unrelated content, choose an unused filename ([the rule](org-format.md#local-files)) and preserve the existing file. On a returning installation, routine pulls respect the missing-local records described below.
 
 The [bootstrap plan](bootstrap.md) covers replay or scan-plus-replay, concurrent
 writes and handoff to the incremental feed. What the client relies on from

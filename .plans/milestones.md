@@ -1102,22 +1102,26 @@ table.
 
 ### What M4c leaves
 
-**To M5,** in no slice yet:
+**To M5,** placed 2027-01-01:
 
-- Cancelling a create that may have landed (D12; deferred by the owner,
-  C6). Today `techo-sync-forget` stops syncing it, and says the node may
+- Cancelling a create that may have landed (D12, C6): closed by a rule,
+  not a watch (P8). Once [M5a](#m5a-bootstrap) downloads the account, a
+  create that did land comes down as an ordinary node, and `techo-trash`
+  removes it. Slice A4 keeps the forgotten IDs and says so at the forget.
+  Until then `techo-sync-forget` stops syncing it, and says the node may
   be on the server.
-- `techo-tags-view` over the whole account (C4), once
-  [M5a](#m5a-bootstrap) downloads it. Today it lists the nodes synced here.
-- Counts in the mode line (C5). The marks alone were built.
+- `techo-tags-view` over the whole account (C4): slice A7. Today it lists
+  the nodes synced here.
+- Counts in the mode line (C5): slice C2, the nodes that need the person
+  (P23). The marks alone were built.
 
-**Not placed;** the owner may never want them:
+**After 0.1.0** (P27): the Contact form and summary, and capture through
+`org-capture` (C7). C7's link counts were built in M4c4.
+
+**Not placed;** the owner may never want it:
 
 - An Ediff merge of a review (C2). A review is shown as a diff, and one
   side is chosen.
-- The Contact form and summary, and capture through `org-capture` (C7).
-  C7's link counts were built in M4c4.
-
 **Open limits:**
 
 - A re-keyed node in the review `identity` has no way out
@@ -1138,49 +1142,206 @@ table.
 **Goal:** a fresh install downloads the whole account, and the client is
 safe and quick enough to release.
 **Depends on:** M4.
-**From M4c,** to be placed when M5 is planned:
-[what M4c leaves](#what-m4c-leaves).
+**Planned** 2027-01-01 at `main` = `4d621cb`: the owner took
+[P1 to P27](#the-owners-decisions-for-m5-2027-01-01) as recommended.
+
+Five groups, in this order: G, A, B, C, D. Each ends with its own exit, so
+a group can be dropped or moved without undoing another. A slice is named
+by its group: "M5 slice A5". Groups A to D are M5a to M5d. New code goes in
+new files where it can: slices that edit `techo-sync.el` go one at a time.
+
+**Three faults in production** the plan found:
+
+- An old version put back by git, then edited and saved in Emacs, is sent
+  over the newer text under a matching `If-Match`. By reading, not run: B1
+  begins with a test that shows it.
+- A Note, Project or Journal made on another device never arrives here;
+  only Tasks and Contacts do, and at most 100 of each wait (by reading).
+  A5 and A6 cure it.
+- The shell reads and parses every record at each poll, pump and save, so
+  Emacs blocks for longer the more nodes there are ([M5c](#m5c-responsiveness)).
+  G4 cures it.
+
+No new model: each guard is a decision over values and files, which ERT
+holds.
+
+### M5g. Groundwork
+
+- **Delivers:** what A, B and C all stand on.
+- **Done when:** with 2,000 Notes at rest, a poll, a pump and a save read
+  only the records that are not at rest; the package installs into an empty
+  home; and an edit saved after a restart is taken with no Techo command
+  given.
+- **Slices:**
+  - G1, the probe and the piece-runner: a probe over production at 2,000
+    Notes (poll, pump, save, restart, list, drawing), and work cut into
+    pieces that stop by time, not by count.
+  - G2, schema 3 and the rules, pure: the store's tables (the index and the
+    at-rest mark, file statuses, image hashes, the installation ID, heads
+    with `tags` and `parent`) and `techo-outside.el` (names to skip,
+    conflict markers, classify, the bulk plan). Image hashes are recorded
+    from here on (P17).
+  - G3, the package: `techo.el`, `.elpaignore`, `make dist`, a version
+    check, an install check, and CI on Emacs 30.1, 30.2 and 31.
+  - G4, nodes at rest are skipped: the tick, the pump and the save ask the
+    store for what is not at rest; lookup by file; the full sweep (P21).
+  - G5, opening a session: the enrolled list read once, the file checks in
+    pieces, `techo-start` (P24), and the version floors checked before a
+    login is sent.
 
 ### M5a. Bootstrap
 
-- **Delivers:** the first download by replay, or a scan of all three
-  states then replay ([bootstrap.md](bootstrap.md)), with a check that all
-  three are listed, and the cutoff between the two measured. The first
-  scan of a new or adopted tree with the lock and marker steps; capture
-  files, which carry no marker; the scan's filters (lock, backup and
-  conflict files) in production; a check for a network file system.
-- **Done when:** a fresh client downloads an account with archived and
-  trashed nodes, and a tree adopted from another machine is checked first.
+- **Delivers:** the whole account as Org files on a new machine, and every
+  node made elsewhere afterwards. The reading half is built: since M3d5
+  each new store replays the feed and keeps a head for every node, in every
+  state. Missing is the writing half, and the Techo directory itself: no
+  option, marker, tree lock or scan is in production.
+- **Done when:**
+  - a new data directory and an empty tree, after one login, hold every
+    node of the server as a file, a heading, or a row that says why not,
+    compared node by node;
+  - the same login on a tree copied from another machine makes no second
+    copy, sends nothing, and changes no byte of a file whose text differs;
+  - a file already at a chosen name keeps its bytes, and so does one that
+    appears between the choice and the write, or across a kill;
+  - a Note made on another device after the download arrives by itself.
+- **Slices:**
+  - A1, the tree, pure, and its locks: `techo-tree.el` with
+    `techo-directory`, the marker, the tree lock, the mount table (network
+    file systems) and the hard-link test.
+  - A2, the scan, pure: `techo-scan.el` with the listing and its filters,
+    the IDs in each file, a raw-byte search, and the file-name chooser.
+  - A3, the tree in the shell: a login takes the lock and the marker;
+    `techo-adopt`; the questions asked first (P10, P12, P13).
+  - A4, text already here: the first scan in pieces, capture files among
+    it; attach for file nodes; IDs the server does not know, listed;
+    forget's list.
+  - A5, file nodes downloaded: Notes, Projects and Journals, archived and
+    trashed ones too; intent, create, recovery; later arrivals by the same
+    path.
+  - A6, Tasks and Contacts in bulk: many appends in one guarded write; the
+    bound of 100 goes.
+  - A7, what the person sees, and the exit: `techo-tags-view` over the
+    account, "N of M", a row for each node refused, the round trip's fresh
+    client and adopted tree, and the replay's real figures (item 20).
 - Items 20, 26 (all but the login-wait file).
 
 ### M5b. Outside changes and two clients
 
-- **Delivers:** change detection as a worker: status then hash,
-  notifications, a rollback sent to review, the bulk guard (J4). The
-  heartbeat, and two running clients on one synced tree refused (decision
-  9). The display of a sync tool's conflict copies.
-- **Done when:** a git restore of an old version goes to review, and a
-  second client on a synced tree is refused.
-- Item 25 (the heartbeat, conflict copies).
+- **Delivers:** a change made by git, a sync tool or another editor is
+  found and sent; an old version put back is asked about. The heartbeat,
+  two clients and conflict copies come [after 0.1.0](#after-010) (P2).
+- **Done when:**
+  - an outside edit of an enrolled file is sent with no save in Emacs;
+  - a file or a heading put back to an older agreed version goes to review,
+    also when the person opens it before the timer's pass, and nothing is
+    sent;
+  - more than 20 changed nodes are held until the person says;
+  - an outside change never destroys a saved edit that was not sent.
+- **Slices:**
+  - B1, the pass: detection at start, at each poll, and at a visit or a
+    revert; the guard before a merge; the kept text; the review `rollback`.
+    It holds everything above 20 from its first day: the guard ships with
+    the sending, never after.
+  - B2, many at once: the bulk hold's row and its command.
+  - B3, the exit: the round trip and the user's page.
+- Item 25's heartbeat and conflict copies: after 0.1.0.
 
 ### M5c. Responsiveness
 
-- **Delivers:** J11: the index transaction and the routine pass split into
-  pieces that yield. A scan budget with a margin: the probe failed for the
-  0l review under load and passed for the coordinator. The directory sync
-  and a 1 MiB Note's projection off the main thread.
-- **Done when:** no measured block on the main thread passes 50 ms on
-  2,000 Notes, with the probe run under load.
-- Items 23, 37 (off the main thread).
+- **Delivers:** Emacs does not freeze while Techo works. J11's two blocks
+  (51 to 59 ms) are the prototype's. Production's are larger. With 2,000
+  Notes of 2 KB at rest: a poll tick 1.4 s, the pump after any answer 0.36
+  s, opening the store 3.8 s, a small save 0.1 s (one probe run,
+  2026-12-31, Emacs 31.1 on the host, the store in memory, no disk flush;
+  G1 runs it again in the container). G4 and G5 take most of it away; the
+  scan's and the pass's pieces are built inside A4 and B1.
+- **Done when** (P5):
+  - in the probe, in the pinned container, with 2,000 Notes of 2 KB at
+    rest, no block of Techo's own work passes 50 ms of wall time on an idle
+    machine;
+  - under load, no piece passes 20 ms of CPU time, collections left out
+    (pieces stop at 15 ms);
+  - what is outside the limit has a figure of its own: the save of a very
+    large Note, a command that lists every node, one fsync, one garbage
+    collection.
+- **Slices:**
+  - C1, drawings and lists: a file's facts worked out once a pass, which
+    ends a cost of N times N for Tasks in a merge or owed a tag change;
+    drawings and the list in pieces.
+  - C2, the count in the mode line.
+  - C3, the exit: the probe alone and under load, its figures recorded.
+- Items 23, 37 (work off the main thread).
 
 ### M5d. Release
 
-- **Delivers:** packaging; user documentation under `docs/`;
-  `CHANGELOG.md`; the first release.
-- **Done when:** a person installs the package and syncs a notebook by
-  following `docs/` alone.
+- **Delivers:** the small fixes, the user's pages and release 0.1.0. What a
+  release also lacked, and G builds: a main file, an install that was ever
+  tried, and a start-up entry (after an Emacs restart nothing syncs until a
+  Techo command).
+- **Done when:** a person who did not write Techo installs the package on a
+  clean machine and syncs a notebook by following `docs/` alone, on Linux
+  and on macOS; and Techo runs again after Emacs restarts.
+- **Slices:**
+  - D1, the small fixes (P26): `C-c '` refused at opening on a body that is
+    not Org; the raw words; `sync` with file names on macOS, if its check
+    fails.
+  - D2, the docs: install, start, everyday, trouble and limits, and a check
+    that every public command is named.
+  - D3, the exit: the walks, a 0.1.0 store kept as a fixture (P25), the
+    changelog's entry, and the tag, which is the owner's.
 
-**M5 exit:** the first release.
+**M5 exit:** the exits of G, A, B and C done, D's walk done on Linux and
+macOS, the exit gate green; then the owner tags the first release, 0.1.0.
+
+### After 0.1.0
+
+In no slice yet (P2, P23, P27):
+
+- The heartbeat (`techo-peers.el`) and two running clients on one synced
+  tree: the later session stops (P19). It needs A1's tree.
+- A sync tool's conflict copies shown.
+- File notifications, as hints to the pass.
+- The directory sync off the main thread, if its median on a real disk
+  passes 10 ms.
+- The server's older revisions asked about an adopted file that differs, if
+  real trees show many reviews.
+- The Contact form and summary; `org-capture`.
+
+### The owner's decisions for M5 (2027-01-01)
+
+All as recommended. **Text** marks one that decides whether text can be
+lost, overwritten or sent twice. None is built until its slice is.
+
+| # | Decided | Changes |
+|---|---|---|
+| P1 | Groundwork first: the probe, the piece-runner and the store's index before bootstrap | The listed order |
+| P2 | 0.1.0 holds G, all of A, B's text guards, C and D. The heartbeat, conflict copies, notifications and the directory sync come after; until then `docs/` says one Emacs at a time | M5b's old "Done when" |
+| P3 | The merge kill trip runs for a slice that touches the merge, and at each group's exit. New files get their own small mutation suites. A `bootstrap` kill trip replaces the arrival stages of the 0k trip. Timing probes stay out of the gate | M5's gates ([README.md](README.md#what-gates-a-merge)) |
+| P4 | Replay only; the three-state scan is dropped. The replay runs at every new store anyway, and by calculation the scan makes fewer requests only past about 100 changes a node | I8; closes item 20 by argument |
+| P5 | "50 ms" is Techo's own work in the probe, 2,000 Notes, idle machine; pieces of 15 ms under load; named exceptions with their own figures | M5c's flat limit |
+| P6 | **Text.** A file here whose node is on the server, with no record of it: the same text syncs silently, different text is a review each, nothing written or sent | — |
+| P7 | **Text.** A file here with a Techo ID the server does not know is never sent by itself: listed, with a command to send those chosen | — |
+| P8 | **Text.** Forget keeps the ID on a list of nodes left out on purpose; only attach or a command takes it off. No watch for a create that may have landed | C6 |
+| P9 | A file is named from its title, flat in the Techo directory; if the name is taken, with the last 8 characters of the ID. Never renamed later, never over a file ([org-format.md](org-format.md#local-files)) | — |
+| P10 | Where Tasks and Contacts go is asked at the first download, `tasks.org` and `contacts.org` in the Techo directory offered | — |
+| P11 | Archived Notes are ordinary files; archived Tasks go into the Org archive file; trashed Notes to `NAME.org_trash`; trashed Tasks and Contacts get a row and no text on disk | [sync.md](sync.md#first-sync), "downloads every node, including its full content" |
+| P12 | **Text,** indirectly. The data directory on a network file system is refused; the Techo directory on one is asked about once | — |
+| P13 | The first download is asked about once, with counts; where the tree already holds Techo IDs, also whether the folder has finished syncing | — |
+| P14 | One account to a data directory: `DATA/account` stays, and the tree's `.techo-account` must agree | [identity.md](identity.md#scope), where the marker chooses the scope |
+| P15 | **Text.** An old version is caught by the pass, when Emacs visits or reverts a synced file, and before a merge reads the file. Left open: one put back, edited and saved while no session is open | — |
+| P16 | **Text.** When a file changes under a saved edit not yet sent, the new file is the latest save, and the edit is first added to the kept texts | — |
+| P17 | **Text.** Old versions are known from the day this installation first agreed one. An older backup is taken for an edit | J8, which now hashes the value sent, not the bytes |
+| P18 | **Text.** Outside changes are sent by themselves, 20 or fewer since the last quiet pass; more are held under one row, with *send them* and *look first* | [store.md](store.md) and [one-note.md](one-note.md#what-a-crash-loses), "not sent by itself"; J4, which counted one pass |
+| P19 | Of two running clients, the one whose session began later stops | Decision 9's prototype, where both stop |
+| P20 | The heartbeat file lives in the Techo directory only; a conflict copy is shown and never holds its note | — |
+| P21 | **Text,** a delay only. A full sweep every tenth poll and at each session's start, so a wrong at-rest mark delays an edit by about ten minutes at worst | — |
+| P22 | A very large Note's work stays at the save, its figure in `docs/` | Item 37's projection off the main thread |
+| P23 | The directory sync is measured on a real disk first, and moved off the main thread only past a median of 10 ms. The mode line counts the nodes that need the person (` Techo:3`) | Item 37 |
+| P24 | `(techo-start)` in the init file opens the store and signs in with the stored key, never with a password; with no key it opens the store only, and says so | M0's "nothing logs in on its own" ([identity.md](identity.md#logging-in)) |
+| P25 | **Text.** From 0.1.0 every release opens the store of every release before it, held by a test on a kept 0.1.0 store | — |
+| P26 | **Text,** one of four. Fixed before the release: a save before the store opens (P24); `C-c '` on a body that is not Org, which loses what was typed; the floors checked before a login is sent; `sync` on macOS, if its check fails. Other limits go in `docs/limits.md` | — |
+| P27 | Git and a tarball first, MELPA after some weeks. Version 0.1.0, naming the server it needs; one short changelog entry. Linux supported, macOS once the walk passes there, Windows not. The Contact form and `org-capture` after the release | — |
 
 ## Blocked on the server
 
@@ -1243,13 +1404,13 @@ The 0l review's items, by number. Items 1 to 3 were 0l's own and are done.
 | 17 | Re-key and keep-local, modelled first | M3e (moved from M2) |
 | 18 | The local trash file (F8, H2) | M2d |
 | 19 | A trashed folder above a node | M3b |
-| 20 | The three-state scan checked; the cutoff measured | M5a |
+| 20 | The three-state scan checked; the cutoff measured | Closed by argument: replay only ([P4](#the-owners-decisions-for-m5-2027-01-01)); its real figures owed at M5 A7 |
 | 21 | A Task's `closed` at create | M3c |
 | 22 | J10 | M1c (moved from M5) |
-| 23 | J11; the scan budget's margin | M5c |
+| 23 | J11; the scan budget's margin | M5 G1 (pieces that stop by time); A4 (the scan's), B1 (the pass's); measured at C3 |
 | 24 | Promotion's buffer checks | M3c |
-| 25 | Start-up recovery; the heartbeat's shell side; conflict copies | M1c; M5b |
-| 26 | The login-wait file; the first scan of a tree, capture files, network file systems | M1b; M5a |
+| 25 | Start-up recovery; the heartbeat's shell side; conflict copies | M1c; [after 0.1.0](#after-010) (P2) |
+| 26 | The login-wait file; the first scan of a tree, capture files, network file systems | M1b; M5 A2 to A4 (the scan, capture files), A1 and A3 (network file systems) |
 | 27 | The missing-nodes list, `techo-restore-local-copy` | M2d |
 | 28 | A resolution UI per review reason | M4c (`prose` in M2b) |
 | 29 | Coalescing | M3a |
@@ -1260,7 +1421,7 @@ The 0l review's items, by number. Items 1 to 3 were 0l's own and are done.
 | 34 | The incoming core ported | M2a |
 | 35 | Tag-aware apply out of the historical models | M2a |
 | 36 | 0k's decisions to revisit | M1b (Bearer); M2a (one stop); M2c (open buffer); M3b (enrol); M4a (preview) |
-| 37 | The poll scheduler, live buffers; work off the main thread | M2c; M5c |
+| 37 | The poll scheduler, live buffers; work off the main thread | M2c; M5 G4 and G5 (every record read), C1 (drawings); a large Note's save stays (P22); the directory sync [after 0.1.0](#after-010), if measured slow (P23) |
 | 38 | Model specs for the two changes the models miss | M1d |
 | 39 | Named traces for the two unreached mutants | M1d |
 | 40 | The shell's facts and values held to the models | M1d |

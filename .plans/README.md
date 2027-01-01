@@ -14,8 +14,9 @@ and status.
 M0 ([m0.md](m0.md)) answered the [adversarial review of
 2026-11-29](reviews/2026-11-29/README.md) and is closed; the owner
 accepted the re-cut on 2026-12-03. Its coverage table says where each gap
-closed and which slice owns what is left. M1 to M4 are built (M4c's exit,
-M4c5, is the slice in hand); M5 (bootstrap and readiness) is left.
+closed and which slice owns what is left. M1 to M4 are built. M5
+(bootstrap and readiness) is left: planned 2027-01-01 in groups G, A, B, C
+and D ([milestones.md](milestones.md#m5-bootstrap-and-readiness)).
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
