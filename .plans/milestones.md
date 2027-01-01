@@ -1173,18 +1173,27 @@ holds.
   home; and an edit saved after a restart is taken with no Techo command
   given.
 - **Slices:**
-  - G1, the probe and the piece-runner: a probe over production at 2,000
-    Notes (poll, pump, save, restart, list, drawing), and work cut into
-    pieces that stop by time, not by count.
-  - G2, schema 3 and the rules, pure: the store's tables (the index and the
-    at-rest mark, file statuses, image hashes, the installation ID, heads
-    with `tags` and `parent`) and `techo-outside.el` (names to skip,
-    conflict markers, classify, the bulk plan). Image hashes are recorded
-    from here on (P17).
-  - G3, the package: `techo.el`, `.elpaignore`, `make dist`, a version
-    check, an install check, and CI on Emacs 30.1, 30.2 and 31.
+  - G1, the probe and the piece-runner, **done 2027-01-01:** a probe over
+    production at 2,000 Notes (poll, pump, save, restart, list, drawing),
+    and work cut into pieces that stop by time, not by count.
+  - G2, schema 3 and the rules, pure, **done 2027-01-01:** the store's
+    tables (the at-rest mark and the file beside each record, file
+    statuses, image hashes, nodes left out) and `techo-outside.el` (names
+    to skip, conflict markers, classify, the bulk plan). The store can hold
+    image hashes (P17); G4 records them. The installation ID waits for the
+    heartbeat, after 0.1.0.
+  - G3, the package, **done 2027-01-01:** `techo.el`, `.elpaignore`, `make
+    dist`, a version check, an install check, and CI on Emacs 30.1, 30.2
+    and 31.1.
   - G4, nodes at rest are skipped: the tick, the pump and the save ask the
     store for what is not at rest; lookup by file; the full sweep (P21).
+    And what G1 and G2 left to it:
+    - agreed images are recorded: in the commit that replaces a record's
+      agreed base, both the outgoing and the incoming base are in `images`.
+      A mutant holds it. Without it, an old version put back is taken for
+      an edit and sent;
+    - file names are compared in one Unicode form (NFC);
+    - a guard may answer `later`, and the piece-runner asks it again.
   - G5, opening a session: the enrolled list read once, the file checks in
     pieces, `techo-start` (P24), and the version floors checked before a
     login is sent.
@@ -1210,12 +1219,16 @@ holds.
     `techo-directory`, the marker, the tree lock, the mount table (network
     file systems) and the hard-link test.
   - A2, the scan, pure: `techo-scan.el` with the listing and its filters,
-    the IDs in each file, a raw-byte search, and the file-name chooser.
+    the IDs in each file, a raw-byte search, and the file-name chooser. A
+    conflict copy that is read is caught by its ID standing in two files.
   - A3, the tree in the shell: a login takes the lock and the marker;
     `techo-adopt`; the questions asked first (P10, P12, P13).
   - A4, text already here: the first scan in pieces, capture files among
     it; attach for file nodes; IDs the server does not know, listed;
-    forget's list.
+    forget's list. Each drop of a record says in its own transaction
+    whether the node is left out; a node with a head, no record and its ID
+    already in a local file is never written. `techo-sync--item-head` keeps
+    `tags` and `parent`, and the replay is started again once.
   - A5, file nodes downloaded: Notes, Projects and Journals, archived and
     trashed ones too; intent, create, recovery; later arrivals by the same
     path.
@@ -1241,8 +1254,17 @@ holds.
 - **Slices:**
   - B1, the pass: detection at start, at each poll, and at a visit or a
     revert; the guard before a merge; the kept text; the review `rollback`.
-    It holds everything above 20 from its first day: the guard ships with
-    the sending, never after.
+    It holds everything above 20 from its first day, and its window is
+    stored durably: the guard ships with the sending, never after. The
+    rules G2 left to this caller, each in a docstring:
+    - the bulk window is written in the transaction that takes the nodes it
+      sends;
+    - whenever the class is not `unchanged` and an unsent edit was taken,
+      that text goes to the kept texts first;
+    - the commit that changes the agreed base clears TAKEN, the hash of the
+      text last taken from the file;
+    - an enrolled file is never skipped by its name, and a skipped conflict
+      copy is always listed.
   - B2, many at once: the bulk hold's row and its command.
   - B3, the exit: the round trip and the user's page.
 - Item 25's heartbeat and conflict copies: after 0.1.0.

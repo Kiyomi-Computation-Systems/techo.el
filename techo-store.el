@@ -20,12 +20,15 @@
 ;; (`.plans/restore-mark.md').  Slice M1a keeps them in SQLite, so a
 ;; restart of Emacs, or a crash, loses none of it (`.plans/store.md').
 ;;
-;; Five tables: `meta' (the schema's version, the sync record and the
-;; replay owed), `fields', `records', and since schema 2 (slice M3d5)
+;; Eight tables: `meta' (the schema's version, the sync record and the
+;; replay owed), `fields', `records'; since schema 2 (slice M3d5)
 ;; `edges' and `heads': the links the server holds and what the feed
-;; last said of each node, as the feed showed them.  A value is Lisp,
-;; printed with every print variable bound and read back with `read',
-;; never evaluated.  A store of schema 1 is upgraded in place, in one
+;; last said of each node, as the feed showed them; and since schema 3
+;; (slice M5 G2) `files', each enrolled file's status as last taken,
+;; `images', the hash of every version of a node that was agreed, and
+;; `left_out', the nodes left out on purpose.  A value is Lisp, printed
+;; with every print variable bound and read back with `read', never
+;; evaluated.  A store of an older schema is upgraded in place, in one
 ;; transaction; one of any other version is refused, never migrated.
 ;;
 ;; The rules of the local boundary (`.plans/local-boundary.md', L1 and
@@ -59,16 +62,16 @@ Synced to none, it reads `GET /v1/changes/latest' before its first
 write, and takes the mark that read shows (the guide, rule 2).  No mark
 was shown to bring the sync, so its suspect is `:unshown'.")
 
-(defconst techo-store-schema 2
+(defconst techo-store-schema 3
   "The schema version this Techo makes and reads.
-Version 1, slice M1a's, has no `edges' and no `heads' (slice M3d5): it
-is upgraded in place (`techo-store--upgrade').")
+Version 1 is slice M1a's, 2 slice M3d5's, 3 slice M5 G2's.  An older
+one is upgraded in place (`techo-store--upgrade').")
 
-(defconst techo-store--tables-1 '("fields" "meta" "records")
-  "The tables of a store of schema 1, sorted.")
-
-(defconst techo-store--tables '("edges" "fields" "heads" "meta" "records")
-  "The tables of a store of this schema, sorted.")
+(defconst techo-store--tables
+  '((1 "fields" "meta" "records")
+    (2 "edges" "fields" "heads" "meta" "records")
+    (3 "edges" "fields" "files" "heads" "images" "left_out" "meta" "records"))
+  "The tables of a store of each schema, sorted: ((VERSION . TABLES) ...).")
 
 (defconst techo-store-busy-ms 100
   "How long a statement waits for a busy store, in milliseconds.
@@ -302,59 +305,92 @@ PRIMARY KEY (source, type, target))")
   (techo-store--exec store "CREATE TABLE heads (id TEXT PRIMARY KEY, purged INTEGER NOT NULL, \
 revision INTEGER, head TEXT, read INTEGER)"))
 
-(defun techo-store--upgrade (store)
-  "Make STORE, of schema version 1, a store of this schema.
-In the open transaction: the tables `edges' and `heads', empty
-\(`techo-store--make-edge-tables'), and the replay that fills them
-\(`techo-store-replay-from-start'): up to the feed's position its
-stored seq names, none at 0, or a position unknown yet when it has no
-seq.  The records, the fields and the sync record are not touched.  A
-kill before the transaction's commit leaves the store at version 1, as
-it was, and the next open upgrades it."
-  (techo-store--make-edge-tables store)
+(defun techo-store--make-index-tables (store)
+  "Add to STORE what schema 3 has over schema 2, in the open transaction.
+Beside each record, in `records': REST, 1 when it was put as surely at
+rest, and FILE, its file's truename, as the put gave them
+\(`techo-store-put-record').  A record kept before has REST 0 and no FILE
+till its next put: it is looked at, never skipped.  `files': one row
+per file, its STATUS, printed, and the HASH of its bytes, as last taken
+\(`techo-store-put-file-status').  `images': one row per node and HASH of
+an agreed version, with the REVISION it was last agreed at, kept for
+ever (`techo-store-add-image').  `left_out': the nodes left out on
+purpose (`techo-store-leave-out').
+
+The indexes are for speed: a record is long, and a column after it is
+read by walking it whole."
+  (techo-store--exec store "ALTER TABLE records ADD COLUMN rest INTEGER NOT NULL DEFAULT 0")
+  (techo-store--exec store "ALTER TABLE records ADD COLUMN file TEXT")
+  (techo-store--exec store "CREATE INDEX records_awake ON records (id) WHERE rest = 0")
+  (techo-store--exec store "CREATE INDEX records_file ON records (file, id)")
+  (techo-store--exec store "CREATE TABLE files (file TEXT NOT NULL PRIMARY KEY, status TEXT NOT NULL, \
+hash TEXT NOT NULL)")
+  (techo-store--exec store "CREATE TABLE images (id TEXT NOT NULL, hash TEXT NOT NULL, \
+revision INTEGER NOT NULL, PRIMARY KEY (id, hash)) WITHOUT ROWID")
+  (techo-store--exec store "CREATE TABLE left_out (id TEXT NOT NULL PRIMARY KEY)"))
+
+(defun techo-store--upgrade (store version)
+  "Make STORE, of schema VERSION, an older one, a store of this schema.
+In the open transaction, a step for each version between.  From 1: the
+tables `edges' and `heads', empty (`techo-store--make-edge-tables'), and
+the replay that fills them (`techo-store-replay-from-start'): up to the
+feed's position its stored seq names, none at 0, or a position unknown
+yet when it has no seq.  From 2: what `techo-store--make-index-tables'
+adds, every record not at rest and with no file name; a replay owed
+stays as it was.  The records' own text, the fields and the sync record
+are not touched.  A kill before the transaction's commit leaves the
+store at VERSION, as it was, and the next open upgrades it."
+  (when (< version 2)
+    (techo-store--make-edge-tables store)
+    (techo-store--put-replay store
+                             (techo-store-replay-from-start (techo-store-field store :seq))))
+  (when (< version 3)
+    (techo-store--make-index-tables store))
   (techo-store--exec store "UPDATE meta SET value = ? WHERE name = 'schema'"
-                     (list techo-store-schema))
-  (techo-store--put-replay store
-                           (techo-store-replay-from-start (techo-store-field store :seq))))
+                     (list techo-store-schema)))
 
 (defun techo-store--schema (store)
   "Make STORE's tables when it has none; refuse it if they are not ours.
 SQLite's own tables (`sqlite_stat1', which `ANALYZE' makes) are not
-judged.  A store of schema 1 is upgraded in place, in this one
+judged.  A store of an older schema is upgraded in place, in this one
 transaction (`techo-store--upgrade'); one of any other version, or with
 tables that are not one schema's, is refused by name, never migrated."
   (techo-store-transaction store
     (let ((tables (mapcar #'car (techo-store--rows
                                  store "SELECT name FROM sqlite_master WHERE type = 'table' \
 AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name")))
-          (file (or (techo-store--file store) ":memory:"))
-          (version (lambda ()
-                     (caar (techo-store--rows
-                            store "SELECT value FROM meta WHERE name = 'schema'")))))
+          (ours (cdr (assoc techo-store-schema techo-store--tables)))
+          (file (or (techo-store--file store) ":memory:")))
       (cond
        ((null tables)
         (techo-store--exec store "CREATE TABLE meta (name TEXT PRIMARY KEY, value)")
         (techo-store--exec store "CREATE TABLE fields (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         (techo-store--exec store "CREATE TABLE records (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
         (techo-store--make-edge-tables store)
+        (techo-store--make-index-tables store)
         (techo-store--exec store "INSERT INTO meta VALUES ('schema', ?)"
                            (list techo-store-schema)))
-       ((not (or (equal tables techo-store--tables) (equal tables techo-store--tables-1)))
+       ((not (rassoc tables techo-store--tables))
         (signal 'techo-store-schema
                 (list (format "%s holds tables this Techo did not make: %s" file
-                              (string-join (seq-difference tables techo-store--tables)
-                                           ", ")))))
-       ((and (equal tables techo-store--tables-1) (eql (funcall version) 1))
-        (techo-store--upgrade store))
-       ((not (and (equal tables techo-store--tables) (eql (funcall version) techo-store-schema)))
-        (signal 'techo-store-schema
-                (list (format "%s has schema version %s%s; this Techo reads version %s, and \
-version 1 by upgrading it" file (funcall version)
-                              (if (equal tables techo-store--tables) ""
-                                (format " without its tables %s"
-                                        (string-join (seq-difference techo-store--tables tables)
-                                                     " and ")))
-                              techo-store-schema))))))))
+                              (string-join (seq-difference tables ours) ", ")))))
+       (t
+        (let* ((version (caar (techo-store--rows
+                               store "SELECT value FROM meta WHERE name = 'schema'")))
+               (its (cdr (assoc version techo-store--tables))))
+          (cond
+           ((not (equal tables its))
+            (let ((missing (seq-difference (or its ours) tables)))
+              (signal 'techo-store-schema
+                      (list (format "%s has schema version %s%s; this Techo reads version %s, \
+and older ones by upgrading them" file version
+                                    (if missing
+                                        (format " without its tables %s"
+                                                (string-join missing " and "))
+                                      "")
+                                    techo-store-schema)))))
+           ((< version techo-store-schema)
+            (techo-store--upgrade store version)))))))))
 
 (defun techo-store-open (file)
   "Open the store in FILE and return it; with FILE nil, in memory.
@@ -637,13 +673,20 @@ ON CONFLICT (name) DO UPDATE SET value = excluded.value"
                                    (techo-store--literal id))))))
     (and text (techo-store--read text))))
 
-(defun techo-store-put-record (store id record)
-  "Keep RECORD as node ID's in STORE."
+(defun techo-store-put-record (store id record &optional rest file)
+  "Keep RECORD as node ID's in STORE.
+REST non-nil says RECORD is surely at rest: nothing is to be done for
+it till it is put again or its file changes, so a pass may skip it
+\(`techo-store-ids-not-at-rest').  FILE is the truename of its file.
+Both are kept in the same write as RECORD, in place of what an earlier
+put said: a put with no REST is not at rest, and one with no FILE has a
+file not known (`techo-store-ids-of-file')."
   (let ((text (techo-store--print record)))
     (techo-store--in store
                      (lambda ()
-                       (techo-store--exec store "INSERT INTO records VALUES (?, ?) \
-ON CONFLICT (id) DO UPDATE SET record = excluded.record" (list id text))))))
+                       (techo-store--exec store "INSERT INTO records (id, record, rest, file) \
+VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET record = excluded.record, \
+rest = excluded.rest, file = excluded.file" (list id text (if rest 1 0) file))))))
 
 (defun techo-store-drop-record (store id)
   "Forget node ID's record in STORE."
@@ -665,6 +708,183 @@ The caller reads each and judges it (slice M4b2)."
                                (techo-store--literal
                                 (substring (techo-store--print string) 1 -1))
                                ") > 0 ORDER BY id"))))
+
+;;;; Which records to look at (slice M5 G2)
+
+(defun techo-store-ids-not-at-rest (store)
+  "Return the node IDs of STORE's records not put as surely at rest, sorted.
+Every record of a store upgraded from schema 2 is one till its next put
+\(`techo-store-put-record')."
+  (mapcar #'car (techo-store--rows store "SELECT id FROM records WHERE rest = 0 ORDER BY id")))
+
+(defun techo-store-ids-of-file (store file)
+  "Return the node IDs of STORE's records that may be of FILE, a truename, sorted.
+Those put with FILE, and those whose file is not known: every record of
+a store upgraded from schema 2, and any put without one
+\(`techo-store-put-record').  None of FILE's is left out, so the caller
+reads each and judges it, as for `techo-store-ids-holding'."
+  (mapcar #'car (techo-store--rows
+                 store (concat "SELECT id FROM records WHERE file IS NULL OR file = "
+                               (techo-store--literal file) " ORDER BY id"))))
+
+;;;; Each file's status (slice M5 G2)
+
+(defun techo-store-put-file-status (store file status hash)
+  "Keep STATUS and HASH as what STORE last took of FILE, a truename.
+STATUS is any value that prints, compared with `equal' by the caller
+\(`techo-outside-status'); HASH, a string, is that of the file's bytes.
+STATUS nil forgets FILE.
+
+The caller's rule: a STATUS is kept only when it is the same before and
+after the read that gave HASH, and its times are older than the clock's
+grain.  Otherwise a write during the read, or just after it in the same
+tick, is hidden for ever behind a status that looks taken; the file is
+looked at again instead."
+  (let ((text (and status (techo-store--print status))))
+    (techo-store--in store
+                     (lambda ()
+                       (if text
+                           (techo-store--exec store "INSERT INTO files (file, status, hash) \
+VALUES (?, ?, ?) ON CONFLICT (file) DO UPDATE SET status = excluded.status, hash = excluded.hash"
+                                              (list file text hash))
+                         (techo-store--exec store "DELETE FROM files WHERE file = ?"
+                                            (list file)))))))
+
+(defun techo-store-file-status (store file)
+  "Return what STORE last took of FILE, a truename, as (STATUS . HASH); or nil."
+  (let ((row (car (techo-store--rows store (concat "SELECT status, hash FROM files WHERE file = "
+                                                   (techo-store--literal file))))))
+    (and row (cons (techo-store--read (nth 0 row)) (nth 1 row)))))
+
+;;;; The agreed images of each node (slice M5 G2)
+
+;; A file put back to a version the server had agreed before is not an
+;; edit: sent, it would overwrite the newer text.  So the hash of every
+;; version agreed here is kept, for ever (`.plans/local-boundary.md',
+;; J8), and an outside change is held to them
+;; (`techo-outside-classify').  What is hashed is the node's value, all
+;; that Techo sends of it, never the file's bytes, which hold local text
+;; too.  The hash itself is made by the shell's node seam, the one place
+;; that hashes a node's text, from `techo-store-image-text'.
+
+(defconst techo-store-image-version 1
+  "The version of the projection whose values are kept as images.
+It is in the text that is hashed (`techo-store-image-text').  Change it
+whenever the same Org text projects to another value: a hash made before
+then matches none made after, so no old image is matched falsely.")
+
+(defun techo-store--image-part (value)
+  "Return VALUE as unibyte text, the same for the same value, for an image.
+Each part has its kind and its length, so no two values run together.  A
+plist's entries, and those of an object (an alist whose keys are all
+symbols), are put in one order.  A type not named here is refused."
+  ;; Unibyte throughout: `format', or an encoding that may return its
+  ;; argument as it is, would make multibyte text.
+  (let* ((pack (lambda (kind count bytes) (concat kind (number-to-string count) ":" bytes)))
+         (size (lambda (kind text)
+                 (let ((bytes (encode-coding-string text 'utf-8)))
+                   (funcall pack kind (length bytes) bytes)))))
+    (cond
+     ((stringp value) (funcall size "s" (substring-no-properties value)))
+     ((symbolp value) (funcall size "y" (symbol-name value)))
+     ((numberp value)
+      (funcall size "n" (let ((float-output-format nil)) (number-to-string value))))
+     ((vectorp value)
+      (funcall pack "v" (length value) (mapconcat #'techo-store--image-part value "")))
+     ((not (consp value)) (signal 'techo-store-unprintable (list (type-of value))))
+     ((not (proper-list-p value))
+      (concat "c" (techo-store--image-part (car value)) (techo-store--image-part (cdr value))))
+     ((and (plistp value) (cl-loop for key in value by #'cddr always (keywordp key)))
+      (funcall pack "p" (length value)
+               (string-join (sort (cl-loop for (key each) on value by #'cddr
+                                           collect (concat (techo-store--image-part key)
+                                                           (techo-store--image-part each)))
+                                  #'string<))))
+     ((seq-every-p (lambda (each) (and (consp each) (car each) (symbolp (car each)))) value)
+      (funcall pack "o" (length value)
+               (string-join (sort (cl-loop for (key . each) in value
+                                           collect (concat (techo-store--image-part key)
+                                                           (techo-store--image-part each)))
+                                  #'string<))))
+     (t (funcall pack "l" (length value) (mapconcat #'techo-store--image-part value ""))))))
+
+(defun techo-store-image-text (value)
+  "Return the bytes to hash for VALUE, a node's agreed value, as an image.
+The projection's version (`techo-store-image-version'), then VALUE,
+written by this rule alone (`techo-store--image-part') and not by the
+printer.  Equal values give the same bytes, whatever the print
+variables, the locale, the strings' text properties, or the order of a
+plist's keys or an object's members.  The order of any other list or
+vector counts: the caller puts tags in one order.  A list of keywords
+and a list whose every element begins with a symbol are read as a plist
+and an object, so a list of either shape whose order matters goes in as
+a vector.  A member absent and
+one that is nil differ.  VALUE is made of strings, symbols, numbers,
+lists and vectors; any other type, or a loop, signals
+`techo-store-unprintable'."
+  (and (techo-store--loop-p value)
+       (signal 'techo-store-unprintable (list 'loop)))
+  (concat (encode-coding-string (format "techo-image %d\n" techo-store-image-version) 'utf-8)
+          (techo-store--image-part value)))
+
+(defun techo-store-add-image (store id hash revision)
+  "Keep HASH in STORE as an image of node ID, agreed at REVISION, for ever.
+HASH is that of `techo-store-image-text'.  One agreed again keeps the
+revision it was last agreed at."
+  (techo-store--in store
+                   (lambda ()
+                     (techo-store--exec store "INSERT INTO images (id, hash, revision) \
+VALUES (?, ?, ?) ON CONFLICT (id, hash) DO UPDATE SET revision = excluded.revision"
+                                        (list id hash revision)))))
+
+(defun techo-store-image-history (store id &optional hash)
+  "Return the agreed images of node ID in STORE: ((REVISION . HASH) ...).
+By revision, the highest first, the one agreed now among them
+\(`techo-outside-classify' takes the list).  With HASH, only its own: nil
+when HASH was never agreed for ID."
+  (mapcar (lambda (row) (cons (nth 0 row) (nth 1 row)))
+          (techo-store--rows
+           store (concat "SELECT revision, hash FROM images WHERE id = " (techo-store--literal id)
+                         (if hash (concat " AND hash = " (techo-store--literal hash)) "")
+                         " ORDER BY revision DESC, hash"))))
+
+;;;; The nodes owed, and those left out on purpose (slice M5 G2)
+
+(defun techo-store-leave-out (store id)
+  "Leave node ID out of STORE on purpose: it is never owed.
+Until `techo-store-take-back'.  Neither a start again of the server's
+copy (`techo-store-clear-edges') nor a record put or dropped undoes it.
+An ID that is no string, or an empty one, signals."
+  (unless (and (stringp id) (not (string-empty-p id)))
+    (signal 'wrong-type-argument (list 'techo-store-id id)))
+  (techo-store--in store
+                   (lambda ()
+                     (techo-store--exec store "INSERT INTO left_out (id) VALUES (?) \
+ON CONFLICT (id) DO NOTHING" (list id)))))
+
+(defun techo-store-take-back (store id)
+  "Undo `techo-store-leave-out' of node ID in STORE."
+  (techo-store--in store
+                   (lambda () (techo-store--exec store "DELETE FROM left_out WHERE id = ?"
+                                                 (list id)))))
+
+(defun techo-store-left-out-p (store id)
+  "Return non-nil when node ID is left out of STORE on purpose."
+  (and (techo-store--rows store (concat "SELECT 1 FROM left_out WHERE id = "
+                                        (techo-store--literal id)))
+       t))
+
+(defun techo-store-owed-ids (store)
+  "Return the IDs of the nodes that are owed a record in STORE, sorted.
+Those with a live head, one the feed showed and did not show deleted
+\(`techo-store-head'), in any state; with no record; and not left out on
+purpose (`techo-store-leave-out').  Worked out from the tables, so it is
+right after a kill.  While a replay is owed (`techo-store-replay') it is
+not yet all of them."
+  (mapcar #'car (techo-store--rows store "SELECT id FROM heads \
+WHERE purged = 0 AND head IS NOT NULL \
+AND NOT EXISTS (SELECT 1 FROM records WHERE records.id = heads.id) \
+AND NOT EXISTS (SELECT 1 FROM left_out WHERE left_out.id = heads.id) ORDER BY id")))
 
 ;;;; The server's links and heads (slice M3d5)
 
@@ -740,7 +960,8 @@ ON CONFLICT (id) DO UPDATE SET purged = 1" (list id))
 (defun techo-store-head-put (store id head)
   "Keep HEAD as what the feed last said of node ID, unless STORE has a newer one.
 HEAD is (:kind KIND :title TITLE :state STATE :revision REVISION), the
-node as an item or a read of links showed it, REVISION a whole number.
+node as an item or a read of links showed it, REVISION a whole number;
+any other member is kept as given.
 Kept when STORE holds no head of ID at a later revision, and ID is not
 purged.  Return non-nil when kept."
   (techo-store--in

@@ -110,10 +110,14 @@ modules. All commands in this index run from the **repository root**.
 | [local-boundary.el](local-boundary.el), [check-local-boundary.el](check-local-boundary.el) | The local boundary's prototype (transactions, worker writes, buffers, scan, detection, heartbeats) and its ERT specifications; part of `make test` |
 | [check-local-boundary-mutations.py](check-local-boundary-mutations.py) | Mutates the local boundary, the scan and the promotion fixes in scratch copies |
 | [probe-scan-budget.el](probe-scan-budget.el) | Times a scan of 2,000 Notes against the budget; part of `make check-probes` |
+| [probe-responsiveness.el](probe-responsiveness.el) | Times what the production code blocks Emacs for, with 200 and 2,000 Notes at rest (`make probe-responsiveness`, 87 s; part of `make check-probes`, in no gate). It fails on no figure yet; [its figures](local-boundary.md#the-budget-l12) |
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin: the change, a current-node GET and file-save crash recovery |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
 | [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while the model's own sources (its file and the files it names) are unchanged; their specifications |
 | [../techo-queue.el](../techo-queue.el), [../test/techo-queue-test.el](../test/techo-queue-test.el), [../test/techo-queue-trace-test.el](../test/techo-queue-trace-test.el) | The production queue core (M3a2, M3a3), pure: the facts, steps and values of every event of the queue table, and the events a step raises on other nodes, held to the operations model's named traces; part of `make test`. It steps no Note yet. The edge core and its twins of the model's link specs are here too (M3d3) `../test/techo-queue-bench.el` times a step among 10,000 records |
+| [../techo-pieces.el](../techo-pieces.el), [../test/techo-pieces-test.el](../test/techo-pieces-test.el) | The piece-runner (M5 G1): long work run from timers in pieces that stop after 15 ms; part of `make test`. Nothing in the shell uses it yet |
+| [../techo-outside.el](../techo-outside.el), [../test/techo-outside-test.el](../test/techo-outside-test.el) | What a change made outside Emacs is (M5 G2), pure: names a scan skips, conflict copies, git's markers, file status, a changed node's class, the bulk plan; part of `make test`. Nothing in the shell uses it yet |
+| [../techo.el](../techo.el) | The package's main file (M5 G3): it loads `techo-sync.el`. `make dist` builds the tarball, `make check-version` and `make check-install` check it (`../scripts/release.el`, `../scripts/check-install`) |
 | [check-queue-mutations.py](check-queue-mutations.py) | Mutates the queue core in scratch copies, against its ERT suites |
 | [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
 | [check-store-mutations.py](check-store-mutations.py) | Mutates the store and the shell's rules on it in scratch copies, against the store's ERT suite |
@@ -160,8 +164,8 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 165 mutants: 161 killed, 4 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 2,314 shell ERT specifications; 1987 mutants: 1983 killed, 4 survived (each equivalent); forty-four breakages the round trip or the kill sweep fails |
-| [store.md](store.md), [store-mutations.md](store-mutations.md) | 48 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 75 mutants: 75 killed, 0 survived |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 2,329 shell ERT specifications; 1987 mutants: 1983 killed, 4 survived (each equivalent); forty-four breakages the round trip or the kill sweep fails |
+| [store.md](store.md), [store-mutations.md](store-mutations.md) | 63 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 80 mutants: 80 killed, 0 survived |
 | [operations.md](operations.md#executable-verification), [queue-mutations.md](queue-mutations.md) | 175 queue ERT specifications: all 894 named queue steps replayed through the core, one exception by design (a promotion's counter); 429 mutants: 428 killed, 1 survived (equivalent) |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
@@ -195,7 +199,8 @@ gate took seventeen minutes on 18 cores that day.
 
 - **A slice's gate.** `make check-slice`: the production ERT suites,
   the named protocol cases, the lint, the quick mutation run of the
-  shell, store and queue suites, and the records check. On the host:
+  shell, store and queue suites, and the records check. Since M5 G3
+  it runs `check-version` too (0.2 s). On the host:
   `make check-e2e TRANSPORT=url` and `make check-e2e-kills
   KILL_TRIPS=both TRANSPORT=url`. Then one read-only review.
   Since M4a (T9) the two trips run at one point in two
@@ -240,6 +245,11 @@ gate took seventeen minutes on 18 cores that day.
   took 70 minutes at M3d's exit, 48 of them its baseline; an
   exit whose own trips just passed on the same tree runs it with
   `BASELINE=0`, 24 minutes.
+- **`make check-install`** installs the package into empty homes. It
+  runs in CI and at a milestone's exit, not in `check-slice`.
+- **`make probe-responsiveness`** is not in the gate: it measures
+  time, and jobs that share the machine change that. The canary
+  runs it.
 - **The breakages' sites** are counted by `make check-slice`
   (`check-e2e-breakages.py --sites`): a breakage whose site a
   slice moved fails that slice's gate. So are the frozen
@@ -259,10 +269,11 @@ gate took seventeen minutes on 18 cores that day.
 
 Local checks require Python 3.10+ and Emacs with Org and native SQLite support.
 The Emacs floor is 30.1 ([identity.md](identity.md#the-floor), I10); the
-checks are recorded on 30.2, and CI runs `make check-help`, `make test`
-and `make checkdoc` on 30.1 for every pull request and every push to
-`main` (`.github/workflows/check.yml`; GitHub's runner, a UTF-8 locale
-and whatever SQLite its Emacs brings, 3.54.0 on 2026-12-12). Crash probes kill disposable child Emacs
+checks are recorded on 30.2, and CI runs `make check-help`, `make test`,
+`make checkdoc`, `make check-version` and `make check-install` on 30.1 for
+every pull request and every push to `main`, and the specs, the lint and
+`make check-install` on 30.2 and on 31.1, which may fail (Org 9.8)
+(`.github/workflows/check.yml`; GitHub's runner, a UTF-8 locale and whatever SQLite its Emacs brings, 3.54.0 on 2026-12-12). Crash probes kill disposable child Emacs
 processes and use temporary files/databases.
 
 On a Guix host, run them in the pinned container (Emacs 30.2 with its bundled
@@ -280,6 +291,8 @@ scripts/guix-env make check-models     # bounded state explorations
 scripts/guix-env make check-probes     # local-save/promotion crash probes
 scripts/guix-env make check-frozen-mutations  # the prototypes' and models' mutants, whole suites
 scripts/guix-env make check-canary     # no gate: the four above, and the records' model counts
+scripts/guix-env make probe-responsiveness  # what production blocks Emacs for; in check-probes
+scripts/guix-env make check-install    # the package installed into empty homes; CI and exits
 make check-server                      # (host) both probes against a real Techo server
 make check-e2e                         # (host) one Note round trip against a real Techo server
 make check-e2e-kills                   # (host) the round trip killed after each commit, then finished; KILL_TRIPS=both runs the two shorter trips
