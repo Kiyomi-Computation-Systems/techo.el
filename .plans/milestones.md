@@ -1158,9 +1158,9 @@ new files where it can: slices that edit `techo-sync.el` go one at a time.
 - A Note, Project or Journal made on another device never arrives here;
   only Tasks and Contacts do, and at most 100 of each wait (by reading).
   A5 and A6 cure it.
-- The shell reads and parses every record at each poll, pump and save, so
-  Emacs blocks for longer the more nodes there are ([M5c](#m5c-responsiveness)).
-  G4 cures it.
+- The shell read and parsed every record at each poll, pump and save, so
+  Emacs blocked for longer the more nodes there were ([M5c](#m5c-responsiveness)).
+  Cured by G4, 2027-01-01.
 
 No new model: each guard is a decision over values and files, which ERT
 holds.
@@ -1185,18 +1185,21 @@ holds.
   - G3, the package, **done 2027-01-01:** `techo.el`, `.elpaignore`, `make
     dist`, a version check, an install check, and CI on Emacs 30.1, 30.2
     and 31.1.
-  - G4, nodes at rest are skipped: the tick, the pump and the save ask the
-    store for what is not at rest; lookup by file; the full sweep (P21).
-    And what G1 and G2 left to it:
+  - G4, nodes at rest are skipped, **done 2027-01-01:** the tick, the pump
+    and the save ask the store for what is not at rest; lookup by file; the
+    full sweep (P21), at a session's first poll and every tenth after.
+    And what G1 and G2 left to it, done:
     - agreed images are recorded: in the commit that replaces a record's
       agreed base, both the outgoing and the incoming base are in `images`.
       A mutant holds it. Without it, an old version put back is taken for
       an edit and sent;
-    - file names are compared in one Unicode form (NFC);
-    - a guard may answer `later`, and the piece-runner asks it again.
+    - file names are looked up in one Unicode form (NFC);
+    - a guard may answer `later`, and the piece-runner asks it again: the
+      sweep's does, while a transaction is open.
   - G5, opening a session: the enrolled list read once, the file checks in
     pieces, `techo-start` (P24), and the version floors checked before a
-    login is sent.
+    login is sent. The sweep may move from the first poll to the session's
+    open (P21).
 
 ### M5a. Bootstrap
 
@@ -1265,6 +1268,12 @@ holds.
       text last taken from the file;
     - an enrolled file is never skipped by its name, and a skipped conflict
       copy is always listed.
+
+    And the limits of the images G4 keeps, for B1 to weigh:
+    - they leave out links and a Task's `closed` time; a version replaced
+      before G4 has none; a file whose tags line was removed by hand matches
+      only if that form was once agreed; and a node whose image could not be
+      made reads as edited.
   - B2, many at once: the bulk hold's row and its command.
   - B3, the exit: the round trip and the user's page.
 - Item 25's heartbeat and conflict copies: after 0.1.0.
@@ -1276,8 +1285,9 @@ holds.
   Notes of 2 KB at rest: a poll tick 1.4 s, the pump after any answer 0.36
   s, opening the store 3.8 s, a small save 0.1 s (one probe run,
   2026-12-31, Emacs 31.1 on the host, the store in memory, no disk flush;
-  G1 runs it again in the container). G4 and G5 take most of it away; the
-  scan's and the pass's pieces are built inside A4 and B1.
+  G1 ran it again in the container). G4 took away the poll's, the pump's
+  and the save's ([figures](local-boundary.md#the-budget-l12)); G5 takes the
+  opening's; the scan's and the pass's pieces are built inside A4 and B1.
 - **Done when** (P5):
   - in the probe, in the pinned container, with 2,000 Notes of 2 KB at
     rest, no block of Techo's own work passes 50 ms of wall time on an idle

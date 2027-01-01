@@ -294,12 +294,14 @@
 (require 'seq)
 (require 'subr-x)
 (require 'tabulated-list)
+(require 'ucs-normalize)
 (require 'url-parse)
 (require 'url-util)
 (require 'xdg)
 (require 'techo-http)
 (require 'techo-machine)
 (require 'techo-note)
+(require 'techo-pieces)
 (require 'techo-queue)
 (require 'techo-store)
 (require 'techo-tags)
@@ -559,6 +561,9 @@ answered.  In memory only: a new session starts with none.")
 (defvar techo-sync-requests nil
   "Every request answered, newest first: a plist with no header in it.")
 
+(defvar techo-sync--polls 0
+  "How many polls this session has made (`techo-sync--sweep-soon').")
+
 (defvar techo-sync--in-event nil
   "Non-nil while an event's transaction is open (`techo-sync--event').")
 
@@ -653,6 +658,9 @@ restores asked for go from memory; the save hook goes.  The logs stay."
     (techo-sync--disarm-poll)
     (when techo-sync--pending-timer (cancel-timer techo-sync--pending-timer))
     (when techo-sync--lines-armed (cancel-timer techo-sync--lines-armed))
+    ;; The sweep is of this session's records (slice M5 G4).
+    (techo-pieces-cancel 'techo-sync-sweep)
+    (setq techo-sync--polls 0)
     ;; A new session starts with no wait (slice M2c2).
     (techo-sync--down-clear)
     (remove-hook 'after-save-hook #'techo-sync--after-save)
@@ -950,7 +958,7 @@ event."
      (dolist (id (techo-store-ids techo-sync--store))
        (let ((record (techo-store-record techo-sync--store id)))
          (when (plist-get record :retry-at)
-           (techo-store-put-record techo-sync--store id (plist-put record :retry-at nil)))
+           (techo-sync--put-record id (plist-put record :retry-at nil)))
          (when (techo-sync--changed-since-taken-p record)
            (techo-sync--log 'user "%s changed since Techo last took it: a save may have \
 been cut short when the last session ended.  %s"
@@ -1004,6 +1012,247 @@ with `format' and logs through \"%s\"."
 (defun techo-sync-field (name)
   "Return the server field NAME, such as `:cursor' or `:seq'."
   (techo-store-field (techo-sync--open) name))
+
+;;;; What is at rest, and the one put of a record (slice M5 G4)
+
+;; Most nodes are at rest: nothing of them is to be sent, written, moved
+;; or asked.  The passes of a poll, the pump and a save read only the
+;; rest (`techo-sync--ids-awake').  Beside each record the store keeps a
+;; mark, "surely at rest", and its file's name; both are judged anew at
+;; each put, in the same write, by the record alone
+;; (`techo-sync--surely-at-rest-p').
+;;
+;; The mark only skips.  What a record wants is judged as before, by the
+;; passes' own predicates (`techo-sync--wanted').  A mark missing costs
+;; time; a mark wrongly there keeps a person's edit from going.  So a
+;; record is marked only when it holds nothing but what
+;; `techo-sync--rest-keys' names, and the sweep asks the predicates of
+;; every record, marked or not (`techo-sync--sweep').
+;;
+;; Nothing outside a record can make one at rest wanted: the clock, its
+;; parent, a link's other end or the restore mark each release something
+;; the record holds, and it holds nothing.
+
+(defconst techo-sync--rest-keys
+  '(:id :file :machine :state :hash :agreed-hash :save :base :agreed :base-mark
+    :generation :sends :live :ids :outcome :shape :context :source :org-id
+    :lines-held :links :edges :replaced)
+  "The keys a record surely at rest may hold, set to something.
+Any other key that is set keeps its record looked at, one a later slice
+adds among them.  Before a key is added here, each predicate that
+`techo-sync--wanted' asks must be known not to take it for work.")
+
+(defun techo-sync--surely-at-rest-p (record)
+  "Return non-nil when RECORD is surely at rest: every pass may skip it.
+It holds nothing but `techo-sync--rest-keys'; it is an upload at rest on
+a base neither trashed nor purged; its file's bytes are the agreed ones;
+nothing of its latest save is pending, nor asks for a move or a Task
+command; its tags are typed as the server has them, so no line of its
+file is owed; and each of its links is as the person asked.  In any
+doubt, nil.  By RECORD alone: neither the clock nor the store.  Pure."
+  (let ((save (plist-get record :save)) (base (plist-get record :base)))
+    (and (cl-loop for (key value) on record by #'cddr
+                  always (or (null value) (memq key techo-sync--rest-keys)))
+         (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+         (plist-get record :file) save (plist-get record :agreed)
+         (plist-get record :hash) (equal (plist-get record :hash) (plist-get record :agreed-hash))
+         (member (plist-get base :state) '("active" "archived"))
+         (or (eq (plist-get save :tags) :keep)
+             (techo-sync--same-raw (plist-get save :tags) (plist-get base :tags)))
+         (not (techo-sync-pending-p record))
+         (not (techo-sync--move-wanted record))
+         (not (techo-sync--status-wanted record))
+         (not (seq-some #'techo-sync--edge-open-p (plist-get record :edges))))))
+
+(defun techo-sync--file-key (name)
+  "Return NAME, a file's truename, as the store's column of files has it.
+In one Unicode form, NFC: a directory may list a name in another form
+than the one it was made under.  A lookup by it finds too many, never
+too few, for two files may differ by the form alone: its caller judges
+each record by its own `:file'.  Pure."
+  (if (string-match-p "[^[:ascii:]]" name) (ucs-normalize-NFC-string name) name))
+
+(defun techo-sync--put-record (id record &optional awake)
+  "Keep RECORD as node ID's: the one way into the store for a record.
+With it, in the same write, whether it is surely at rest
+\(`techo-sync--surely-at-rest-p') and its file's name
+\(`techo-sync--file-key'); and in the same transaction the images of the
+base it replaces and of its own (`techo-sync--images-kept').  AWAKE
+non-nil says it is not at rest, whatever it holds: for the sweep, which
+found the mark wrong.  In the event open, or a commit of its own."
+  (let* ((store techo-sync--store) (file (plist-get record :file))
+         (put (lambda ()
+                (techo-sync--images-kept id record)
+                (techo-store-put-record store id record
+                                        (and (not awake) (techo-sync--surely-at-rest-p record))
+                                        (and file (techo-sync--file-key file))))))
+    (if (techo-store-in-transaction-p store) (funcall put)
+      (techo-store-call-in-transaction store put))))
+
+(defun techo-sync--images-kept (id record)
+  "Keep the agreed images of node ID, about to be put as RECORD.
+Those of RECORD's base (`techo-sync--agreed-images'), and, when one of
+them is new, those of the record it replaces: a store an earlier Techo
+left has none of its own.  So once a base is replaced, the old version
+and the new are both known as agreed, for ever.  Put back later, by a
+backup or git, an old version can then be told from an edit: sent, it
+would overwrite the newer text.  In the transaction that puts RECORD.
+
+Images that cannot be made are left out, and RECORD is put all the same
+\(`techo-sync--images-or-none').  The cost: nothing knows that version
+was agreed, so its text put back later would be read as an edit."
+  (let* ((store techo-sync--store)
+         (images (techo-sync--images-or-none id record (lambda () record)))
+         (new (seq-remove (pcase-lambda (`(,revision . ,hash))
+                            (equal revision (caar (techo-store-image-history store id hash))))
+                          images)))
+    (when (or new (null images))
+      (pcase-dolist (`(,revision . ,hash)
+                     ;; The outgoing first: one agreed again is kept at its last revision.
+                     (append (techo-sync--images-or-none
+                              id record (lambda () (techo-store-record store id)))
+                             new))
+        (techo-store-add-image store id hash revision)))))
+
+(defun techo-sync--images-or-none (id record read)
+  "Return the agreed images of what READ gives, a record; nil if they fail.
+Its base is nested too deep, say, or the record cannot be read.  The
+failure is logged once, by the name of node ID's RECORD, the one to be
+put: it must not keep a save from the store."
+  (condition-case problem
+      (techo-sync--agreed-images (funcall read))
+    (techo-sync-not-open (signal (car problem) (cdr problem)))
+    (error (techo-sync--log-once (concat "image " id)
+                                 (format "%s: no image of its agreed version is kept: %s"
+                                         (techo-sync--name record) (error-message-string problem)))
+           nil)))
+
+(defun techo-sync--log-once (key words)
+  "Log WORDS at `step' for KEY, a string, unless they were the last for it.
+Forgotten with what the polls told (`techo-sync--say-once'), which logs
+each time and shows the first."
+  (unless (equal words (alist-get key techo-sync--said nil nil #'equal))
+    (setf (alist-get key techo-sync--said nil nil #'equal) words)
+    (techo-sync--log 'step "%s" words)))
+
+(defun techo-sync--ids-awake ()
+  "Return the IDs of the records not surely at rest, in the store's order.
+What a pass that looks for work reads."
+  (techo-store-ids-not-at-rest techo-sync--store))
+
+(defun techo-sync--ids-of-file (truename &rest more)
+  "Return the IDs of the records that may be of the file TRUENAME, in order.
+At rest or not, and those whose file is not known among them
+\(`techo-store-ids-of-file'): the caller judges each by its `:file'.
+MORE are lists of other IDs to read with them."
+  (sort (delete-dups (apply #'append
+                            (techo-store-ids-of-file techo-sync--store
+                                                     (techo-sync--file-key truename))
+                            more))
+        #'string<))
+
+(defun techo-sync--wanted (record)
+  "Return what a pass would take RECORD up for now, a symbol; or nil.
+Every predicate by which a poll or the pump finds work, asked as the
+pass asks it.  One added to a pass goes here too: the sweep, and the
+suites' check of each mark, ask no other.  Reads the store and the
+clock."
+  (cond ((plist-get record :intent) 'intent)
+        ((plist-get record :promotion) 'promotion)
+        ((not (eq record (techo-sync--respelling-agreed record))) 'respelling)
+        ((techo-sync--rewrite-owed record) 'rewrite)
+        ((techo-sync--lines-owed record) 'lines)
+        ((techo-sync-move-owed record) 'local-trash)
+        ((techo-sync--unmanage-owed-p record) 'unmanage)
+        ((techo-sync--looked-for-p record) 'heading)
+        ((techo-sync--read-owed-p
+          record (plist-get (techo-store-sync techo-sync--store) :synced))
+         'read)
+        ((techo-sync--apply-due-p record) 'merge)
+        ((techo-sync--owes-p record) 'owed)
+        ((techo-sync--turn-due-p record) 'due)))
+
+;;; The sweep (the plan's P21)
+
+(defconst techo-sync--sweep-every 10
+  "How many polls from one sweep to the next (`techo-sync--sweep-soon').
+An edit a wrong mark hides waits for the next sweep to come to its
+record: this many polls, and the time a sweep takes.")
+
+(defun techo-sync--sweep-soon ()
+  "Count a poll; at the session's first, and each tenth after, have a sweep.
+The first, because the marks may be those of another version of Techo."
+  (when (zerop (mod techo-sync--polls techo-sync--sweep-every))
+    (techo-sync--sweep))
+  (cl-incf techo-sync--polls))
+
+(defun techo-sync--sweep ()
+  "Judge every record by the passes' own predicates, mark or no mark.
+In short pieces, from a timer (`techo-pieces-start'), a record an item
+\(`techo-sync--swept').  None runs while a transaction is open, and none
+leaves one open.  A record that fails is logged, and the next is judged.
+When a record marked at rest was found wanted, the pump goes at the
+end."
+  (let ((store techo-sync--store))
+    (techo-pieces-start
+     'techo-sync-sweep #'techo-sync--sweep-step '(:begin t)
+     :guard (lambda ()
+              (cond ((not (eq store techo-sync--store)) nil)
+                    ((or techo-sync--in-event (techo-store-in-transaction-p store)) 'later)
+                    (t t)))
+     :end (lambda (why state)
+            (pcase why
+              ('done (when (plist-get state :found) (techo-sync--pump-timer)))
+              (`(failed . ,problem)
+               (techo-sync--log 'step "the sweep of the records ended early: %s"
+                                (error-message-string problem))))))))
+
+(defun techo-sync--sweep-step (state)
+  "Do one item of the sweep; return the STATE for the next, or nil at the end.
+\(:ids IDS :awake TABLE :found FOUND): the IDs left, those not at rest as
+the sweep began, and whether a wrong mark was found.  The first item,
+of `:begin', lists them."
+  (let ((ids (plist-get state :ids)) (techo-sync--file-reads nil))
+    (cond ((plist-get state :begin)
+           (let ((awake (make-hash-table :test #'equal)))
+             (dolist (id (techo-sync--ids-awake)) (puthash id t awake))
+             (list :ids (techo-store-ids techo-sync--store) :awake awake)))
+          (ids (let ((found (techo-sync--swept (car ids) (gethash (car ids)
+                                                                  (plist-get state :awake)))))
+                 (list :ids (cdr ids) :awake (plist-get state :awake)
+                       :found (or found (plist-get state :found))))))))
+
+(defun techo-sync--swept (id awake)
+  "Judge node ID's record, read now, for the sweep; return non-nil if mismarked.
+Marked at rest, by the store as it is now, and wanted
+\(`techo-sync--wanted'), or not to be judged for an error, it is marked
+so no more, and the fault is logged.  AWAKE is non-nil when it was not
+at rest as the sweep began: one wanted by nothing and surely at rest is
+then put again, which marks it, for a store an earlier Techo left has
+no marks.  Its own failure, in its read, its judging or its put, is
+logged once and hides no other record; no store open still goes up."
+  (condition-case problem
+      (when-let* ((record (techo-sync-record id)))
+        (let* ((failed nil)
+               (want (condition-case judged (techo-sync--wanted record)
+                       (techo-sync-not-open (signal (car judged) (cdr judged)))
+                       (error (setq failed judged) (error-message-string judged)))))
+          (cond ((and want (not (member id (techo-sync--ids-awake))))
+                 (techo-sync--check-lock)
+                 (techo-sync--put-record id record t)
+                 (techo-sync--log 'step "%s was marked at rest, a fault of Techo's, and is not \
+(%s): it is looked at again" (techo-sync--name record) want)
+                 t)
+                (failed (signal (car failed) (cdr failed)))
+                ((and awake (not want) (techo-sync--surely-at-rest-p record))
+                 (techo-sync--check-lock)
+                 (techo-sync--put-record id record)
+                 nil))))
+    (techo-sync-not-open (signal (car problem) (cdr problem)))
+    (error (techo-sync--log-once (concat "sweep " id)
+                                 (format "the sweep could not judge %s: %s" id
+                                         (error-message-string problem)))
+           nil)))
 
 ;;;; Small pure parts
 
@@ -2109,7 +2358,7 @@ was judged as it was taken (slice M3a1, round 2)."
   (when (and (eq event 'dispatch) (eq (plist-get record :state) 'idle))
     (let ((held (techo-sync--limit-passed record (plist-get record :save))))
       (when held
-        (techo-store-put-record techo-sync--store id
+        (techo-sync--put-record id
                                 (plist-put record :prechecked
                                            (append held (list :hash (plist-get record :hash)))))
         (techo-sync--log 'refused "%s" (techo-sync--held-words record held))
@@ -4162,7 +4411,7 @@ Nothing else of the record changes."
       (setq record (plist-put record :stopped why))
       (cl-loop for (key value) on extra by #'cddr
                do (setq record (plist-put record key value)))
-      (techo-store-put-record techo-sync--store id record))
+      (techo-sync--put-record id record))
     (techo-sync--log 'stop "%s: %s" (if record (techo-sync--name record) id)
                      why)))
 
@@ -4285,8 +4534,8 @@ quietly."
   (let* ((record (techo-sync-record id))
          (again (eq (plist-get (plist-get record :waiting) :event) event))
          (why (plist-get taken :no-row)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (plist-put record :waiting
                 (list :event event :facts (plist-get taken :facts) :why why
                       :context (cl-loop for (key value) on context by #'cddr
@@ -4433,7 +4682,7 @@ first), while a command waits for the server, or while the client-wide
 wait holds anything back, till its probe is answered
 \(`techo-sync--gate'): the pump sends what is owed once it can."
   (let ((record (plist-put (techo-sync-record id) :owed kind)))
-    (techo-store-put-record techo-sync--store id record)
+    (techo-sync--put-record id record)
     (unless (or techo-sync--out (plist-get record :stopped) (plist-get record :waiting)
                 (null techo-sync--key) techo-sync--hold
                 (plist-get techo-sync--down :until)
@@ -4467,7 +4716,7 @@ owed meanwhile (`techo-sync--tags-to-ask', slice M4a4)."
                          kind (techo-sync--rekey-hold-words record))
       (if words
           (techo-sync--tags-ask id words)
-        (techo-store-put-record techo-sync--store id (plist-put record :owed nil))
+        (techo-sync--put-record id (plist-put record :owed nil))
         (techo-sync--send-note id kind)))))
 
 (defun techo-sync--unmarked-write (record kind)
@@ -4563,7 +4812,7 @@ the Note and save again"
            ;; stalls it once that budget is spent.
            (let ((delay (techo-sync--backoff-delay
                          (or (plist-get record :sends) 1))))
-             (techo-store-put-record techo-sync--store id
+             (techo-sync--put-record id
                                      (plist-put record :retry-at
                                                 (+ (float-time) delay)))
              (run-at-time delay nil #'techo-sync--pump-timer))))))
@@ -4614,8 +4863,8 @@ says.  So do a revision the feed left waiting past the base
 held for a limit (`:prechecked', slice M3a1), judged again on the
 base, as the replace it now is (`techo-sync--held-again')."
   (let ((created (techo-sync-record id)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      ;; Judged as a create, a hold is judged again as the replace it is now.
      (techo-sync--held-again
       (append
@@ -4653,8 +4902,8 @@ the mark synced to, its head the one decided on, its result and its
 review, and the rest as `techo-sync--hand-off' gives them.  No agreement
 moves: the file agreed with no version yet.  Nothing is sent."
   (let ((created (techo-sync-record id)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (techo-sync--held-again
       (append
        (list :id id :file (plist-get created :file) :hash (plist-get created :hash)
@@ -5200,7 +5449,7 @@ stalled, as a folder's stalled call cancelled (slice M3e5's review)."
           ;; (slice M3e5's review): passed over, nothing decided.
           ((not (memq (plist-get (plist-get record :move) :state) '(out stalled)))
            (when (plist-get record :in-flight)
-             (techo-store-put-record techo-sync--store id (plist-put record :in-flight nil)))
+             (techo-sync--put-record id (plist-put record :in-flight nil)))
            (techo-sync--log 'step "%s: an answer for a step no longer out is passed over"
                             (techo-sync--name record)))
           (t (techo-sync--move-answer-1 id rid answer token)))))
@@ -5217,7 +5466,7 @@ TOKEN is the request's callback token."
                                                         (plist-get record :move)))))
          (event (car decoded)))
     (ignore token)
-    (techo-store-put-record techo-sync--store id record)
+    (techo-sync--put-record id record)
     (when (plist-get answer :status)
       (techo-sync--sync-answer
        answer (and (null (techo-http-mark answer)) (eq event 'restored)
@@ -5989,8 +6238,8 @@ ends the same, its words saying where its nodes went."
   (let* ((record (techo-sync-record id))
          (file (plist-get record :file))
          (heading (techo-sync--heading-p record)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (thread-first (techo-sync--life-cleared (copy-sequence record))
                    (plist-put :purged t)
                    (plist-put :gone "purged from here")
@@ -6025,6 +6274,11 @@ more%s%s%s"
                 "; its edit, never sent, stays only in that file" "")
             (or folder ""))))
 
+(defun techo-sync--unmanage-owed-p (record)
+  "Return non-nil when RECORD's heading is to lose its TECHO_KIND line.
+See `techo-sync--unmanage-owed'.  Pure."
+  (and record (plist-get record :unmanage) (techo-sync--purged-here-p record)))
+
 (defun techo-sync--unmanage-owed (id)
   "Take node ID's heading, purged from here, out of its Task file's managed ones.
 Owed while its record says so (`:unmanage', `techo-sync--life-purged'),
@@ -6039,7 +6293,7 @@ sends nothing (`techo-sync--retired-p').  Once written, or found not
 owed, one commit clears the mark.  Outside any event; the scope's lock
 checked first."
   (let ((record (and techo-sync--store (techo-sync-record id))))
-    (when (and record (plist-get record :unmanage) (techo-sync--purged-here-p record))
+    (when (techo-sync--unmanage-owed-p record)
       (condition-case problem
           (let* ((file (plist-get record :file))
                  (read (techo-sync--write-read record))
@@ -6066,7 +6320,7 @@ line: %s.  Nothing of it is sent meanwhile; the next poll takes the line out" (t
                                         (plist-get new :text) read))
               (techo-sync--event
                (lambda ()
-                 (techo-store-put-record techo-sync--store id
+                 (techo-sync--put-record id
                                          (plist-put (techo-sync-record id) :unmanage nil))))
               (techo-sync--log (if gone 'step 'user) "%s: its heading %s, its ID kept: it is plain \
 Org now, synced no more" (techo-sync--name record)
@@ -6076,7 +6330,7 @@ Org now, synced no more" (techo-sync--name record)
         (techo-note-not-synced
          (techo-sync--event
           (lambda ()
-            (techo-store-put-record techo-sync--store id
+            (techo-sync--put-record id
                                     (plist-put (techo-sync-record id) :unmanage nil)))))
         (error (techo-sync--say-once
                 (cons 'unmanage id) 'user
@@ -6229,7 +6483,7 @@ now at revision %s, so nothing is deleted.  M-x techo-purge asks again" (techo-s
                        (plist-get (plist-get record :base) :revision))
       nil)
      ((techo-sync--life-back-p record op)
-      (techo-store-put-record techo-sync--store id
+      (techo-sync--put-record id
                               (techo-sync--life-cleared (copy-sequence record)))
       (techo-sync--log 'user "%s: its %s, not made yet, is dropped: it %s"
                        (techo-sync--name record) (plist-get record :life)
@@ -6237,8 +6491,8 @@ now at revision %s, so nothing is deleted.  M-x techo-purge asks again" (techo-s
                          (format "stays %s on the server" (techo-sync--life-out record))))
       t)
      (t
-      (techo-store-put-record
-       techo-sync--store id
+      (techo-sync--put-record
+       id
        (thread-first (techo-sync--life-cleared (copy-sequence record))
                      (plist-put :life op)
                      (plist-put :life-seen (and (eq op 'purge) (plist-get asked :hash)))
@@ -6476,7 +6730,7 @@ stands.  Slice M3e5."
                          (plist-get taken :stop))
       ;; A stalled call's stop asked for a resume, which nothing needs now.
       (when (eq state 'stalled) (setq rest (plist-put rest :stopped nil)))
-      (techo-store-put-record techo-sync--store id
+      (techo-sync--put-record id
                               (techo-sync--moves-settled (techo-sync--life-cleared rest)))
       (techo-sync--log 'user "%s's purge is cancelled: nothing more is sent for it%s%s, and it stays %s"
                        (techo-sync--name record)
@@ -6516,8 +6770,8 @@ A folder's purge drops the rest of its compound
     (if (plist-get taken :stop)
         (techo-sync--log 'user "%s's %s was not cancelled: %s" (techo-sync--name record) op
                          (plist-get taken :stop))
-      (techo-store-put-record
-       techo-sync--store id
+      (techo-sync--put-record
+       id
        (techo-sync--life-cleared
         (if taken (techo-sync--move-taken record (plist-get taken :record))
           (copy-sequence record))))
@@ -6690,8 +6944,8 @@ revision now, till that read is answered or the base moves past it
     (when (eq (nth 1 other) 'recheck-queued)
       (let ((child (techo-sync-record (car other))))
         (when child
-          (techo-store-put-record
-           techo-sync--store (car other)
+          (techo-sync--put-record
+           (car other)
            (plist-put (copy-sequence child) :recheck
                       (or (plist-get (plist-get child :base) :revision) 0))))))))
 
@@ -6787,7 +7041,7 @@ open; slice M3e5."
   (dolist (child (techo-sync--children-held id))
     (let ((record (techo-sync-record child)))
       (unless (or (plist-get record :gone) (techo-sync--chosen-p record))
-        (techo-store-put-record techo-sync--store child
+        (techo-sync--put-record child
                                 (plist-put (copy-sequence record) :recheck
                                            (or (plist-get (plist-get record :base) :revision)
                                                0)))))))
@@ -6871,7 +7125,7 @@ Slice M3e5's review."
          (folder (plist-get record :life-folder))
          (now (plist-put (copy-sequence record) :life-folder
                          (plist-put (copy-sequence folder) :refused nil))))
-    (techo-store-put-record techo-sync--store id now)
+    (techo-sync--put-record id now)
     (techo-sync--log 'user "%s: its refused move-children %s" (techo-sync--name record)
                      (cond ((techo-sync--due-p now) "goes again")
                            ((techo-sync--newer-waits-p now)
@@ -7082,8 +7336,8 @@ now at revision %s, so nothing is deleted.  M-x techo-purge asks again" (techo-s
       nil)
      (t
       (let ((base (plist-get record :base)))
-        (techo-store-put-record
-         techo-sync--store id
+        (techo-sync--put-record
+         id
          (thread-first (copy-sequence record)
                        (plist-put :life 'purge)
                        (plist-put :life-seen (plist-get asked :hash))
@@ -7301,8 +7555,8 @@ tables hands over so.  In the event open."
                                               techo-sync--task-ops)))
                                  (plist-get move :given-up))))
          (kept (seq-difference (plist-get move :given-up) given)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (thread-first (copy-sequence record)
                    (plist-put :move (and kept (plist-put (techo-queue-note-move-rest move)
                                                          :given-up kept)))
@@ -7363,8 +7617,8 @@ request IDs of its own.  As a review `parent' or `status' is put at
 rest (`techo-sync--parent-review'), no row of the tables does this.
 In the event open."
   (let ((record (techo-sync-record id)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (thread-first (copy-sequence record)
                    (plist-put :state 'idle)
                    (plist-put :attempt nil)
@@ -7476,8 +7730,8 @@ with the choice of a review `parent' its request carried
 written (`techo-sync--may-step-p'), and a save is kept.  No row of the
 tables leaves `review' so.  In the event open."
   (let ((record (techo-sync-record id)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (thread-first (copy-sequence record)
                    (plist-put :state 'idle)
                    (plist-put :attempt nil)
@@ -7525,8 +7779,8 @@ first."
                        :node node
                        :mark (plist-get (techo-store-sync techo-sync--store) :synced))))
     (techo-sync--check-lock)
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (plist-put (if settled (techo-sync--settled record) record) :review review))
     (techo-sync--log 'user "%s is in review: %s" (techo-sync--name record) words)))
 
@@ -7650,8 +7904,8 @@ is told.  In the event open."
         (techo-sync--log 'user "%s is not in its review of the status now: nothing was resolved"
                          name)
       (let ((base (plist-get record :base)))
-        (techo-store-put-record
-         techo-sync--store id
+        (techo-sync--put-record
+         id
          (thread-first (techo-sync--unheld (techo-sync--review-ended record))
                        (plist-put :save value)
                        (techo-sync--marks-kept)
@@ -7764,8 +8018,8 @@ open."
   (let* ((record (techo-sync-record id))
          (head (plist-get record :head))
          (words (techo-sync--parent-review-words record head)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (thread-first (copy-sequence record)
                    (plist-put :state 'idle)
                    (plist-put :attempt nil)
@@ -7941,8 +8195,8 @@ is told.  In the event open."
         (techo-sync--log 'user "%s is not in its review of the parent now: nothing was resolved"
                          name)
       (let ((base (plist-get record :base)))
-        (techo-store-put-record
-         techo-sync--store id
+        (techo-sync--put-record
+         id
          (thread-first (techo-sync--unheld (techo-sync--review-ended record))
                        (plist-put :save value)
                        (techo-sync--marks-kept)
@@ -8128,8 +8382,8 @@ the request perhaps long before the feed's seq now."
                      (t (thread-first (copy-sequence edge)
                                       (plist-put :ack-seq (techo-store-field techo-sync--store :seq))
                                       (plist-put :acked (plist-get edge :ack)))))))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (plist-put record :edges
                 (mapcar (lambda (held)
                           (if (and (eq (plist-get held :type) (plist-get edge :type))
@@ -8153,7 +8407,7 @@ not sent, and its links are not.  A link that cannot go yet is told
   (let* ((record (techo-sync-record id))
          (taken (and record (techo-sync--links-taken record value))))
     (unless (eq taken record)
-      (techo-store-put-record techo-sync--store id taken)
+      (techo-sync--put-record id taken)
       (techo-sync--links-told id (techo-queue-edge-intents id (plist-get record :links)
                                                            (plist-get taken :links))
                               (techo-sync--edge-context id (plist-get taken :edges))))))
@@ -8638,8 +8892,8 @@ Each edge takes `techo-queue-edge-restore-learned', and one held back
 starts a new count of requests for its lookup.  In the sync's event."
   (let ((record (techo-sync-record id)))
     (when (seq-some (lambda (edge) (plist-get edge :out)) (plist-get record :edges))
-      (techo-store-put-record
-       techo-sync--store id
+      (techo-sync--put-record
+       id
        (plist-put record :edges
                   (mapcar (lambda (edge)
                             (if (plist-get edge :out)
@@ -8671,7 +8925,7 @@ Return the edges that go again.  In the event open."
                           retried))
                       edges)))
     (when again
-      (techo-store-put-record techo-sync--store id (plist-put record :edges new)))
+      (techo-sync--put-record id (plist-put record :edges new)))
     (nreverse again)))
 
 (defun techo-sync--links-cancelled (id)
@@ -8688,7 +8942,7 @@ dropped.  In the event open."
                           cancelled))
                       (plist-get record :edges))))
     (when dropped
-      (techo-store-put-record techo-sync--store id (plist-put record :edges new)))
+      (techo-sync--put-record id (plist-put record :edges new)))
     (nreverse dropped)))
 
 (defun techo-sync--links-unsettled (record)
@@ -8822,8 +9076,8 @@ hold ends by the person's act alone (`techo-sync--held-again')."
                  (not (plist-get record :trash)) (not (techo-sync--rekey-held record)))
         (techo-sync--event
          (lambda ()
-           (techo-store-put-record
-            techo-sync--store id
+           (techo-sync--put-record
+            id
             (plist-put (copy-sequence record) :prechecked
                        (plist-put (copy-sequence hold) :told t)))))
         (techo-sync--log 'user "%s is not sent yet, though Techo has its tag \"%s\" stored: save %s \
@@ -9283,15 +9537,17 @@ else to send, a page of the replay (`techo-sync--replay-due-p', slice M3d5)."
 A Note owed a request first, then a Note due a send, waiting on facts
 that changed, or with a link step due (`techo-sync--link-due', slice
 M3d4), or an older copy's text to judge (`techo-sync--old-copy-due-p',
-slice M3e7), in the store's order."
-  (let ((ids (seq-difference (techo-store-ids techo-sync--store) taken)))
+slice M3e7), in the store's order.  One at rest is not read (slice M5 G4)."
+  (let ((ids (seq-difference (techo-sync--ids-awake) taken)))
     (or (cl-find-if (lambda (id) (techo-sync--owes-p (techo-sync-record id))) ids)
-        (cl-find-if (lambda (id)
-                      (let ((record (techo-sync-record id)))
-                        (or (techo-sync--due-p record) (techo-sync--tried-again record)
-                            (techo-sync--old-copy-due-p record)
-                            (techo-sync--link-due record))))
-                    ids))))
+        (cl-find-if (lambda (id) (techo-sync--turn-due-p (techo-sync-record id))) ids))))
+
+(defun techo-sync--turn-due-p (record)
+  "Return non-nil when RECORD's Note is due a turn on the wire, owed no request.
+See `techo-sync--next-work'."
+  (or (techo-sync--due-p record) (techo-sync--tried-again record)
+      (techo-sync--old-copy-due-p record)
+      (techo-sync--link-due record)))
 
 (defun techo-sync--turn (id)
   "Take node ID's turn on the wire: send what it is owed, or step as due.
@@ -9786,7 +10042,7 @@ taken out after our purge (`techo-sync--unmanage-owed')."
     (setq record (plist-put record :live token))
     (setq record (plist-put record :in-flight token))
     (setq record (plist-put record :retry-at nil))
-    (techo-store-put-record techo-sync--store id record)
+    (techo-sync--put-record id record)
     (techo-sync--send request (format "%s %s" kind (techo-sync--name record))
                       (lambda (answer token)
                         ;; The answer, its step and what it sends: one event.
@@ -9865,7 +10121,7 @@ TOKEN is the request's callback token.  Node ID has a record."
     (when (techo-sync--unechoed-p event answer kind)
       ;; Not part of the machine's facts: only the stall's words read it.
       (setq record (plist-put record :unechoed (1+ (or (plist-get record :unechoed) 0)))))
-    (techo-store-put-record techo-sync--store id record)
+    (techo-sync--put-record id record)
     (when (plist-get answer :status)
       (techo-sync--sync-answer
        answer (techo-sync-unmarked-restored-p record sync answer event)))
@@ -9908,11 +10164,11 @@ sent again"))
       ;; revision that kept no copy, or a node that is gone: read the node
       ;; to tell which.  Nothing is decided on the copy's 404 alone
       ;; (slice M3b1).
-      (techo-store-put-record techo-sync--store id
+      (techo-sync--put-record id
                               (plist-put record :copy-gone (techo-sync--copy-revision record)))
       (techo-sync--owe id 'get))
      ((and (eq kind 'get) (plist-get record :copy-gone) (eq (plist-get record :state) 'fetching))
-      (techo-store-put-record techo-sync--store id (plist-put record :copy-gone nil))
+      (techo-sync--put-record id (plist-put record :copy-gone nil))
       (if (eq event 'head)
           (techo-sync--stop
            id (format "revision %s of this Note, a write of its own, has no copy on the server \
@@ -10024,7 +10280,7 @@ agreed from a read under a context the Task was not saved under."
 
 (defun techo-sync--later (id delay)
   "Make node ID due again only after DELAY seconds, and pump then."
-  (techo-store-put-record techo-sync--store id
+  (techo-sync--put-record id
                           (plist-put (techo-sync-record id) :retry-at
                                      (+ (float-time) delay)))
   (run-at-time delay nil #'techo-sync--pump-timer))
@@ -10630,6 +10886,43 @@ was out, so it holds no props now: it goes again with none" (techo-sync--name re
 (defun techo-sync--text-hash (text)
   "Return the hash of the bytes TEXT is in a Note file: UTF-8, Unix line ends."
   (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix)))
+
+(defun techo-sync--image-value (value)
+  "Return what the image of VALUE, a node's in its file, is made from.
+What Techo sends of it: kind, title, body, a content type that is not
+Org, tags, props and parent, each in one form (`techo-note-normal'), a
+tag as the server stores it where that is proven (`techo-tags-stored').
+Not a Task's `closed' time, which is local text; and not its links: no
+base holds them, so a version whose links alone changed since would
+match no image, and its old text would be taken for an edit.  Pure."
+  (let* ((value (techo-note-normal value)) (tags (plist-get value :tags)))
+    (list :kind (plist-get value :kind) :title (plist-get value :title)
+          :body (plist-get value :body)
+          :content-type (and (techo-sync--foreign-p value) (plist-get value :content-type))
+          :tags (if (vectorp tags) (techo-tags-stored tags nil) tags)
+          :props (plist-get value :props) :parent (plist-get value :parent))))
+
+(defun techo-sync--image (value)
+  "Return the image of VALUE, a node's as its file projects it: a hash.
+Of `techo-store-image-text', so of the value, never of the file's bytes,
+which hold local text too.  Every image kept or compared is made here.
+Pure."
+  (secure-hash 'sha256 (techo-store-image-text (techo-sync--image-value value))))
+
+(defun techo-sync--agreed-images (record)
+  "Return the images RECORD's base is agreed as: ((REVISION . HASH) ...), or nil.
+First its agreement's, the file's own projection of that version
+\(`:agreed'); then the base's, as its file would hold it
+\(`techo-sync--node-value'), when it is another.  Nil with no base.  Pure."
+  (let* ((base (plist-get record :base)) (revision (plist-get base :revision)))
+    (and (natnump revision)
+         (mapcar (lambda (hash) (cons revision hash))
+                 (seq-uniq
+                  (cl-loop for value in (list (plist-get record :agreed)
+                                              (techo-sync--node-value base record))
+                           when (and (stringp (plist-get value :title))
+                                     (stringp (plist-get value :body)))
+                           collect (techo-sync--image value)))))))
 
 (defconst techo-sync--state-only-fields '(:title :tags :props :content-type :parent)
   "The fields of a node besides its body and state that an item may leave alone.
@@ -12077,7 +12370,7 @@ Task file (slice M3c4) has one for each Task: see
 `techo-sync--records-of-file'.  A node re-keyed is its file's no more
 \(`techo-sync--file-record-p', slice M3e2)."
   (let ((truename (file-truename file)))
-    (cl-loop for id in (techo-store-ids techo-sync--store)
+    (cl-loop for id in (techo-sync--ids-of-file truename)
              for record = (techo-sync-record id)
              when (techo-sync--file-record-p record truename) return record)))
 
@@ -12087,7 +12380,7 @@ A file node's file has one, or none; a Task file (slice M3c4) one for
 each Task enrolled in it.  Not a node re-keyed (`techo-sync--file-record-p').
 Reads the store."
   (let ((truename (file-truename file)))
-    (cl-loop for id in (techo-store-ids techo-sync--store)
+    (cl-loop for id in (techo-sync--ids-of-file truename)
              for record = (techo-sync-record id)
              when (techo-sync--file-record-p record truename) collect record)))
 
@@ -12142,7 +12435,7 @@ check holds."
              (not (techo-sync--holds-id-p other (plist-get record :id))))
         (let ((cleared (plist-put (copy-sequence record) :conflict nil)))
           (unless techo-sync--in-event (techo-sync--check-lock))
-          (techo-store-put-record techo-sync--store (plist-get record :id)
+          (techo-sync--put-record (plist-get record :id)
                                   cleared)
           (techo-sync--log 'user "%s: %s no longer holds its ID; syncing again"
                            (techo-sync--name record)
@@ -12632,7 +12925,7 @@ In the event open."
 Return the record as it is now.  In the event open."
   (let ((back (thread-first (copy-sequence record)
                             (plist-put :missing nil) (plist-put :id-changed nil))))
-    (techo-store-put-record techo-sync--store (plist-get record :id) back)
+    (techo-sync--put-record (plist-get record :id) back)
     (techo-sync--log 'user "%s" words)
     back))
 
@@ -12732,7 +13025,7 @@ its node, in a file renamed too."
            ;; Decision J9: an ID in two files blocks both until the person
            ;; keeps one.  The original's record is kept as it is.  One ID of
            ;; its pair there is enough (slice M4b2's review).
-           (techo-store-put-record techo-sync--store (plist-get same-id :id)
+           (techo-sync--put-record (plist-get same-id :id)
                                    (plist-put same-id :conflict truename))
            (techo-sync--log 'stop "%s" (techo-sync--two-files-words same-id truename)))
           ;; Its file moved, its Org ID changed on the way (slice M4b2).
@@ -12764,7 +13057,7 @@ its node, in a file renamed too."
              ;; Blocked for the ID in both: the original is gone (J9).
              (when (equal (plist-get moved :conflict) truename)
                (setq moved (plist-put moved :conflict nil)))
-             (techo-store-put-record techo-sync--store (plist-get value :id) moved)
+             (techo-sync--put-record (plist-get value :id) moved)
              (techo-sync--id-to-org (plist-get value :id))
              (techo-sync--log 'user "%s moved to %s"
                               (techo-sync--name same-id)
@@ -12775,8 +13068,8 @@ its node, in a file renamed too."
                                       value (plist-get read :hash))))
           ((null known)
            (let ((id (plist-get value :id)))
-             (techo-store-put-record
-              techo-sync--store id
+             (techo-sync--put-record
+              id
               ;; A first save past a limit makes no create (slice M3a1).
               (techo-sync--prechecked
                (techo-sync--lines-noted
@@ -12849,8 +13142,10 @@ M3e2).  Then the wire."
              (reserved nil)
              ;; The re-keys not finished (slice M3e2).
              (rekeying nil))
-        (dolist (id (techo-store-ids techo-sync--store))
-          (let ((record (techo-sync-record id)))
+        ;; FILE's own, those of the IDs in it, whatever file they are of, and
+        ;; those with an intent or a promotion, never at rest (slice M5 G4).
+        (dolist (id (techo-sync--ids-of-file truename (copy-sequence ids) (techo-sync--ids-awake)))
+          (when-let* ((record (techo-sync-record id)))
             (puthash id record records)
             (when (plist-get (plist-get record :intent) :rekey) (push record rekeying))
             (when (plist-get record :promotion)
@@ -12957,7 +13252,7 @@ sync is not sent; to sync it, move it to a Task file and save that" name)))
       ;; (`techo-sync--may-step-p').
       (when (and record (equal (plist-get record :file) truename)
                  (not (equal (plist-get record :conflict) truename)))
-        (techo-store-put-record techo-sync--store id (plist-put record :conflict truename)))
+        (techo-sync--put-record id (plist-put record :conflict truename)))
       (techo-sync--log 'stop "%s" (techo-sync--twice-words
                                    name (or (and (not (plist-get node :twice))
                                                  (techo-sync--own-org-id record))
@@ -12985,7 +13280,7 @@ give the heading a new ID" name (techo-sync--name record)))
            (techo-sync--own-file-holds-p record))
       ;; Decision J9, across files: the original's record is kept.
       (unless (equal (plist-get record :conflict) truename)
-        (techo-store-put-record techo-sync--store id (plist-put record :conflict truename)))
+        (techo-sync--put-record id (plist-put record :conflict truename)))
       (techo-sync--log 'stop "%s" (techo-sync--two-files-words record truename)))
      ;; Its two IDs are not what the store knows (slice M4b2).  Its bytes as
      ;; last taken hold the IDs taken then.
@@ -13014,11 +13309,11 @@ give the heading a new ID" name (techo-sync--name record)))
       (when (and record (techo-sync--archive-undone-p record))
         ;; Its archive was undone: it never left.
         (setq record (plist-put (copy-sequence record) :archiving nil))
-        (techo-store-put-record techo-sync--store id record))
+        (techo-sync--put-record id record))
       (when (and record (equal (plist-get record :conflict) truename))
         ;; Its copy in this file is gone (J9).
         (setq record (plist-put (copy-sequence record) :conflict nil))
-        (techo-store-put-record techo-sync--store id record)
+        (techo-sync--put-record id record)
         (techo-sync--log 'user "%s: its copy is gone; syncing again" (techo-sync--name record)))
       (when (and record (or (plist-get record :missing) (plist-get record :id-changed)))
         ;; Back in a Task file: its hold ends (slice M3c4's review).
@@ -13073,7 +13368,7 @@ decides it" (techo-sync--name record)))
                   ;; A hold released: its save is taken whole, below.
                   (not (techo-sync--retake-p record)))
              (when (plist-get record :held-context)
-               (techo-store-put-record techo-sync--store id
+               (techo-sync--put-record id
                                        (plist-put (copy-sequence record) :held-context nil))
                (techo-sync--log 'user "%s reads as it did again; syncing again"
                                 (techo-sync--name record))))
@@ -13147,11 +13442,11 @@ the way out, till the context is back or the Task's own bytes change."
                                       closed)
                                      :value)))))
     (if same
-        (techo-store-put-record techo-sync--store (plist-get record :id)
+        (techo-sync--put-record (plist-get record :id)
                                 (thread-first (copy-sequence record)
                                               (plist-put :context (plist-get facts :context))
                                               (plist-put :held-context nil)))
-      (techo-store-put-record techo-sync--store (plist-get record :id)
+      (techo-sync--put-record (plist-get record :id)
                               (plist-put (copy-sequence record) :held-context
                                          (plist-get facts :context)))
       (techo-sync--say-once (cons 'context (plist-get record :id)) 'refused
@@ -13192,7 +13487,7 @@ person is told once: the ID changed, and the ways out, or WORDS, a
 pair's (slice M4b2)."
   (let ((held (thread-first (copy-sequence record)
                             (plist-put :missing t) (plist-put :id-changed id))))
-    (techo-store-put-record techo-sync--store (plist-get record :id) held)
+    (techo-sync--put-record (plist-get record :id) held)
     (when (memq record gone) (setcar (memq record gone) held)))
   (techo-sync--say-once (cons 'id-changed (plist-get record :id)) 'stop
                         (or words (techo-sync--id-edited-words record id))))
@@ -13245,8 +13540,8 @@ its Org ID (`techo-sync--pair-mark', slice M4b2)."
           (reparented (techo-sync--log 'refused "%s was not sent: %s"
                                        (techo-sync--name record) reparented))
           ((null record)
-           (techo-store-put-record
-            techo-sync--store id
+           (techo-sync--put-record
+            id
             ;; A first save past a limit makes no create (slice M3a1).
             (techo-sync--prechecked
              (techo-sync--lines-noted
@@ -13549,7 +13844,7 @@ tags another way is the agreed copy too, judged where it is put
      ((and events (techo-sync--held-review-p record))
       ;; No row takes a save there (`base-mark-stale'): it is kept as a
       ;; review keeps one, and nothing is sent till resolved (M2b5).
-      (techo-store-put-record techo-sync--store id (techo-sync--review-save record value))
+      (techo-sync--put-record id (techo-sync--review-save record value))
       (techo-sync--links-saved id value))
      (t
       (let ((stop nil) (taken nil))
@@ -14413,7 +14708,7 @@ open."
           (setq after (thread-first after
                                     (plist-put :agreed value)
                                     (plist-put :agreed-hash hash))))))
-    (techo-store-put-record techo-sync--store id after)
+    (techo-sync--put-record id after)
     (cond
      ((and status (or (null taken) (plist-get taken :stop)))
       (techo-sync--log 'user "%s's %s was not cancelled: %s%s" (techo-sync--name record) status
@@ -14675,7 +14970,7 @@ See `techo-sync-resume'."
     (let ((released (techo-sync--released record)))
       (unless (eq released record)
         (setq record released)
-        (techo-store-put-record techo-sync--store (plist-get record :id) record)
+        (techo-sync--put-record (plist-get record :id) record)
         ;; Its edit taken back while it was stopped: nothing goes.
         (when (plist-get record :untrashed)
           (techo-sync--log 'user "%s" (techo-sync--release-words record)))))
@@ -14690,7 +14985,7 @@ See `techo-sync-resume'."
      ((plist-get record :review)
       ;; Its stop or wait goes, so a resolve can take it; the review stays.
       (when (or (plist-get record :stopped) (plist-get record :waiting))
-        (techo-store-put-record techo-sync--store (plist-get record :id)
+        (techo-sync--put-record (plist-get record :id)
                                 (plist-put (plist-put record :stopped nil) :waiting nil)))
       (unless held
         (techo-sync--log 'user "%s stays in review: %s" (techo-sync--name record)
@@ -14741,8 +15036,8 @@ event open."
   (let ((stalled (eq (plist-get record :state) 'stalled)))
     (when (techo-sync--decided-again-p record)
       (setq record (plist-put (copy-sequence record) :state 'checking)))
-    (techo-store-put-record
-     techo-sync--store (plist-get record :id)
+    (techo-sync--put-record
+     (plist-get record :id)
      (thread-first (if (and (not stalled)
                             (or (eq (plist-get record :machine) 'create)
                                 ;; The reads after a 412 (M2b5): a stop past the
@@ -15069,8 +15364,8 @@ of slice M3c7.  In the event open."
          (node (plist-get review :node))
          (words (techo-sync--status-review-words (plist-put (copy-sequence record) :save value)
                                                  node)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (thread-first (copy-sequence record)
                    (plist-put :state 'idle)
                    (plist-put :attempt nil)
@@ -15346,8 +15641,8 @@ Nothing is asked for: the heading may yet be undone, and F's save decides
                        (when (and record (techo-sync--heading-p record)
                                   (equal (plist-get record :file) truename))
                          (techo-sync--archived-to (techo-sync--home record) to)
-                         (techo-store-put-record
-                          techo-sync--store id
+                         (techo-sync--put-record
+                          id
                           (thread-first
                             (copy-sequence record)
                             (plist-put :archiving to)
@@ -15392,7 +15687,7 @@ In the event open."
   (dolist (id (techo-store-ids techo-sync--store))
     (let ((record (techo-sync-record id)))
       (when (equal (plist-get record :source) old)
-        (techo-store-put-record techo-sync--store id
+        (techo-sync--put-record id
                                 (plist-put (copy-sequence record) :source new)))))
   (dolist (to (cdr (assoc old (techo-sync-field :archived-to))))
     (techo-sync--archived-to new to)))
@@ -15410,7 +15705,7 @@ the event open."
                               (plist-put :file truename) (plist-put :source nil)
                               (plist-put :archiving nil) (plist-put :conflict nil))))
     (when drop (setq moved (techo-sync--life-cleared moved)))
-    (techo-store-put-record techo-sync--store (plist-get record :id) moved)
+    (techo-sync--put-record (plist-get record :id) moved)
     (techo-sync--id-to-org (plist-get record :id))
     (techo-sync--log 'user "%s moved to %s%s" was (file-name-nondirectory truename)
                      (cond (drop ": its archive, not sent yet, is dropped")
@@ -15462,7 +15757,7 @@ its Task file's own, moved there by hand.  In the event open."
   (let ((record (techo-sync-record id)))
     (when (and (plist-get record :old-copy) (equal hash (plist-get record :hash))
                (equal hash (plist-get (plist-get record :old-copy) :hash)))
-      (techo-store-put-record techo-sync--store id (techo-sync--without-key record :old-copy)))))
+      (techo-sync--put-record id (techo-sync--without-key record :old-copy)))))
 
 (defun techo-sync--old-copy-judged (id)
   "Judge node ID's text, taken from an older copy, before any of it is sent.
@@ -15478,8 +15773,8 @@ open."
              (older (techo-sync--old-copy-p record))
              (words (and older (techo-sync--old-copy-words record base)))
              (judged (plist-put (copy-sequence record) :old-copy nil)))
-        (techo-store-put-record
-         techo-sync--store id
+        (techo-sync--put-record
+         id
          (if older
              (plist-put judged :review
                         (list :undone t :revision (plist-get base :revision) :words words
@@ -15531,7 +15826,7 @@ event open."
                                    (plist-put :archiving nil) (plist-put :conflict nil)
                                    (plist-put :missing nil))))
           (when (eq step 'take-back) (setq moved (techo-sync--life-cleared moved)))
-          (techo-store-put-record techo-sync--store id moved)
+          (techo-sync--put-record id moved)
           (techo-sync--id-to-org id)
           (techo-sync--archive-joined truename)
           (techo-sync--log 'user "%s moved to %s%s" (techo-sync--name record)
@@ -15559,7 +15854,7 @@ its IDs, its directory away: that is said, QUIET or not, and what ends it
         (away (techo-sync--held-away-words
                record (techo-sync--dir-status (file-name-directory (plist-get record :file))))))
     (unless (or (null other) (equal (plist-get record :conflict) other))
-      (techo-store-put-record techo-sync--store (plist-get record :id)
+      (techo-sync--put-record (plist-get record :id)
                               (plist-put (copy-sequence record) :conflict other)))
     (if (and quiet (not away))
         (techo-sync--log 'step "%s: its heading is in %s too; nothing of it is sent till one is left"
@@ -15616,7 +15911,7 @@ the record as it is now.  In the event open."
       (techo-sync--archive-joined to)
       (if (or (plist-get record :conflict) (not (techo-sync--archive-holds-p record to))) record
         (let ((held (plist-put (copy-sequence record) :conflict to)))
-          (techo-store-put-record techo-sync--store (plist-get record :id) held)
+          (techo-sync--put-record (plist-get record :id) held)
           held)))))
 
 (defun techo-sync--archive-lost-words (record &optional unreadable)
@@ -15667,7 +15962,7 @@ is told once.  In the event open."
   (let ((words (techo-sync--archive-lost-words record unreadable))
         (to (plist-get record :archiving)))
     (unless (plist-get record :missing)
-      (techo-store-put-record techo-sync--store (plist-get record :id)
+      (techo-sync--put-record (plist-get record :id)
                               (plist-put (copy-sequence record) :missing t)))
     ;; Where Org said it went; never a file only a setting names.
     (when (member to (cdr (techo-sync--archive-family record)))
@@ -15724,7 +16019,7 @@ nothing of it is sent till it reads the same in both
   (let ((word (techo-sync--archive-keyword record text own)))
     (when word
       (unless (plist-get record :held-context)
-        (techo-store-put-record techo-sync--store (plist-get record :id)
+        (techo-sync--put-record (plist-get record :id)
                                 (plist-put (copy-sequence record) :held-context
                                            (list :keyword word))))
       (techo-sync--say-once
@@ -15739,7 +16034,8 @@ its bytes in the archive file as they were then, or held for its
 context, is taken again there: as in its own file, a change that is the
 context's alone is not sent (`techo-sync--context-changed').  In the
 event open."
-  (dolist (id (techo-store-ids techo-sync--store))
+  ;; By the name they hold: at rest or not (slice M5 G4).
+  (dolist (id (techo-store-ids-holding techo-sync--store truename))
     (let ((record (techo-sync-record id)))
       (when (and (equal (plist-get record :source) truename)
                  ;; Before any read: most have nothing to judge.
@@ -15777,18 +16073,23 @@ or in one of its own."
 One missing, or in two files (`:missing', `:conflict'): another program
 may have saved one of them.  Each in its own event; a failure is logged,
 and the next poll tries again.  Outside any event."
-  (dolist (id (and techo-sync--store (techo-store-ids techo-sync--store)))
+  (dolist (id (and techo-sync--store (techo-sync--ids-awake)))
     (let ((record (techo-sync-record id)))
-      (when (and record (techo-sync--heading-p record)
-                 (or (plist-get record :missing) (plist-get record :conflict))
-                 (not (techo-sync--retired-p record)) (not (techo-sync--arriving-p record))
-                 (not (plist-get record :gone)))
+      (when (techo-sync--looked-for-p record)
         (condition-case problem
             (let ((techo-sync--source-contexts (make-hash-table :test #'equal)))
               (techo-sync--event (lambda () (techo-sync--archive-polled record))))
           (techo-sync-not-open (signal (car problem) (cdr problem)))
           (error (techo-sync--log 'step "%s: its heading was not looked for: %s"
                                   (techo-sync--name record) (error-message-string problem))))))))
+
+(defun techo-sync--looked-for-p (record)
+  "Return non-nil when RECORD's heading is to be looked for again at a poll.
+Missing, or in two files; see `techo-sync--archives-polled'.  Pure."
+  (and record (or (plist-get record :missing) (plist-get record :conflict))
+       (techo-sync--heading-p record)
+       (not (techo-sync--retired-p record)) (not (techo-sync--arriving-p record))
+       (not (plist-get record :gone))))
 
 (defun techo-sync--archive-polled (record)
   "Take RECORD's heading where it is now, for `techo-sync--archives-polled'.
@@ -15930,7 +16231,7 @@ timer's, which a key sequence half typed holds, as a feed write.")
 (defun techo-sync--promotions ()
   "Return each promotion open in the store: (ID . INTENT), ID its Note's.
 In the store's order."
-  (cl-loop for id in (techo-store-ids techo-sync--store)
+  (cl-loop for id in (techo-sync--ids-awake)
            for intent = (plist-get (techo-sync-record id) :promotion)
            when intent collect (cons id intent)))
 
@@ -16339,7 +16640,7 @@ since, refuse it, and nothing is stored."
        (when (or (null record) (plist-get record :promotion) (plist-get record :intent)
                  (not (equal (plist-get record :hash) hash)))
          (techo-sync--not-promoted (techo-sync--not-promoted-words 'changed)))
-       (techo-store-put-record techo-sync--store id (plist-put record :promotion intent))))))
+       (techo-sync--put-record id (plist-put record :promotion intent))))))
 
 (defun techo-sync--promotion-go (id &optional told)
   "Carry node ID's open promotion on, step by step, as far as it can go now.
@@ -16456,8 +16757,8 @@ words of a hold go with it.  One event; INTENT must be the record's."
      (let ((record (techo-sync-record id)))
        (unless (equal (plist-get record :promotion) intent)
          (error "The promotion out of %s changed meanwhile" (techo-sync--name record)))
-       (techo-store-put-record
-        techo-sync--store id
+       (techo-sync--put-record
+        id
         (plist-put record :promotion (thread-first (copy-sequence intent)
                                                    (plist-put :started t)
                                                    (plist-put :held nil))))))))
@@ -16530,8 +16831,8 @@ returns.  TOLD as `techo-sync--promotion-go' takes it."
            (when (techo-sync-record task-id)
              (error "The Task's ID, %s, is a synced node's already" task-id))
            ;; The Task's record and its create (A2's, as a save's).
-           (techo-store-put-record
-            techo-sync--store task-id
+           (techo-sync--put-record
+            task-id
             (techo-sync--prechecked
              (techo-sync--lines-noted
               (append
@@ -16577,8 +16878,8 @@ change.  The person is told once, or again when TOLD: they asked."
        (lambda ()
          (let ((now (techo-sync-record id)))
            (when (plist-get now :promotion)
-             (techo-store-put-record
-              techo-sync--store id
+             (techo-sync--put-record
+              id
               (plist-put now :promotion (plist-put (copy-sequence (plist-get now :promotion))
                                                    :held words))))))))
     (if told
@@ -16632,7 +16933,7 @@ holds it, no longer goes into the capture file as it read there
    (lambda ()
      (let ((record (techo-sync-record id)))
        (when (equal (plist-get record :promotion) intent)
-         (techo-store-put-record techo-sync--store id (plist-put record :promotion nil))))))
+         (techo-sync--put-record id (plist-put record :promotion nil))))))
   (techo-sync--log 'user "%s: \"%s\" was not promoted, and nothing of it was written: %s"
                    (techo-sync--name (techo-sync-record id))
                    (plist-get (plist-get intent :value) :title)
@@ -16888,8 +17189,8 @@ be read, then drop it again"
        (lambda ()
          (let ((now (techo-sync-record id)))
            (when (equal (plist-get now :promotion) intent)
-             (techo-store-put-record
-              techo-sync--store id
+             (techo-sync--put-record
+              id
               (thread-first (copy-sequence now)
                             (plist-put :promotion nil)
                             ;; A link left: it waits for its Task, as after a
@@ -16943,7 +17244,7 @@ Reads and writes the store."
   (dolist (other (techo-store-ids techo-sync--store))
     (let ((record (techo-sync-record other)))
       (when (equal (plist-get record :dependency) id)
-        (techo-store-put-record techo-sync--store other (plist-put record :dependency nil))))))
+        (techo-sync--put-record other (plist-put record :dependency nil))))))
 
 (defun techo-sync--dependency-why (record)
   "Return why RECORD's edit waits for the Task promoted out of it, or nil.
@@ -17616,7 +17917,7 @@ record of ID made meanwhile refuses it: nothing is stored."
                                         :value (plist-get made :value)
                                         :after (techo-sync--arrival-hash text id)
                                         :node node :mark mark :started nil))))
-       (techo-store-put-record techo-sync--store id (techo-sync--with-context record text))
+       (techo-sync--put-record id (techo-sync--with-context record text))
        (techo-sync--id-to-org id)
        (techo-sync--arrival-forget id)))))
 
@@ -17755,8 +18056,8 @@ INTENT must be the record's."
      (let ((record (techo-sync-record id)))
        (unless (equal (plist-get record :intent) intent)
          (error "The arrival of %s changed meanwhile" (techo-sync--name record)))
-       (techo-store-put-record
-        techo-sync--store id
+       (techo-sync--put-record
+        id
         (plist-put record :intent (thread-first (copy-sequence intent)
                                                 (plist-put :started started)
                                                 (plist-put :held nil))))))))
@@ -17817,8 +18118,8 @@ event; the person is told what holds it, and the ways out."
    (lambda ()
      (let ((record (techo-sync-record id)))
        (when (equal (plist-get record :intent) intent)
-         (techo-store-put-record
-          techo-sync--store id
+         (techo-sync--put-record
+          id
           (thread-first (copy-sequence record)
                         (plist-put :intent nil)
                         (plist-put :save (plist-get intent :value))
@@ -17918,7 +18219,7 @@ The person is told once, or again when TOLD: they asked."
          (line (techo-sync--intent-words held)))
     (when (and (plist-get intent :arrival) (not (equal words (plist-get intent :held))))
       (techo-sync--check-lock)
-      (techo-store-put-record techo-sync--store id held))
+      (techo-sync--put-record id held))
     (if told
         (techo-sync--log 'user "%s" line)
       (techo-sync--say-once (cons 'intent id) 'user line))
@@ -18390,7 +18691,7 @@ told once."
        (lambda ()
          (when (techo-sync-record id) (error "It is synced here already"))
          ;; Its first text here says which lines were there (slice M4a2).
-         (techo-store-put-record techo-sync--store id (techo-sync--lines-noted record new))
+         (techo-sync--put-record id (techo-sync--lines-noted record new))
          (techo-sync--id-to-org id)
          (techo-sync--arrival-forget id)))
       (unless (equal new text)
@@ -20737,7 +21038,7 @@ non-nil when ended.  Slice M3d8."
       (let ((hold (techo-sync--own-hold record)))
         (techo-sync--event
          (lambda ()
-           (techo-store-put-record techo-sync--store id (techo-sync--review-ended record))
+           (techo-sync--put-record id (techo-sync--review-ended record))
            (techo-sync--log 'user "%s: the server's revision %s holds Contact details Emacs can \
 write back, so its review ends: its edit goes again, and is merged with that version%s"
                             (techo-sync--name record) (plist-get node :revision)
@@ -21372,7 +21673,7 @@ In the event open, or one commit of its own."
          (so-far (and dead (plist-get record :life-folder) (techo-sync--folder-so-far record))))
     (when why (setq record (techo-sync--without-key record :life-dropped)))
     (when (or lapsed dead) (setq record (techo-sync--life-cleared (copy-sequence record))))
-    (techo-store-put-record techo-sync--store id record)
+    (techo-sync--put-record id record)
     (when (or (techo-sync--lines-owed record) (techo-sync--rewrite-owed record))
       (techo-sync--lines-soon))
     (when so-far
@@ -21513,6 +21814,7 @@ of it went unanswered goes again (slice M3d5)."
   (techo-sync--open)
   (techo-sync--recover-intents)
   (techo-sync--said-sweep)
+  (techo-sync--sweep-soon)
   ;; Before the moves and the page: a file rests on its own bytes first.
   (techo-sync--lines-due)
   ;; An M-x poll is a command: an open file takes its lines after it.
@@ -21521,7 +21823,7 @@ of it went unanswered goes again (slice M3d5)."
   (techo-sync--feed-want)
   (when (plist-get techo-sync--replay :held) (setq techo-sync--replay nil))
   ;; A heading our purge deleted loses its TECHO_KIND line (slice M3e4).
-  (dolist (id (techo-store-ids techo-sync--store)) (techo-sync--unmanage-owed id))
+  (dolist (id (techo-sync--ids-awake)) (techo-sync--unmanage-owed id))
   (techo-sync--archives-polled)
   (techo-sync--judge-behind)
   (techo-sync--pump))
@@ -21773,7 +22075,7 @@ the page (`techo-sync--feed-ask')."
       (unless (cl-every #'eq edges unstamped)
         (setq record (plist-put record :edges unstamped)))
       (when (or settle behind restored (not (cl-every #'eq edges unstamped)))
-        (techo-store-put-record techo-sync--store id record))))
+        (techo-sync--put-record id record))))
   (setq techo-sync--feed (and (plist-get techo-sync--feed :wanted) (list :wanted t)))
   (techo-sync--log 'user "the feed starts again (%s): each Note is read again before \
 the next page" why))
@@ -21848,6 +22150,14 @@ the same event (`techo-sync--replay-end-at', slice M3d5)."
         (setq techo-sync--feed (plist-put techo-sync--feed :fresh (car position)))
         (techo-sync--judge-behind)))))
 
+(defun techo-sync--read-owed-p (record synced)
+  "Return non-nil when a poll is to judge RECORD for a read, SYNCED the mark.
+Behind, or with a request given up to ask about; see
+`techo-sync--judge-behind'.  A write held by a buffer is told in its
+recovery's words alone.  Pure."
+  (and (or (techo-sync-catch-up-p record) (techo-sync--rest-asks-p record synced))
+       (not (plist-get (plist-get record :intent) :held))))
+
 (defun techo-sync--judge-behind ()
   "Judge again each Note behind the server, for this poll.
 In the store's order, by its record and its file as a feed item is
@@ -21882,11 +22192,9 @@ made on another device that waits to arrive
 \(`techo-sync--judge-arrivals', slice M3c8c)."
   (let ((ready nil) (synced (plist-get (techo-store-sync techo-sync--store) :synced)))
     (techo-sync--feed-guarded
-      (dolist (id (techo-store-ids techo-sync--store))
+      (dolist (id (techo-sync--ids-awake))
         (let ((record (techo-sync-record id)))
-          ;; A write held by a buffer is told in its recovery's words alone.
-          (when (and (or (techo-sync-catch-up-p record) (techo-sync--rest-asks-p record synced))
-                     (not (plist-get (plist-get record :intent) :held)))
+          (when (techo-sync--read-owed-p record synced)
             (condition-case problem
                 (let* ((record (techo-sync--archive-hold-ended record))
                        (why (if (or (plist-get record :settle) (techo-sync--number-read-p record))
@@ -21998,7 +22306,7 @@ part of it.  The person is told when the words change."
     (when record
       (unless (equal behind old)
         (unless techo-sync--in-event (techo-sync--check-lock))
-        (techo-store-put-record techo-sync--store id (plist-put record :behind behind)))
+        (techo-sync--put-record id (plist-put record :behind behind)))
       (techo-sync--log (if (equal why (plist-get old :why)) 'step 'user)
                        "%s is behind the server, revision %s waits: %s%s"
                        (techo-sync--name record)
@@ -22118,7 +22426,7 @@ A folder's purge so dropped tells what it did so far (slice M3e5)."
       (when (and (plist-get record :life) (not (techo-sync--life-step-out record)))
         (setq so-far (and (plist-get record :life-folder) (techo-sync--folder-so-far record)))
         (setq record (techo-sync--life-cleared record)))
-      (techo-store-put-record techo-sync--store id (plist-put record :gone why))
+      (techo-sync--put-record id (plist-put record :gone why))
       (when so-far
         (techo-sync--log 'user "%s's purge stops: the node is gone on the server, deleted \
 elsewhere; %s" (techo-sync--name record) so-far))
@@ -22133,7 +22441,7 @@ commit of its own, the scope's lock checked first
   (let ((record (techo-sync-record id)))
     (when (plist-get record :purged) (setq record (plist-put record :purged nil)))
     (techo-sync--check-lock)
-    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))
+    (techo-sync--put-record id (plist-put record :gone nil))
     (techo-sync--log 'user "%s is on the server again: the feed brings it changes \
 again" (techo-sync--name record))))
 
@@ -22275,7 +22583,7 @@ its own requests go next.  The person is told.  Slice M4a2b."
        ;; table would judge beside this one.
        (let ((record (techo-sync-record id)))
          (when (plist-get record :may-have-landed)
-           (techo-store-put-record techo-sync--store id (plist-put record :may-have-landed nil))))
+           (techo-sync--put-record id (plist-put record :may-have-landed nil))))
        (techo-sync--step
         id 'replayed
         (list :answer (plist-put (copy-sequence answer) :headers
@@ -22972,7 +23280,7 @@ which every worker's write asks."
          (reason (techo-note-blocked file)))
     (unless (eq reason (plist-get record :blocked))
       (techo-sync--check-lock)
-      (techo-store-put-record techo-sync--store id
+      (techo-sync--put-record id
                               (plist-put (copy-sequence record) :blocked reason)))
     (techo-sync--write-blocked file reason)))
 
@@ -23084,13 +23392,13 @@ trash, writes nothing.  Then the page being applied goes on."
         ;; and the answer is taken as any read's.
         (when (and record (plist-get record :recheck))
           (setq rechecked t)
-          (techo-store-put-record techo-sync--store id (plist-put (copy-sequence record) :recheck nil))
+          (techo-sync--put-record id (plist-put (copy-sequence record) :recheck nil))
           (setq record (techo-sync-record id)))
         ;; What waits has a number again, the one read (slice M4a2c).
         (when (and (techo-sync--unnumbered-p record) (eql status 200)
                    (not (techo-sync--chosen-p record)))
           (setq numbered (if (techo-sync--number-read-p record) 'held t))
-          (techo-store-put-record techo-sync--store id
+          (techo-sync--put-record id
                                   (techo-sync--numbered
                                    record (techo-sync--node (techo-sync--json answer))))
           (setq record (techo-sync-record id)))
@@ -23215,7 +23523,7 @@ is written" (techo-sync--name record) (plist-get node :revision)))
 nothing is sent" (techo-sync--name record) (techo-sync--parent-words (plist-get node :parent))))
       ('review
        (techo-sync--check-lock)
-       (techo-store-put-record techo-sync--store id
+       (techo-sync--put-record id
                                (plist-put (techo-sync--settled record) :review (cdr outcome)))
        (techo-sync--log 'user "%s is in review: %s" (techo-sync--name record)
                         (plist-get (cdr outcome) :words)))
@@ -23228,8 +23536,8 @@ nothing is sent" (techo-sync--name record) (techo-sync--parent-words (plist-get 
                 (when (eq kind 'taken) (techo-sync--log 'user "%s" (cdr outcome))))
                (t
                 (techo-sync--check-lock)
-                (techo-store-put-record
-                 techo-sync--store id
+                (techo-sync--put-record
+                 id
                  (if (eq kind 'apply) (techo-sync--settled after)
                    (plist-put (techo-sync--settled after) :settle 'read))))))))))
 
@@ -23387,7 +23695,7 @@ merged into the file once the save goes to the server" (file-name-nondirectory f
                      record file (car buffers) text read
                      (lambda ()
                        ;; The write intent, in a commit of its own before the write.
-                       (techo-store-put-record techo-sync--store id
+                       (techo-sync--put-record id
                                                (plist-put (copy-sequence copied)
                                                           :intent intent))))
                   (techo-note-buffer-refused
@@ -23728,7 +24036,7 @@ event and any transaction."
                     (techo-sync--node-write
                      record file (car buffers) after read
                      (lambda ()
-                       (techo-store-put-record techo-sync--store id
+                       (techo-sync--put-record id
                                                (plist-put (copy-sequence record) :intent intent))))
                   ;; Not written, or not synced: the next poll decides it.
                   ((techo-note-buffer-refused techo-note-error)
@@ -23804,7 +24112,7 @@ M4a8).
 A node that came to rest where `techo-sync--put-settled' did not see
 it is judged there first.  One node's failure is logged, and the
 others go on.  Outside any event and any transaction."
-  (dolist (id (techo-store-ids techo-sync--store))
+  (dolist (id (techo-sync--ids-awake))
     (condition-case problem
         (let* ((record (techo-sync-record id)) (agreed (techo-sync--respelling-agreed record)))
           (unless (eq agreed record)
@@ -23897,7 +24205,7 @@ mark.  Reads and writes the store."
         ;; As it was, or as it is to be after an earlier mark.
         (unless (equal (techo-sync--rewrites marked) (techo-sync--rewrites record))
           (setq marked (techo-sync--rewrites-kept marked))
-          (techo-store-put-record techo-sync--store id marked)
+          (techo-sync--put-record id marked)
           (techo-sync--log 'step "%s: %s" (techo-sync--name record)
                            (if (plist-get marked :tag-rewrites)
                                (concat (techo-sync--rewrite-what marked) "; its file is to follow")
@@ -24019,8 +24327,8 @@ until its TECHO_TAGS line says so: %s" (techo-sync--name record) (techo-sync--re
           (techo-sync--node-write
            record file (car buffers) after read
            (lambda ()
-             (techo-store-put-record
-              techo-sync--store id
+             (techo-sync--put-record
+              id
               (plist-put (copy-sequence record) :intent
                          (list :rewrite t :before (plist-get read :hash)
                                :after (techo-sync--node-hash record after))))))
@@ -24124,7 +24432,7 @@ Outside any event and any transaction, as the feed's writes are.  An
 error stops that Note, and the others go on; no store open still goes
 up."
   (techo-sync--open)
-  (dolist (id (techo-store-ids techo-sync--store))
+  (dolist (id (techo-sync--ids-awake))
     (when (techo-sync--apply-due-p (techo-sync-record id))
       (condition-case problem
           (techo-sync--apply-merge id)
@@ -24142,7 +24450,7 @@ the next pump: an answer, a poll, a push."
     (if (equal why (plist-get record :apply-held))
         (techo-sync--log 'step "%s: the merge waits: %s" (techo-sync--name record) why)
       (techo-sync--check-lock)
-      (techo-store-put-record techo-sync--store id (plist-put record :apply-held why))
+      (techo-sync--put-record id (plist-put record :apply-held why))
       (techo-sync--log 'user "%s: the merge of the server's revision %s waits: %s"
                        (techo-sync--name record)
                        (plist-get (plist-get record :head) :revision) why))))
@@ -24308,7 +24616,7 @@ it (`techo-sync--recover-intent').  The scope's lock is checked first."
                   merging file (car buffers) text read
                   (lambda ()
                     ;; The write intent, in a commit of its own before the write.
-                    (techo-store-put-record techo-sync--store id
+                    (techo-sync--put-record id
                                             (plist-put (techo-sync-record id) :intent intent))))
                (techo-note-buffer-refused
                 (techo-sync--apply-held
@@ -24690,8 +24998,8 @@ poll's recovery decides it.  The scope's lock is checked first."
                     ;; The intent and the review, in a commit of their own
                     ;; before the write.
                     (let ((now (techo-sync-record id)))
-                      (techo-store-put-record
-                       techo-sync--store id
+                      (techo-sync--put-record
+                       id
                        (thread-first now
                                      (plist-put :review (techo-sync-undone-review now))
                                      (plist-put :intent intent))))))
@@ -24723,8 +25031,8 @@ person is told it, with its ways out (`techo-sync-resolve'); a Note
 whose review went meanwhile is told the undo is taken."
   (let* ((record (techo-sync--lines-noted (techo-sync-record id) text))
          (value (plist-get (techo-sync--node-project record text) :value)))
-    (techo-store-put-record
-     techo-sync--store id
+    (techo-sync--put-record
+     id
      (thread-first record
                    (plist-put :save value)
                    (techo-sync--marks-kept)
@@ -24814,7 +25122,7 @@ and the server judges it") (techo-sync--name record) (techo-tags-shown word))
          (setq record (plist-put record :tag-marks
                                  (techo-tags-marked (plist-get record :tag-marks) word
                                                     (plist-get (plist-get record :save) :tags)))))
-       (techo-store-put-record techo-sync--store id record)
+       (techo-sync--put-record id record)
        ;; Not one deleted, or gone to its local trash: nothing of it is there.
        (when (and (file-readable-p file) (not (plist-get record :trash)))
          (techo-sync-saved file)))))
@@ -26420,7 +26728,7 @@ carried on, or held, from its two files as they are
 (defun techo-sync--recover-writes ()
   "Decide each worker's write intent in the store, Note by Note.
 See `techo-sync--recover-intents'."
-  (dolist (id (techo-store-ids techo-sync--store))
+  (dolist (id (techo-sync--ids-awake))
     (let ((record (techo-sync-record id)))
       (when (plist-get record :intent)
         (condition-case problem
@@ -26524,18 +26832,18 @@ written."
     (cond
      ;; A restore's (slice M2d2): nothing at the name, it never made the file.
      ((and (plist-get intent :restore) (not (techo-sync--there-p file)))
-      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--put-record id (plist-put record :intent nil))
       (techo-sync--log 'user "%s was not restored: Techo's write of it did not happen; \
 run M-x techo-restore-local-copy again" name))
      ;; Something else at its name: kept, never deleted, and nothing restored.
      ((and (plist-get intent :restore) (not (equal hash (plist-get intent :after))))
-      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--put-record id (plist-put record :intent nil))
       (techo-sync--log 'user "%s was not restored: what is at its name now is not what \
 Techo wrote there (another program made it, or it was changed before Techo's write was \
 acknowledged), so Techo keeps it as it is and takes nothing from it" name))
      ((equal hash (plist-get intent :before))
       ;; An undo never written leaves the merge as it was: no review.
-      (techo-store-put-record techo-sync--store id
+      (techo-sync--put-record id
                               (plist-put (if (plist-get intent :undo)
                                              (plist-put record :review nil)
                                            record)
@@ -26620,7 +26928,7 @@ file before Techo stopped.  %s" name (plist-get (plist-get intent :node) :revisi
                          (plist-put (copy-sequence review) :words
                                     (techo-sync--undone-words record t))
                        review)))
-        (techo-store-put-record techo-sync--store id
+        (techo-sync--put-record id
                                 (thread-first record
                                               (plist-put :intent nil)
                                               (plist-put :merge nil)
@@ -26628,7 +26936,7 @@ file before Techo stopped.  %s" name (plist-get (plist-get intent :node) :revisi
         (techo-sync--log 'user "%s changed after Techo began to write %s into it: that \
 write is dropped, and the Note is in review: %s" name what (plist-get review :words))))
      (t
-      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--put-record id (plist-put record :intent nil))
       (techo-sync--log 'user "%s changed after Techo began to write %s into it: that \
 write is dropped%s" name what
                        (if (plist-get intent :copied)
@@ -26650,7 +26958,7 @@ told when they do."
          (record (if changed
                      (plist-put record :intent (plist-put (copy-sequence intent) :held words))
                    record)))
-    (when changed (techo-store-put-record techo-sync--store id record))
+    (when changed (techo-sync--put-record id record))
     (techo-sync--log (if changed 'user 'step) "%s" (techo-sync--intent-words record))))
 
 (defun techo-sync--remove-leftovers ()
@@ -26861,7 +27169,8 @@ Its file (`:file'), or the name its text left for its local trash
                      (or (techo-sync--file-record-p record name)
                          (and (equal (plist-get (plist-get record :trash) :from) name)
                               (not (techo-sync--retired-p record)))))))
-            (techo-store-ids techo-sync--store)))
+            ;; A node in its local trash is never marked at rest (slice M5 G4).
+            (techo-sync--ids-of-file name (techo-sync--ids-awake))))
 
 (defun techo-sync--taken-p (name &optional own)
   "Return non-nil when NAME is not free for a move of node OWN's file.
@@ -27024,7 +27333,7 @@ the Note itself: why (`techo-sync--kept-words')."
 Not one purged from here (`techo-sync--retired-p', slice M3e4): its text
 is the person's, and FILE's name is free."
   (let ((truename (file-truename file)))
-    (cl-loop for id in (techo-store-ids techo-sync--store)
+    (cl-loop for id in (techo-sync--ids-awake)
              for record = (techo-sync-record id)
              when (and (equal (plist-get (plist-get record :trash) :from) truename)
                        (not (techo-sync--retired-p record)))
@@ -27060,7 +27369,7 @@ move: the same direction, from the same file."
   "Move each Note's file that is owed a move, to or from its local trash.
 At each poll, after the writes not acknowledged are decided
 \(`techo-sync--recover-intents'), outside any event and transaction."
-  (dolist (id (techo-store-ids techo-sync--store))
+  (dolist (id (techo-sync--ids-awake))
     (techo-sync--owed-move id)))
 
 (defun techo-sync--owed-move (id)
@@ -27157,7 +27466,7 @@ decides it.  A move that fails is decided at once as a kill's would be
      (t
       (let ((intent (list :move direction :from from :to to)))
         (techo-sync--check-lock)
-        (techo-store-put-record techo-sync--store id
+        (techo-sync--put-record id
                                 (plist-put (copy-sequence record) :intent intent))
         (when (techo-sync--move-file id record direction from to)
           (techo-sync--moved id intent)))))))
@@ -27196,8 +27505,8 @@ Techo's move needs so that it never replaces a file, so it stays here; Techo tri
 when you poll"))))
            (unless (eq (car problem) 'file-already-exists)
              (techo-sync--check-lock)
-             (techo-store-put-record
-              techo-sync--store id
+             (techo-sync--put-record
+              id
               (plist-put after :unmoved (list :direction direction :from from :words words)))
              (cl-pushnew id techo-sync--moves-tried :test #'equal))
            (techo-sync--say-once (cons 'move id) 'user words))))
@@ -27223,7 +27532,7 @@ acknowledged) is not sent by itself: the person is told to save it."
                                   (plist-put :trash (and trash (list :from from)))
                                   (plist-put :unmoved nil)
                                   (plist-put :intent nil)))
-       (techo-store-put-record techo-sync--store id record)
+       (techo-sync--put-record id record)
        (techo-sync--id-to-org id)
        (let ((enrolled (techo-sync-field :enrolled)))
          (techo-store-set-field techo-sync--store :enrolled
@@ -27273,7 +27582,7 @@ next poll tries again" (error-message-string problem)))))))
          (if held (techo-sync--intent-held id record held)
            (techo-sync--moved id intent))))
       ('retire
-       (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+       (techo-sync--put-record id (plist-put record :intent nil))
        (techo-sync--log 'step "%s: its move to %s never happened; its intent is retired"
                         (techo-sync--name record) new))
       ('both
@@ -27510,7 +27819,7 @@ The pairs of every record whose file it is, a re-keyed O's among them
 \(`techo-sync--rekey-index'): for the read-only spans, which read every
 node of the file at once.  Not one purged from here, whose Org ID may
 be a new node's by now (slice M4b2).  Reads the store."
-  (let ((index (cl-loop for id in (techo-store-ids techo-sync--store)
+  (let ((index (cl-loop for id in (techo-sync--ids-of-file truename)
                         for record = (techo-sync-record id)
                         when (and (equal (plist-get record :file) truename)
                                   (not (techo-sync--purged-here-p record)))
@@ -27660,7 +27969,7 @@ Its intent is out (`:rekey'), committed with its mark `:rekeyed': the
 file is no record's of its own till that intent is decided.  Reads the
 store."
   (let ((truename (file-truename file)))
-    (cl-loop for id in (techo-store-ids techo-sync--store)
+    (cl-loop for id in (techo-sync--ids-of-file truename)
              for record = (techo-sync-record id)
              when (and (plist-get (plist-get record :intent) :rekey)
                        (equal (plist-get record :file) truename))
@@ -27789,7 +28098,7 @@ nothing was changed" (techo-sync--name record) (plist-get step :reason)
   "Commit INTENT, the re-key of node ID: O marked `:rekeyed' N, its slot retired.
 In the event open.  From here on nothing of O is sent, and its file is
 no record's but the re-key's (`techo-sync--rekeying-in')."
-  (techo-store-put-record techo-sync--store id
+  (techo-sync--put-record id
                           (thread-first (techo-sync--slot-retired (techo-sync-record id))
                                         (plist-put :rekeyed (plist-get intent :new))
                                         (plist-put :intent intent))))
@@ -27863,8 +28172,8 @@ it.  N's create goes once this commits, by the pump.  Its own event."
                                                    (plist-get projected :refused)
                                                    (or (plist-get projected :detail) "")
                                                    id new))
-         (techo-store-put-record
-          techo-sync--store new
+         (techo-sync--put-record
+          new
           ;; A first save past a limit makes no create (slice M3a1).
           (techo-sync--prechecked
            ;; A Task takes the context it was written under (the node seam);
@@ -27893,7 +28202,7 @@ it.  N's create goes once this commits, by the pump.  Its own event."
          (when (plist-get old :source) (techo-sync--life-wished new 'archive))
          ;; The texts kept went to the new node's record, above, in this commit:
          ;; never in two records, so a drop there leaves none (slice M4c1).
-         (techo-store-put-record techo-sync--store id
+         (techo-sync--put-record id
                                  (plist-put (plist-put old :intent nil) :replaced nil))
          (techo-sync--log 'user "%s is sent as a new node, %s: its drawer keeps its Org ID, %s, so \
 an id: link to it still opens it; nothing that names %s on the server is moved to the new node"
@@ -27977,7 +28286,7 @@ the person is told why.  Reads and writes the store."
      (lambda ()
        (let ((kept (techo-sync--slot-retired
                     (techo-sync-keep-local-mark (techo-sync-record (plist-get record :id))))))
-         (techo-store-put-record techo-sync--store (plist-get record :id) kept)
+         (techo-sync--put-record (plist-get record :id) kept)
          (techo-sync--log 'user "%s: %s" (techo-sync--name kept)
                           (techo-sync--choice-words kept)))))))
 
@@ -28239,7 +28548,7 @@ is not undone here, and the line in the file stays as written")
                                          ", and its links are read once its request is answered")
                                         (t ""))))))))))
     (pcase-dolist (`(,id . ,record) changed)
-      (techo-store-put-record techo-sync--store id record))))
+      (techo-sync--put-record id record))))
 
 (defun techo-sync--edges-moot (ids)
   "Make moot each held edge to or from a node of IDS: the feed showed them deleted.
@@ -28263,7 +28572,7 @@ Reads every record when IDS is not empty."
                                 (if (memq edge touched) (techo-queue-edge-moot edge context) edge))
                               edges)))
             (unless (equal new edges)
-              (techo-store-put-record techo-sync--store id (plist-put record :edges new))
+              (techo-sync--put-record id (plist-put record :edges new))
               (cl-mapc (lambda (old edge)
                          (unless (equal old edge)
                            (let ((words (techo-sync--edge-words record edge context)))
@@ -29518,8 +29827,8 @@ M-x techo-sync-show-replaced shows: drop for good? "
           (lambda ()
             (let ((now (techo-sync-record (plist-get record :id))))
               (when now
-                (techo-store-put-record
-                 techo-sync--store (plist-get record :id)
+                (techo-sync--put-record
+                 (plist-get record :id)
                  (plist-put (copy-sequence now) :replaced
                             (seq-difference (plist-get now :replaced) kept)))))))
          (techo-sync--log 'user "%s: %s kept of it %s dropped" name
@@ -31256,11 +31565,11 @@ never enrolled: a save there would send to a trashed node.  A file of
 the person's at a name a trash would only take is enrolled as any
 file: a later trash of that Note takes the name with its ID
 \(`techo-sync-trash-name').  The store is opened first."
-  (let ((store (techo-sync--open)))
-    (cl-loop for id in (techo-store-ids store)
-             for record = (techo-sync-record id)
-             when (and (plist-get record :trash) (equal (plist-get record :file) truename))
-             return record)))
+  (techo-sync--open)
+  (cl-loop for id in (techo-sync--ids-of-file truename)
+           for record = (techo-sync-record id)
+           when (and (plist-get record :trash) (equal (plist-get record :file) truename))
+           return record))
 
 (defun techo-sync--dir-words (dir where &optional hold)
   "Return why a Note's directory cannot be looked in, in words; or nil.
@@ -31576,10 +31885,18 @@ error in working it out is logged and writes nothing, so it never
 keeps the page's cursor back."
   (let* ((said (techo-store-field techo-sync--store :trashed-above))
          (worked (condition-case problem
-                     (let* ((records (mapcar (lambda (id) (techo-store-record techo-sync--store id))
-                                             (techo-store-ids techo-sync--store)))
-                            (now (techo-sync-trashed-above-pairs records)))
-                       (cons now (techo-sync-trashed-above-news said now records)))
+                     ;; A folder in the trash is never marked at rest: with
+                     ;; none, and none told of, no record need be read
+                     ;; (slice M5 G4).
+                     (when (or said
+                               (seq-some (lambda (id)
+                                           (techo-sync--folder-in-trash-p (techo-sync-record id)))
+                                         (techo-sync--ids-awake)))
+                       (let* ((records (mapcar (lambda (id)
+                                                 (techo-store-record techo-sync--store id))
+                                               (techo-store-ids techo-sync--store)))
+                              (now (techo-sync-trashed-above-pairs records)))
+                         (cons now (techo-sync-trashed-above-news said now records))))
                    (error (techo-sync--log 'step "the folders in the server's trash were not \
 judged: %s" (error-message-string problem))
                           nil))))
@@ -32324,7 +32641,7 @@ transaction."
              (receipt nil))
         ;; The intent, in a commit of its own before the file is made.
         (let ((intended (plist-put (copy-sequence record) :intent intent)))
-          (techo-store-put-record techo-sync--store id intended))
+          (techo-sync--put-record id intended))
         (setq receipt
               (condition-case problem
                   (techo-sync--node-create record file text)
@@ -32354,7 +32671,7 @@ scope's lock is checked first."
   (let ((record (techo-sync-record id)))
     (if (techo-sync--there-p file)
         (techo-sync--recover-intent id record)
-      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--put-record id (plist-put record :intent nil))
       (if (eq (car problem) 'techo-note-link-refused)
           (techo-sync--log 'user "%s was not restored: this file system cannot take the write \
 Techo's restore needs so that it never replaces a file" (techo-sync--name record))

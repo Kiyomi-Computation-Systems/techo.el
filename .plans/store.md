@@ -58,11 +58,26 @@ not say is the same. So a record not judged is never skipped
 (`techo-store-ids-not-at-rest`), and is found for any file
 (`techo-store-ids-of-file`).
 
-**Nothing in the shell uses schema 3 yet** (2027-01-01): each put says
-neither, and no status, image or left-out node is written. M5 slice G4
-records the first two columns and the images
-([milestones.md](milestones.md#m5g-groundwork)). `techo-store-owed-ids` works
-out the nodes owed: a live head, no record, not left out.
+**Every put of the shell says both** (M5 slice G4): one function,
+`techo-sync--put-record`, judges from the record alone whether it is surely at
+rest, and names its file in one Unicode form, NFC. In the same commit it keeps
+the images of the base it replaces and of its own, so a version once agreed is
+known for ever; no pass reads them yet. An image that cannot be made is left
+out and logged once, and the record is put all the same: that version, put
+back later, would read as an edit.
+
+**What reads the mark.** The passes of a poll and the pump read only what is
+not at rest; a save reads its file's records too, at rest or not. At a
+session's first poll, and every tenth after, a sweep asks the same predicates
+of every record, in short pieces. A mark found wrong is taken off and logged,
+and a record an older store left unmarked is marked. A record that fails is
+logged once, and the sweep goes on to the next. So an edit wrongly marked at
+rest waits until a sweep reaches it: ten polls at most, and the sweep's own
+time.
+
+**Not used yet:** `techo-store-owed-ids` works out the nodes owed: a live
+head, no record, not left out. Nothing asks it, and no file's status or
+left-out node is written.
 
 **Another schema is refused, by name.** A file of a newer or unknown version,
 or one holding a table the store did not make, beside ours or not, is refused

@@ -41,6 +41,9 @@
 (require 'techo-note
          (eval-when-compile (expand-file-name "../techo-note.el"
                                               techo-store-test-directory)))
+(require 'techo-pieces
+         (eval-when-compile (expand-file-name "../techo-pieces.el"
+                                              techo-store-test-directory)))
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
                                               techo-store-test-directory)))
@@ -513,6 +516,47 @@ level form of the package is read and every symbol walked (0i's L1)."
                    ("techo-store.el" defun techo-store-call-in-transaction sqlite-commit)
                    ("techo-store.el" defun techo-store-call-in-transaction sqlite-rollback)
                    ("techo-store.el" defun techo-store--lock-execute sqlite-execute)))))
+
+(ert-deftest techo-store-test-only-one-function-puts-a-record ()
+  "The shell puts a record in one place, which judges whether it is at rest.
+So no put says so by mistake, or leaves the record's file out (slice M5 G4)."
+  (should (equal (cl-loop for file in techo-store-test-package
+                          append (mapcar (lambda (use) (cons file use))
+                                         (techo-store-test-uses
+                                          file '(techo-store-put-record techo-store-add-image))))
+                 '(("techo-store.el" defun techo-store-put-record techo-store-put-record)
+                   ("techo-store.el" defun techo-store-add-image techo-store-add-image)
+                   ("techo-sync.el" defun techo-sync--put-record techo-store-put-record)
+                   ("techo-sync.el" defun techo-sync--images-kept techo-store-add-image)))))
+
+(ert-deftest techo-store-test-what-reads-only-the-awake-is-known ()
+  "What reads only the records not at rest is listed here, each judged.
+A pass that looks for work, or a lookup by a key no record at rest has."
+  (ert-info ("A pass that reads only the awake IDs must have its predicate in \
+`techo-sync--wanted': add it there, and a row to the spec of its clauses, then its name here")
+    (should (equal (cl-loop for file in techo-store-test-package
+                            append (mapcar (lambda (use) (list file (nth 1 use) (nth 2 use)))
+                                           (techo-store-test-uses
+                                            file '(techo-sync--ids-awake
+                                                   techo-store-ids-not-at-rest))))
+                   '(("techo-store.el" techo-store-ids-not-at-rest techo-store-ids-not-at-rest)
+                     ("techo-sync.el" techo-sync--ids-awake techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--ids-awake techo-store-ids-not-at-rest)
+                     ("techo-sync.el" techo-sync--sweep-step techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--swept techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--next-work techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--saved-tasks techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--archives-polled techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--promotions techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--poll techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--judge-behind techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--lines-due techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--apply-due techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--recover-writes techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--claimer techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--record-of-trashed techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--owed-moves techo-sync--ids-awake)
+                     ("techo-sync.el" techo-sync--say-trashed-above techo-sync--ids-awake))))))
 
 ;;;; Only the node seam reaches a node's text
 

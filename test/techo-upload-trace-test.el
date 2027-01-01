@@ -90,6 +90,9 @@
 (require 'techo-note
          (eval-when-compile (expand-file-name "../techo-note.el"
                                               techo-upload-trace-test-directory)))
+(require 'techo-pieces
+         (eval-when-compile (expand-file-name "../techo-pieces.el"
+                                              techo-upload-trace-test-directory)))
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
                                               techo-upload-trace-test-directory)))

@@ -20,6 +20,7 @@
 ;;   is sent, and one that is sent;
 ;; - the status list's rows, none at rest;
 ;; - a drawing of the marks of one Note's buffer;
+;; - the longest piece of a sweep, which judges every record (slice M5 G4);
 ;; - the restart, a store opened that an earlier session left.
 ;;
 ;; Each is run `techo-probe-pause-runs' times at each size, first with the
@@ -70,7 +71,8 @@
   "The repository's root.")
 
 (defconst techo-probe-pause-files
-  '("techo-http" "techo-machine" "techo-note" "techo-queue" "techo-store" "techo-tags" "techo-sync")
+  '("techo-http" "techo-machine" "techo-note" "techo-pieces" "techo-queue" "techo-store"
+    "techo-tags" "techo-sync")
   "The production files, each after those it needs.")
 
 (defconst techo-probe-pause-runs 5
@@ -79,7 +81,7 @@
 (defconst techo-probe-pause-rows
   '("poll tick, to its request" "answer to an empty page" "pump, nothing due"
     "save, nothing sent" "save, and its request" "status list's rows"
-    "marks of one Note drawn" "restart, a store opened")
+    "marks of one Note drawn" "sweep's longest piece" "restart, a store opened")
   "The table's rows, in its order.")
 
 (defconst techo-probe-pause-limit 0.05
@@ -158,7 +160,7 @@ is held."
 (defvar techo-marks--words)
 (declare-function techo-marks--redraw "techo-sync")
 (declare-function techo-store-ids "techo-store" (store))
-(declare-function techo-store-put-record "techo-store" (store id record))
+(declare-function techo-store-ids-not-at-rest "techo-store" (store))
 (declare-function techo-store-put-sync "techo-store" (store sync))
 (declare-function techo-store-record "techo-store" (store id))
 (declare-function techo-store-set-field "techo-store" (store name value))
@@ -170,6 +172,11 @@ is held."
 (declare-function techo-sync--poll-timer "techo-sync")
 (declare-function techo-sync--pump "techo-sync")
 (declare-function techo-sync--pump-timer "techo-sync")
+(declare-function techo-sync--put-record "techo-sync" (id record &optional awake))
+(declare-function techo-sync--sweep "techo-sync")
+(declare-function techo-pieces-cancel "techo-pieces" (name))
+(declare-function techo-pieces-there-p "techo-pieces" (name))
+(declare-function techo-pieces--timer "techo-pieces")
 (declare-function techo-sync--status-now "techo-sync")
 (declare-function techo-sync-record "techo-sync" (id))
 (declare-function techo-sync-saved "techo-sync" (file))
@@ -289,13 +296,16 @@ is held."
      (lambda ()
        (cl-loop for n from 2 below size
                 do (techo-probe-pause-write n)
-                (techo-store-put-record techo-sync--store (techo-probe-pause-id n)
+                ;; As the shell puts one: marked at rest, with its file.
+                (techo-sync--put-record (techo-probe-pause-id n)
                                         (techo-probe-pause-copied first n (techo-sync-uuid))))
        (techo-store-set-field techo-sync--store :enrolled
                               (cl-loop for n from 0 below size
                                        collect (techo-probe-pause-file n))))))
   (techo-probe-pause-check (= size (length (techo-store-ids techo-sync--store)))
-                           "Not %d records" size))
+                           "Not %d records" size)
+  (techo-probe-pause-check (null (techo-store-ids-not-at-rest techo-sync--store))
+                           "A Note is not marked at rest"))
 
 ;;;; Timing
 
@@ -364,6 +374,18 @@ TIMES is a hash table, a row's name to its runs."
                "No mark drawn: %S" techo-marks--words)))
         (kill-buffer buffer)))))
 
+(defun techo-probe-pause-sweeps (times)
+  "Time the pieces of the sweep of every record; push each sweep's longest on TIMES."
+  (dotimes (_ techo-probe-pause-runs)
+    ;; The first poll asked for one already.
+    (techo-pieces-cancel 'techo-sync-sweep)
+    (techo-sync--sweep)
+    (let ((longest nil))
+      (while (techo-pieces-there-p 'techo-sync-sweep)
+        (let ((run (techo-probe-pause-time #'techo-pieces--timer)))
+          (when (or (null longest) (> (car run) (car longest))) (setq longest run))))
+      (push longest (gethash "sweep's longest piece" times)))))
+
 (defun techo-probe-pause-restarts (times)
   "Time the restart of the session's store; push each run on TIMES.
 On the disk the session ends and its store is opened again, its lock
@@ -425,6 +447,7 @@ Return the runs of each row, a hash table."
           (techo-sync--pump)
           (techo-probe-pause-out nil nil)
           (techo-probe-pause-runs times)
+          (techo-probe-pause-sweeps times)
           (techo-probe-pause-restarts times)
           times)
       (techo-probe-pause-sweep)

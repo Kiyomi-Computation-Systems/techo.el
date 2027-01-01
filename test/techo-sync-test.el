@@ -37,6 +37,9 @@
 (require 'techo-note
          (eval-when-compile (expand-file-name "../techo-note.el"
                                               techo-sync-test-directory)))
+(require 'techo-pieces
+         (eval-when-compile (expand-file-name "../techo-pieces.el"
+                                              techo-sync-test-directory)))
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
                                               techo-sync-test-directory)))
@@ -252,6 +255,53 @@ in.  LATEST is its latest seq; FIELDS, an alist, change the item's node."
   "Return the PUTs waiting on the wire."
   (seq-filter (lambda (e) (equal (plist-get (car e) :method) "PUT"))
               techo-sync-test-wire))
+
+;;;; The mark "at rest", held in every spec (slice M5 G4)
+
+(defvar techo-sync-test-marks nil
+  "The faults of the mark \"surely at rest\" found in the spec under way.
+Each is (ID WANT WHERE).  The worker catches errors, so a fault is kept
+here and fails the spec at its end.")
+
+(defvar techo-sync-test-marks-wrong nil
+  "Non-nil in a spec that marks a record wrongly on purpose.")
+
+(defun techo-sync-test-marks-judge (id record where)
+  "Keep a fault when RECORD, node ID's, is marked at rest and wanted, at WHERE."
+  (let ((want (condition-case problem (techo-sync--wanted record)
+                (error (error-message-string problem)))))
+    (when want (push (list id want where) techo-sync-test-marks))))
+
+(defun techo-sync-test-marks-at-put (store id record &optional rest _file)
+  "Judge RECORD, node ID's, just put in STORE, when it is marked at REST.
+Only in the session's own store: no other has passes."
+  (when (and rest (eq store techo-sync--store) (not techo-sync-test-marks-wrong))
+    (techo-sync-test-marks-judge id record 'put)))
+
+(defun techo-sync-test-marks-at-trust (&rest _)
+  "Judge every record a pass is about to skip.
+What no put of its own tells: a fact outside the record changed."
+  (unless techo-sync-test-marks-wrong
+    (let ((awake (techo-store-ids-not-at-rest techo-sync--store)))
+      (dolist (id (techo-store-ids techo-sync--store))
+        (unless (member id awake)
+          (techo-sync-test-marks-judge id (techo-store-record techo-sync--store id) 'trust))))))
+
+(defun techo-sync-test-marks-held (run test)
+  "RUN TEST, a spec of any suite loaded; fail it for a fault of the mark."
+  (let ((body (ert-test-body test)))
+    (setf (ert-test-body test)
+          (lambda ()
+            (setq techo-sync-test-marks nil)
+            (funcall body)
+            (when techo-sync-test-marks
+              (ert-fail (list "marked at rest, and wanted" techo-sync-test-marks)))))
+    (unwind-protect (funcall run test)
+      (setf (ert-test-body test) body))))
+
+(advice-add 'techo-store-put-record :after #'techo-sync-test-marks-at-put)
+(advice-add 'techo-sync--ids-awake :before #'techo-sync-test-marks-at-trust)
+(advice-add 'ert-run-test :around #'techo-sync-test-marks-held)
 
 ;;;; The restore mark
 
@@ -4554,9 +4604,9 @@ An error writing the fourth record stops the feed, saying so."
           (real (symbol-function 'techo-store-put-record)) (puts 0))
       (techo-sync-poll)
       (cl-letf (((symbol-function 'techo-store-put-record)
-                 (lambda (store id record)
+                 (lambda (store id record &rest more)
                    (when (= (cl-incf puts) 4) (error "A stand-in failure"))
-                   (funcall real store id record))))
+                   (apply real store id record more))))
         (techo-sync-test-reply (techo-sync-test-expired)))
       (should (= puts 4))
       (should (techo-sync-test-said "A stand-in failure" (techo-sync-feed-stop)))
@@ -5014,7 +5064,7 @@ the base, under m0, and marks the Note to settle: the poll reads it."
        (plist-put record :intent
                   (list :before (plist-get record :agreed-hash) :after (techo-sync-test-hash text)
                         :node (techo-sync--node (techo-sync-test-node techo-sync-test-id 2
-                                                                      '((body . "* bread\n"))))
+                                                                      '((props) (body . "* bread\n"))))
                         :mark techo-sync-test-m0))))
     (techo-sync-test-synced techo-sync-test-m1 (list techo-sync-test-m0))
     (techo-sync-poll)
@@ -54743,9 +54793,9 @@ An earlier take's copy is there, and stays."
         (unwind-protect
             (progn
               (cl-letf (((symbol-function 'techo-store-put-record)
-                         (lambda (store id record)
+                         (lambda (store id record &rest more)
                            (when (plist-get record :intent) (error "A stand-in failure"))
-                           (funcall real store id record))))
+                           (apply real store id record more))))
                 (should-error (let ((this-command 'techo-sync-resolve))
                                 (techo-sync-resolve "n.org" t))))
               (should (equal (list (techo-sync-test-record) (techo-sync-test-replaced-text)
@@ -55953,6 +56003,330 @@ again.  Return (READS ROWS)."
         (insert "More\n")
         (save-buffer)
         (should (= 1 (armed)))))))
+
+;;;; What is at rest (slice M5 G4)
+
+(defun techo-sync-test-at-rest-p (&optional id)
+  "Return non-nil when node ID, or the Note, is marked at rest in the store."
+  (not (member (or id techo-sync-test-id) (techo-store-ids-not-at-rest techo-sync--store))))
+
+(defun techo-sync-test-sweep ()
+  "Run the sweep's pieces till it has ended."
+  (let ((left 100))
+    (while (and (techo-pieces-there-p 'techo-sync-sweep) (> (cl-decf left) 0))
+      (techo-pieces--timer))
+    (should (> left 0))))
+
+(defun techo-sync-test-pending ()
+  "Return the Note's record with its title edited, and not sent."
+  (let ((record (techo-sync-test-record)))
+    (plist-put record :save (plist-put (copy-sequence (plist-get record :save))
+                                       :title "Errands"))))
+
+(ert-deftest techo-sync-test-rest-is-judged-at-each-put ()
+  "A Note rests once its create is answered, is awake from its edit to the ack."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (should-not (techo-sync-test-at-rest-p))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                        techo-sync-test-id 1)))
+    (should (techo-sync-test-at-rest-p))
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+    (should-not (techo-sync-test-at-rest-p))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((body . "* pears\n")))))
+    (should (techo-sync-test-at-rest-p))))
+
+(ert-deftest techo-sync-test-rest-needs-every-key-known ()
+  "Any doubt keeps a record awake: a key not named, a step, an edit, a link.
+One named as no work does not."
+  (techo-sync-test-session
+    (techo-sync-test-created "[]")
+    (let ((record (techo-sync-test-record)))
+      (cl-flet ((rests (&rest pairs)
+                  (let ((changed (copy-sequence record)))
+                    (cl-loop for (key value) on pairs by #'cddr
+                             do (setq changed (plist-put changed key value)))
+                    (and (techo-sync--surely-at-rest-p changed) t))))
+        (should (equal (list (rests) (rests :source "/a.org") (rests :of-a-later-slice nil))
+                       '(t t t)))
+        (dolist (pairs `((:of-a-later-slice t) (:intent (:file "n.org")) (:behind (:revision 2))
+                         (:unmanage t) (:retry-at 5) (:stopped "why") (:owed (x)) (:trash (:from "a"))
+                         (:move (:parent "p")) (:tag-rewrites (x)) (:settle t) (:promotion (x))
+                         (:hash "other") (:hash nil) (:agreed nil) (:base nil) (:file nil)
+                         (:state out) (:machine create)
+                         (:base ,(plist-put (copy-sequence (plist-get record :base))
+                                            :state "trashed"))
+                         (:base ,(plist-put (copy-sequence (plist-get record :base))
+                                            :tags ["home"]))
+                         (:edges ((:type related :target "t" :want t)))))
+          (should (equal (cons pairs (apply #'rests pairs)) (cons pairs nil))))
+        (should-not (techo-sync--surely-at-rest-p (techo-sync-test-pending)))))))
+
+(ert-deftest techo-sync-test-passes-do-not-read-what-is-at-rest ()
+  "A poll, its pump and another file's save read no record at rest."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (should (and (techo-sync-test-at-rest-p) (techo-sync-test-at-rest-p techo-sync-test-other-id)))
+    ;; The sweep reads them all, later, from its timer.
+    (setq techo-sync--polls 1)
+    (let* ((read nil) (count (lambda (_store id) (push id read))))
+      (advice-remove 'techo-sync--ids-awake #'techo-sync-test-marks-at-trust)
+      (advice-add 'techo-store-record :before count)
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled-nothing)
+            (should-not read)
+            (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+            (should (member techo-sync-test-id read))
+            (should-not (member techo-sync-test-other-id read)))
+        (advice-remove 'techo-store-record count)
+        (advice-add 'techo-sync--ids-awake :before #'techo-sync-test-marks-at-trust)))))
+
+(ert-deftest techo-sync-test-a-record-whose-file-is-not-known-is-found ()
+  "A store an earlier Techo left names no record's file: each is still found.
+The save of the Note's file is its edit, and is sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-put-record techo-sync--store techo-sync-test-id (techo-sync-test-record))
+    (should (equal (plist-get (techo-sync--record-of-file (file-truename "n.org")) :id)
+                   techo-sync-test-id))
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+    (should (= 1 (length (techo-sync-test-puts))))))
+
+(ert-deftest techo-sync-test-a-file-s-name-is-kept-in-one-unicode-form ()
+  "A file's name in the other form finds its record; the record keeps the name."
+  (techo-sync-test-session
+    (let ((composed (concat default-directory "caf\u00e9.org"))
+          (decomposed (concat default-directory "cafe\u0301.org")))
+      (should (equal (techo-sync--file-key decomposed) (techo-sync--file-key composed)))
+      (techo-sync-test-save (techo-sync-test-text) decomposed)
+      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                          techo-sync-test-id 1)))
+      (should (equal (list (techo-sync--ids-of-file composed) (techo-sync--ids-of-file decomposed))
+                     (list (list techo-sync-test-id) (list techo-sync-test-id))))
+      (should (equal (plist-get (techo-sync-test-record) :file) (file-truename decomposed)))
+      (should (techo-sync--record-of-file (file-truename decomposed)))
+      (techo-sync-test-save (techo-sync-test-text nil "* pears\n") decomposed)
+      (should (= 1 (length (techo-sync-test-puts)))))))
+
+(ert-deftest techo-sync-test-the-sweep-finds-an-edit-marked-at-rest ()
+  "An edit the mark's own judge takes for rest is not sent, till a sweep.
+The sweep un-marks it, whatever that judge says, and logs the fault
+once; its send goes."
+  (let ((techo-sync-test-marks-wrong t))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (cl-letf (((symbol-function 'techo-sync--surely-at-rest-p) #'always))
+        (techo-sync--put-record techo-sync-test-id (techo-sync-test-pending))
+        (setq techo-sync--polls 1)
+        (techo-sync-test-polled-nothing)
+        (should-not (techo-pieces-there-p 'techo-sync-sweep))
+        (setq techo-sync--polls techo-sync--sweep-every)
+        (techo-sync-test-polled-nothing)
+        (should-not (techo-sync-test-puts))
+        (techo-sync-test-sweep)
+        (should (= 1 (seq-count (lambda (line) (string-search "marked at rest, a fault" (nth 2 line)))
+                                techo-sync-log)))
+        (should (= 1 (length (techo-sync-test-puts))))))))
+
+(ert-deftest techo-sync-test-the-sweep-goes-on-past-a-record-that-fails ()
+  "An edit wrongly marked at rest is found, though an earlier record fails.
+That one cannot be read, or its put fails; each is logged once."
+  (let ((techo-sync-test-marks-wrong t))
+    (dolist (broken '(read put))
+      (techo-sync-test-session
+        (techo-sync-test-created)
+        (techo-store-put-record techo-sync--store techo-sync-test-id (techo-sync-test-pending) t
+                                (file-truename "n.org"))
+        (techo-store-put-record techo-sync--store "000"
+                                (plist-put (techo-sync-test-pending) :id "000") t "/x")
+        (when (eq broken 'read)
+          (techo-store--exec techo-sync--store "UPDATE records SET record = ? WHERE id = ?"
+                             (list "(:id \"000\" " "000")))
+        (let ((real (symbol-function 'techo-store-put-record)))
+          (cl-letf (((symbol-function 'techo-store-put-record)
+                     (lambda (store id &rest more)
+                       (when (equal id "000") (error "A stand-in failure"))
+                       (apply real store id more))))
+            (dotimes (_ 2) (techo-sync--sweep) (techo-sync-test-sweep))))
+        (should (equal (list broken (techo-sync-test-at-rest-p)) (list broken nil)))
+        (should (= 1 (seq-count (lambda (line)
+                                  (string-search "the sweep could not judge 000" (nth 2 line)))
+                                techo-sync-log)))))))
+
+(ert-deftest techo-sync-test-the-sweep-finds-a-mark-put-while-it-runs ()
+  "A record awake as a sweep began, wrongly marked before its turn, is found."
+  (let ((techo-sync-test-marks-wrong t))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (let ((pending (techo-sync-test-pending)) (file (file-truename "n.org"))
+            (now 0))
+        (techo-store-put-record techo-sync--store techo-sync-test-id pending nil file)
+        (techo-sync--sweep)
+        ;; A piece an item: the first lists the records.
+        (let ((techo-pieces-clock-function (lambda () (cl-incf now))))
+          (techo-pieces--timer)
+          (should (techo-pieces-there-p 'techo-sync-sweep))
+          (techo-store-put-record techo-sync--store techo-sync-test-id pending t file)
+          (techo-sync-test-sweep))
+        (should-not (techo-sync-test-at-rest-p))
+        (should (= 1 (length (techo-sync-test-puts))))))))
+
+(ert-deftest techo-sync-test-wanted-asks-each-pass-s-predicate ()
+  "A record each pass would take up, and nothing else of it: each is wanted.
+The sweep and the check of each mark ask no more than this."
+  (techo-sync-test-session
+    (techo-sync-test-created "[\"home\"]")
+    (let* ((rest (techo-sync-test-record)) (base (plist-get rest :base))
+           (save (plist-get rest :save)))
+      (setq base (plist-put (copy-sequence base) :tags ["home"])
+            ;; The fake's create answered with no tags: as if with them.
+            rest (plist-put (plist-put rest :base base) :tag-ack nil))
+      (should-not (techo-sync--wanted rest))
+      (cl-flet ((with (plist &rest pairs)
+                  (let ((new (copy-sequence plist)))
+                    (cl-loop for (key value) on pairs by #'cddr
+                             do (setq new (plist-put new key value)))
+                    new)))
+        (pcase-dolist
+            (`(,want . ,pairs)
+             `((intent :intent (:file "n.org"))
+               (promotion :promotion (:task-id "t"))
+               (respelling :hash "other" :save ,(with save :tags :keep))
+               (rewrite :tag-rewrites ((:kind rename :from "home" :to "house"
+                                              :forms (("home" . "home"))))
+                        :base ,(with base :tags ["house"]))
+               (lines :lines-out (:tags) :save ,(with save :tags :keep)
+                      :agreed ,(with (plist-get rest :agreed) :tags :keep))
+               (local-trash :base ,(with base :state "trashed"))
+               (unmanage :unmanage t :move (:state purged))
+               (heading :missing t :shape heading)
+               (read :behind (:revision 2))
+               (merge :state merging :head ,(with base :revision 2))
+               (owed :owed (:op lookup))
+               (due :save ,(with save :title "Errands"))))
+          (should (equal (list want (techo-sync--wanted (apply #'with rest pairs)))
+                         (list want want))))))))
+
+(ert-deftest techo-sync-test-a-name-left-for-a-local-trash-is-taken ()
+  "The name a Note's text left for its local trash is free for no other Note.
+No file is at it, and the record's own file is the trash's."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((name (file-truename "n.org")))
+      (delete-file name)
+      (techo-sync--put-record
+       techo-sync-test-id
+       (thread-first (techo-sync-test-record)
+                     (plist-put :trash (list :from name))
+                     (plist-put :file (concat name "_trash"))))
+      (should (techo-sync--taken-p name techo-sync-test-other-id))
+      (should-not (techo-sync--taken-p name techo-sync-test-id)))))
+
+(ert-deftest techo-sync-test-the-sweep-marks-what-an-earlier-techo-left ()
+  "A record with no mark, wanted by nothing, is at rest after a session's first poll."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-store-put-record techo-sync--store techo-sync-test-id (techo-sync-test-record))
+    (techo-store-put-record techo-sync--store techo-sync-test-other-id
+                            (plist-put (techo-sync-record techo-sync-test-other-id)
+                                       :stopped "why"))
+    (techo-sync-test-polled-nothing)
+    (techo-sync-test-sweep)
+    (should (techo-sync-test-at-rest-p))
+    (should-not (techo-sync-test-at-rest-p techo-sync-test-other-id))
+    (should-not (techo-sync-test-logged "a fault"))))
+
+(ert-deftest techo-sync-test-the-sweep-waits-for-a-transaction-and-ends-with-its-session ()
+  "No piece of it runs inside another's transaction, nor on another store."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync--sweep)
+    (let ((swept 0))
+      (cl-letf (((symbol-function 'techo-sync--swept) (lambda (&rest _) (cl-incf swept) nil)))
+        (techo-store-transaction techo-sync--store (techo-pieces--timer))
+        (should (equal (list swept (techo-pieces-there-p 'techo-sync-sweep)) '(0 t)))
+        (techo-sync-test-sweep)
+        (should (= swept 1))))
+    (techo-sync--sweep)
+    (techo-sync--close)
+    (should-not (techo-pieces-there-p 'techo-sync-sweep))))
+
+(ert-deftest techo-sync-test-every-agreed-version-has-its-image ()
+  "The Note's create, its edit's ack and another device's version: three images.
+The newest is that of the file's own text."
+  (techo-sync-test-session
+    (cl-flet ((revisions ()
+                  (seq-uniq (mapcar #'car (techo-store-image-history techo-sync--store
+                                                                     techo-sync-test-id)))))
+      (techo-sync-test-created)
+      (should (equal (revisions) '(1)))
+      (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((body . "* pears\n")))))
+      (should (equal (revisions) '(2 1)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 3 3))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        '((body . "* plums\n")))))
+      (should (equal (revisions) '(3 2 1)))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (caar (techo-store-image-history
+                              techo-sync--store techo-sync-test-id
+                              (techo-sync--image (plist-get record :save))))
+                       3))))))
+
+(ert-deftest techo-sync-test-an-image-is-of-what-is-sent ()
+  "Tags in any order or spelling, a `closed' time and links make no other image.
+The body, title, tags, parent and props do."
+  (let ((value '(:kind "task" :title "Buy" :body "x\n" :content-type "text/org"
+                       :tags ["home" "errand"] :props ((status . "DONE")) :parent nil)))
+    (cl-flet ((same (key new) (equal (techo-sync--image value)
+                                     (techo-sync--image (plist-put (copy-sequence value) key new)))))
+      (should (same :tags ["errand" "home" "home"]))
+      (should (same :props '((status . "DONE") (closed . "2027-01-01"))))
+      (should (same :links [((type . "related") (target . "t"))]))
+      (pcase-dolist (`(,key ,new) '((:title "Sell") (:body "y\n") (:tags ["home"])
+                                    (:parent "p") (:props ((status . "TODO")))))
+        (should (equal (cons key (same key new)) (list key)))))))
+
+(ert-deftest techo-sync-test-a-base-with-no-image-has-one-when-it-is-replaced ()
+  "A store an earlier Techo left: the outgoing version's image is kept too."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let* ((record (techo-sync-test-record)) (id "019ae000-0000-7000-8000-00000000000f")
+           (next (plist-put (copy-sequence record)
+                            :base (plist-put (copy-sequence (plist-get record :base))
+                                             :revision 2))))
+      (setq next (plist-put next :agreed (plist-put (copy-sequence (plist-get next :agreed))
+                                                    :body "* pears\n")))
+      (techo-store-put-record techo-sync--store id record)
+      (should-not (techo-store-image-history techo-sync--store id))
+      (techo-sync--put-record id next)
+      (should (equal (seq-uniq (mapcar #'car (techo-store-image-history techo-sync--store id)))
+                     '(2 1))))))
+
+(ert-deftest techo-sync-test-an-image-that-fails-does-not-fail-the-put ()
+  "A base too deep to make an image of is put, with no image, and said once."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let* ((id "019ae000-0000-7000-8000-00000000000f") (deep 1)
+           (record (techo-sync-test-record)))
+      (dotimes (_ 145) (setq deep (list (cons 'k deep))))
+      (setq record (plist-put record :base
+                              (thread-first (copy-sequence (plist-get record :base))
+                                            (plist-put :kind "contact")
+                                            (plist-put :props deep))))
+      (dotimes (_ 2) (techo-sync--put-record id record))
+      ;; Compared as text: `equal' recurses too.
+      (should (string= (prin1-to-string (techo-sync-record id)) (prin1-to-string record)))
+      (should-not (techo-store-image-history techo-sync--store id))
+      (should (= 1 (seq-count (lambda (line) (string-search "n.org: no image" (nth 2 line)))
+                              techo-sync-log))))))
 
 (provide 'techo-sync-test)
 

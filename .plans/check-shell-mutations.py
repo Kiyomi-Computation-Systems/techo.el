@@ -27,7 +27,7 @@ TAGS = 'techo-tags.el'
 TESTS = ('test/techo-tags-test.el', 'test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el',
          'test/techo-sync-trace-test.el', 'test/techo-create-trace-test.el', 'test/techo-upload-trace-test.el',
          'test/techo-feed-trace-test.el')
-FILES = (('techo-machine.el', 'techo-queue.el', STORE, HTTP, NOTE, TAGS, SYNC) + TESTS
+FILES = (('techo-machine.el', 'techo-pieces.el', 'techo-queue.el', STORE, HTTP, NOTE, TAGS, SYNC) + TESTS
          + ('.plans/body-contract.el', '.plans/org-tags.el', '.plans/tag-normalization-results.json',
             '.plans/request-traces/restore-clients.json', '.plans/request-traces/own.json', 'test/traces/sync.json', 'test/traces/create.json',
             'test/traces/upload.json', 'test/traces/feed.json'))
@@ -323,7 +323,7 @@ MUTANTS = (
     (SYNC, 'sync-stop-changes-the-state', "      (setq record (plist-put record :stopped why))",
      "      (setq record (plist-put (plist-put record :state 'stopped) :stopped why))"),
     (SYNC, 'sync-partial-save-kept', '        (if stop (techo-sync--stop id stop)\n',
-     '        (if stop (progn (techo-store-put-record techo-sync--store id record)\n'
+     '        (if stop (progn (techo-sync--put-record id record)\n'
      '                        (techo-sync--stop id stop))\n'),
     (SYNC, 'sync-only-the-first-change', '        (dolist (event events)', '        (dolist (event (list (car events)))'),
     (SYNC, 'sync-415-is-a-fault', "               (404 'not-found)\n               ((or 500 503 504) 'fault))))))",
@@ -832,7 +832,7 @@ MUTANTS = (
     # M1c1: the worker's write intended in a commit before it, acknowledged only after its sync, and decided at
     # the open and at each poll; the restart leaves an intended file to that recovery; leftover temporaries.
     (SYNC, 'intent-not-committed',
-     '                       (techo-store-put-record techo-sync--store id\n'
+     '                       (techo-sync--put-record id\n'
      '                                               (plist-put (copy-sequence copied)\n'
      '                                                          :intent intent))))',
      '                       nil))'),
@@ -893,7 +893,7 @@ MUTANTS = (
      "write is dropped%s\" name what\n",
      '      (ignore name what\n'),
     (SYNC, 'recovery-keeps-a-changed-intent',
-     "      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n"
+     "      (techo-sync--put-record id (plist-put record :intent nil))\n"
      "      (techo-sync--log 'user \"%s changed after",
      "      (techo-sync--log 'user \"%s changed after"),
     (SYNC, 'restart-names-an-intended-file', '         (not (plist-get record :intent))\n', ''),
@@ -949,7 +949,7 @@ MUTANTS = (
      '(problem (or (techo-sync--file-problem record took node read)\n                      (techo-sync--write-problem id record)))\n',
      '(problem (techo-sync--file-problem record took node read))\n'),
     (SYNC, 'blocked-not-kept',
-     '      (techo-store-put-record techo-sync--store id\n'
+     '      (techo-sync--put-record id\n'
      '                              (plist-put (copy-sequence record) :blocked reason)))',
      '      (ignore id))'),
     (SYNC, 'blocked-written-every-time', '    (unless (eq reason (plist-get record :blocked))\n', '    (unless nil\n'),
@@ -1265,7 +1265,7 @@ MUTANTS = (
     # read's 404 marks the Note gone, under the lock, and a gone Note is neither tried nor given its items; link
     # items are passed over (an op the guide does not list stopped the whole feed until M2a1b).
     (SYNC, 'behind-not-kept',
-     '        (techo-store-put-record techo-sync--store id (plist-put record :behind behind)))',
+     '        (techo-sync--put-record id (plist-put record :behind behind)))',
      '        (ignore id))'),
     # M3a4: re-pointed past `techo-sync--untrashed', which tells as it does.
     (SYNC, 'behind-stops-the-feed',
@@ -1326,7 +1326,7 @@ MUTANTS = (
     # M3c8c: re-pointed; a write intent is carried too.
     (SYNC, 'behind-not-carried-at-the-hand-off', "  '(:intent :behind :gone :shape :context :conflict",
      "  '(:intent :gone :shape :context :conflict"),
-    (SYNC, 'gone-not-kept', '      (techo-store-put-record techo-sync--store id (plist-put record :gone why))',
+    (SYNC, 'gone-not-kept', '      (techo-sync--put-record id (plist-put record :gone why))',
      '      (ignore id)'),
     (SYNC, 'gone-kept-without-the-lock',
      '    (when record\n      (techo-sync--check-lock)\n      (when (plist-get record :settle)',
@@ -1395,17 +1395,17 @@ MUTANTS = (
     # its read is out is passed over. The review's mA, mB, mC (mE is catch-up-reads-a-note-no-longer-behind).
     (SYNC, 'gone-never-lifted', "           (if node '(back . \"its node is on the server again\")",
      "           (if nil '(back . \"its node is on the server again\")"),
-    (SYNC, 'gone-lift-not-kept', '    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))',
+    (SYNC, 'gone-lift-not-kept', '    (techo-sync--put-record id (plist-put record :gone nil))',
      '    (ignore id record)'),
     (SYNC, 'gone-lifted-without-the-lock',
-     '    (techo-sync--check-lock)\n    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))',
-     '    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))'),
+     '    (techo-sync--check-lock)\n    (techo-sync--put-record id (plist-put record :gone nil))',
+     '    (techo-sync--put-record id (plist-put record :gone nil))'),
     # M3b3b round 2: re-pointed; the parent shown follows it.
     (SYNC, 'tried-not-kept', '            (and tried (list :tried tried))\n', '            nil\n'),
     # M2c1 round 2: re-pointed into the judge's test, which now leaves a held write to its recovery.
     # M4a2b: re-pointed; a node with a given-up ID to ask about is judged too.
-    (SYNC, 'tried-ignored-by-the-judge', '(when (and (or (techo-sync-catch-up-p record)',
-     '(when (and (or (techo-sync-behind-p record)'),
+    (SYNC, 'tried-ignored-by-the-judge', '  (and (or (techo-sync-catch-up-p record)',
+     '  (and (or (techo-sync-behind-p record)'),
     (SYNC, 'judge-error-stops-the-feed',
      '              (error (techo-sync--fall-behind\n                      id nil (format "it could not be judged: %s"',
      '              (wrong-number-of-arguments (techo-sync--fall-behind\n                      id nil (format "it could not be judged: %s"'),
@@ -1465,8 +1465,8 @@ MUTANTS = (
      '(plist-get techo-sync--feed :page)\n              (techo-sync--feed-pause id record answer)'),
     (SYNC, 'conflict-settled-without-the-lock',
      '          (unless techo-sync--in-event (techo-sync--check-lock))\n'
-     '          (techo-store-put-record techo-sync--store (plist-get record :id)',
-     '          (techo-store-put-record techo-sync--store (plist-get record :id)'),
+     '          (techo-sync--put-record (plist-get record :id)',
+     '          (techo-sync--put-record (plist-get record :id)'),
     (SYNC, 'catch-up-reads-a-note-a-read-just-tried', '        (when (and (not asked) (techo-sync-catch-up-p record))\n          (let ((hold',
      '        (when (and (not asked) (techo-sync-behind-p record))\n          (let ((hold'),
     (SYNC, 'judge-swallows-not-open',
@@ -1746,10 +1746,10 @@ MUTANTS = (
     (SYNC, 'resume-hides-the-hold', '(setq held (and (plist-get (plist-get record :intent) :held)',
      '(setq held (and nil (plist-get (plist-get record :intent) :held)'),
     (SYNC, 'judge-behind-judges-a-held-write',
-     '(techo-sync--rest-asks-p record synced))\n                     (not (plist-get (plist-get record :intent) :held)))',
-     '(techo-sync--rest-asks-p record synced)))'),
+     '(techo-sync--rest-asks-p record synced))\n       (not (plist-get (plist-get record :intent) :held))))',
+     '(techo-sync--rest-asks-p record synced))))'),
     (SYNC, 'recovery-takes-other-bytes',
-     "      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n"
+     "      (techo-sync--put-record id (plist-put record :intent nil))\n"
      "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
      "write is dropped%s\" name what\n",
      "      (techo-sync--acknowledge id record intent (plist-get read :text) hash)\n"
@@ -1897,7 +1897,7 @@ MUTANTS = (
      '(plist-put (copy-sequence record) :intent intent))))\n                  ;; Not written, or not synced',
      '(plist-put (plist-put (copy-sequence record) :tag-ack nil) :intent intent))))\n                  ;; Not written, or not synced'),
     (SYNC, 'metadata-committed-before-the-write',
-     '                     (lambda ()\n                       (techo-store-put-record techo-sync--store id\n                                               (plist-put (copy-sequence record) :intent intent))))\n                  ;; Not written, or not synced',
+     '                     (lambda ()\n                       (techo-sync--put-record id\n                                               (plist-put (copy-sequence record) :intent intent))))\n                  ;; Not written, or not synced',
      '                     (lambda () (techo-sync--lines-written id intent after (plist-get intent :after))))\n                  ;; Not written, or not synced'),
     (SYNC, 'metadata-saved-in-doubt-is-sent',
      '       (not (plist-get (plist-get record :intent) :lines))\n',
@@ -2100,7 +2100,7 @@ MUTANTS = (
      '          ((guard (and nil (plist-get injected :refused)))\n'),
     (SYNC, 'apply-held-told-each-time', '    (if (equal why (plist-get record :apply-held))',
      '    (if nil'),
-    (SYNC, 'apply-intent-not-committed', '                    (techo-store-put-record techo-sync--store id\n                                            (plist-put (techo-sync-record id) :intent intent))))',
+    (SYNC, 'apply-intent-not-committed', '                    (techo-sync--put-record id\n                                            (plist-put (techo-sync-record id) :intent intent))))',
      '                    nil))'),
     (SYNC, 'apply-taken-outside-an-event', '  (techo-sync--event\n   (lambda ()\n     (let* ((record (techo-sync--lines-noted (techo-sync-record id) text))\n            (value (plist-get (techo-sync--node-project record text) :value))',
      '  (funcall\n   (lambda ()\n     (let* ((record (techo-sync--lines-noted (techo-sync-record id) text))\n            (value (plist-get (techo-sync--node-project record text) :value))'),
@@ -2637,9 +2637,9 @@ MUTANTS = (
      '          ((and nil (not took) (plist-get record :trash)'),
     (SYNC, 'move-inside-a-transaction', '     ((techo-store-in-transaction-p techo-sync--store)\n      (error "Techo: a file move inside a store transaction"))',
      '     (nil\n      (error "Techo: a file move inside a store transaction"))'),
-    (SYNC, 'move-lock-unchecked', '        (techo-sync--check-lock)\n        (techo-store-put-record techo-sync--store id\n                                (plist-put (copy-sequence record) :intent intent))',
-     '        (techo-store-put-record techo-sync--store id\n                                (plist-put (copy-sequence record) :intent intent))'),
-    (SYNC, 'move-before-its-intent', '        (techo-store-put-record techo-sync--store id\n                                (plist-put (copy-sequence record) :intent intent))',
+    (SYNC, 'move-lock-unchecked', '        (techo-sync--check-lock)\n        (techo-sync--put-record id\n                                (plist-put (copy-sequence record) :intent intent))',
+     '        (techo-sync--put-record id\n                                (plist-put (copy-sequence record) :intent intent))'),
+    (SYNC, 'move-before-its-intent', '        (techo-sync--put-record id\n                                (plist-put (copy-sequence record) :intent intent))',
      '        (ignore intent)'),
     # M2d1 round 2: re-pointed.
     (SYNC, 'move-sync-failure-acknowledged', '              (error-message-string (nth 3 problem))))\n     nil)',
@@ -2930,7 +2930,7 @@ MUTANTS = (
      ''),
     (SYNC, 'restore-lock-unchecked', '      (techo-sync--check-lock)\n      (let* ((text (plist-get made :text))',
      '      (let* ((text (plist-get made :text))'),
-    (SYNC, 'restore-before-its-intent', '          (techo-store-put-record techo-sync--store id intended))', '          (ignore intended))'),
+    (SYNC, 'restore-before-its-intent', '          (techo-sync--put-record id intended))', '          (ignore intended))'),
     (SYNC, 'restore-intent-as-a-write', '                           :restore t))', '                           ))'),
     (NOTE, 'restore-overwrites-a-file', '          (add-name-to-file temp path nil)', '          (add-name-to-file temp path t)'),
     (SYNC, 'restore-sync-failure-unsaid', "                 (techo-sync--intent-held\n                  id (techo-sync-record id)\n                  (format \"it is back, but its directory's sync failed",
@@ -3213,8 +3213,8 @@ MUTANTS = (
      '                                               t))'),
     (SYNC, 'restore-dropped-when-sent', '          (techo-sync--send (techo-sync-get-request id)\n                            (format "restore %s"',
      '          (setq techo-sync--restoring (delq entry techo-sync--restoring))\n          (techo-sync--send (techo-sync-get-request id)\n                            (format "restore %s"'),
-    (SYNC, 'enrol-refuses-a-name-a-trash-would-take', '             when (and (plist-get record :trash) (equal (plist-get record :file) truename))',
-     '             when (or (and (plist-get record :trash) (equal (plist-get record :file) truename))\n                      (member truename (techo-sync-trash-names (plist-get record :file) id)))'),
+    (SYNC, 'enrol-refuses-a-name-a-trash-would-take', '(techo-sync--ids-of-file truename)\n           for record = (techo-sync-record id)\n           when (and (plist-get record :trash) (equal (plist-get record :file) truename))',
+     '(techo-store-ids techo-sync--store)\n           for record = (techo-sync-record id)\n           when (or (and (plist-get record :trash) (equal (plist-get record :file) truename))\n                    (member truename (techo-sync-trash-names (plist-get record :file) id)))'),
     (SYNC, 'restore-link-refusal-as-any-failure', "      (if (eq (car problem) 'techo-note-link-refused)", '      (if nil'),
     (NOTE, 'create-link-refusal-as-a-file-error', "            (file-error (signal 'techo-note-link-refused (list path problem))))",
      '            (file-error (signal (car problem) (cdr problem))))'),
@@ -4098,7 +4098,7 @@ MUTANTS = (
      "    (techo-sync--acknowledge id record intent text (techo-sync--arrival-hash text id))\n"
      "    (techo-sync--log 'user",
      "    (techo-sync--acknowledge id record intent text (techo-sync--arrival-hash text id))\n"
-     "    (techo-store-put-record techo-sync--store id (plist-put (techo-sync-record id) :agreed nil))\n"
+     "    (techo-sync--put-record id (plist-put (techo-sync-record id) :agreed nil))\n"
      "    (techo-sync--log 'user"),
     # A capture buffer with unsaved edits is never written over.
     (SYNC, 'arrival-appended-into-a-dirty-buffer',
@@ -4265,7 +4265,7 @@ MUTANTS = (
      '  (when record (techo-store-drop-record techo-sync--store (plist-get record :id)))',
      '  (when record (techo-store-drop-record techo-sync--store (plist-get record :id))\n'
      '    (when (plist-get record :edges)\n'
-     '      (techo-store-put-record techo-sync--store (plist-get record :id)\n'
+     '      (techo-sync--put-record (plist-get record :id)\n'
      '                              (list :id (plist-get record :id) :edges (plist-get record :edges)))))'),
     # M3d8: re-pointed; the code it mutates moved.
     (SYNC, 'hand-off-drops-the-edges',
@@ -4335,9 +4335,9 @@ MUTANTS = (
     (SYNC, 'restore-hold-ignores-the-links', '          ((techo-sync--links-unsettled record)\n',
      '          ((and nil (techo-sync--links-unsettled record))\n'),
     (SYNC, 'held-review-save-takes-no-link',
-     '      (techo-store-put-record techo-sync--store id (techo-sync--review-save record value))\n'
+     '      (techo-sync--put-record id (techo-sync--review-save record value))\n'
      '      (techo-sync--links-saved id value))',
-     '      (techo-store-put-record techo-sync--store id (techo-sync--review-save record value)))'),
+     '      (techo-sync--put-record id (techo-sync--review-save record value)))'),
     (SYNC, 'link-answer-without-its-echo-taken',
      '          ((or (plist-get answer :error) (techo-sync-failure answer)\n               (not (techo-sync--echo-p answer rid)))',
      '          ((or (plist-get answer :error) (techo-sync-failure answer))'),
@@ -4623,8 +4623,8 @@ MUTANTS = (
     (SYNC, 'pair-second-file-takes-the-node',
      "      (setq place (techo-sync--org-id-place owner text truename))\n", ''),
     (SYNC, 'pair-record-s-id-not-the-file-s',
-     '           (let ((id (plist-get value :id)))\n             (techo-store-put-record\n              techo-sync--store id\n              ;; A first save',
-     '           (let ((id (techo-sync-uuid)))\n             (techo-store-put-record\n              techo-sync--store id\n              ;; A first save'),
+     '           (let ((id (plist-get value :id)))\n             (techo-sync--put-record\n              id\n              ;; A first save',
+     '           (let ((id (techo-sync-uuid)))\n             (techo-sync--put-record\n              id\n              ;; A first save'),
     (SYNC, 'pair-lost-at-the-hand-off', ':rekey-of :rekeyed :org-id :kept-local\n', ':rekey-of :rekeyed :kept-local\n'),
     (SYNC, 'pair-changed-in-a-file-sent', "          ((and known (plist-get judged :why))\n", '          ((and nil known)\n'),
     (SYNC, 'pair-changed-in-a-heading-sent',
@@ -5481,7 +5481,7 @@ MUTANTS = (
      "((or '(create . queued) '(upload . idle)) nil)"),
     (SYNC, 'rewrite-node-retried-while-marked', "         ('(upload . refused) (eq event 'retry)))\n       (techo-sync--rewrite-owed", "         ('(upload . refused) nil))\n       (techo-sync--rewrite-owed"),
     (SYNC, 'rewrite-mark-lost-at-a-restart', "       (let ((record (techo-store-record techo-sync--store id)))\n         (when (plist-get record :retry-at)\n",
-     "       (let ((record (plist-put (techo-store-record techo-sync--store id) :tag-rewrites nil)))\n         (techo-store-put-record techo-sync--store id record)\n         (when (plist-get record :retry-at)\n"),
+     "       (let ((record (plist-put (techo-store-record techo-sync--store id) :tag-rewrites nil)))\n         (techo-sync--put-record id record)\n         (when (plist-get record :retry-at)\n"),
     (SYNC, 'rewrite-mark-dropped-at-the-hand-off', '    :lines-out :lines-held :tag-marks :tag-rewrites :replaced)\n',
      '    :lines-out :lines-held :tag-marks :replaced)\n'),
     (SYNC, 'rewrite-mark-outlives-its-word', '  (if (or (null (plist-get record :tag-rewrites)) (techo-sync--rewrites record value))\n',
@@ -5556,6 +5556,23 @@ MUTANTS = (
     (SYNC, 'event-takes-a-pass-s-kept-read',
      "(sends nil) (committed nil) (result nil) (techo-sync--file-reads nil))",
      "(sends nil) (committed nil) (result nil))"),
+    # M5 G4: a record marked at rest is skipped by every pass, so a mark wrongly there keeps a person's edit
+    # from going; and the version a base replaces is known as agreed, so a backup put back is not sent as an edit.
+    (SYNC, 'rest-with-a-key-not-known', 'always (or (null value) (memq key techo-sync--rest-keys)))', 'always t)'),
+    (SYNC, 'rest-with-an-edit-pending', '         (not (techo-sync-pending-p record))\n         (not (techo-sync--move-wanted',
+     '         (not (techo-sync--move-wanted'),
+    (SYNC, 'rest-with-a-link-owed', "         (not (seq-some #'techo-sync--edge-open-p (plist-get record :edges))))))", '         t)))'),
+    (SYNC, 'rest-kept-from-the-record-replaced', '(and (not awake) (techo-sync--surely-at-rest-p record))',
+     '(and (not awake) (techo-sync--surely-at-rest-p (or (techo-store-record store id) record)))'),
+    (STORE, 'lookup-skips-a-file-not-known', 'WHERE file IS NULL OR file = ', 'WHERE file = '),
+    (SYNC, 'save-skips-its-headings-of-another-file', '(techo-sync--ids-of-file truename (copy-sequence ids) (techo-sync--ids-awake))',
+     '(techo-sync--ids-of-file truename (techo-sync--ids-awake))'),
+    (SYNC, 'sweep-trusts-the-mark', '(list :ids (techo-store-ids techo-sync--store) :awake awake)',
+     '(list :ids (techo-sync--ids-awake) :awake awake)'),
+    (SYNC, 'sweep-leaves-the-mark', '(techo-sync--put-record id record t)', '(techo-sync--put-record id record)'),
+    (SYNC, 'replaced-base-s-image-not-kept', "(append (techo-sync--images-or-none\n                              id record (lambda () (techo-store-record store id)))\n                             new)", 'new'),
+    (SYNC, 'sweep-ends-at-a-record-that-fails', '    (error (techo-sync--log-once (concat "sweep " id)\n', '    (wrong-number-of-arguments (techo-sync--log-once (concat "sweep " id)\n'),
+    (SYNC, 'claimer-skips-a-local-trash', '(techo-sync--ids-of-file name (techo-sync--ids-awake))', '(techo-sync--ids-of-file name)'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
