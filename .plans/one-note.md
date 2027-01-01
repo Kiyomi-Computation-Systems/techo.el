@@ -66,7 +66,7 @@ write.
 | [techo-note.el](../techo-note.el) | A Note file to a node value and back; strict UTF-8; the worker's write |
 | [techo-tags.el](../techo-tags.el) | What a tag's word is, the merge by name (slice M4a1), and the bulk command's core (M4a6); pure |
 | [techo-store.el](../techo-store.el) | The records in SQLite (slice M1a, [store.md](store.md)): the floors, one transaction wrapper, one write path, reads through a cursor |
-| [techo-sync-test.el](../test/techo-sync-test.el), [techo-http-test.el](../test/techo-http-test.el), [techo-note-test.el](../test/techo-note-test.el), [techo-tags-test.el](../test/techo-tags-test.el) | Unit specs: a fake transport for the shell, url.el against a loopback server written in Emacs; part of `make test` |
+| [techo-sync-test.el](../test/techo-sync-test.el), [techo-http-test.el](../test/techo-http-test.el), [techo-note-test.el](../test/techo-note-test.el), [techo-tags-test.el](../test/techo-tags-test.el) | Unit specs: a fake transport for the shell, url.el against a loopback server written in Emacs; part of `make test`. In every spec, each record marked at rest is put to every pass's predicate (M5 G4) |
 | [techo-store-test.el](../test/techo-store-test.el) | The store's specs, and the shell on it against a fake server, the round trip killed at every commit; part of `make test` |
 | [techo-e2e.el](../test/techo-e2e.el), [check-e2e.py](../test/check-e2e.py) | The round trip in batch Emacs, and the harness that builds and starts the server; `make check-e2e` (host); the kill sweep, `make check-e2e-kills` (host) |
 | [check-shell-mutations.py](check-shell-mutations.py), [check-store-mutations.py](check-store-mutations.py), [check-e2e-breakages.py](check-e2e-breakages.py) | Mutants of the unit specs; deliberate breakages of the round trip |
@@ -3336,9 +3336,11 @@ it 138 to 173 ms. The projection's figure holds for one shape of text only
 1,050 ms. A page of 100 items: parse 0.2 to 0.5 ms, the whole
 answer handled in 0.6 to 1.6 ms.
 
-**Worst pause on the main thread,** with the round trip's few Notes. With
-2,000 it is far longer, since each poll, answer and save reads every record
-([M5c](milestones.md#m5c-responsiveness); said here since 2027-01-01). A
+**Worst pause on the main thread,** with the round trip's few Notes. Since M5
+G4 (2027-01-01) a poll, an answer and a save read only the records not at
+rest and the file's own, so 2,000 Notes at rest add little to these; opening
+a session and the status list still read every record
+([the figures](local-boundary.md#the-budget-l12)). A
 timer every 2 ms, while the shell works: url.el 10 to 36 ms, curl 11 to
 14 ms. The longest answer handler:
 url.el 11 to 46 ms, curl 11 to 12 ms. The save hook on a small Note:
@@ -3721,10 +3723,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 2,329 shell ERT specifications (M5g2): the shell with a fake
+- `make test` runs 2,347 shell ERT specifications (M5g4): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1987 mutants: 1983 killed, 4
+- [The mutation record](shell-mutations.md): 1998 mutants: 1994 killed, 4
   survived; it says why under "Survivors". The first slices' share, as
   history: M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

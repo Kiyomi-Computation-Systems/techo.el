@@ -55,6 +55,9 @@
 (require 'techo-note
          (eval-when-compile (expand-file-name "../techo-note.el"
                                               techo-sync-trace-test-directory)))
+(require 'techo-pieces
+         (eval-when-compile (expand-file-name "../techo-pieces.el"
+                                              techo-sync-trace-test-directory)))
 (require 'techo-queue
          (eval-when-compile (expand-file-name "../techo-queue.el"
                                               techo-sync-trace-test-directory)))

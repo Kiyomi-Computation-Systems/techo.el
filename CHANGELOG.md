@@ -12,6 +12,8 @@ download of a whole account. Developers can run the round trip against a disposa
 
 ### Changed
 
+- With many notes, Emacs no longer stops for a second or more at each check
+  for changes: a check, a save and an idle check no longer read every note.
 - `M-x techo-sync-show-review` shows a review before you choose: a diff
   of your text and the server's. `k` keeps yours, `t` takes the server's,
   `q` decides later. If either side changed since it was shown,

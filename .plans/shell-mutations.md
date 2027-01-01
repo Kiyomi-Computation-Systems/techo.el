@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1987 mutants: 1983 killed, 4 survived.
+1998 mutants: 1994 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1979 met only the tests the previous record names for them, and one of
+1990 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2389 tests.
+Baseline: `shell-ert` 2405 tests.
 
 ## Survivors
 
@@ -175,7 +175,7 @@ Baseline: `shell-ert` 2389 tests.
 | `sync-move-is-a-new-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-moved-note-keeps-its-record`, `sync-test-the-buffer-of-a-moved-file-is-not-edited` (its recorded tests, run alone) |
 | `sync-never-reads-the-node` | `techo-sync.el` | killed | shell-ert: `feed-trace-test-actions`, `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired` (its recorded tests, run alone) |
 | `sync-race-not-redecided` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-during-the-node-read-holds-only-its-note` (its recorded tests, run alone) |
-| `sync-agreed-is-the-server-value` | `techo-sync.el` | killed | shell-ert: `sync-test-a-remote-body-without-a-newline-sends-nothing`, `sync-test-a-write-recovered-under-an-old-mark-is-to-settle-again` (its recorded tests, run alone) |
+| `sync-agreed-is-the-server-value` | `techo-sync.el` | killed | shell-ert: `sync-test-a-remote-body-without-a-newline-sends-nothing` (its recorded tests, run alone) |
 | `sync-open-buffer-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-buffer-unlike-its-file-holds-its-note`, `sync-test-a-catch-up-read-a-down-server-fails-still-asks-the-page` (its recorded tests, run alone) |
 | `sync-disk-hash-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-changed-on-disk-holds-only-its-note`, `sync-test-a-write-cut-and-then-changed-is-dropped-at-open` (its recorded tests, run alone) |
 | `sync-gone-file-unnamed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-file-of-a-note-in-merging-says-what-holds-it`, `sync-test-a-gone-file-holds-only-its-note`, `sync-test-a-write-cut-and-then-changed-is-dropped-at-open` (its recorded tests, run alone) |
@@ -2028,3 +2028,14 @@ Baseline: `shell-ert` 2389 tests.
 | `list-key-rereads-a-live-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-status-key-never-rereads-a-visited-buffer` (its recorded tests, run alone) |
 | `list-key-on-a-row-that-changed` | `techo-sync.el` | killed | shell-ert: `sync-test-status-key-on-a-stale-row-does-nothing`, `sync-test-status-key-on-words-or-a-kind-changed-does-nothing` (its recorded tests, run alone) |
 | `event-takes-a-pass-s-kept-read` | `techo-sync.el` | killed | shell-ert: `sync-test-marks-an-event-and-a-write-start-with-no-kept-reads` (its recorded tests, run alone) |
+| `rest-with-a-key-not-known` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s`, `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-410-showing-a-new-mark-starts-again-once` (its recorded tests, run alone) |
+| `rest-with-an-edit-pending` | `techo-sync.el` | killed | shell-ert: `sync-test-a-base-with-no-image-has-one-when-it-is-replaced`, `sync-test-rest-needs-every-key-known` (its recorded tests, run alone) |
+| `rest-with-a-link-owed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-404-without-techo-s-not-found-is-no-node-gone`, `sync-test-a-cancel-drops-unmet-link-wishes-and-keeps-the-line`, `sync-test-a-contact-s-related-makes-a-link` (its recorded tests, run alone) |
+| `rest-kept-from-the-record-replaced` | `techo-sync.el` | killed | shell-ert: `sync-test-a-200-with-no-node-is-not-techo-s`, `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
+| `lookup-skips-a-file-not-known` | `techo-store.el` | killed | shell-ert: `sync-test-a-body-not-org-is-shown-and-its-take-kept`, `sync-test-a-cancel-drops-a-purge-wish-not-out-asking-or-not`, `sync-test-a-context-changed-on-disk-holds-every-way-in-and-out` (its recorded tests, run alone) |
+| `save-skips-its-headings-of-another-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-catch-up-that-ends-a-hold-takes-the-edit`, `sync-test-a-copied-heading-becomes-a-node-of-its-own`, `sync-test-a-copy-archived-from-another-file-marks-nothing` (its recorded tests, run alone) |
+| `sweep-trusts-the-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sweep-finds-an-edit-marked-at-rest`, `sync-test-the-sweep-goes-on-past-a-record-that-fails`, `sync-test-the-sweep-waits-for-a-transaction-and-ends-with-its-session` (its recorded tests, run alone) |
+| `sweep-leaves-the-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sweep-finds-an-edit-marked-at-rest` (its recorded tests, run alone) |
+| `replaced-base-s-image-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-base-with-no-image-has-one-when-it-is-replaced` (its recorded tests, run alone) |
+| `sweep-ends-at-a-record-that-fails` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sweep-goes-on-past-a-record-that-fails` (its recorded tests, run alone) |
+| `claimer-skips-a-local-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-name-left-for-a-local-trash-is-taken` (its recorded tests, run alone) |

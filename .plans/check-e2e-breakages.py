@@ -30,7 +30,7 @@ ROOT = PLANS.parent
 SERVER = Path(os.environ.get('TECHO_SERVER', ROOT.parent / 'techo')).resolve()
 SYNC, HTTP, MACHINE, STORE = 'techo-sync.el', 'techo-http.el', 'techo-machine.el', 'techo-store.el'
 TAGS = 'techo-tags.el'
-FILES = ('techo-machine.el', 'techo-queue.el', 'techo-store.el', HTTP, 'techo-note.el', 'techo-tags.el', SYNC, 'test/techo-e2e.el',
+FILES = ('techo-machine.el', 'techo-queue.el', 'techo-store.el', HTTP, 'techo-note.el', 'techo-pieces.el', 'techo-tags.el', SYNC, 'test/techo-e2e.el',
          'test/check-e2e.py',
          '.plans/server_pin.py', '.plans/check-incoming-http.py')
 
@@ -173,7 +173,7 @@ MERGE_KILL_BREAKAGES = (
     # M3d9: re-pointed; since M3d2 the acknowledgement sits in a `let'.
     (SYNC, 'kills-merge-intent-dropped',
      '          (techo-sync--applied id intent (plist-get read :text) hash)\n',
-     '          (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n'),
+     '          (techo-sync--put-record id (plist-put record :intent nil))\n'),
     # The apply acknowledged in its intent's place, before the file is written: killed between the
     # two, the record holds a merge the file does not, and the file's next save goes over the other
     # device's line.
@@ -183,7 +183,7 @@ MERGE_KILL_BREAKAGES = (
      '''\
                   (lambda ()
                     ;; The write intent, in a commit of its own before the write.
-                    (techo-store-put-record techo-sync--store id
+                    (techo-sync--put-record id
                                             (plist-put (techo-sync-record id) :intent intent))))
 ''' + MERGE_WRITE_HANDLERS + '''\
         (when receipt
@@ -220,8 +220,8 @@ MERGE_KILL_BREAKAGES = (
      '                                      (plist-get record :in-flight))))))',
      '             (progn\n'
      '               (when (plist-get record :attempt)\n'
-     '                 (techo-store-put-record\n'
-     '                  techo-sync--store id\n'
+     '                 (techo-sync--put-record\n'
+     '                  id\n'
      '                  (plist-put record :attempt (plist-put (copy-sequence (plist-get record :attempt))\n'
      '                                                        :rid (techo-sync-uuid)))))\n'
      "               (techo-sync--note-answer id nil nil '(:error restart)\n"
@@ -230,9 +230,9 @@ MERGE_KILL_BREAKAGES = (
     # lookup, where a copy of a given-up write could still land (the guide, "Giving a request up").
     (SYNC, 'kills-given-up-forgotten-at-restart',
      '         (when (plist-get record :retry-at)\n'
-     '           (techo-store-put-record techo-sync--store id (plist-put record :retry-at nil)))\n',
+     '           (techo-sync--put-record id (plist-put record :retry-at nil)))\n',
      '         (when (or (plist-get record :retry-at) (plist-get record :given-up))\n'
-     '           (techo-store-put-record techo-sync--store id\n'
+     '           (techo-sync--put-record id\n'
      '                                   (thread-first record (plist-put :retry-at nil)\n'
      '                                                 (plist-put :given-up nil))))\n'),
     # The settle read's write never made, its intent retired with the Note's settle cleared: it is
@@ -254,8 +254,8 @@ MERGE_KILL_BREAKAGES = (
      "             (techo-sync--note-answer id nil nil '(:error restart)\n"
      '                                      (plist-get record :in-flight))))))',
      '             (if (plist-get record :attempt)\n'
-     '                 (techo-store-put-record\n'
-     '                  techo-sync--store id\n'
+     '                 (techo-sync--put-record\n'
+     '                  id\n'
      "                  (thread-first record (plist-put :in-flight nil) (plist-put :state 'idle)\n"
      '                                (plist-put :agreed (plist-get (plist-get record :attempt) :value))\n'
      '                                (plist-put :attempt nil)))\n'

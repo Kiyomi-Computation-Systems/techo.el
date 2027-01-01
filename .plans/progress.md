@@ -27,8 +27,8 @@ close-out under **Close-outs**, newest first.
 - **M1 to M4 are built** ([milestones.md](milestones.md)). What is left
   is M5, planned 2027-01-01
   ([its groups](milestones.md#m5-bootstrap-and-readiness)): G groundwork,
-  A bootstrap, B outside changes, C responsiveness, D release. G1, G2
-  and G3 are done (2027-01-01). Next: G4, then G5. The design, models and
+  A bootstrap, B outside changes, C responsiveness, D release. G1 to G4
+  are done (2027-01-01). Next: G5, opening a session. The design, models and
   prototypes are under `.plans/`, indexed by the [plan map](README.md) with
   their bounds.
 - **The contracts M0 decided:** one operation queue
@@ -188,8 +188,8 @@ close-out under **Close-outs**, newest first.
   replaced text kept. M4c2 (2026-12-31): a move by command.
   M4c3 (2026-12-31): the status list and the tags view.
   M4c4 (2026-12-31): the marks. M4c5 (2026-12-31): M4c's exit.
-  **M4c is done, and M4 with it.** M5 slices G1, G2 and
-  G3 (2027-01-01) are done. **Next:** M5 slice G4, then G5.
+  **M4c is done, and M4 with it.** M5 slices G1 to
+  G4 (2027-01-01) are done. **Next:** M5 slice G5, opening a session.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -322,6 +322,146 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M5 slice G4: nodes at rest are skipped (2027-01-01)
+
+- **Built:** each record carries a mark, "surely at rest". The
+  poll tick's and the pump's passes read only what is not at
+  rest. A lookup by file asks the store. A Task file's save
+  reads the file's records, those of the IDs in it, and those
+  not at rest.
+- **One way in:** `techo-sync--put-record` is the shell's only
+  caller of `techo-store-put-record` (122 sites re-pointed; a
+  frozen-site spec holds it). In one commit it writes the
+  record, the mark, the file's name in NFC, and the agreed
+  images.
+- **The mark only skips.** The pure
+  `techo-sync--surely-at-rest-p` judges it from a list of keys
+  a record at rest may hold (`techo-sync--rest-keys`). Any
+  other key that is set, one a later slice adds too, means
+  "not at rest".
+- **One list of wants:** `techo-sync--wanted` asks every pass's
+  predicate. Four pass conditions became predicates of their
+  own for it, their logic unchanged.
+- **The sweep** judges every record, in pieces
+  (`techo-pieces-start`), at a session's first poll and every
+  tenth after. A mark found wrong is removed and logged. An
+  awake record nothing wants is put again, so it gains its
+  mark: this is how an upgraded store gets faster.
+- **`techo-sync-busy-p` still reads every record,** on purpose:
+  so the tests and the round trip judge the mark and do not
+  trust it.
+- **The causes,** listed before the code: what could make a
+  node at rest wanted.
+  - A record at rest holds no edit, step, wait or open link.
+    So nothing outside it (the clock, a parent, a link's
+    target, the restore mark) has anything in it to release.
+  - Whatever changes the record is a put, and each put judges
+    the mark again in the same write: a feed item, a command,
+    a tag renamed, a restore.
+  - A save finds its record by file or ID, mark or no mark.
+  - No predicate reads a setting, a buffer or a file to find
+    out whether a record is wanted.
+  - Two causes make no put, and are the sweep's: a fault of
+    the mark, and a newer Techo that wants more than the one
+    that marked it.
+- **Figures** (`make probe-responsiveness`: container, Emacs
+  30.2, 2,000 Notes of 2 KB at rest, store on disk; ms):
+
+  | | Before | After |
+  |---|---|---|
+  | Poll tick, to its request | 1,401 to 1,483 | 0.2 |
+  | Answer to an empty page | 346 to 391 | 0.3 |
+  | Pump, nothing due | 350 to 395 | 0.1 |
+  | Save, nothing sent | 109 to 144 | 3.4 to 3.7 |
+  | Save, and its request | 234 to 266 | 4.5 to 4.7 |
+  | Status list's rows (C1) | 641 to 688 | 655 to 669 |
+  | Marks of one Note | 12.0 to 12.4 | 12.3 to 12.7 |
+  | Restart (G5) | 3,988 to 4,075 | 3,590 to 3,665 |
+  | The sweep's longest piece | none | 30 to 43 |
+
+  One garbage collection, 27 to 30 ms, takes that piece past
+  its 15 ms. Taken before the fix round; a run on the final code agrees.
+- **Tests:** 18 new specs; 2,748 tests in the suite.
+- **The suite-wide check** (advice in `test/techo-sync-test.el`):
+  every record put marked at rest, and every marked record each
+  time a pass asks for the awake ones, is put to
+  `techo-sync--wanted`. A fault fails the spec at its end. Seen
+  failing: with any key allowed to rest, 678 of 2,006 specs
+  failed.
+- **Eleven new mutants** (shell 1,998), each run alone and
+  killed: `rest-with-a-key-not-known`,
+  `rest-with-an-edit-pending`, `rest-with-a-link-owed`,
+  `rest-kept-from-the-record-replaced`,
+  `lookup-skips-a-file-not-known`,
+  `save-skips-its-headings-of-another-file`,
+  `sweep-trusts-the-mark`, `sweep-leaves-the-mark`,
+  `replaced-base-s-image-not-kept`,
+  `sweep-ends-at-a-record-that-fails`,
+  `claimer-skips-a-local-trash`.
+- **Review:** one Opus reader, read-only, on a plain copy; one
+  fix round; one re-check. It found no way for an edit, or a
+  step owed for one, to sit in a record marked at rest, and
+  nothing lost, overwritten or doubled. It ran:
+  - 60,000 random records of allowed keys only: 13,338 at
+    rest, none wanted by any predicate;
+  - the 23 older mutants re-pointed here, all killed;
+  - file names composed, decomposed, in Hangul and with odd
+    bytes.
+- **Fixed in the round:**
+  - one record that failed ended every sweep, so none after it
+    was ever judged: now it is logged once and the sweep goes
+    on;
+  - nothing held `techo-sync--wanted` complete, and the sweep
+    and the suite-wide check both rest on it: eleven of its
+    twelve clauses could be removed with the suite green. **A
+    flaw in the coordinator's brief.** Now a spec has a record
+    for each clause, and a frozen list names what reads only
+    the awake IDs;
+  - the claimer's use of the awake IDs had no test (a Note in
+    its local trash keeps its claim on the name it left);
+  - a wrong mark made while a sweep ran waited for the next;
+  - an image that could not be made failed the whole put
+    (props nested about 145 deep, which only another client
+    could write). **The coordinator chose** to put the record
+    without its images and log it once; told to the owner.
+- **The re-check:** all five cured, each run; nothing new that can lose,
+  overwrite or double text, or leave an edit unsent. The reviewer's first
+  probe for the fourth finding was faulty; mended, it showed the finding
+  real and the fix a cure. Not provoked: a real SQLite I/O failure.
+- **Limits for B1, the images' first reader:**
+  - images leave out links and a Task's `closed` time;
+  - a version replaced before this slice has no image;
+  - a file whose tags line was removed by hand matches only if
+    that form was once agreed;
+  - a node whose image failed reads as edited.
+- **Other limits:**
+  - NFC covers the store's `file` column and the lookups by it
+    only: `:file`, `:enrolled` and `:source` are compared raw.
+  - Some nodes stay awake though nothing is due: in a trash, or
+    holding `:move`, `:merge`, `:lines-out`, `:tag-ack`,
+    `:props-ack`, `:tag-marks`, `:rekey-of` or `:prechecked`.
+    It costs time only.
+  - `techo-sync--dependency-met` still reads every record, once
+    for each node created.
+  - The first sweep of an upgraded store commits once per
+    record; **not timed.**
+- **Not run:** a real store left by schema 2; macOS.
+- **Plan claims corrected:**
+  - an upgraded store does need something: the sweep's second
+    put of each record;
+  - P21 says a sweep at each session's start; it is built at
+    the session's first poll, and G5 may move it to the open;
+  - "the agreed base" is two values, the file's projection and
+    the server's version: the images of both are kept.
+- **Agents:** the builder, Opus (about 261k tokens, 50 minutes
+  and a fix round of 23); the reviewer, Opus (about 242k
+  tokens, 17 minutes, before its re-check).
+- **The gate:** `make check-slice` 2183 s (2,748 tests; shell 1998
+  mutants, 1994 killed, the four known equivalents; store 80 of 80;
+  queue 428 of 429); the round trip 181 s, 983 checks; the 0k and
+  trash kill trips, one point in two, 1043 s; the tags trip 124 s;
+  `check-login-host` 28 of 28. Every part exit 0; 59 minutes in all.
 
 ### M5 slice G2: schema 3 and the outside rules (2027-01-01)
 
