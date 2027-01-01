@@ -419,6 +419,27 @@ counts Techo's own work, a collection named apart ([P5](milestones.md#the-owners
 2027-01-01). These are the prototype's blocks: production has no scan yet,
 and its own are larger ([M5c](milestones.md#m5c-responsiveness)).
 
+**Production, 2027-01-01.** What the production code blocks Emacs for, by
+`make probe-responsiveness` ([probe-responsiveness.el](probe-responsiveness.el),
+M5 G1), in the pinned container (Emacs 30.2): 2,000 Notes of 2 KB at rest,
+the store on disk, five runs each, no collection forced:
+
+| What blocks Emacs | Least to worst, ms |
+|---|---|
+| A poll tick, up to its request | 1,438 to 1,476 |
+| The answer to an empty page | 355 to 392 |
+| The pump with nothing due | 351 to 383 |
+| A save, nothing sent | 109 to 142 |
+| A save and its request | 239 to 266 |
+| The status list's rows | 639 to 682 |
+| The marks of one Note | 12 to 13 |
+| A restart, a store opened | 3,966 to 4,024 |
+
+Garbage collections are about a third of the poll tick. The restart took
+2.2 s with short file names (39 characters, not 100; the store in memory):
+it reads the whole enrolled list for each record. The probe's store has no
+heads or edges. No limit is judged yet: that is M5 slice C3's.
+
 ## L8: changes made outside Emacs
 
 The status-and-hash pass is the authority; notifications only name a

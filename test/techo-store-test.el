@@ -159,7 +159,7 @@ A wrapper that ignores it runs its body in that transaction."
   (techo-store-test-open store nil
     (let ((db (techo-store--db store)) (ran nil))
       (sqlite-execute db "BEGIN")
-      (sqlite-execute db "INSERT INTO records VALUES ('a', '(:n 1)')")
+      (sqlite-execute db "INSERT INTO records (id, record) VALUES ('a', '(:n 1)')")
       (should (equal (list (car (techo-store-test-error
                                  (lambda () (techo-store-transaction store (setq ran t)))))
                            ran
@@ -190,7 +190,7 @@ Emacs's own wrapper rolled back and returned as though it had committed."
 `sqlite-execute' answers a query with the rows read before a failing
 step, or with a change count when there are none."
   (techo-store-test-open store nil
-    (should (equal (list (techo-store--exec store "INSERT INTO records VALUES ('a', '1')")
+    (should (equal (list (techo-store--exec store "INSERT INTO records (id, record) VALUES ('a', '1')")
                          (mapcar (lambda (sql)
                                    (car (techo-store-test-error
                                          (lambda () (techo-store--exec store sql)))))
@@ -200,7 +200,8 @@ step, or with a change count when there are none."
                                (lambda ()
                                  (techo-store-transaction store
                                    (techo-store--exec
-                                    store "INSERT INTO records VALUES ('b', '2') RETURNING id")))))
+                                    store "INSERT INTO records (id, record) \
+VALUES ('b', '2') RETURNING id")))))
                          (techo-store-ids store))
                    (list 1 (make-list 7 'techo-store-not-a-write) 'techo-store-not-a-write
                          '("a"))))))
@@ -427,7 +428,7 @@ it.  SQLite's own tables (an `ANALYZE' leaves one) are not judged."
       (dolist (each (list file more analyzed))
         (techo-store-test-open store each (techo-store-put-record store "a" '(:n 1))))
       (let ((db (sqlite-open file)))
-        (sqlite-execute db "UPDATE meta SET value = 3 WHERE name = 'schema'")
+        (sqlite-execute db "UPDATE meta SET value = 4 WHERE name = 'schema'")
         (sqlite-close db))
       (let ((db (sqlite-open other)))
         (sqlite-execute db "CREATE TABLE notes(id)")
@@ -442,8 +443,8 @@ it.  SQLite's own tables (an `ANALYZE' leaves one) are not judged."
                            (techo-store-test-error (lambda () (techo-store-open other)))
                            (techo-store-test-error (lambda () (techo-store-open more))))
                      (list (list 'techo-store-schema
-                                 (format "%s has schema version 3; this Techo reads version 2, \
-and version 1 by upgrading it" file))
+                                 (format "%s has schema version 4; this Techo reads version 3, \
+and older ones by upgrading them" file))
                            (list 'techo-store-schema
                                  (format "%s holds tables this Techo did not make: notes" other))
                            (list 'techo-store-schema
@@ -454,7 +455,7 @@ and version 1 by upgrading it" file))
                        '((("delete")) ("o.sqlite"))))
         (sqlite-close db))
       (let ((db (sqlite-open file)))
-        (should (equal (sqlite-select db "SELECT value FROM meta WHERE name = 'schema'") '((3))))
+        (should (equal (sqlite-select db "SELECT value FROM meta WHERE name = 'schema'") '((4))))
         (sqlite-close db))
       (should (equal (techo-store-test-error
                       (lambda ()
@@ -466,7 +467,7 @@ and version 1 by upgrading it" file))
 
 (defconst techo-store-test-package
   '("techo-machine.el" "techo-store.el" "techo-http.el" "techo-note.el" "techo-tags.el"
-    "techo-pieces.el" "techo-sync.el")
+    "techo-outside.el" "techo-pieces.el" "techo-sync.el")
   "The package's Elisp.")
 
 (defun techo-store-test-symbols (form)
@@ -563,7 +564,8 @@ quoted, sharp-quoted, through `funcall' or `apply': each top level
 form of every package file but `techo-note.el', which makes them, is
 read and every symbol walked, as for SQLite."
   (should (equal (techo-store-test-shell)
-                 '("techo-http.el" "techo-machine.el" "techo-pieces.el" "techo-queue.el"
+                 '("techo-http.el" "techo-machine.el" "techo-outside.el" "techo-pieces.el"
+                   "techo-queue.el"
                    "techo-store.el" "techo-sync.el" "techo-tags.el")))
   (let ((seam (techo-store-test-seam)))
     (should (memq 'techo-sync--node-read seam))
@@ -1877,6 +1879,10 @@ server's fields.  Return the records, by ID, as kept."
     (sqlite-close db)
     (nreverse records)))
 
+(defconst techo-store-test-schema-now
+  '(("edges" "fields" "files" "heads" "images" "left_out" "meta" "records") 3)
+  "What `techo-store-test-tables' returns of a store of this schema.")
+
 (defun techo-store-test-tables (file)
   "Return the tables of the store FILE and its schema version, read raw."
   (let ((db (sqlite-open file)))
@@ -1886,7 +1892,7 @@ WHERE type = 'table' ORDER BY name"))
       (sqlite-close db))))
 
 (ert-deftest techo-store-test-a-schema-1-store-is-upgraded-with-its-records-intact ()
-  "A store an earlier build kept, schema 1, opens as schema 2, nothing of it lost.
+  "A store an earlier build kept, schema 1, opens as this one, all of it there.
 Its records, fields and sync record are as they were; the tables
 `edges' and `heads' are new and empty; and the replay that fills them
 is owed up to the feed's position its seq names (slice M3d5, D6), none
@@ -1913,7 +1919,7 @@ no seq was kept.  Opened again, it is as it was: no second upgrade."
                                            :round 2 :stalled nil)
                                  replay nil nil))))
           (should (equal (techo-store-test-tables file)
-                         '(("edges" "fields" "heads" "meta" "records") 2))))))))
+                         techo-store-test-schema-now)))))))
 
 (ert-deftest techo-store-test-a-kill-before-the-upgrade-s-commit-leaves-schema-1 ()
   "A kill in the upgrade, before its one commit, leaves the store as it was.
@@ -1939,7 +1945,7 @@ store no build reads."
                              (techo-store-replay store))
                        (list (mapcar #'cdr records) '(:after nil :end 5 :at 0)))))
       (should (equal (techo-store-test-tables file)
-                     '(("edges" "fields" "heads" "meta" "records") 2))))))
+                     techo-store-test-schema-now)))))
 
 (ert-deftest techo-store-test-an-edge-is-kept-by-the-newest-item-that-set-it ()
   "An edge changes only for an item after the one that last set it.
@@ -2034,6 +2040,303 @@ copy, as a start again does, forgets tombstones too."
       (should (techo-store-edge-put store "a" "related" "p" t 1))
       (should (equal (list (techo-store-purged-p store "p") (techo-store-head store "p"))
                      '(nil nil))))))
+
+;;;; Schema 2 upgraded, and what schema 3 keeps (slice M5 G2)
+
+(defun techo-store-test-schema-2 (dir)
+  "Copy the kept store of schema 2 into DIR and return the copy's name.
+`test/store-schema-2.sqlite' was made by `techo-store.el' at `4d621cb',
+the last build of schema 2: two enrolled Notes, one with an edit not
+sent, a link, a head with no record, a tombstone, and a replay half
+done."
+  (let ((file (expand-file-name "two.sqlite" dir)))
+    (copy-file (expand-file-name "store-schema-2.sqlite" techo-store-test-directory) file)
+    (set-file-modes file #o600)
+    file))
+
+(defconst techo-store-test-two-ids
+  '("019ae000-0000-7000-8000-000000000001" "019ae000-0000-7000-8000-000000000002")
+  "The IDs of the records in the kept store of schema 2.")
+
+(defun techo-store-test-two-held (store)
+  "Return all the kept store of schema 2 held, as STORE has it now."
+  (list (mapcar (lambda (id) (techo-store-record store id)) (techo-store-ids store))
+        (techo-store-fields store) (techo-store-sync store) (techo-store-replay store)
+        (techo-store-links-out store (car techo-store-test-two-ids))
+        (techo-store-head store "019ae000-0000-7000-8000-000000000003")
+        (techo-store-head store "019ae000-0000-7000-8000-000000000004")))
+
+(defconst techo-store-test-two-expected
+  '(((:id "019ae000-0000-7000-8000-000000000001" :machine upload :state idle
+          :file "/home/ada/notes/errands.org"
+          :base (:revision 3 :title "Errands" :body "* apples\n"))
+     (:id "019ae000-0000-7000-8000-000000000002" :machine upload :state sending
+          :file "/home/ada/notes/café.org" :base (:revision 7 :title "Café" :body "old\n")
+          :request (:rid "r-1" :if-match 7 :body "an edit not sent yet: café 日本\n")))
+    (:cursor "c41" :seq 41 :account "0193a5c0-7b1e-7000-8000-0123456789ab"
+             :enrolled ("/home/ada/notes/errands.org" "/home/ada/notes/café.org"))
+    (:synced "00000000000000a0" :left nil :suspect nil :sends 0 :round 2 :stalled nil)
+    (:after "c20" :end 41 :at 20)
+    (("related" . "019ae000-0000-7000-8000-000000000003"))
+    (:id "019ae000-0000-7000-8000-000000000003" :kind "note" :title "Made elsewhere"
+         :state "active" :revision 1)
+    (:id "019ae000-0000-7000-8000-000000000004" :kind "note" :title "Gone" :state "trashed"
+         :revision 2 :purged t))
+  "What `techo-store-test-two-held' returns when nothing was lost.")
+
+(ert-deftest techo-store-test-a-schema-2-store-is-upgraded-with-all-it-held ()
+  "A store the last build of schema 2 made opens as this schema, all of it there.
+The edit not sent among it, and the replay half done, which goes on
+from its place.  Opened again, it is as it was."
+  (techo-store-test-in-dir
+    (let ((file (techo-store-test-schema-2 dir)))
+      (should (equal (techo-store-test-tables file)
+                     '(("edges" "fields" "heads" "meta" "records") 2)))
+      (dotimes (_ 2)
+        (techo-store-test-open store file
+          (should (equal (techo-store-test-two-held store) techo-store-test-two-expected)))
+        (should (equal (techo-store-test-tables file) techo-store-test-schema-now))))))
+
+(ert-deftest techo-store-test-a-kill-in-the-upgrade-leaves-schema-2 ()
+  "A kill before the upgrade's one commit leaves a store of schema 2, whole.
+The next open upgrades it."
+  (techo-store-test-in-dir
+    (let* ((file (techo-store-test-schema-2 dir))
+           (techo-store-test-kill '(before . 1)) (techo-store-test-commits 0)
+           (techo-store-test-points nil))
+      (advice-add 'techo-store-call-in-transaction :around #'techo-store-test--transaction)
+      (advice-add 'techo-store--exec :before #'techo-store-test--wrote)
+      (unwind-protect
+          (should (equal (catch 'techo-store-test-killed (techo-store-open file) 'opened)
+                         '(before . 1)))
+        (advice-remove 'techo-store-call-in-transaction #'techo-store-test--transaction)
+        (advice-remove 'techo-store--exec #'techo-store-test--wrote))
+      (should (equal (techo-store-test-tables file)
+                     '(("edges" "fields" "heads" "meta" "records") 2)))
+      (techo-store-test-open store file
+        (should (equal (techo-store-test-two-held store) techo-store-test-two-expected)))
+      (should (equal (techo-store-test-tables file) techo-store-test-schema-now)))))
+
+(ert-deftest techo-store-test-an-upgraded-record-is-not-at-rest-and-its-file-not-known ()
+  "After the upgrade every record is looked at, till its next put says more.
+None was judged, so none is at rest: skipped, an edit not sent would
+wait.  No file name was kept, so each may be any file's.  A put with
+both settles that record alone."
+  (techo-store-test-in-dir
+    (techo-store-test-open store (techo-store-test-schema-2 dir)
+      (should (equal (techo-store-ids-not-at-rest store) techo-store-test-two-ids))
+      (should (equal (techo-store-ids-of-file store "/any.org") techo-store-test-two-ids))
+      (let ((id (car techo-store-test-two-ids)))
+        (techo-store-put-record store id (techo-store-record store id) t "/n/errands.org")
+        (should (equal (list (techo-store-ids-not-at-rest store)
+                             (techo-store-ids-of-file store "/any.org")
+                             (techo-store-ids-of-file store "/n/errands.org"))
+                       (list (cdr techo-store-test-two-ids) (cdr techo-store-test-two-ids)
+                             techo-store-test-two-ids)))))))
+
+(ert-deftest techo-store-test-a-record-is-at-rest-only-when-its-last-put-said-so ()
+  "A record is skipped only when the put that wrote it said it is at rest.
+A put without the argument is not at rest, a new record's or one over a
+record that was: the change it keeps may be an edit to send."
+  (techo-store-test-open store nil
+    (techo-store-put-record store "b" '(:n 1))
+    (techo-store-put-record store "a" '(:n 1) t "/a.org")
+    (techo-store-put-record store "c" '(:n 1) nil "/c.org")
+    (should (equal (techo-store-ids-not-at-rest store) '("b" "c")))
+    (techo-store-put-record store "a" '(:n 2))
+    (techo-store-put-record store "b" '(:n 2) t)
+    (should (equal (techo-store-ids-not-at-rest store) '("a" "c")))
+    (techo-store-drop-record store "a")
+    (should (equal (techo-store-ids-not-at-rest store) '("c")))
+    (should (equal (techo-store-record store "b") '(:n 2)))))
+
+(ert-deftest techo-store-test-records-are-found-by-file ()
+  "The records put with a file are found by it, several in one file too.
+One put with no file may be any file's, so it is always among them; one
+put with another file leaves the first.  A name past ASCII is found."
+  (techo-store-test-open store nil
+    (techo-store-put-record store "b" '(:n 1) t "/café 日本.org")
+    (techo-store-put-record store "a" '(:n 1) nil "/café 日本.org")
+    (techo-store-put-record store "c" '(:n 1) t "/it's.org")
+    (should (equal (list (techo-store-ids-of-file store "/café 日本.org")
+                         (techo-store-ids-of-file store "/it's.org")
+                         (techo-store-ids-of-file store "/none.org"))
+                   '(("a" "b") ("c") nil)))
+    (techo-store-put-record store "b" '(:n 2) t "/it's.org")
+    (techo-store-put-record store "a" '(:n 2))
+    (should (equal (list (techo-store-ids-of-file store "/café 日本.org")
+                         (techo-store-ids-of-file store "/it's.org"))
+                   '(("a") ("a" "b" "c"))))))
+
+(ert-deftest techo-store-test-a-files-status-is-kept-till-it-is-forgotten ()
+  "A file's status and its bytes' hash are kept together, the last put's.
+The status comes back `equal', whatever it is made of; nil forgets the
+file, and only that one."
+  (techo-store-test-in-dir
+    (let ((file (expand-file-name "s.sqlite" dir)) (status '(12 (26000 1 2 3) (26000 1 2 4) (99 . 7))))
+      (techo-store-test-open store file
+        (should-not (techo-store-file-status store "/a é.org"))
+        (techo-store-put-file-status store "/a é.org" '(1) "h0")
+        (techo-store-put-file-status store "/b.org" '(2) "h2")
+        (techo-store-put-file-status store "/a é.org" status "h1"))
+      (techo-store-test-open store file
+        (should (equal (techo-store-file-status store "/a é.org") (cons status "h1")))
+        (techo-store-put-file-status store "/a é.org" nil nil)
+        (should (equal (list (techo-store-file-status store "/a é.org")
+                             (techo-store-file-status store "/b.org"))
+                       '(nil ((2) . "h2"))))))))
+
+(ert-deftest techo-store-test-every-agreed-image-is-kept ()
+  "Each hash agreed for a node is an image of it for ever, and of no other node.
+Dropping the record or starting the server's copy again forgets none:
+the old file may come back long after.  One agreed again is one image,
+at the later revision."
+  (techo-store-test-open store nil
+    (techo-store-add-image store "a" "h3" 3)
+    (techo-store-add-image store "a" "h4" 4)
+    (techo-store-add-image store "a" "h3" 10)
+    (techo-store-add-image store "a" "h3" 10)
+    (techo-store-add-image store "b" "h5" 5)
+    (techo-store-put-record store "a" '(:n 1))
+    (techo-store-drop-record store "a")
+    (techo-store-purge store "a")
+    (techo-store-clear-edges store)
+    (should (equal (list (techo-store-image-history store "a")
+                         (techo-store-image-history store "a" "h4")
+                         (techo-store-image-history store "a" "h5")
+                         (techo-store-image-history store "c"))
+                   '(((10 . "h3") (4 . "h4")) ((4 . "h4")) nil nil)))))
+
+(ert-deftest techo-store-test-an-images-text-is-the-values-alone ()
+  "Equal values give the same bytes to hash, another value or version others.
+An old version not known again would be sent over newer text, so the
+print variables, text properties and sharing count for nothing.  The
+projection's version is in the bytes: a hash made under another one
+matches none of this."
+  (let* ((value '(:title "Café" :body "* a\n日本\n" :tags ["x" "y"] :links ((related . "n")) :due nil))
+         (text (techo-store-image-text value)))
+    (should-not (multibyte-string-p text))
+    (should (equal text
+                   (let ((print-length 1) (print-level 1) (print-escape-newlines nil)
+                         (print-escape-nonascii t) (print-quoted nil))
+                     (techo-store-image-text
+                      (list :title (propertize "Café" 'face 'bold) :body (concat "* a\n" "日本\n")
+                            :tags (vector (propertize "x" 'a 1) "y")
+                            :links (list (cons 'related (propertize "n" 'b 2))) :due nil)))))
+    (should-not (equal text (techo-store-image-text (plist-put (copy-sequence value) :due "x"))))
+    (should-not (equal text (let ((techo-store-image-version (1+ techo-store-image-version)))
+                              (techo-store-image-text value))))))
+
+(ert-deftest techo-store-test-an-images-text-is-in-one-order ()
+  "The order of a plist's keys, or of an object's members, changes no byte.
+The projection may build either in another order one day.  A list's
+order is its value's, and kinds that print alike are not alike."
+  (should (equal (techo-store-image-text
+                  '(:title "T" :props ((status . "TODO") (at . (:b 1 :a :null))) :tags ["x" "y"]))
+                 (techo-store-image-text
+                  '(:tags ["x" "y"] :props ((at . (:a :null :b 1)) (status . "TODO")) :title "T"))))
+  (let ((texts (mapcar #'techo-store-image-text
+                       '((:tags ["x" "y"]) (:tags ["y" "x"]) (:tags ("x" "y")) (:tags ["xy"])
+                         (:tags ["x" ["y"]]) (:tags "x") (:tags x) (:tags nil) (:tags :null)
+                         (:tags 1) (:tags "1") (:tags 1.0) (:tags ("x" . "y")) (:x "tags")
+                         (:title "a" :body "b") (:title "ab" :body "")))))
+    (should (equal (length (delete-dups (copy-sequence texts))) (length texts)))))
+
+(ert-deftest techo-store-test-an-image-of-an-unknown-type-is-refused ()
+  "A value with a type whose bytes are not fixed is refused, never printed.
+A hash table prints in the order it was filled, its strings' properties
+with it: the same version would be two images."
+  (dolist (value (list (make-hash-table) (current-buffer) (make-bool-vector 3 t)
+                       (let ((loop (list 1))) (setcdr loop loop))))
+    (should (equal (car (techo-store-test-error
+                         (lambda () (techo-store-image-text (list :props (vector value))))))
+                   'techo-store-unprintable))))
+
+(ert-deftest techo-store-test-no-id-is-left-out-and-none-empties-what-is-owed ()
+  "Leaving out no ID, or an empty one, is an error, and keeps nothing.
+One row without an ID would make every node look left out, and the
+first download empty.  The new tables refuse such a row, and the query
+bears one in `records', which does not."
+  (techo-store-test-open store nil
+    (dolist (id '("a" "b"))
+      (techo-store-head-put store id '(:kind "note" :title "T" :state "active" :revision 1)))
+    (dolist (id '(nil "" 7))
+      (should-not (eq (car (techo-store-test-error (lambda () (techo-store-leave-out store id))))
+                      'ok))
+      (should (equal (techo-store-owed-ids store) '("a" "b"))))
+    (dolist (sql '("INSERT INTO left_out (id) VALUES (NULL)"
+                   "INSERT INTO files (file, status, hash) VALUES (NULL, '1', 'h')"
+                   "INSERT INTO images (id, hash, revision) VALUES (NULL, 'h', 1)"))
+      (should-not (eq (car (techo-store-test-error (lambda () (techo-store--exec store sql))))
+                      'ok)))
+    (techo-store--exec store "INSERT INTO records (id, record) VALUES (NULL, '1')")
+    (should (equal (techo-store-owed-ids store) '("a" "b")))))
+
+(ert-deftest techo-store-test-an-upgraded-store-is-made-as-a-new-one ()
+  "A store upgraded from schema 2 has a new store's tables and indexes, to the letter."
+  (techo-store-test-in-dir
+    (let ((made (lambda (file)
+                  (techo-store-close (techo-store-open file))
+                  (let ((db (sqlite-open file)))
+                    (prog1 (sqlite-select db "SELECT type, name, sql FROM sqlite_master \
+ORDER BY type, name")
+                      (sqlite-close db))))))
+      (should (equal (funcall made (techo-store-test-schema-2 dir))
+                     (funcall made (expand-file-name "new.sqlite" dir)))))))
+
+(ert-deftest techo-store-test-the-nodes-owed-are-those-with-a-live-head-and-no-record ()
+  "A node is owed when the feed showed it alive and no record holds it.
+In any state, trashed too.  Not one the feed showed deleted, nor one of
+which only the links were read.  A record put ends it, one dropped
+brings it back."
+  (techo-store-test-open store nil
+    (should-not (techo-store-owed-ids store))
+    (dolist (head '(("c" . "trashed") ("a" . "active") ("b" . "archived") ("d" . "active")))
+      (techo-store-head-put store (car head) (list :kind "note" :title "T" :state (cdr head)
+                                                   :revision 1)))
+    (techo-store-edges-read store "links-only" '(("related" . "a")) 5)
+    (techo-store-purge store "d")
+    (should (equal (techo-store-owed-ids store) '("a" "b" "c")))
+    (techo-store-put-record store "a" '(:n 1))
+    (should (equal (techo-store-owed-ids store) '("b" "c")))
+    (techo-store-drop-record store "a")
+    (should (equal (techo-store-owed-ids store) '("a" "b" "c")))))
+
+(ert-deftest techo-store-test-a-node-left-out-on-purpose-is-never-owed ()
+  "A node the person forgot is not owed, so it is not written again (P8).
+Not when its head comes again after the server's copy began anew, nor
+when a record of it was put and dropped; only taking it back ends it.
+Leaving out twice, or taking back what was not left out, is nothing."
+  (techo-store-test-open store nil
+    (let ((head (lambda (id) (techo-store-head-put
+                              store id '(:kind "note" :title "T" :state "active" :revision 1)))))
+      (mapc head '("a" "b"))
+      (techo-store-leave-out store "a")
+      (techo-store-leave-out store "a")
+      (techo-store-take-back store "b")
+      (should (equal (list (techo-store-owed-ids store) (techo-store-left-out-p store "a")
+                           (techo-store-left-out-p store "b"))
+                     '(("b") t nil)))
+      (techo-store-clear-edges store)
+      (techo-store-put-record store "a" '(:n 1))
+      (techo-store-drop-record store "a")
+      (mapc head '("a" "b"))
+      (should (equal (techo-store-owed-ids store) '("b")))
+      (techo-store-take-back store "a")
+      (should (equal (list (techo-store-owed-ids store) (techo-store-left-out-p store "a"))
+                     '(("a" "b") nil))))))
+
+(ert-deftest techo-store-test-a-head-carries-tags-and-a-parent ()
+  "A head's other members are kept as given: no schema change is needed for them.
+One put again at the same revision is replaced, so a replay adds them to
+a head kept without."
+  (techo-store-test-open store nil
+    (let ((head '(:kind "task" :title "T" :state "active" :revision 4)))
+      (techo-store-head-put store "a" head)
+      (techo-store-head-put store "a" (append head '(:tags ["home" "日本"] :parent "p")))
+      (should (equal (techo-store-head store "a")
+                     '(:id "a" :kind "task" :title "T" :state "active" :revision 4
+                           :tags ["home" "日本"] :parent "p"))))))
 
 (provide 'techo-store-test)
 

@@ -7,10 +7,10 @@ against a fake server, the round trip killed at every commit among them. Each mu
 the spec written to kill it ([store.md](store.md)). The end-to-end kill sweep and its breakages
 are [one-note.md](one-note.md)'s.
 
-75 mutants: 75 killed, 0 survived.
+80 mutants: 80 killed, 0 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-74 met only the tests the previous record names for them, and one of
+79 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 1 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -18,7 +18,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `store-ert` 48 tests.
+Baseline: `store-ert` 63 tests.
 
 ## Killed
 
@@ -99,3 +99,8 @@ Baseline: `store-ert` 48 tests.
 | `old-item-undoes-a-newer-one` | `techo-store.el` | killed | store-ert: `an-edge-is-kept-by-the-newest-item-that-set-it` (its recorded tests, run alone) |
 | `old-item-links-a-purged-node` | `techo-store.el` | killed | store-ert: `a-purged-node-keeps-no-edge-and-no-head` (its recorded tests, run alone) |
 | `old-item-outlives-a-newer-read` | `techo-store.el` | killed | store-ert: `a-read-of-links-outranks-every-older-item-of-its-source` (its recorded tests, run alone) |
+| `upgraded-record-at-rest` | `techo-store.el` | killed | store-ert: `an-upgraded-record-is-not-at-rest-and-its-file-not-known` (its recorded tests, run alone) |
+| `put-at-rest-unless-told` | `techo-store.el` | killed | store-ert: `a-record-is-at-rest-only-when-its-last-put-said-so` (its recorded tests, run alone) |
+| `put-keeps-the-old-rest` | `techo-store.el` | killed | store-ert: `a-record-is-at-rest-only-when-its-last-put-said-so`, `an-upgraded-record-is-not-at-rest-and-its-file-not-known` (its recorded tests, run alone) |
+| `left-out-node-owed` | `techo-store.el` | killed | store-ert: `a-node-left-out-on-purpose-is-never-owed` (its recorded tests, run alone) |
+| `file-not-known-not-found` | `techo-store.el` | killed | store-ert: `an-upgraded-record-is-not-at-rest-and-its-file-not-known`, `records-are-found-by-file` (its recorded tests, run alone) |

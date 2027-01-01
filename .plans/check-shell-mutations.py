@@ -1575,8 +1575,9 @@ MUTANTS = (
      '        ((and nil (plist-get record :review))\n         (format "the Note is in review: %s"'),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
-    (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
-     'ON CONFLICT (id) DO NOTHING"'),
+    # M5 G2: re-pointed; the put sets the at-rest mark and the file too.
+    (STORE, 'store-record-not-replaced',
+     'DO UPDATE SET record = excluded.record, \\\nrest = excluded.rest, file = excluded.file"', 'DO NOTHING"'),
     (STORE, 'store-fresh-sync-shared', '(copy-sequence techo-store-fresh-sync)', 'techo-store-fresh-sync'),
     (STORE, 'store-ids-unsorted', '"SELECT id FROM records ORDER BY id"', '"SELECT id FROM records"'),
     # Rule 7's removal: an answer to a write that is not Techo's word is a fault (a 401 aside), as is a

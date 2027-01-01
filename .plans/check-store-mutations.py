@@ -19,7 +19,8 @@ ROOT = PLANS.parent
 STORE, SYNC = 'techo-store.el', 'techo-sync.el'
 FILES = ('techo-machine.el', 'techo-queue.el', STORE, 'techo-http.el', 'techo-note.el', 'techo-tags.el', SYNC,
          # Its own specs list the package's files.
-         'techo-pieces.el', 'test/techo-store-test.el')
+         'techo-pieces.el', 'techo-outside.el', 'test/techo-store-test.el',
+         'test/store-schema-2.sqlite')
 ERT = 'store-ert'
 
 OPEN = ("  (let ((problem (techo-store-floor-problem)))\n"
@@ -107,10 +108,9 @@ MUTANTS = (
      '  (if t', 'a-sync-record-with-no-mark-has-a-sync-due'),
     (STORE, 'unheld-sync-due-in-its-own-round', '(plist-put :round (1+ (or (plist-get sync :round) 0)))',
      '(plist-put :round (or (plist-get sync :round) 0))', 'a-sync-record-with-no-mark-has-a-sync-due'),
-    # M3d5: re-pointed; schema 2's tables and version are judged together.
+    # M5 G2: re-pointed; each schema's tables and version are judged together.
     (STORE, 'schema-not-checked',
-     '((not (and (equal tables techo-store--tables) (eql (funcall version) techo-store-schema)))',
-     '((not (equal tables techo-store--tables))', 'a-store-of-another-schema-is-refused-by-name'),
+     '((not (equal tables its))', '((not (or its (equal tables ours)))', 'a-store-of-another-schema-is-refused-by-name'),
     # The shell: one transaction per event, the send after its commit, the restore's holds in its commit.
     (SYNC, 'sent-before-the-commit',
      '    (if techo-sync--in-event\n        (push send techo-sync--event-sends)\n      (funcall send))',
@@ -180,11 +180,10 @@ MUTANTS = (
      'CREATE TABLE fields (name TEXT PRIMARY KEY, value TEXT NOT NULL); '
      'CREATE TABLE records (id TEXT PRIMARY KEY, record TEXT NOT NULL);")\n',
      'only-the-stores-helpers-touch-sqlite'),
-    # M3d5: re-pointed; a store of either schema's tables, and no other.
+    # M5 G2: re-pointed; a store of one schema's tables, and no other.
     (STORE, 'extra-table-accepted',
-     '((not (or (equal tables techo-store--tables) (equal tables techo-store--tables-1)))',
-     "((not (or (cl-subsetp techo-store--tables tables :test #'equal)\n"
-     "                  (cl-subsetp techo-store--tables-1 tables :test #'equal)))",
+     '((not (rassoc tables techo-store--tables))',
+     "((not (cl-some (lambda (each) (cl-subsetp (cdr each) tables :test #'equal)) techo-store--tables))",
      'a-store-of-another-schema-is-refused-by-name'),
     (STORE, 'wal-set-before-the-schema',
      '          (techo-store--schema store)\n          (when file (techo-store--set-pragma store "journal_mode" "wal"))\n',
@@ -277,15 +276,14 @@ MUTANTS = (
      'the-pending-retry-stops-once-the-store-is-closed'),
     # M3d5: schema 2 and the server's links, each killed by the named spec.
     (STORE, 'upgrade-loses-a-record',
-     '  (techo-store--make-edge-tables store)\n  (techo-store--exec store "UPDATE meta SET value = ? WHERE name = \'schema\'"',
-     '  (techo-store--make-edge-tables store)\n'
+     '  (techo-store--exec store "UPDATE meta SET value = ? WHERE name = \'schema\'"',
      '  (techo-store--exec store "DELETE FROM records WHERE rowid = (SELECT MIN(rowid) FROM records)")\n'
      '  (techo-store--exec store "UPDATE meta SET value = ? WHERE name = \'schema\'"',
      'a-schema-1-store-is-upgraded-with-its-records-intact'),
     (STORE, 'upgrade-owes-no-replay',
-     '  (techo-store--put-replay store\n'
-     '                           (techo-store-replay-from-start (techo-store-field store :seq))))',
-     '  (ignore store))', 'a-schema-1-store-is-upgraded-with-its-records-intact'),
+     '    (techo-store--put-replay store\n'
+     '                             (techo-store-replay-from-start (techo-store-field store :seq))))',
+     '    (ignore store))', 'a-schema-1-store-is-upgraded-with-its-records-intact'),
     (STORE, 'old-item-undoes-a-newer-one', '\\\nWHERE edges.seq < excluded.seq"', '"',
      'an-edge-is-kept-by-the-newest-item-that-set-it'),
     (STORE, 'old-item-links-a-purged-node',
@@ -297,6 +295,19 @@ MUTANTS = (
      "AND NOT EXISTS (SELECT 1 FROM heads WHERE id = ? AND read >= ?) \\",
      "AND NOT EXISTS (SELECT 1 FROM heads WHERE id = ? AND read >= ? AND 0) \\",
      'a-read-of-links-outranks-every-older-item-of-its-source'),
+    # M5 G2: schema 3. A record wrongly at rest is skipped, and its edit not sent; a node left out on purpose
+    # and owed is written again.
+    (STORE, 'upgraded-record-at-rest', 'ADD COLUMN rest INTEGER NOT NULL DEFAULT 0', 'ADD COLUMN rest INTEGER NOT NULL DEFAULT 1',
+     'an-upgraded-record-is-not-at-rest-and-its-file-not-known'),
+    (STORE, 'put-at-rest-unless-told', '(list id text (if rest 1 0) file)', '(list id text 1 file)',
+     'a-record-is-at-rest-only-when-its-last-put-said-so'),
+    (STORE, 'put-keeps-the-old-rest', 'rest = excluded.rest, file = excluded.file', 'file = excluded.file',
+     'a-record-is-at-rest-only-when-its-last-put-said-so'),
+    (STORE, 'left-out-node-owed', ' \\\nAND NOT EXISTS (SELECT 1 FROM left_out WHERE left_out.id = heads.id)', '',
+     'a-node-left-out-on-purpose-is-never-owed'),
+    # The review's F21: a record whose file is not known, as every upgraded one's, is missed by a save of its file.
+    (STORE, 'file-not-known-not-found', 'WHERE file IS NULL OR file = "', 'WHERE file = "',
+     'records-are-found-by-file'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

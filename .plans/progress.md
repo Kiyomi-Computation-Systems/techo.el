@@ -27,9 +27,10 @@ close-out under **Close-outs**, newest first.
 - **M1 to M4 are built** ([milestones.md](milestones.md)). What is left
   is M5, planned 2027-01-01
   ([its groups](milestones.md#m5-bootstrap-and-readiness)): G groundwork,
-  A bootstrap, B outside changes, C responsiveness, D release. Next:
-  slices G1 to G3. The design, models and prototypes are under `.plans/`, indexed
-  by the [plan map](README.md) with their bounds.
+  A bootstrap, B outside changes, C responsiveness, D release. G1, G2
+  and G3 are done (2027-01-01). Next: G4, then G5. The design, models and
+  prototypes are under `.plans/`, indexed by the [plan map](README.md) with
+  their bounds.
 - **The contracts M0 decided:** one operation queue
   ([operations.md](operations.md)); the Org contract
   ([body-contract.md](body-contract.md)); identity and ownership
@@ -68,7 +69,8 @@ close-out under **Close-outs**, newest first.
   questions go to the owner as one list.
 - **The build:** a Makefile and a pinned Guix container (Emacs 30.2, its
   bundled Org 9.7.11, SQLite 3.39.3, Python 3.12); `make check-guix`.
-  CI runs the specs and the lint on Emacs 30.1 (M1d5).
+  CI runs the specs and the lint on Emacs 30.1 (M1d5), and the specs
+  on 30.2 and 31.1, where 31.1 may fail without failing the run (M5g3).
 
 ## Next
 
@@ -186,7 +188,8 @@ close-out under **Close-outs**, newest first.
   replaced text kept. M4c2 (2026-12-31): a move by command.
   M4c3 (2026-12-31): the status list and the tags view.
   M4c4 (2026-12-31): the marks. M4c5 (2026-12-31): M4c's exit.
-  **M4c is done, and M4 with it.** **Next:** M5 slices G1 to G3.
+  **M4c is done, and M4 with it.** M5 slices G1, G2 and
+  G3 (2027-01-01) are done. **Next:** M5 slice G4, then G5.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -319,6 +322,139 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M5 slice G2: schema 3 and the outside rules (2027-01-01)
+
+- **Built, and nothing in the shell calls it yet.** Every put
+  of a record still says "not at rest, file unknown".
+- **Store schema 3** ([store.md](store.md)), upgraded in place
+  from 1 or 2 in one transaction. `records` gain `rest` and
+  `file`; new tables: `files` (each file's status), `images`
+  (the hashes of agreed texts, kept for ever), `left_out`.
+  `techo-store-owed-ids` names the nodes with a live head, no
+  record, and not left out. The reviewer killed the upgrade
+  after each of its 8 writes: schema 2 was left whole each
+  time. `main`'s code refuses the upgraded store, naming the
+  tables it does not know. A schema-2 store made by `main`'s
+  code is kept as a fixture.
+- **`techo-outside.el`, pure:** the names a scan skips, conflict
+  copies, git's markers, a file's status compared, a changed
+  node classified (`unchanged`, `reset`, rollback, `edited`),
+  and the bulk plan: more than 20 since the last quiet pass
+  are held, and nodes put back count.
+- **Tests:** 63 store specs, 19 outside specs; 80 store
+  mutants, 5 of them new.
+- **Review of G1, G2 and G3 as one change:** one Opus reader,
+  read-only. Nothing loses, overwrites or sends twice today,
+  since nothing calls the code.
+- **One high, for later, and a flaw in the coordinator's
+  brief:** no slice was to record agreed images, so once
+  detection is built an old version put back would be taken
+  for an edit and sent. G4 has it now, with a mutant and the
+  rule: in the commit that replaces a record's agreed base,
+  both the outgoing and the incoming base are in `images`.
+- **Cured in this round:**
+  - the skip rule took a person's own files
+    (`Smith (case conflict).org`);
+  - a pass that set files aside could be called quiet;
+  - a file put back to the agreed text under an unsent edit
+    read as unchanged, and the edit was still sent: now the
+    class `reset`;
+  - a nil ID emptied the owed list;
+  - equal values could hash differently;
+  - two edge cases of the piece-runner (G1);
+  - the tarball shipped stray files (G3).
+- **Rules for later callers, in the docstrings:**
+  - the bulk window is written in the transaction that takes
+    the nodes it sends;
+  - when the class is not `unchanged` and an unsent edit was
+    taken, that text goes to the kept texts first;
+  - the commit that changes the agreed base clears TAKEN;
+  - an enrolled file is never skipped by its name, and a
+    skipped conflict copy is always listed.
+- **Left as built, told to the owner:** after held files are
+  all put back and a quiet pass follows, a new change of 20 or
+  fewer is sent.
+- **Changed from the prototype by the coordinator:** nodes put
+  back count toward the 20. The owner accepted "a branch
+  switch sends nothing until asked".
+- **Agents:** an Opus designer whose reference fill was used,
+  so no filler ran (about 324k tokens over three passes); the
+  reviewer, Opus (about 278k with its one re-check).
+- **The gate:** one gate for M5g3, M5g1 and M5g2, run at the top of
+  their stack: `make check-slice` 2202 s (2,730 tests; shell 1987
+  mutants, 1983 killed, the four known equivalents; store 80 of 80;
+  queue 428 of 429); the round trip 177 s, 983 checks; the 0k and
+  trash kill trips, one point in two, 984 s; the tags trip 116 s;
+  `check-login-host` 28 of 28. Every part exit 0; 58 minutes in all.
+
+### M5 slice G1: the probe and the piece-runner (2027-01-01)
+
+- **`techo-pieces.el`:** long work runs from timers, in pieces
+  that stop after 15 ms. A guard asked at each piece answers go
+  on, end, or `later` (asked again after 10 to 250 ms). A job
+  ends once, with one END; a request for a job already running
+  is kept once. Nothing in the shell uses it yet.
+- **Tests:** 27 specs; 43 breakages by hand, each failed by a
+  test. No mutants: it guards no person's text yet.
+- **`make probe-responsiveness`** times the production code. It
+  is in `check-probes`, not the gate, and takes 87 s. It fails
+  on no figure yet.
+- **Its figures** are in
+  [local-boundary.md](local-boundary.md#the-budget-l12). With
+  2,000 Notes at rest and the store on disk: a poll tick 1.4 to
+  1.5 s, the pump with nothing due about 0.37 s, a restart
+  4.0 s. They confirm the planner's one-run figures.
+- **Limits:** the probe's store has no heads or edges. A probe
+  killed hard can leave one scratch directory, which a run an
+  hour later removes. In the piece-runner, a clock set back
+  stalls the jobs until the next request.
+- **A trap, recorded:** [a timer armed by a timer does not run
+  inside one long wait of batch
+  Emacs](traps.md#a-timer-armed-by-a-timer-waits-out-a-long-sleep-for).
+- **Review:** with G2's, above.
+- **Agent:** an Opus designer (about 289k tokens over three
+  passes). Its reference implementation was used as the fill, so
+  no Sonnet filler ran.
+- **The gate:** one gate for M5g3, M5g1 and M5g2, run at the top of
+  their stack: `make check-slice` 2202 s (2,730 tests; shell 1987
+  mutants, 1983 killed, the four known equivalents; store 80 of 80;
+  queue 428 of 429); the round trip 177 s, 983 checks; the 0k and
+  trash kill trips, one point in two, 984 s; the tags trip 116 s;
+  `check-login-host` 28 of 28. Every part exit 0; 58 minutes in all.
+
+### M5 slice G3: the package (2027-01-01)
+
+- **Built:** `techo.el`, the main file; `.elpaignore`; `make
+  dist`, a tarball of a listed set of files. It fails on a
+  `techo*.el` that is not listed, takes only `*.md` from
+  `docs/`, and blanks the builder's user names and IDs.
+- **`make check-version`** (in `check-slice`, 0.2 s): every
+  header, `techo-pkg.el` and the tarball's name agree.
+- **`make check-install`** (CI and exits only): the tarball, and
+  a checkout set up as package-vc does it, each installed into
+  an empty home and loaded.
+- **CI** runs Emacs 30.2 too, which must pass, and 31.1, which
+  may fail: it has Org 9.8, and the Org contract is held to
+  9.7.11.
+- **Found and confirmed:** without `techo.el`, package-vc picks
+  `techo-note.el` as the main file.
+- **Two things to know:** at a package-vc install Emacs 30.2
+  warns about the `techo-pkg.el` it generates itself, which
+  cannot be cured here; and `techo.el` must be linted after
+  `techo-sync.el`, or checkdoc raises four complaints
+  elsewhere.
+- **Not checked:** a real `package-vc-install` over the network,
+  MELPA, native compilation, macOS. CI on 31.1 has not been
+  seen yet.
+- **Review:** with G2's, above.
+- **Agent:** one Sonnet (about 135k tokens, 12 minutes).
+- **The gate:** one gate for M5g3, M5g1 and M5g2, run at the top of
+  their stack: `make check-slice` 2202 s (2,730 tests; shell 1987
+  mutants, 1983 killed, the four known equivalents; store 80 of 80;
+  queue 428 of 429); the round trip 177 s, 983 checks; the 0k and
+  trash kill trips, one point in two, 984 s; the tags trip 116 s;
+  `check-login-host` 28 of 28. Every part exit 0; 58 minutes in all.
 
 ### M5 slice M5r: the plan in the records (2027-01-01)
 

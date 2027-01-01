@@ -6,8 +6,8 @@ Each release's changes. Dates are UTC.
 
 No release yet, and nothing for a user to install. Notes, Projects,
 Journals, Tasks and Contacts sync both ways, with their tags, links and
-archives. Still to come: the first download of a whole account, and a
-package. Developers can run the round trip against a disposable server
+archives. The package builds but is not released. Still to come: the first
+download of a whole account. Developers can run the round trip against a disposable server
 (`make check-e2e`).
 
 ### Changed
@@ -465,7 +465,10 @@ package. Developers can run the round trip against a disposable server
 
 ### Added
 
-- Techo is an Emacs package: a main file `techo.el` and a tarball to install.
+- Techo is an Emacs package: a main file `techo.el` and a tarball to install
+  (`make dist`).
+- The store has a new format, schema 3. An older store is upgraded when it
+  is opened; after that an older Techo refuses it by name.
 - `techo-machine.el`: the create, upload and queue sync machines as pure
   transition tables, checked against the models' traces. `make checkdoc`
   and `make machine-traces`.

@@ -1770,3 +1770,35 @@ rule that avoids it.
 - **Rule:** `techo-sync-test-session` cancels every pump timer as it
   starts. When a spec fails only in the suite or under load, look at
   `timer-list` for timers an earlier spec armed.
+
+## A timer armed by a timer waits out a long `sleep-for`
+
+- **Expected:** a script that starts work run in pieces, each piece a
+  timer that arms the next (`techo-pieces.el`), can wait for it with one
+  `(sleep-for 2)`.
+- **Happened:** in batch Emacs 30.2, one piece of 20 ran in the 2.00 s. A
+  timer armed from inside a timer does not run during the same long
+  `sleep-for`, nor during one long `accept-process-output`. 200 sleeps of
+  0.01 s ran all 20.
+- **See it again:** put this in a file and load it with
+  `scripts/guix-env emacs -Q --batch -l FILE`, FILE inside the repository.
+  It prints 1, then 1, then 20:
+
+  ```elisp
+  (defvar ran 0)
+  (defun piece ()
+    (setq ran (1+ ran))
+    (when (< ran 20) (run-at-time 0.005 nil #'piece)))
+  (dolist (wait (list (lambda () (sleep-for 2))
+                      (lambda () (accept-process-output nil 2))
+                      (lambda () (dotimes (_ 200) (sleep-for 0.01)))))
+    (setq ran 0)
+    (run-at-time 0.005 nil #'piece)
+    (funcall wait)
+    (message "%d of 20 ran" ran)
+    (cancel-function-timers #'piece))
+  ```
+
+  Reproduced 2027-01-01 in the container.
+- **Rule:** a script that waits for timer-driven pieces waits in a loop of
+  short sleeps, with a limit on the loop.

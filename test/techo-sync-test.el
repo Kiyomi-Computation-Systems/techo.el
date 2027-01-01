@@ -51192,7 +51192,7 @@ A 503 changes nothing, nor does the command's own refusal."
       (techo-sync-test-rename "old" "New")
       (dolist (answer (list (techo-sync-test-refusal 503 "unavailable")
                             (techo-sync-test-refusal 400 "invalid_request")))
-        (unless (techo-sync-test-request) (techo-sync-resume))
+        (unless (techo-sync-test-request) (techo-sync-resume "n.org"))
         (techo-sync-test-called answer)
         (techo-sync--lines-timer)
         (should-not (plist-get (techo-sync-test-record) :tag-rewrites))

@@ -16,11 +16,14 @@ the store in memory, for the unit specs only (M1b3b).
 
 | Table | Rows |
 |---|---|
-| `meta` | `schema`, the schema's version (2); `sync`, the client's one sync record of the restore mark; `replay`, the replay owed: its end and its place (M3d5) |
+| `meta` | `schema`, the schema's version (3); `sync`, the client's one sync record of the restore mark; `replay`, the replay owed: its end and its place (M3d5) |
 | `edges` | M3d5: `(source, type, target)`, `present`, and `seq`, the feed item or read that last set it. A removal keeps its row |
 | `heads` | M3d5: by node ID, the highest revision's head; `purged`, a tombstone; `read`, the seq of the last read of the node's whole links, which outranks every older item |
 | `fields` | the server's fields, by name: the cursor and `:seq`, `:account`, `:key-id`, the enrolled files, `:task-files` (those of them that are Task files, M3c4), `:contact-files` (those of the Task files that are Contact files, M3d8), `:archive-files` (those that are only archive files) and `:archived-to` (by file, where Org archived its headings; both M3e7), `:arrivals` (nodes made elsewhere that wait: a Contact's entry carries `:kind "contact"`, M3d8b), `:trashed-above` (what was told of nodes under a trashed folder). A Task's record adds `:shape heading`, `:context` (the file's context it was last projected under) and the marks `:missing`, `:id-changed`, `:held-context`; in an archive file `:source`, the file it came from, and before that `:archiving` and `:archiving-from`, what Org's copy was made on (`:older` when an earlier copy's mark was kept), then `:old-copy`, from the heading found in the archive file until its text is judged, its review resolved, or its bytes seen to be F's own; `:linked` in it once its links are taken (M3e7) |
-| `records` | each Note's record, by node ID: base, agreement, frozen request, request ID, given-up IDs, tag acknowledgment, the hold, what is owed. An edge of `:edges` may carry `:ack-seq` and `:acked`, the links view's stamp, dropped at a start again (M3d6) |
+| `records` | each Note's record, by node ID: base, agreement, frozen request, request ID, given-up IDs, tag acknowledgment, the hold, what is owed. An edge of `:edges` may carry `:ack-seq` and `:acked`, the links view's stamp, dropped at a start again (M3d6). Since schema 3 two columns beside it: `rest`, 1 when the put said the record is surely at rest, and `file`, its file's truename |
+| `files` | schema 3: by truename, the file's status as last taken, and the hash of its bytes |
+| `images` | schema 3: `(id, hash)` of each agreed text, with the revision it was last agreed at; kept for ever (J8) |
+| `left_out` | schema 3: the IDs of nodes left out on purpose (P8), never owed |
 
 **A client that holds no mark has a sync due.** A new store has no sync
 record and reads as `(:synced nil :left nil :suspect :unshown :sends 0
@@ -43,16 +46,30 @@ A record does keep the tokens it last took (`:live`, `:in-flight`); a restart
 clears `:in-flight`, and a new session's token is never taken for an old one,
 since every send sets `:live` anew.
 
-**A schema-1 store is upgraded in place** (M3d5): the two tables, the
-version and the replay owed, in one transaction; a kill mid-way leaves
-schema 1.
+**An older store is upgraded in place,** in one transaction. From schema 1
+(M3d5): the tables `edges` and `heads`, and the replay owed. From schema 2
+(M5 G2): the two columns of `records` and the tables `files`, `images` and
+`left_out`. A kill mid-way leaves the store at the schema it had, whole, and
+the next open upgrades it. The records' own text is not touched.
+
+**`rest` and `file` default to "look at it".** After the upgrade every record
+is not at rest and its file is not known, till its next put. A put that does
+not say is the same. So a record not judged is never skipped
+(`techo-store-ids-not-at-rest`), and is found for any file
+(`techo-store-ids-of-file`).
+
+**Nothing in the shell uses schema 3 yet** (2027-01-01): each put says
+neither, and no status, image or left-out node is written. M5 slice G4
+records the first two columns and the images
+([milestones.md](milestones.md#m5g-groundwork)). `techo-store-owed-ids` works
+out the nodes owed: a live head, no record, not left out.
 
 **Another schema is refused, by name.** A file of a newer or unknown version,
 or one holding a table the store did not make, beside ours or not, is refused
 with its version and this one's. The check runs before WAL is set, so a
 refused file is left as it was: its journal mode, and no log beside it.
 SQLite's own tables (`sqlite_stat1`, which `ANALYZE` makes) are not judged.
-Nothing is migrated. Fields an earlier build stored that this one does not
+Fields an earlier build stored that this one does not
 read are kept and ignored: a record's `:covered`, `:bare` and `:reading`, the
 server's `:fresh` and `:keeps`. A given-up ID an earlier build left
 `:landed unknown` is asked again (the give-up rule). A record left in
@@ -233,7 +250,7 @@ file. A store an earlier session left takes the restart first:
 
 ## Verification
 
-- `make test`: 48 store ERT specifications
+- `make test`: 63 store ERT specifications
   ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
   settings, the wrapper, the write path, the cursor, every kind of value a
   record holds, a sync record with no mark read as due, the schema, SQLite
@@ -246,6 +263,10 @@ file. A store an earlier session left takes the restart first:
   and **the round trip killed at each of its 16 commits**, right after and
   just before, each finished by a new session: the worker's write sits
   between two of them. It fails if no commit was covered, or one skipped.
+  The upgrade is tested on `test/store-schema-2.sqlite`, a store the last
+  build of schema 2 made (`4d621cb`), with an unsent edit and a replay half
+  done in it: all of it is there afterwards, and a kill before the commit
+  leaves schema 2.
 - `make check-probes`: a child Emacs is killed with SIGKILL just before a
   commit and just after one; the reopened file has all of that transaction
   or none of it ([probe-store-kill.el](probe-store-kill.el)).
@@ -254,7 +275,7 @@ file. A store an earlier session left takes the restart first:
   moves, and at each answer to an applied write before the client takes
   it (28, 56 and 67 points), with url.el and with curl; a new Emacs on
   the same files finishes each ([one-note.md](one-note.md#verification)).
-- [store-mutations.md](store-mutations.md): 75 mutants: 75 killed, 0 survived.
+- [store-mutations.md](store-mutations.md): 80 mutants: 80 killed, 0 survived; 5 of them are for schema 3.
   `make check-e2e-breakages` adds fifteen the kill sweep must fail, nine of
   them the merge trip's.
 
