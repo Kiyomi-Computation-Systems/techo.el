@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations check-frozen-sites mutation-records check-records check-tag-normalization check-server check-e2e check-login-host check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary
+.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations check-frozen-sites mutation-records check-records check-tag-normalization check-server check-e2e check-login-host check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary dist check-version check-install
 
 .DEFAULT_GOAL := help
 
@@ -97,7 +97,34 @@ check-prototypes: ## Run the M0 prototypes' ERT specs (tags, incoming writes, lo
 
 checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
 	@scripts/require-tools "$(GOAL)" $(EMACS)
-	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-queue.el techo-store.el techo-http.el techo-note.el techo-tags.el techo-sync.el test/techo-machine-test.el test/techo-tags-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-queue-test.el test/techo-queue-trace-test.el test/techo-e2e.el test/techo-lint.el
+	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-queue.el techo-store.el techo-http.el techo-note.el techo-tags.el techo-sync.el techo.el test/techo-machine-test.el test/techo-tags-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-queue-test.el test/techo-queue-trace-test.el test/techo-e2e.el test/techo-lint.el scripts/release.el scripts/check-install.el
+
+# What the tarball ships, by name: dist fails on any other techo*.el at
+# the root.  A checkout that package-vc installed from also holds the two
+# generated ones, which are not sources.
+PACKAGE_EL = techo.el techo-http.el techo-machine.el techo-note.el techo-queue.el techo-store.el techo-sync.el techo-tags.el
+STRAY_EL = $(filter-out $(PACKAGE_EL) %-pkg.el %-autoloads.el,$(wildcard techo*.el))
+VERSION = $(shell sed -n 's/^;; Version: *//p' techo.el)
+PKG = techo-$(VERSION)
+DIST = build/dist
+TARBALL = $(DIST)/$(PKG).tar
+
+dist: ## Build the package's tarball, build/dist/techo-VERSION.tar
+	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
+	@test -z "$(STRAY_EL)" || { echo "dist: not in the Makefile's PACKAGE_EL: $(STRAY_EL)" >&2; exit 1; }
+	rm -rf $(DIST)
+	mkdir -p $(DIST)/$(PKG)/docs
+	cp $(PACKAGE_EL) LICENSE README.org CHANGELOG.md $(DIST)/$(PKG)/
+	cp docs/*.md $(DIST)/$(PKG)/docs/
+	$(BATCH) -l scripts/release.el -f techo-release-write-pkg $(DIST)/$(PKG)
+	cd $(DIST) && $(PYTHON) -B $(CURDIR)/scripts/make-tar.py $(PKG).tar $(PKG)
+
+check-version: dist ## Fail unless the headers, techo-pkg.el and the tarball's name agree on one version
+	$(BATCH) -l scripts/release.el -f techo-release-check-version $(TARBALL) $(PACKAGE_EL)
+
+# Runs in CI and at a milestone's exit, not in check-slice.
+check-install: dist ## Install the tarball and a checkout into empty HOMEs under build/, and load both
+	EMACS='$(EMACS)' sh scripts/check-install $(TARBALL)
 
 # Writes the files `test` and `check-models` hold the models to: the named
 # traces (seconds) and the explored keys (minutes, the three machines side by
@@ -273,7 +300,7 @@ check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, an
 # TRANSPORT=url`; a milestone's exit runs both without the variables, and
 # `make check-e2e-breakages MERGE_TRIP=0`; the canary runs the breakages whole.
 SUITES ?= shell store queue
-check-slice: check-help test checkdoc ## The gate: the specs, the lint, the quick mutation run of SUITES (default: shell store queue), which rewrites their records as quick records, and the records check
+check-slice: check-help check-version test checkdoc ## The gate: the specs, the lint, the quick mutation run of SUITES (default: shell store queue), which rewrites their records as quick records, and the records check
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
 	  $(foreach s,$(SUITES),'check-$(s)-mutations.py --quick $(PLANS)/$(s)-mutations.md --report $(PLANS)/$(s)-mutations.md')

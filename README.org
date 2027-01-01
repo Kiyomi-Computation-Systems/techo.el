@@ -8,6 +8,18 @@ local database of its own for offline work and sync management.
 ✨ *AI Disclosure:* LLMs are used extensively in the planning and development of this project.
 #+end_quote
 
+** Requirements
+
+- Emacs 30.1 or later, built with SQLite 3.39.3 or later.
+  =M-: (sqlite-version)= shows yours.
+- A Techō server and an account on it.
+- The =sync= program, to write changes from the server to your files.
+- =curl= is optional.
+
+** Documentation
+
+See [[file:docs/][docs/]].
+
 ** License
 
 © [[https://kiyomicomputation.systems/][Kiyomi Computation Systems LLC]]. Licensed under BSD-3-Clause — see

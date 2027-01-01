@@ -465,6 +465,7 @@ package. Developers can run the round trip against a disposable server
 
 ### Added
 
+- Techo is an Emacs package: a main file `techo.el` and a tarball to install.
 - `techo-machine.el`: the create, upload and queue sync machines as pure
   transition tables, checked against the models' traces. `make checkdoc`
   and `make machine-traces`.

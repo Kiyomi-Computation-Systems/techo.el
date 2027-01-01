@@ -44,3 +44,39 @@ jobs:
         run: make test
       - name: make checkdoc
         run: make checkdoc
+      - name: make check-version
+        run: make check-version
+      - name: make check-install
+        run: make check-install
+
+  # Later Emacs than the floor. 30.2 must pass. 31.1 has Org 9.8: the Org
+  # contract is held to 9.7.11, so a failure there is a finding and does
+  # not fail the run.
+  newer-emacs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: ${{ matrix.version == '31.1' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['30.2', '31.1']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master, 2026-08-24
+        with:
+          version: ${{ matrix.version }}
+      - name: Emacs and Org versions
+        run: >-
+          emacs -Q --batch --eval
+          '(message "Emacs %s, Org %s" emacs-version (org-version))'
+      - name: make test
+        run: make test
+      - name: make checkdoc
+        run: make checkdoc
+      - name: make check-install
+        run: make check-install
