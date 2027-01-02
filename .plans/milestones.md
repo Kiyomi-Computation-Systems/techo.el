@@ -1210,9 +1210,9 @@ holds.
 - **Delivers:** the whole account as Org files on a new machine, and every
   node made elsewhere afterwards. The reading half is built: since M3d5
   each new store replays the feed and keeps a head for every node, in every
-  state. Missing is the writing half, and the Techo directory itself: no
-  option, marker, tree lock or scan is in production. (A1 and A2 built
-  them, 2027-01-01; the shell does not call them yet.)
+  state. Missing is the writing half. The Techo directory itself, its
+  option, marker and lock, is in production since A3 (2027-01-01); the scan
+  is built (A2), and the shell does not call it yet.
 - **Done when:**
   - a new data directory and an empty tree, after one login, hold every
     node of the server as a file, a heading, or a row that says why not,
@@ -1225,14 +1225,18 @@ holds.
 - **Slices:**
   - A1, the tree, pure, and its locks, **done 2027-01-01:** `techo-tree.el`
     with `techo-directory`, the marker, the tree lock, the mount table
-    (network file systems) and the hard-link test. Nothing calls it yet.
+    (network file systems) and the hard-link test. The shell calls it since A3.
   - A2, the scan, pure, **done 2027-01-01:** `techo-scan.el` with the
     listing and its filters, the IDs in each file, a raw-byte search, and
     the file-name chooser. A conflict copy that is read is caught by its ID
     standing in two files; one skipped by name is searched for IDs, and
     holds a node that has no other place. Built with A1, one pull request.
-  - A3, the tree in the shell: a login takes the lock and the marker;
-    `techo-adopt`; the questions asked first (P10, P12, P13).
+  - A3, the tree in the shell, **done 2027-01-01:** a session holds the
+    tree's lock beside the scope's, and its marker agrees with
+    `DATA/account`; `techo-adopt` and `techo-repair-marker`; the questions
+    about the tree (P12, one not there, one that holds files and no marker);
+    leftovers removed through the tree. P10's and P13's questions come with
+    the download (A4, A5).
   - A4, text already here: the first scan in pieces, capture files among
     it; attach for file nodes; IDs the server does not know, listed;
     forget's list. Each drop of a record says in its own transaction
@@ -1366,9 +1370,9 @@ of P26's four fixes are marked so.
 | P9 | A file is named from its title, flat in the Techo directory; if the name is taken, with the last 8 characters of the ID. Never renamed later, never over a file ([org-format.md](org-format.md#local-files)) | — |
 | P10 | Where Tasks and Contacts go is asked at the first download, `tasks.org` and `contacts.org` in the Techo directory offered | — |
 | P11 | Archived Notes are ordinary files; archived Tasks go into the Org archive file; trashed Notes to `NAME.org_trash`; trashed Tasks and Contacts get a row and no text on disk | [sync.md](sync.md#first-sync), "downloads every node, including its full content" |
-| P12 | **Text,** indirectly. The data directory on a network file system is refused; the Techo directory on one is asked about once | — |
+| P12 | **Text,** indirectly. The data directory on a network file system is refused; the Techo directory on one is asked about once. **Built** (A3) | — |
 | P13 | The first download is asked about once, with counts; where the tree already holds Techo IDs, also whether the folder has finished syncing | — |
-| P14 | One account to a data directory: `DATA/account` stays, and the tree's `.techo-account` must agree | [identity.md](identity.md#scope), where the marker chooses the scope |
+| P14 | One account to a data directory: `DATA/account` stays, and the tree's `.techo-account` must agree. **Built** (A3) | [identity.md](identity.md#scope), where the marker chooses the scope |
 | P15 | **Text.** An old version is caught by the pass, when Emacs visits or reverts a synced file, and before a merge reads the file. Left open: one put back, edited and saved while no session is open | — |
 | P16 | **Text.** When a file changes under a saved edit not yet sent, the new file is the latest save, and the edit is first added to the kept texts | — |
 | P17 | **Text.** Old versions are known from the day this installation first agreed one. An older backup is taken for an edit | J8, which now hashes the value sent, not the bytes |
@@ -1378,7 +1382,7 @@ of P26's four fixes are marked so.
 | P21 | **Text,** a delay only. A full sweep every tenth poll and at each session's start, so a wrong at-rest mark delays an edit by about ten minutes at worst. **Built** (G4; G5 put the first one at the open) | — |
 | P22 | A very large Note's work stays at the save, its figure in `docs/` | Item 37's projection off the main thread |
 | P23 | The directory sync is measured on a real disk first, and moved off the main thread only past a median of 10 ms. The mode line counts the nodes that need the person (` Techo:3`) | Item 37 |
-| P24 | `(techo-start)` in the init file opens the store and signs in with the stored key, never with a password; with no key it opens the store only, and says so. **Built** (G5) | M0's "nothing logs in on its own" ([identity.md](identity.md#logging-in)) |
+| P24 | `(techo-start)` in the init file opens the store and signs in with the stored key, never with a password; with no key it opens the store only, and says so. **Built** (G5). An install from before A3 opens nothing at a start until its next login | M0's "nothing logs in on its own" ([identity.md](identity.md#logging-in)) |
 | P25 | **Text.** From 0.1.0 every release opens the store of every release before it, held by a test on a kept 0.1.0 store | — |
 | P26 | **Text,** one of four. Fixed before the release: a save before the store opens (P24), **built** (G5); `C-c '` on a body that is not Org, which loses what was typed; the floors checked before a login is sent, **built** (G5); `sync` on macOS, if its check fails. Other limits go in `docs/limits.md` | — |
 | P27 | Git and a tarball first, MELPA after some weeks. Version 0.1.0, naming the server it needs; one short changelog entry. Linux supported, macOS once the walk passes there, Windows not. The Contact form and `org-capture` after the release | — |

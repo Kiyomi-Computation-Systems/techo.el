@@ -73,7 +73,7 @@
 
 (defconst techo-probe-pause-files
   '("techo-http" "techo-machine" "techo-note" "techo-pieces" "techo-queue" "techo-store"
-    "techo-tags" "techo-sync")
+    "techo-tags" "techo-tree" "techo-sync")
   "The production files, each after those it needs.")
 
 (defconst techo-probe-pause-runs 5
@@ -147,6 +147,7 @@ is held."
 (techo-probe-pause-load)
 
 (defvar techo-data-directory)
+(defvar techo-directory)
 (defvar techo-http-transport)
 (defvar techo-mode)
 (defvar techo-note-sync-function)
@@ -431,6 +432,7 @@ Return the runs of each row, a hash table."
          (write-region-inhibit-fsync (not disk))
          (techo-note-sync-function (if disk techo-note-sync-function #'ignore))
          (techo-data-directory (and disk (expand-file-name "data" dir)))
+         (techo-directory (expand-file-name "techo" dir))
          (techo-http-transport #'techo-probe-pause-transport)
          (techo-probe-pause-wire nil)
          (techo-sync-server "http://techo.test") (techo-sync-allow-plain-http t)
@@ -438,6 +440,7 @@ Return the runs of each row, a hash table."
          (times (make-hash-table :test #'equal)))
     (when disk
       (make-directory techo-data-directory t)
+      (make-directory techo-directory)
       (write-region (concat techo-probe-pause-account "\n") nil
                     (expand-file-name "account" techo-data-directory) nil 'silent))
     (unwind-protect

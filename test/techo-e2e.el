@@ -7744,7 +7744,7 @@ costs one login, which ERT holds (one-note.md)."
                                     requests)))))))
 
 (defun techo-e2e-settings ()
-  "Point the shell at the harness's server, transport, key file and data directory.
+  "Point the shell at the harness's server, transport, key file and directories.
 No poll timer: the round trip polls by hand."
   (setq techo-sync-server (techo-e2e-getenv "URL")
         techo-http-transport (if (equal (techo-e2e-getenv "TRANSPORT") "curl")
@@ -7753,6 +7753,8 @@ No poll timer: the round trip polls by hand."
         auth-sources (list (expand-file-name "authinfo" (techo-e2e-getenv "DIR")))
         auth-source-save-behavior t
         techo-data-directory (expand-file-name "data" (techo-e2e-getenv "DIR"))
+        ;; The first login makes it; the run's notes are beside it (M5 A3).
+        techo-directory (expand-file-name "techo" (techo-e2e-getenv "DIR"))
         techo-sync-log-size 5000
         ;; Polled by hand: exact wire lists would race a timer (M2c3).
         techo-sync-poll-interval nil)

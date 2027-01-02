@@ -50,6 +50,9 @@
 (require 'techo-tags
          (eval-when-compile (expand-file-name "../techo-tags.el"
                                               techo-store-test-directory)))
+(require 'techo-tree
+         (eval-when-compile (expand-file-name "../techo-tree.el"
+                                              techo-store-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-store-test-directory)))
@@ -848,6 +851,7 @@ The commits are counted, and a run can be killed at one."
           (org-id-locations-file (expand-file-name "org-id-locations" dir))
           (org-id-locations nil) (org-id-files nil) (org-id--locations-checksum nil)
           (techo-data-directory (expand-file-name "data" dir))
+          (techo-directory (expand-file-name "techo" dir))
           (techo-http-transport #'techo-store-test-transport)
           (techo-note-sync-function #'ignore)
           (techo-sync-server "http://techo.test")

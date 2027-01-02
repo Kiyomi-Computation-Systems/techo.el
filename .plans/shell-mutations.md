@@ -19,18 +19,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-2006 mutants: 2002 killed, 4 survived.
+2023 mutants: 2019 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1998 met only the tests the previous record names for them, and one of
+1997 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 8 met the whole suite and stopped
+only those that failed. The other 26 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2427 tests.
+Baseline: `shell-ert` 2467 tests.
 
 ## Survivors
 
@@ -330,7 +330,7 @@ Baseline: `shell-ert` 2427 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 115 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 149 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -352,14 +352,14 @@ Baseline: `shell-ert` 2427 tests.
 | `scope-path-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-the-account-file-is-read-strictly` (its recorded tests, run alone) |
 | `account-unreadable-escapes` | `techo-sync.el` | killed | shell-ert: `sync-test-the-account-file-is-read-strictly` (its recorded tests, run alone) |
 | `account-read-as-invalid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blocked-note-is-named-at-the-open`, `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired` (its recorded tests, run alone) |
-| `bind-overwrites` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope`, `sync-test-the-account-is-bound-once` (its recorded tests, run alone) |
+| `bind-overwrites` | `techo-sync.el` | killed | shell-ert: `sync-test-the-account-is-bound-once` (its recorded tests, run alone) |
 | `bind-temp-left` | `techo-sync.el` | killed | shell-ert: `sync-test-the-account-is-bound-once` (its recorded tests, run alone) |
 | `bind-error-escapes` | `techo-sync.el` | killed | shell-ert: `sync-test-the-account-is-bound-once` (its recorded tests, run alone) |
 | `bind-same-account-refused` | `techo-sync.el` | killed | shell-ert: `sync-test-the-account-is-bound-once` (its recorded tests, run alone) |
 | `first-scope-not-bound` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blocked-note-is-named-at-the-open`, `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired` (its recorded tests, run alone) |
 | `scope-directory-public` | `techo-store.el` | killed | shell-ert: `sync-test-a-first-login-makes-the-scope` (its recorded tests, run alone) |
 | `first-login-reads-a-stored-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-reads-no-key-the-store-does-not-name`, `sync-test-a-new-key-the-store-cannot-record-is-settled` (its recorded tests, run alone) |
-| `first-scope-left-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope` (its recorded tests, run alone) |
+| `first-scope-left-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-marker-that-comes-late-ends-a-first-login`, `sync-test-a-new-key-the-store-cannot-record-is-settled` |
 | `first-scope-key-not-settled` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope`, `sync-test-a-first-scope-that-does-not-open-says-why` (its recorded tests, run alone) |
 | `unstored-first-scope-left-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope`, `sync-test-a-new-key-the-store-cannot-record-is-settled` (its recorded tests, run alone) |
 | `first-scope-error-escapes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope` (its recorded tests, run alone) |
@@ -368,7 +368,7 @@ Baseline: `shell-ert` 2427 tests.
 | `enrol-changes-the-buffer-first` | `techo-sync.el` | killed | shell-ert: `sync-test-an-enrolment-whose-lock-is-lost-leaves-the-buffer` (its recorded tests, run alone) |
 | `push-opens-nothing` | `techo-sync.el` | killed | shell-ert: `sync-test-before-a-first-login-nothing-opens` (its recorded tests, run alone) |
 | `poll-opens-nothing` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired`, `sync-test-a-cut-move-at-two-different-files-deletes-neither` (its recorded tests, run alone) |
-| `data-dir-unchecked-at-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-data-directory-opens-nothing`, `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
+| `data-dir-unchecked-at-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-data-directory-opens-nothing` (its recorded tests, run alone) |
 | `account-file-not-named` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-data-directory-opens-nothing` (its recorded tests, run alone) |
 | `login-reads-a-key-the-store-does-not-name` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-reads-no-key-the-store-does-not-name`, `sync-test-a-new-key-the-store-cannot-record-is-settled` (its recorded tests, run alone) |
 | `new-key-not-left-for-revoking` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named`, `sync-test-a-login-reads-no-key-the-store-does-not-name`, `sync-test-a-new-key-is-left-for-revoking-till-it-signs-in` (its recorded tests, run alone) |
@@ -2047,3 +2047,20 @@ Baseline: `shell-ert` 2427 tests.
 | `unchecked-file-moved` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-not-checked-is-not-moved` (its recorded tests, run alone) |
 | `logout-leaves-a-start` | `techo-sync.el` | killed | shell-ert: `sync-test-a-logout-ends-a-start-under-way` (its recorded tests, run alone) |
 | `login-under-a-floor` | `techo-sync.el` | killed | shell-ert: `sync-test-under-a-version-floor-nothing-is-sent` (its recorded tests, run alone) |
+| `another-account-s-tree-opens` | `techo-sync.el` | killed | shell-ert: `sync-test-another-account-s-tree-sends-nothing` |
+| `login-for-another-account-than-the-tree-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-answered-for-another-account-than-the-tree-s`, `sync-test-a-marker-that-comes-late-ends-a-first-login` |
+| `tree-lock-refused-goes-on` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lock-refused-for-a-moment-is-tried-again`, `sync-test-a-repair-replaces-no-valid-marker`, `sync-test-two-emacs-on-one-tree` |
+| `network-data-directory-allowed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-network-data-directory-sends-nothing` |
+| `tree-lock-kept-at-close` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blocked-note-is-named-at-the-open`, `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired` and 103 more |
+| `invalid-marker-opens` | `techo-sync.el` | killed | shell-ert: `sync-test-an-adopt-takes-no-other-account-s-tree`, `sync-test-an-invalid-marker-opens-nothing-till-it-is-repaired`, `sync-test-each-command-a-refusal-names-leads-on` |
+| `another-tree-than-the-store-s-opens` | `techo-sync.el` | killed | shell-ert: `sync-test-a-conflict-with-no-account-names-no-adopt`, `sync-test-a-second-tree-waits-for-the-person-to-adopt-it`, `sync-test-each-command-a-refusal-names-leads-on` and 1 more |
+| `adopt-leaves-files-in-the-old-tree` | `techo-sync.el` | killed | shell-ert: `sync-test-an-adopt-leaves-no-file-in-the-old-directory` |
+| `tree-lock-not-checked-before-an-event` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tree-lock-replaced-ends-the-session`, `sync-test-every-end-of-a-session-lets-the-tree-go`, `sync-test-the-sweep-removes-nothing-once-the-lock-is-lost` |
+| `first-login-takes-files-unasked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-first-login-asks-before-it-takes-files`, `sync-test-each-command-a-refusal-names-leads-on` |
+| `empty-mount-point-bound` | `techo-sync.el` | killed | shell-ert: `sync-test-a-quit-at-a-late-question-settles-the-key`, `sync-test-a-start-during-a-login-s-question-asks-nothing`, `sync-test-an-empty-mount-point-is-never-bound` and 2 more |
+| `marker-not-read-again-under-the-lock` | `techo-sync.el` | killed | shell-ert: `sync-test-a-marker-that-comes-late-ends-a-first-login` |
+| `marker-of-another-account-met-at-the-bind-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-marker-that-comes-late-ends-a-first-login` |
+| `account-file-left-with-no-marker` | `techo-sync.el` | killed | shell-ert: `sync-test-a-marker-that-comes-late-ends-a-first-login` |
+| `sweep-with-the-tree-lock-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sweep-removes-nothing-once-the-lock-is-lost` |
+| `sweep-follows-a-link` | `techo-sync.el` | killed | shell-ert: `sync-test-leftovers-go-through-the-tree`, `sync-test-the-sweep-stays-in-its-own-tree` |
+| `sweep-enters-a-tree-being-bound` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sweep-stays-in-its-own-tree` |

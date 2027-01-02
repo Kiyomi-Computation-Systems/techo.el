@@ -284,6 +284,14 @@
 ;; store cannot take now is pending, and tried again by a timer: no
 ;; signal leaves the save hook.  With `techo-data-directory' nil the
 ;; store is in memory, with no lock.
+;;
+;; The Techo directory (slice M5 A3, `techo-tree.el').  A session holds
+;; its lock too, taken after the scope's, and its marker must name the
+;; scope's account (`techo-sync--tree-ready', `techo-sync--take-scope').
+;; Only a login a person runs, and `techo-adopt', ask about it; any other
+;; open says what to do and opens nothing.  The store records the
+;; directory: with no marker there, and empty, it is what a disk that is
+;; away leaves, and nothing is put in it unasked.
 
 ;;; Code:
 
@@ -305,6 +313,7 @@
 (require 'techo-queue)
 (require 'techo-store)
 (require 'techo-tags)
+(require 'techo-tree)
 
 ;;;; Settings
 
@@ -333,11 +342,13 @@ on this machine (localhost, 127.x.x.x, ::1) needs no leave."
 
 (defcustom techo-data-directory (expand-file-name "techo" (xdg-data-home))
   "The directory for what Techo keeps on this machine alone.
+It and `techo-directory' are apart: neither is inside the other.
 Each account's store is in it, under `scopes/', and the file `account'
 names the account this directory syncs.  A login makes it, for you
 alone, if it is not there.  Keep it on a local disk that
-no tool syncs to another machine.  A remote directory, or one under a
-folder Syncthing or Dropbox syncs, is not used.  Nil is for Techo's
+no tool syncs to another machine.  A remote directory, one on a network
+file system, or one under a folder Syncthing or Dropbox syncs, is not
+used.  Nil is for Techo's
 own tests: the store is then in memory, and a key a login makes is
 not found or revoked by a later session."
   :type 'directory
@@ -474,8 +485,15 @@ Soon, but not inside the sign-in: its own requests go first.")
 (define-error 'techo-sync-outside-slice "Not in slice 0k")
 
 ;; Its data: (REASON DETAIL).  REASON is `data-dir', `no-scope',
-;; `account-invalid', `not-owner' or `lock-lost'.
+;; `account-invalid', `not-owner' or `lock-lost'; or one of the Techo
+;; directory's (`techo-sync--tree-reasons').
 (define-error 'techo-sync-not-open "Techo has no store open")
+
+(defconst techo-sync--tree-reasons
+  '(tree-remote tree-network no-tree tree-files tree-account marker-invalid
+                tree-unusable tree-held tree-conflict)
+  "Why no session may hold the Techo directory (`techo-sync--tree-words').
+The directory's name comes next in the signal's data.")
 
 ;; A write not made, as its callers take any other (slice M5 G5).
 (define-error 'techo-sync-not-checked "The file is not checked since the session opened"
@@ -491,6 +509,18 @@ Soon, but not inside the sign-in: its own requests go first.")
 
 (defvar techo-sync--scope nil
   "The account ID of the open store's scope; nil for a store in memory.")
+
+(defvar techo-sync--tree-lock nil
+  "The Techo directory's lock while the session holds it, or nil.
+Nil for a store in memory.  One that is garbage would be let go.")
+
+(defvar techo-sync--tree-answers nil
+  "The answers about the Techo directory that no file could keep: an alist.
+As `techo-sync-tree-answers' gives it, for this session.")
+
+(defvar techo-sync--taking 0
+  "How many takes of the locks are under way, one inside another.
+More than one when a timer ran during a wait for a lock.")
 
 (defvar techo-sync--pending nil
   "Saved files whose save the store has not taken yet, newest first.")
@@ -672,52 +702,69 @@ Logged once (`techo-sync--org-table-failed', slice M4b3).")
 For its words alone (`techo-sync--arrived-words', slice M3e9).")
 
 (defun techo-sync--close ()
-  "Close the session's store, then let go of its lock.
+  "Close the session's store, then let go of its two locks.
+What the session had in memory goes first (`techo-sync--forget').  An
+error there stops neither."
+  (let ((store techo-sync--store) (lock techo-sync--lock) (tree-lock techo-sync--tree-lock))
+    (unwind-protect (techo-sync--forget)
+      (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
+            techo-sync--tree-lock nil techo-sync--key nil)
+      (techo-sync--let-go store lock tree-lock))))
+
+(defun techo-sync--forget ()
+  "Forget what the session has in memory.
 The key, the request out, the feed and what its polls told, the poll
 timer, the client-wide wait and its timer, the pending saves and the
-restores asked for go from memory; the save hook goes.  The logs stay."
-  (let ((store techo-sync--store) (lock techo-sync--lock))
-    ;; So also when the lock is lost (slice M2c3).
-    (techo-sync--disarm-poll)
-    (when techo-sync--pending-timer (cancel-timer techo-sync--pending-timer))
-    (when techo-sync--lines-armed (cancel-timer techo-sync--lines-armed))
-    ;; The sweep is of this session's records (slice M5 G4).
-    (techo-pieces-cancel 'techo-sync-sweep)
-    (setq techo-sync--polls 0 techo-sync--unchecked nil techo-sync--enrolled-at-open nil
-          techo-sync--searched nil techo-sync--starting nil)
-    ;; A new session starts with no wait (slice M2c2).
-    (techo-sync--down-clear)
-    (remove-hook 'after-save-hook #'techo-sync--after-save)
-    ;; A visit keeps no body read-only with no session (slice M3d2).
-    (remove-hook 'find-file-hook #'techo-sync--protect-visited)
-    (remove-hook 'after-revert-hook #'techo-sync--protect-visited)
-    (remove-hook 'org-mode-hook #'techo-sync--protect-visited)
-    (remove-hook 'org-export-before-processing-functions #'techo-sync--export-unprotected)
-    ;; Where Org archives a heading is marked no more (slice M3e7).
-    (remove-hook 'org-archive-hook #'techo-sync--archived)
-    (advice-remove 'org-archive-subtree #'techo-sync--org-archive)
-    ;; An id: link is Org's alone to find (slice M4b3).
-    (advice-remove 'org-id-find #'techo-sync--id-find)
-    ;; A restore asked and not done is said (slice M2d2).
-    (techo-sync--restores-dropped "the session ended")
-    (techo-sync--attaches-dropped "the session ended")
-    (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
-          techo-sync--key nil techo-sync--key-server nil
-          techo-sync--hold nil techo-sync--out nil techo-sync--feed nil
-          techo-sync--replay nil
-          techo-sync--said nil techo-sync--pending nil
-          techo-sync--pending-timer nil techo-sync--moves-tried nil
-          techo-sync--lines-armed nil
-          techo-sync--restoring nil techo-sync--arrivals-told nil
-          ;; What was asked of tags, and not kept (slice M4a4).
-          techo-sync--tags-unasked nil techo-sync--tags-null nil techo-sync--tags-read nil
-          techo-sync--commands-asked nil
-          techo-sync--org-table-told nil techo-sync--org-table-judged nil)
-    ;; Org's tags keys are Org's again (slice M4a5).
-    (techo-sync--modes-settle)
-    (techo-marks--disarm)
+restores asked for go; the save hook goes.  The logs stay."
+  ;; So also when the lock is lost (slice M2c3).
+  (techo-sync--disarm-poll)
+  (when techo-sync--pending-timer (cancel-timer techo-sync--pending-timer))
+  (when techo-sync--lines-armed (cancel-timer techo-sync--lines-armed))
+  ;; The sweep is of this session's records (slice M5 G4).
+  (techo-pieces-cancel 'techo-sync-sweep)
+  (setq techo-sync--polls 0 techo-sync--unchecked nil techo-sync--enrolled-at-open nil
+        techo-sync--searched nil techo-sync--starting nil)
+  ;; A new session starts with no wait (slice M2c2).
+  (techo-sync--down-clear)
+  (remove-hook 'after-save-hook #'techo-sync--after-save)
+  ;; A visit keeps no body read-only with no session (slice M3d2).
+  (remove-hook 'find-file-hook #'techo-sync--protect-visited)
+  (remove-hook 'after-revert-hook #'techo-sync--protect-visited)
+  (remove-hook 'org-mode-hook #'techo-sync--protect-visited)
+  (remove-hook 'org-export-before-processing-functions #'techo-sync--export-unprotected)
+  ;; Where Org archives a heading is marked no more (slice M3e7).
+  (remove-hook 'org-archive-hook #'techo-sync--archived)
+  (advice-remove 'org-archive-subtree #'techo-sync--org-archive)
+  ;; An id: link is Org's alone to find (slice M4b3).
+  (advice-remove 'org-id-find #'techo-sync--id-find)
+  ;; A restore asked and not done is said (slice M2d2).
+  (techo-sync--restores-dropped "the session ended")
+  (techo-sync--attaches-dropped "the session ended")
+  (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
+        techo-sync--tree-lock nil
+        techo-sync--key nil techo-sync--key-server nil
+        techo-sync--hold nil techo-sync--out nil techo-sync--feed nil
+        techo-sync--replay nil
+        techo-sync--said nil techo-sync--pending nil
+        techo-sync--pending-timer nil techo-sync--moves-tried nil
+        techo-sync--lines-armed nil
+        techo-sync--restoring nil techo-sync--arrivals-told nil
+        ;; What was asked of tags, and not kept (slice M4a4).
+        techo-sync--tags-unasked nil techo-sync--tags-null nil techo-sync--tags-read nil
+        techo-sync--commands-asked nil
+        techo-sync--org-table-told nil techo-sync--org-table-judged nil)
+  ;; Org's tags keys are Org's again (slice M4a5).
+  (techo-sync--modes-settle)
+  (techo-marks--disarm))
+
+(defun techo-sync--let-go (store lock tree-lock)
+  "Close STORE, then let go of TREE-LOCK, then of LOCK, the scope's.
+Each may be nil, and each goes though the one before it signals.  Every
+end of a session comes here, and every open that fails (slice M5 A3)."
+  (unwind-protect
+      (when store (techo-store-close store))
     (unwind-protect
-        (when store (techo-store-close store))
+        (when tree-lock (techo-tree-lock-release tree-lock))
       (when lock (techo-store-lock-release lock)))))
 
 (defun techo-sync--poll-seconds ()
@@ -761,10 +808,12 @@ The store's file keeps the records, the fields and the sync record for
 the next session, and its lock is let go; a store in memory goes too.
 Nothing is opened."
   (techo-sync--close)
-  (setq techo-sync--login-waits nil techo-sync-log nil techo-sync-requests nil))
+  (setq techo-sync--login-waits nil techo-sync-log nil techo-sync-requests nil
+        techo-sync--tree-answers nil))
 
-(defun techo-sync--open ()
+(defun techo-sync--open (&optional asking)
   "Return the session's store, opening it if none is open.
+ASKING, a login's alone, is as `techo-sync--tree-ready' takes it.
 With `techo-data-directory' nil the store is in memory, with no lock.
 Else it is the store of the scope that DATA/account names, under that
 scope's lock (`techo-sync--open-scope').  When none can open, signal
@@ -779,32 +828,96 @@ may not be used, and why not (`techo-sync--data-dir-why'),
           (when refusal
             (signal 'techo-sync-not-open (cons 'data-dir refusal)))
           (pcase (techo-sync--read-account)
-            (`(account ,account) (techo-sync--open-scope account))
+            (`(account ,account) (techo-sync--open-scope account asking))
             (why (signal 'techo-sync-not-open
                          (list why (techo-sync--account-file)))))))))
 
-(defun techo-sync--open-scope (account)
-  "Take the scope lock of ACCOUNT, then open its store; return the store.
-When another Emacs holds the lock, signal `techo-sync-not-open' with
-`not-owner'.  A later step that fails lets go of what the earlier ones
-took."
-  (let* ((dir (techo-sync--scope-directory account))
-         (lock (or (techo-store-lock-acquire dir)
-                   (signal 'techo-sync-not-open (list 'not-owner dir))))
-         (store nil))
-    (unwind-protect
-        (setq store (techo-store-open (expand-file-name "store.db" dir)))
-      (unless store (techo-store-lock-release lock)))
-    (techo-sync--opened store lock account)))
+(defun techo-sync--open-scope (account &optional asking)
+  "Take ACCOUNT's locks and open its store (`techo-sync--take-scope').
+Then hold them for the session (`techo-sync--opened'); return the store.
+What ends it before the session holds them lets them go.  Refused since
+a timer opened the same session during the wait, return that one's.
+ASKING is as `techo-sync--tree-ready' takes it."
+  (let ((taken nil))
+    (condition-case why
+        (unwind-protect
+            (progn
+              (setq taken (techo-sync--take-asking account asking))
+              (pcase-let ((`(,store ,lock ,tree-lock) taken))
+                (techo-sync--opened store lock account tree-lock))
+              ;; The session is open: no quit here ends what opened it.
+              (condition-case problem (techo-sync--file-systems-told)
+                ((error quit) (techo-sync--log 'step "The file systems were not told: %s"
+                                               (error-message-string problem))))
+              techo-sync--store)
+          (when (and taken (not (eq techo-sync--store (car taken))))
+            ;; Closed already when the session had them: nothing to say.
+            (ignore-errors (apply #'techo-sync--let-go taken))))
+      (techo-sync-not-open
+       (if (and (memq (cadr why) '(not-owner tree-held))
+                techo-sync--store (equal techo-sync--scope account))
+           techo-sync--store
+         (signal (car why) (cdr why)))))))
 
-(defun techo-sync--opened (store lock account)
-  "Hold STORE, LOCK and ACCOUNT for the session; return STORE.
+(defun techo-sync--take-asking (account asking)
+  "Take ACCOUNT's locks and store; ask first when its directory is bare.
+As `techo-sync--take-scope', with ASKING.  What its store records is
+known only once it is open: then the locks go, the person is asked when
+ASKING is non-nil (`techo-sync--tree-ask'), and a yes takes them again."
+  (condition-case why (techo-sync--take-scope account asking)
+    (techo-sync-not-open
+     (unless (and asking (eq (cadr why) 'no-tree)) (signal (car why) (cdr why)))
+     (techo-sync--tree-ask 'missing (techo-tree-directory) asking)
+     (techo-sync--take-scope account asking))))
+
+(defun techo-sync--take-scope (account &optional asking)
+  "Take ACCOUNT's scope lock, open its store, then take the Techo directory's.
+Return (STORE LOCK TREE-LOCK).  The directory is judged first
+\(`techo-sync--tree-ready'), and again once its lock is held: a sync
+tool may have brought its marker.  ASKING is as it takes it: here, with
+the locks about to be taken, a login asks nothing, and its yeses count;
+`techo-adopt' may ask, and takes a directory that is not the one the
+store records.  When something
+refuses, signal `techo-sync-not-open' with why, and with `not-owner'
+when another Emacs holds the scope's lock.  A later step that fails lets
+go of what the earlier ones took.
+
+Before anything is put in the directory, the store says whether it may
+be (`techo-sync--tree-recorded').  With DATA/account there already, the
+marker is made here if there is none, before anything of the store's is
+recovered.  In a first login it comes after that file
+\(`techo-sync--first-scope')."
+  (unless (eq (car asking) 'adopt) (setq asking (cons nil (cdr asking))))
+  (techo-sync--tree-ready account asking)
+  (let ((dir (techo-sync--scope-directory account)) (tree (techo-tree-directory))
+        (techo-sync--taking (1+ techo-sync--taking))
+        (lock nil) (tree-lock nil) (store nil) (taken nil))
+    (unwind-protect
+        (progn
+          (setq lock (or (techo-sync--lock-patiently
+                          (lambda () (techo-store-lock-acquire dir)))
+                         (signal 'techo-sync-not-open
+                                 (list 'not-owner dir (techo-sync--held-here))))
+                store (techo-store-open (expand-file-name "store.db" dir)))
+          (techo-sync--tree-recorded tree store asking)
+          ;; A first login's, whose account is known now.
+          (unless (file-directory-p tree) (techo-sync--tree-make tree))
+          (setq tree-lock (techo-sync--tree-take tree))
+          (techo-sync--tree-tried tree)
+          (techo-sync--tree-ready account asking)
+          (when (equal (techo-sync--read-account) (list 'account account))
+            (techo-sync--tree-bind tree account store))
+          (setq taken (list store lock tree-lock)))
+      (unless taken (techo-sync--let-go store lock tree-lock)))))
+
+(defun techo-sync--opened (store lock account &optional tree-lock)
+  "Hold STORE, LOCK, ACCOUNT and TREE-LOCK for the session; return STORE.
 A store an earlier session left takes its restart first
 \(`techo-sync--restarted'), then the worker's writes it left are
 decided (`techo-sync--recover-intents'), outside any transaction, and
 the person told of a held word found stored
 \(`techo-sync--held-words-told').  If
-that fails, the store is closed again and the lock let go.  Then each
+that fails, the store is closed again and the locks let go.  Then each
 body that is not Org is kept read-only in the buffers of the enrolled
 files, and in each one visited, reverted or put in Org mode again
 while the session is open (`techo-sync--protect', slice M3d2), but
@@ -815,7 +928,8 @@ What reads every record comes after, in short pieces from a timer
 \(`techo-sync--sweep', slice M5 G5): each file is checked
 \(`techo-sync--check-record'), what a write cut short left beside it
 removed, and Org's ID table given what it lacks."
-  (setq techo-sync--store store techo-sync--lock lock techo-sync--scope account)
+  (setq techo-sync--store store techo-sync--lock lock techo-sync--scope account
+        techo-sync--tree-lock tree-lock)
   (let ((done nil))
     (unwind-protect
         (progn (techo-sync--restarted)
@@ -845,10 +959,10 @@ removed, and Org's ID table given what it lacks."
       ;; A lock lost meanwhile closed them already.
       (when (and (not done) (eq techo-sync--store store))
         (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
+              techo-sync--tree-lock nil
               techo-sync--unchecked nil techo-sync--enrolled-at-open nil
               techo-sync--searched nil)
-        (unwind-protect (techo-store-close store)
-          (when lock (techo-store-lock-release lock)))))))
+        (techo-sync--let-go store lock tree-lock)))))
 
 (defun techo-sync--not-open-message (why)
   "Return what the person is told for WHY, a `techo-sync-not-open''s data."
@@ -856,22 +970,32 @@ removed, and Org's ID table given what it lacks."
     ((and 'data-dir (guard (eq (cadr why) 'unusable)))
      (format "Nothing was sent: the data directory %s cannot be used (%s)."
              (nth 2 why) (nth 3 why)))
+    ((and 'data-dir (guard (memq (cadr why) '(in-tree holds-tree))))
+     (format "Nothing opens: `techo-data-directory' is %s; set one of the two so that neither \
+is inside the other." (techo-sync--data-dir-words (cdr why))))
     ('data-dir (format "Nothing opens: `techo-data-directory' is %s; keep it on a \
 local disk that no tool syncs."
                        (techo-sync--data-dir-words (cdr why))))
     ('no-scope "Not logged in: log in first (M-x techo-sync-login).")
     ('account-invalid (format "Nothing opens: %s holds no account ID." (cadr why)))
+    ((and 'not-owner (guard (eq (nth 2 why) 'here)))
+     "This Emacs is opening this account's session already: run the command again.")
     ('not-owner "Another Emacs syncs this account: quit it, then run the command \
 again.")
+    ((and 'lock-lost (guard (cadr why)))
+     (format "The Techo directory %s is gone, or its lock was replaced, so this Emacs \
+stopped syncing.  Edits are kept." (cadr why)))
     ('lock-lost "This Emacs lost the lock of this account's store, so it stopped \
 syncing.  Edits are kept.")
+    ((pred (lambda (reason) (memq reason techo-sync--tree-reasons))) (techo-sync--tree-words why))
     (_ (format "No store opens: %S." why))))
 
 (defun techo-sync--command (function &optional position)
   "Call FUNCTION for a command and return its value.
 When no store can open (`techo-sync-not-open'), tell the person why,
 in one sentence, and return the reason instead: `data-dir', `no-scope',
-`account-invalid', `not-owner' or `lock-lost'.  A lost lock was told
+`account-invalid', `not-owner', `lock-lost' or one of the Techo
+directory's (`techo-sync--tree-reasons').  A lost lock was told
 when it was found.  POSITION is the one the command was given, in the
 current buffer, for the node it takes in a Task file
 \(`techo-sync--position', slice M3c4)."
@@ -892,7 +1016,8 @@ nil: nothing signals out of it for that."
      nil)))
 
 (defun techo-sync--check-lock ()
-  "Go on only while the session's scope lock is still this Emacs's.
+  "Go on only while the session's two locks are still this Emacs's.
+The scope's, and the Techo directory's (slice M5 A3).
 Identity.md, `lock-file-replaced': before each event, each store write
 outside one, and each write of a Note file.  A lock no longer held
 ends the session (`techo-sync--lock-lost'), so nothing more is written.
@@ -900,16 +1025,19 @@ A store in memory has no lock to check.
 The marks are asked for here, for this comes before every write."
   (when (and techo-sync--lock (not (techo-store-lock-held-p techo-sync--lock)))
     (techo-sync--lock-lost))
+  (when (and techo-sync--tree-lock (not (techo-tree-lock-held-p techo-sync--tree-lock)))
+    (techo-sync--lock-lost (techo-sync--tree-held)))
   (techo-marks--soon))
 
-(defun techo-sync--lock-lost ()
+(defun techo-sync--lock-lost (&optional tree)
   "Stop the session: the scope's lock is no longer this Emacs's.
+Or that of TREE, the Techo directory's name, which may be gone itself.
 Another may write the store now, so nothing more is written here: the
-store is closed and the lock let go.  The key is forgotten in memory,
+store is closed and the locks let go.  The key is forgotten in memory,
 not left for revoking, since it still works.  The person is told,
 once.  Signal `techo-sync-not-open' with `lock-lost'."
   (techo-sync--close)
-  (techo-sync--log 'user "%s" (techo-sync--not-open-message '(lock-lost)))
+  (techo-sync--log 'user "%s" (techo-sync--not-open-message (list 'lock-lost tree)))
   (signal 'techo-sync-not-open (list 'lock-lost)))
 
 (defun techo-sync--changed-since-taken-p (record)
@@ -1352,7 +1480,8 @@ end."
 those not at rest as the sweep began, whether a wrong mark was found,
 and, for the sweep of an open, what `techo-sync--opening-begun' gave.
 The first item, of `:begin', lists them.  After the last ID of an open,
-:files, the enrolled files no record names, an item each."
+:files, the enrolled files no record names, an item each; then
+:folders, those of the Techo directory left to search for leftovers."
   (let ((ids (plist-get state :ids)) (opening (plist-get state :opening))
         (files (plist-get state :files)) (found (plist-get state :found))
         (techo-sync--file-reads nil))
@@ -1371,7 +1500,16 @@ The first item, of `:begin', lists them.  After the last ID of an open,
                  :files (seq-remove (lambda (file) (gethash file (plist-get opening :files)))
                                     (techo-store-field techo-sync--store :enrolled))))
           (files (techo-sync--remove-leftovers (car files) (plist-get opening :dirs))
-                 (list :found found :opening opening :files (cdr files))))))
+                 (list :found found :opening opening :files (cdr files)))
+          ;; Then the Techo directory, a folder an item (slice M5 A3).
+          ((and opening techo-sync--tree-lock (not (plist-member state :folders)))
+           (list :found found :opening opening :files nil
+                 :folders (list (techo-sync--tree-held))))
+          ((plist-get state :folders)
+           (list :found found :opening opening :files nil
+                 :folders (append (techo-sync--tree-folder-swept
+                                   (car (plist-get state :folders)) (plist-get opening :dirs))
+                                  (cdr (plist-get state :folders))))))))
 
 (defun techo-sync--opening-begun ()
   "Return the plist the sweep of an open has from item to item.
@@ -19027,14 +19165,8 @@ STATUS nil is no answer.  From `techo-shell-login-outcome'."
 
 (defun techo-sync-account-id-p (string)
   "Return non-nil when STRING has an account ID's form, a UUID, and no more.
-From `techo-shell-account-id-p'."
-  (and (stringp string)
-       (let ((case-fold-search nil))
-         (string-match-p
-          (concat "\\`[0-9a-fA-F]\\{8\\}-[0-9a-fA-F]\\{4\\}-[0-9a-fA-F]\\{4\\}"
-                  "-[0-9a-fA-F]\\{4\\}-[0-9a-fA-F]\\{12\\}\\'")
-          string))
-       t))
+From `techo-shell-account-id-p'; the marker's rule too."
+  (techo-tree-account-id-p string))
 
 (defconst techo-sync--login-messages
   '((credentials . "Wrong email or password.")
@@ -19311,25 +19443,36 @@ DIR is a true name that ends in a slash."
 
 (defun techo-sync--data-dir-why (data)
   "Return why the directory DATA may not hold Techo's data, or nil.
-\(remote) for a remote name, or (synced GROUND) when it is under a
+\(remote) for a remote name; (synced GROUND) when it is under a
 folder a tool syncs, GROUND being the name that shows it
-\(`techo-sync-data-dir-ground')."
+\(`techo-sync-data-dir-ground'); (in-tree TREE) or (holds-tree TREE)
+when it is in the Techo directory TREE, or around it; or (network TYPE)
+on a network file system, where the store can be damaged (P12)."
   (if (file-remote-p data)
       '(remote)
-    (let ((ground (techo-sync-data-dir-ground data)))
-      (and ground (list 'synced ground)))))
+    (let* ((ground (techo-sync-data-dir-ground data)) (tree (techo-tree-directory))
+           (pair (and (not ground) (techo-tree-pair-refusal data tree))))
+      (cond (ground (list 'synced ground))
+            ;; A remote tree is its own refusal (`techo-sync--tree-ready').
+            ((memq (car pair) '(in-tree holds-tree)) (list (car pair) tree))
+            (t (pcase (techo-tree-network-verdict 'data (techo-tree-file-system-type data))
+                 (`(refuse network ,type) (list 'network type))))))))
 
 (defun techo-sync-data-dir-refusal (data)
-  "Return `remote' or `synced', why DATA may not hold Techo's data, or nil.
-From `techo-shell-data-dir-refusal', without the Techo directory's
-grounds, and with rules of its own for what shows a synced folder
-\(`techo-sync-data-dir-ground')."
+  "Return why DATA may not hold Techo's data, or nil.
+One of `remote', `synced', `in-tree', `holds-tree' and `network', as
+`techo-sync--data-dir-why' gives them.  From
+`techo-shell-data-dir-refusal', with rules of its own for what shows a
+synced folder (`techo-sync-data-dir-ground')."
   (car (techo-sync--data-dir-why data)))
 
 (defun techo-sync--data-dir-words (why)
   "Return WHY, as `techo-sync--data-dir-why' gives it, in words."
   (pcase why
     (`(synced ,ground) (format "under a synced folder (%s)" ground))
+    (`(in-tree ,tree) (format "in the Techo directory, %s" tree))
+    (`(holds-tree ,tree) (format "around the Techo directory, %s" tree))
+    (`(network ,type) (format "on a network file system (%s)" type))
     (_ "remote")))
 
 (defun techo-sync--dangling-link (name)
@@ -19579,10 +19722,11 @@ so is no store."
                   (or techo-sync--scope (techo-sync-field :account)))))
     (and own (not (equal own account)))))
 
-(defun techo-sync--open-or-none ()
+(defun techo-sync--open-or-none (&optional asking)
   "Return the session's store, opening it; nil when there is no scope yet.
+ASKING is as `techo-sync--tree-ready' takes it.
 Any other reason no store opens signals, as in `techo-sync--open'."
-  (condition-case why (techo-sync--open)
+  (condition-case why (techo-sync--open asking)
     (techo-sync-not-open
      (if (eq (cadr why) 'no-scope) nil (signal (car why) (cdr why))))))
 
@@ -19660,8 +19804,15 @@ the store names: with no scope yet, or a store that names no key (a
 login cut short, a key it could not store, a logout), it is a password
 login.  A read for no user would return whatever key was saved last
 for the server, another account's included.  With no scope yet the data
-directory is made first (`techo-sync--make-data-dir')."
-  (let* ((scope (or (techo-sync--open-or-none)
+directory is made first (`techo-sync--make-data-dir').  Before all of
+it the Techo directory is judged, and the person asked about it, when
+INTERACTIVE (`techo-sync--tree-ready').  The leave to ask goes from
+call to call, never in a variable: a start that a timer runs meanwhile
+has none."
+  (let* ((asking (and interactive (list 'login)))
+         (_ (unless (or techo-sync--store (null techo-data-directory))
+              (techo-sync--tree-ready nil asking)))
+         (scope (or (techo-sync--open-or-none asking)
                     ;; No scope yet: its directory first, before any request.
                     (progn (techo-sync--make-data-dir) nil)))
          (address (techo-sync--server-address))
@@ -19690,7 +19841,7 @@ written unencrypted to %s.  Go on? " file))))
             (user-error "Techo: not logged in")))
         (let* ((email (or email (read-string "Techo email: ")))
                (password (or password (read-passwd "Techo password: ")))
-               (outcome (techo-sync--login-1 email password address)))
+               (outcome (techo-sync--login-1 email password address asking)))
           (when interactive (clear-string password))
           (cond ((eq outcome 'signed-in))
                 ((and (eq outcome 'rate-limited) (techo-sync--login-wait address))
@@ -19699,6 +19850,8 @@ written unencrypted to %s.  Go on? " file))))
                 ((eq outcome 'lock-lost))
                 ;; Told with its reason (`techo-sync--login-1').
                 ((eq outcome 'not-sent))
+                ;; Told with the directory's name (`techo-sync--first-scope').
+                ((memq outcome techo-sync--tree-reasons))
                 (t (techo-sync--log 'user "%s"
                                     (or (alist-get outcome techo-sync--login-messages)
                                         ;; A reason no store opened.
@@ -19731,8 +19884,9 @@ error's may quote the request, a login's password included."
          (format "the curl program, %s, could not be started in %s"
                  techo-http-curl-program default-directory))))))
 
-(defun techo-sync--login-1 (email password address)
+(defun techo-sync--login-1 (email password address &optional asking)
   "Log in as EMAIL with PASSWORD and keep the key for ADDRESS, (HOST . PORT).
+ASKING is as `techo-sync--tree-ready' takes it.
 Return the outcome.  `not-sent' is a request that never started
 \(`techo-sync--never-sent'): no key was made, and the person is told
 why here."
@@ -19765,7 +19919,12 @@ why here."
                (techo-sync--settle-key key key-id name) 'account)
               ((techo-sync--other-account-p account)
                (techo-sync--settle-key key key-id name) 'other-account)
-              ((and first (setq refused (techo-sync--first-scope account)))
+              ((and first
+                    (setq refused
+                          (condition-case nil (techo-sync--first-scope account asking)
+                            ;; At a question, say: the key is kept no more than after a no.
+                            (quit (techo-sync--settle-key key key-id name)
+                                  (signal 'quit nil)))))
                (techo-sync--settle-key key key-id name) refused)
               (t (techo-sync--keep-new-key key key-id name account address first)))))))
 
@@ -19813,28 +19972,533 @@ key user then, so no login reads it either."
         (techo-sync--event (lambda () (techo-sync--leave-for-revoking user)))
       (error nil))))
 
-(defun techo-sync--first-scope (account)
+(defun techo-sync--first-scope (account &optional asking)
   "Open the scope of ACCOUNT for its first login, and bind DATA/account to it.
+ASKING is as `techo-sync--tree-ready' takes it.
 Identity.md, \"First login, no scope yet\": the scope's directory and
-its lock, then its store, then the binding.  Return nil once it is
-open and bound, else why not, with nothing of it left open:
+its lock, the store, the Techo directory's lock, then the binding, and
+last the Techo directory's marker.  When the marker cannot be made, the
+file DATA/account made here goes again.  Return nil once it is open and
+bound, else why not, with nothing of it left open:
 `not-owner' when another Emacs holds its lock, `other-account' when
 DATA/account names another account (another login bound it first),
 `bind-failed' when the file cannot be written, `scope-failed' when the
-store cannot be opened."
-  (let ((outcome 'scope-failed))
+store cannot be opened, or what the Techo directory refuses, told here
+\(`techo-sync--tree-reasons'): `tree-account' when its marker names
+another account than the login's.  `store-failed' when the store cannot
+record that directory."
+  (let ((outcome 'scope-failed) (made nil))
     (unwind-protect
         (condition-case problem
             (progn
-              (techo-sync--open-scope account)
+              (techo-sync--open-scope account asking)
+              (setq made (eq (techo-sync--read-account) 'no-scope))
               (setq outcome (pcase (techo-sync--bind-account account)
                               ('bound nil)
-                              (why why))))
-          (techo-sync-not-open (setq outcome (cadr problem)))
+                              (why why)))
+              (unless outcome
+                ;; Till the marker is bound too, the scope does not stay open.
+                (setq outcome 'store-failed)
+                (condition-case problem
+                    (progn (techo-sync--tree-bind (techo-sync--tree-held) account
+                                                  techo-sync--store)
+                           (setq outcome nil))
+                  (techo-sync-not-open
+                   ;; Left, it would name an account the directory is not of.
+                   (when made (ignore-errors (delete-file (techo-sync--account-file))))
+                   (signal (car problem) (cdr problem)))
+                  (error (techo-sync--log 'step "The Techo directory was not recorded: %s"
+                                          (error-message-string problem))))))
+          (techo-sync-not-open
+           (setq outcome (cadr problem))
+           (when (memq outcome techo-sync--tree-reasons)
+             (techo-sync--log 'user "%s" (techo-sync--not-open-message (cdr problem)))))
           (error (techo-sync--log 'user "The account's store could not be opened: %s."
                                   (error-message-string problem))))
       (when outcome (techo-sync--close)))
     outcome))
+
+;;;; The Techo directory a session holds (slice M5 A3)
+
+;; Identity.md, "The cases".  A session holds the lock of the Techo
+;; directory beside its scope's, and the directory's marker names its
+;; account.  `techo-sync--tree-ready' judges the directory before anything
+;; is sent or opened, and `techo-sync--take-scope' takes it.
+;;
+;; Three things are the person's to say: to use a directory on a network
+;; file system, to make one that is not there, whose disk may be away, and
+;; to take one that holds files and names no account, here one yet or not.
+;; Only a login that a person runs asks, and `techo-adopt'.  The answer is
+;; kept in DATA/tree-answers.  Any other open says what to do, and opens
+;; nothing.
+;;
+;; By its marker alone, a disk's empty mount point is like a new directory.
+;; The store tells them apart: it records the directory bound.  One it
+;; records, with no marker and empty, is taken as not there.
+
+(defconst techo-sync--lock-tries 3
+  "How many times more a lock refused is asked for, 20 to 80 ms apart.
+Two Emacs started together can both be refused one that neither has.
+So a refusal that stands blocks Emacs for 0.24 s at most, and an open,
+which waits for two locks, for 0.48 s.")
+
+(defun techo-sync--held-here ()
+  "Return `here' when it is this Emacs that has the lock just refused.
+A timer that ran during a wait for a lock opened the session, or wants
+one while this Emacs is opening it."
+  (and (or techo-sync--store (> techo-sync--taking 1)) 'here))
+
+(defun techo-sync--lock-patiently (take)
+  "Return the value of TAKE, a function, called again while that is nil.
+See `techo-sync--lock-tries'."
+  (let ((taken (funcall take)) (left techo-sync--lock-tries))
+    (while (and (not taken) (> left 0))
+      (setq left (1- left))
+      (sleep-for (/ (+ 20 (random 61)) 1000.0))
+      (setq taken (funcall take)))
+    taken))
+
+(defun techo-sync--tree-name (tree)
+  "Return the true name of TREE, as the store and the answers name it."
+  (directory-file-name (file-truename tree)))
+
+(defun techo-sync--tree-held ()
+  "Return the name of the session's Techo directory, whose lock it has."
+  (file-name-directory (techo-store-lock-file techo-sync--tree-lock)))
+
+(defun techo-sync--tree-ready (account asking)
+  "Go on only when a session of ACCOUNT may take the Techo directory.
+ACCOUNT nil is a login's before the server said whose it is.  Nothing is
+opened or sent, and neither file that names an account is written.  Else
+signal `techo-sync-not-open' with why: what the data directory is
+\(`techo-sync--data-dir-why'), `account-invalid', `other-account' when
+DATA/account names another, or one of `techo-sync--tree-reasons'.
+
+ASKING is nil, or (WHO . YESES), made by the command and handed on.  WHO
+nil asks nothing.  `login' asks the person what no answer is kept for,
+and with no account named here also what was answered no: `techo-adopt'
+could not, for it needs one.  `adopt', that command's, asks that always,
+and is itself the yes for a directory of files.  YESES are the kinds
+answered yes in this command (`techo-sync--tree-ask').  The directory is
+made when it is not there and the person said so."
+  (let ((why (techo-sync--data-dir-why techo-data-directory)) (tree (techo-tree-directory)))
+    (when why (signal 'techo-sync-not-open (cons 'data-dir why)))
+    (when (file-remote-p tree) (signal 'techo-sync-not-open (list 'tree-remote tree)))
+    (let* ((data (techo-sync--read-account))
+           (verdict (techo-tree-judge-accounts data (techo-tree-read-marker tree))))
+      (when (and account (eq (car-safe data) 'account) (not (equal (cadr data) account)))
+        (signal 'techo-sync-not-open (list 'other-account)))
+      (pcase verdict
+        ('(refuse account-invalid)
+         (signal 'techo-sync-not-open (list 'account-invalid (techo-sync--account-file))))
+        (`(refuse marker-invalid ,problem)
+         (signal 'techo-sync-not-open (list 'marker-invalid tree problem)))
+        (`(refuse other-account . ,_)
+         (signal 'techo-sync-not-open (list 'tree-account tree)))
+        ((and `(login-as ,named) (guard (and account (not (equal named account)))))
+         (signal 'techo-sync-not-open (list 'tree-account tree))))
+      (pcase (techo-tree-network-verdict 'tree (techo-tree-file-system-type tree))
+        (`(ask network ,type) (techo-sync--tree-ask 'network tree asking type)))
+      (pcase verdict
+        (`(no-tree ,_)
+         (techo-sync--tree-ask 'missing tree asking)
+         (techo-sync--tree-make tree))
+        ((and (or `(bind-tree ,_) '(first-login)) (guard (not (eq (car asking) 'adopt)))
+              (guard (techo-sync--tree-files-p tree)))
+         (techo-sync--tree-ask 'files tree asking)))
+      (let ((problem (techo-sync--tree-problem tree)))
+        (when problem (signal 'techo-sync-not-open (list 'tree-unusable tree problem)))))))
+
+(defun techo-sync--tree-recorded (tree store asking)
+  "Go on only when TREE may be taken, by what STORE records of the directory.
+Nothing is in TREE yet of this open.  Signal `techo-sync-not-open' with
+`tree-conflict' when STORE records another, unless ASKING is
+`techo-adopt''s (`techo-sync--tree-ready'), and then too while a file
+STORE names is in that one.  The one it records, with no marker and
+empty, is a disk's that is away: with no yes of the person's to it,
+`no-tree' (`techo-sync--tree-ask')."
+  (let ((recorded (techo-store-field store :tree)))
+    (cond
+     ((null recorded))
+     ((not (equal recorded (techo-sync--tree-name tree)))
+      (let ((files (techo-sync--files-in-tree store recorded)))
+        (when (or files (not (eq (car asking) 'adopt)))
+          (signal 'techo-sync-not-open (list 'tree-conflict tree recorded files)))))
+     ((and (memq (techo-tree-read-marker tree) '(no-marker no-tree))
+           (not (techo-sync--tree-files-p tree)))
+      (techo-sync--tree-ask 'missing tree (cons nil (cdr asking)))))))
+
+(defun techo-sync--files-in-tree (store tree)
+  "Return the files in TREE, a true name, that STORE names.
+Those of its records, and those enrolled.  No file is looked at."
+  (seq-filter (lambda (file) (techo-tree-inside-p file tree))
+              (delete-dups
+               (append (delq nil (mapcar (lambda (id)
+                                           (plist-get (techo-store-record store id) :file))
+                                         (techo-store-ids store)))
+                       (copy-sequence (techo-store-field store :enrolled))))))
+
+(defun techo-sync--tree-files-p (tree)
+  "Return non-nil when files of the person's are in TREE.
+A name that begins with a dot is none: Techo's own files there do.  A
+directory that cannot be read may hold some; one not there holds none."
+  (and (file-exists-p tree)
+       (condition-case nil (directory-files tree nil "\\`[^.]" t 1)
+         (error t))))
+
+(defun techo-sync--tree-problem (tree)
+  "Return why Techo can write no file in TREE, in words, or nil.
+For one not there, why it could not be made: the directory above it
+that is there is judged."
+  (let ((name (directory-file-name tree)))
+    (or (techo-sync--dangling-link name)
+        (progn
+          (while (not (file-exists-p name))
+            (setq name (directory-file-name (file-name-directory name))))
+          (cond ((not (file-directory-p name)) (format "%s is not a directory" name))
+                ((not (and (file-writable-p name) (file-accessible-directory-p name)))
+                 (format "%s is not writable" name)))))))
+
+(defun techo-sync--tree-make (tree)
+  "Make TREE, with its parents; signal `techo-sync-not-open' when it cannot be."
+  (condition-case problem (make-directory tree t)
+    (file-error (signal 'techo-sync-not-open
+                        (list 'tree-unusable tree (error-message-string problem))))))
+
+(defun techo-sync--tree-take (tree)
+  "Take the lock of TREE and return it; hold the scope's first.
+Else signal `techo-sync-not-open': `tree-held' when another Emacs has it
+\(`techo-sync--lock-patiently'), or `tree-unusable'."
+  (pcase (techo-sync--lock-patiently
+          (lambda ()
+            (let ((taken (techo-tree-lock-take tree)))
+              (unless (eq (car taken) 'held-elsewhere) taken))))
+    (`(lock ,lock) lock)
+    ('nil (signal 'techo-sync-not-open (list 'tree-held tree (techo-sync--held-here))))
+    (`(,_ ,problem)
+     (signal 'techo-sync-not-open
+             (list 'tree-unusable tree (format "its lock: %s" (error-message-string problem)))))))
+
+(defun techo-sync--tree-tried (tree)
+  "Go on only when Techo can make its files in TREE, whose lock is held.
+Else signal `techo-sync-not-open' (`techo-tree-hard-link-refusal')."
+  (pcase (techo-tree-hard-link-refusal tree)
+    (`(no-hard-links ,_)
+     (signal 'techo-sync-not-open
+             (list 'tree-unusable tree "its file system has no hard links, which Techo makes \
+each new file by")))
+    (`(,_ ,problem)
+     (signal 'techo-sync-not-open (list 'tree-unusable tree (error-message-string problem))))))
+
+(defun techo-sync--tree-bind (tree account store)
+  "Make TREE's marker name ACCOUNT, if there is none; record TREE in STORE.
+Both locks are held, and DATA/account names ACCOUNT.  A marker there
+already is never written: one that names another account, or none,
+signals `techo-sync-not-open'."
+  (unless (equal (techo-tree-read-marker tree) (list 'account account))
+    (pcase (techo-tree-bind-marker tree account)
+      ('(bound))
+      (`(other-account ,_) (signal 'techo-sync-not-open (list 'tree-account tree)))
+      (`(bind-failed ,why)
+       (signal 'techo-sync-not-open
+               (list 'tree-unusable tree
+                     (format "its marker could not be made: %s"
+                             (if (and (consp why) (get (car why) 'error-conditions))
+                                 (error-message-string why)
+                               why)))))))
+  ;; What was asked about a directory of files is settled: it has a marker.
+  (when (techo-sync--tree-answer 'files tree) (techo-sync--tree-answer-keep 'files tree nil))
+  (let ((name (techo-sync--tree-name tree)))
+    (unless (equal (techo-store-field store :tree) name)
+      (techo-store-set-field store :tree name))))
+
+(defun techo-sync--file-systems-told ()
+  "Tell the person, once, of a directory on a file system Techo does not know.
+It is used: a network's that Techo does not know could be one (P12)."
+  (pcase-dolist (`(,place . ,directory) (list (cons 'data techo-data-directory)
+                                              (cons 'tree (techo-tree-directory))))
+    (pcase (techo-tree-network-verdict place (techo-tree-file-system-type directory))
+      (`(allow unknown ,type)
+       (unless (techo-sync--tree-answer 'type directory)
+         (techo-sync--log 'user "%s is on a file system Techo does not know (%s).  If that is a \
+network's, %s" directory (or type "its type cannot be told")
+                          (if (eq place 'data)
+                              "move it to a local disk: its store can be damaged there"
+                            "let one machine alone sync it at a time"))
+         (techo-sync--tree-answer-keep 'type directory 'told))))))
+
+;;; The answers
+
+(defun techo-sync-tree-answers (text)
+  "Return the answers in TEXT, the file's: an alist of ((KIND . TREE) . ANSWER).
+KIND is `network', `missing', `files' or `type', TREE a directory's true
+name, and ANSWER `yes', `no' or `told'.  Text of any other form holds
+none, and nothing in it is evaluated.  Pure."
+  (let ((form (condition-case nil
+                  (let ((read-circle nil)) (car (read-from-string text)))
+                (error nil))))
+    (when (and (proper-list-p form)
+               (seq-every-p (lambda (entry)
+                              (and (consp entry) (consp (car entry))
+                                   (memq (caar entry) '(network missing files type))
+                                   (stringp (cdar entry))
+                                   (memq (cdr entry) '(yes no told))))
+                            form))
+      form)))
+
+(defun techo-sync--tree-answers-file ()
+  "Return the name of the file the answers are kept in."
+  (expand-file-name "tree-answers" techo-data-directory))
+
+(defun techo-sync--tree-answers-kept ()
+  "Return the answers in the file; none when it cannot be read."
+  (condition-case nil
+      (with-temp-buffer
+        (let ((coding-system-for-read 'utf-8-emacs-unix))
+          (insert-file-contents (techo-sync--tree-answers-file)))
+        (techo-sync-tree-answers (buffer-string)))
+    (error nil)))
+
+(defun techo-sync--tree-answer (kind tree)
+  "Return the answer kept for KIND of TREE, or nil; this session's first."
+  (let ((key (cons kind (techo-sync--tree-name tree))))
+    (cdr (or (assoc key techo-sync--tree-answers)
+             (assoc key (techo-sync--tree-answers-kept))))))
+
+(defun techo-sync--tree-answer-keep (kind tree answer)
+  "Keep ANSWER for KIND of TREE in the file; nil forgets the one there.
+The file is written whole, beside its name, then renamed.  When it
+cannot be written the answer holds for this session, and the log says so."
+  (let* ((key (cons kind (techo-sync--tree-name tree))) (file (techo-sync--tree-answers-file))
+         (others (lambda (answers) (seq-remove (lambda (entry) (equal (car entry) key)) answers)))
+         (temp nil))
+    (setq techo-sync--tree-answers (funcall others techo-sync--tree-answers))
+    (condition-case problem
+        (let ((create-lockfiles nil) (coding-system-for-write 'utf-8-emacs-unix)
+              (answers (funcall others (techo-sync--tree-answers-kept))))
+          (when answer (push (cons key answer) answers))
+          (unless (file-directory-p techo-data-directory)
+            (with-file-modes #o700 (make-directory techo-data-directory t)))
+          (when (file-directory-p file)
+            (signal 'file-error (list "It is a directory" file)))
+          (unwind-protect
+              (progn
+                (setq temp (make-temp-file (concat file ".")))
+                (write-region (let ((print-length nil) (print-level nil))
+                                (concat (prin1-to-string answers) "\n"))
+                              nil temp nil 'silent)
+                (rename-file temp file t)
+                (setq temp nil))
+            (when temp (ignore-errors (delete-file temp)))))
+      (error
+       (push (cons key answer) techo-sync--tree-answers)
+       (techo-sync--log 'user "The answer about %s is kept for this session only: %s" tree
+                        (error-message-string problem))))))
+
+(defun techo-sync--tree-ask (kind tree asking &optional type)
+  "Go on only after a yes of the person's, now or before, to KIND of TREE.
+KIND is `network', TYPE being the file system's, `missing' or `files'.
+ASKING is as `techo-sync--tree-ready' takes it.  Else signal
+`techo-sync-not-open' with its reason, TREE, the answer kept and TYPE.
+Two yeses are for the command that runs alone.  To `missing': kept, it
+would make another once the disk of the one made now is away.  To
+`files' with no account here yet: the next login may be another's."
+  (let ((answer (if (memq kind (cdr asking)) 'yes (techo-sync--tree-answer kind tree)))
+        (reason (alist-get kind '((network . tree-network) (missing . no-tree)
+                                  (files . tree-files)))))
+    (unless (eq answer 'yes)
+      (when (or (null (car asking))
+                (and (eq answer 'no) (eq (car asking) 'login)
+                     (not (eq (techo-sync--read-account) 'no-scope))))
+        (signal 'techo-sync-not-open (list reason tree answer type)))
+      (let* ((yes (yes-or-no-p (techo-sync--tree-question kind tree type)))
+             (keep (cond ((not yes) 'no)
+                         ((eq kind 'missing) nil)
+                         ((and (eq kind 'files) (eq (techo-sync--read-account) 'no-scope)) nil)
+                         (t 'yes))))
+        (when (or keep answer) (techo-sync--tree-answer-keep kind tree keep))
+        (if yes (push kind (cdr asking))
+          (signal 'techo-sync-not-open (list reason tree 'no type)))))))
+
+(defun techo-sync--tree-question (kind tree type)
+  "Return the question of KIND about TREE, on a file system of TYPE."
+  (pcase kind
+    ('network (format "Techo: its directory %s is on a network file system (%s).  Techo cannot \
+see another machine that syncs it at the same time.  Use it? " tree type))
+    ((and 'missing (guard (file-directory-p tree)))
+     (format "Techo: its directory %s is empty, and was this account's.  If its disk is away, \
+answer no.  Start it anew? " tree))
+    ('missing (format "Techo: its directory %s is not there.  If it is on a disk that is away, \
+answer no.  Make a new one? " tree))
+    ('files (format "Techo: its directory %s holds files and names no account.  Make it %s?  \
+That changes and sends none of them.  "
+                    tree (if (eq (techo-sync--read-account) 'no-scope)
+                             "the account's you log in to now"
+                           "this account's")))))
+
+(defun techo-sync--tree-words (why)
+  "Return what the person is told for WHY, one of `techo-sync--tree-reasons' first."
+  (pcase-let ((`(,reason ,tree ,detail ,type) why))
+    (pcase reason
+      ('tree-remote
+       (format "Nothing opens: the Techo directory %s is remote; set `techo-directory' to one on \
+this machine." tree))
+      ('tree-account
+       (format "Nothing opens: the Techo directory %s belongs to another account.  For another \
+account, set both `techo-directory' and `techo-data-directory' to other directories." tree))
+      ('marker-invalid
+       (format "Nothing opens: %s names no account (%s).  M-x techo-repair-marker sets it aside."
+               (techo-tree-marker-file tree)
+               (pcase detail
+                 ('text "it was changed or cut short")
+                 ('not-a-file "it is no ordinary file")
+                 (`(unreadable ,problem) (error-message-string problem))
+                 (_ "it cannot be told"))))
+      ((and 'tree-held (guard (eq detail 'here)))
+       (format "This Emacs is opening a session on the Techo directory %s already: run the \
+command again." tree))
+      ('tree-held
+       (format "Another Emacs syncs the Techo directory %s: quit it, then run the command again."
+               tree))
+      ((and 'tree-conflict (guard type))
+       (format "Nothing opens: this account's Techo directory is %s, and `techo-directory' is now \
+%s.  Set it back: %s in the old one, which Techo cannot move yet." detail tree
+               (techo-sync--tree-files-words type)))
+      ('tree-conflict
+       (format "Nothing opens: this account's Techo directory is %s, and `techo-directory' is now \
+%s.  Set it back%s." detail tree
+               (if (eq (techo-sync--read-account) 'no-scope) ""
+                 ", or M-x techo-adopt takes the new one")))
+      ('tree-unusable
+       (format "Nothing opens: the Techo directory %s cannot be used (%s)." tree detail))
+      (_ (techo-sync--tree-asked-words reason tree detail type)))))
+
+(defun techo-sync--tree-files-words (files)
+  "Return FILES, one or more, in words, and the verb they take."
+  (concat (string-join (mapcar #'abbreviate-file-name (seq-take files 5)) ", ")
+          (if (nthcdr 5 files) (format " and %d more" (- (length files) 5)) "")
+          (if (cdr files) " are" " is")))
+
+(defun techo-sync--tree-asked-words (reason tree answer type)
+  "Return what the person is told when REASON, one a question is for, stands.
+About TREE, on a file system of TYPE; ANSWER is the one kept.  The
+command named is one that asks: after a no, `techo-adopt', or a login
+where there is no account to adopt for."
+  (let* ((adopts (not (eq (techo-sync--read-account) 'no-scope)))
+         (again (if adopts "M-x techo-adopt" "M-x techo-sync-login"))
+         (no (eq answer 'no)) (empty (file-directory-p tree)))
+    (format "Nothing opens, and no save is kept for sending till this is settled: the Techo \
+directory %s %s."
+            tree
+            (pcase reason
+              ('no-tree
+               (concat (if empty "is empty, and was this account's" "is not there")
+                       (if no (format ", and you chose not to make it anew.  Bring its disk \
+back, or %s asks again" again)
+                         (format ".  If its disk is away, bring it back; else \
+M-x techo-sync-login asks whether to %s" (if empty "start it anew" "make it")))))
+              ('tree-files
+               (if no (format "names no account, and you said not to take it.  Set \
+`techo-directory' to another, or %s %s" again (if adopts "takes it" "asks again"))
+                 "holds files and names no account.  M-x techo-sync-login asks whether it is \
+this account's"))
+              (_ (format "is on a network file system (%s)%s" type
+                         (if no (format ", and you chose not to use it.  Set \
+`techo-directory' to another, or %s asks again" again)
+                           ".  M-x techo-sync-login asks whether to use it")))))))
+
+;;; The two commands
+
+;;;###autoload
+(defun techo-adopt ()
+  "Make `techo-directory' this account's Techo directory on this machine.
+For one that names no account yet, or a copy from your other machine, in
+place of the one used here until now.  One that names another account is
+refused, and so is any while a file that syncs is in the one used until
+now: it is named, and Techo cannot move it yet.  You are asked before one
+on a network file system is used, or one that is not there is made, also
+when you said no before.
+
+Nothing is sent, and no file of yours is read or changed: Techo makes its
+own two, `.techo-account' and `.techo-lock'.  No session is open after it;
+\\[techo-sync-login] goes on.  Return `adopted', or why not."
+  (interactive)
+  (techo-sync--command #'techo-sync--adopt))
+
+(defun techo-sync--adopt ()
+  "Take the Techo directory for the account; see `techo-adopt'."
+  (cond
+   ((techo-sync--floor-told) 'floor)
+   (techo-sync--store
+    (techo-sync--log 'user "Nothing was changed: a session is open%s.  To use another directory, \
+set `techo-directory' in your init file, restart Emacs, then M-x techo-adopt"
+                     (if techo-sync--tree-lock
+                         (format " on the Techo directory %s" (techo-sync--tree-held))
+                       ""))
+    'session-open)
+   (t
+    ;; Before its file is read.
+    (let ((refusal (techo-sync--data-dir-why techo-data-directory)))
+      (when refusal (signal 'techo-sync-not-open (cons 'data-dir refusal))))
+    (pcase (techo-sync--read-account)
+      (`(account ,account)
+       (let ((taken nil))
+         (unwind-protect (setq taken (techo-sync--take-asking account (list 'adopt)))
+           (when taken (apply #'techo-sync--let-go taken))))
+       (techo-sync--log 'user "%s is this account's Techo directory on this machine now.  \
+Nothing was sent, and no file of yours changed.  M-x techo-sync-login goes on"
+                        (techo-tree-directory))
+       'adopted)
+      (why (signal 'techo-sync-not-open (list why (techo-sync--account-file))))))))
+
+;;;###autoload
+(defun techo-repair-marker ()
+  "Set aside the Techo directory's `.techo-account' when it names no account.
+It was changed or cut short, say by a sync tool.  It is renamed, never
+deleted; then \\[techo-sync-login] goes on, and asks before it takes a
+directory of files.  A marker that names an account, yours or another's,
+is left as it is.  Nothing is sent.  Return `repaired', `nothing', or why
+not."
+  (interactive)
+  (techo-sync--command #'techo-sync--repair-marker))
+
+(defun techo-sync--repair-marker ()
+  "Set the invalid marker aside; see `techo-repair-marker'."
+  (let* ((tree (techo-tree-directory)) (file (techo-tree-marker-file tree))
+         (invalid (lambda () (eq (car-safe (techo-tree-read-marker tree)) 'marker-invalid))))
+    (cond
+     ((file-remote-p tree) (signal 'techo-sync-not-open (list 'tree-remote tree)))
+     (techo-sync--store
+      (techo-sync--log 'user "Nothing was changed: a session is open.  Restart Emacs, then \
+M-x techo-repair-marker")
+      'session-open)
+     ;; With no lock: a good one is no business of this command's, also
+     ;; while another Emacs syncs the directory.
+     ((not (funcall invalid))
+      (techo-sync--log 'user "Nothing to repair: %s %s" file
+                       (if (consp (techo-tree-read-marker tree)) "names an account, and stays"
+                         "is not there"))
+      'nothing)
+     (t
+      (let ((lock (techo-sync--tree-take tree)))
+        (unwind-protect
+            ;; Again, now that no other Emacs writes it: one may have made it
+            ;; good during the wait, and this moves it.
+            (if (not (funcall invalid))
+                (progn (techo-sync--log 'user "Nothing to repair: %s changed meanwhile" file)
+                       'nothing)
+              (let ((aside (make-temp-name
+                            (concat file ".invalid-" (format-time-string "%F") "-"))))
+                (condition-case problem
+                    (progn
+                      (rename-file file aside)
+                      (techo-sync--log 'user "%s named no account, and is %s now.  \
+M-x techo-sync-login goes on" file (file-name-nondirectory aside))
+                      'repaired)
+                  (file-error
+                   (signal 'techo-sync-not-open
+                           (list 'tree-unusable tree (error-message-string problem)))))))
+          (techo-tree-lock-release lock)))))))
 
 ;;;; The start from the init file (slice M5 G5)
 
@@ -19846,7 +20510,9 @@ Put (techo-start) in it, after what you set of Techo's and
 in or not, and sent once signed in.  Emacs does not wait for the server.
 Never a login with a password, nor a question for one: with no key
 stored, or no login yet on this machine, it says once to run
-\\[techo-sync-login].  A key file that is encrypted may ask for its own
+\\[techo-sync-login].
+Nor does it ask about the Techo directory: where a login would, it says
+so and opens nothing.  A key file that is encrypted may ask for its own
 passphrase.  While another Emacs syncs the account it says so, and does
 nothing else.  Nothing signals out of it: each failure is a message and a
 line of the log.  Return `signing-in', or why not, a symbol."
@@ -27365,23 +28031,37 @@ told when they do."
     (when changed (techo-sync--put-record id record))
     (techo-sync--log (if changed 'user 'step) "%s" (techo-sync--intent-words record))))
 
+(defconst techo-sync--leftover-regexp "\\`\\.techo-write-[A-Za-z0-9]\\{6\\}\\'"
+  "What the name of a temporary file of Techo's own looks like.
+`make-temp-file' and `make-temp-name' put six letters or digits after the
+prefix; any other name that begins so is a person's file.")
+
 (defun techo-sync--remove-leftovers (file searched)
   "Delete the temporary files a worker's write cut short left beside FILE.
 FILE is a record's, a local trash's too, or an enrolled one.  In its
-directory, the one a symbolic link names, each regular file named
-`.techo-write-*' goes.  A symbolic link or a directory of that name
-stays, and a remote directory is never looked in.  SEARCHED is a table
-of the directories searched already, and gets this one.  A failure is
+directory, the one a symbolic link names, each of them goes
+\(`techo-sync--remove-leftovers-in').  SEARCHED is a table of the
+directories searched already, and gets this one."
+  (let ((non-essential t))
+    ;; Where a write of it puts its temporary file: beside what a
+    ;; link names.
+    (techo-sync--remove-leftovers-in
+     (file-name-directory
+      (if (file-remote-p file) file (file-truename file)))
+     searched)))
+
+(defun techo-sync--remove-leftovers-in (dir searched)
+  "Delete the temporary files a write cut short left in DIR, a true name.
+Each regular file of a name only Techo's own have
+\(`techo-sync--leftover-regexp').  A symbolic link or a directory of that
+name stays, and a remote directory is never looked in.  SEARCHED is a
+table of the directories searched already, and gets DIR.  A failure is
 logged, never signalled."
-  (let* ((non-essential t)
-         ;; Where a write of it puts its temporary file: beside what a
-         ;; link names.
-         (dir (file-name-directory
-               (if (file-remote-p file) file (file-truename file)))))
+  (let ((non-essential t))
     (unless (or (gethash dir searched) (file-remote-p dir))
       (puthash dir t searched)
       (dolist (file (condition-case problem
-                        (directory-files dir t "\\`\\.techo-write-" t)
+                        (directory-files dir t techo-sync--leftover-regexp t)
                       (error (techo-sync--log 'step "%s was not searched for \
 leftover temporary files: %s" dir (error-message-string problem))
                              nil)))
@@ -27392,6 +28072,37 @@ leftover temporary files: %s" dir (error-message-string problem))
               (techo-sync--log 'step "%s, left by a write cut short, is removed" file))
           (error (techo-sync--log 'step "%s, left by a write cut short, was not \
 removed: %s" file (error-message-string problem))))))))
+
+(defun techo-sync--tree-folder-swept (folder searched)
+  "Remove Techo's leftovers in FOLDER, the Techo directory or one in it.
+Only while the session holds the directory's lock.  Return the folders
+in FOLDER, to search next, none whose name begins with a dot.  Each is
+judged at its own turn, for it may have changed since
+\(`techo-sync--tree-folder-p'), and none is entered twice.  SEARCHED is
+as `techo-sync--remove-leftovers-in' takes it, and gets (walked . NAME)
+too: one searched for a file in it may not have been entered."
+  (techo-sync--check-lock)
+  (when (techo-sync--tree-folder-p folder)
+    (let* ((folder (file-name-as-directory (file-truename folder)))
+           (walked (cons 'walked folder)) (new (not (gethash walked searched))))
+      (puthash walked t searched)
+      (when new
+        (techo-sync--remove-leftovers-in folder searched)
+        (seq-filter #'file-directory-p
+                    (ignore-errors (directory-files folder t "\\`[^.]" t)))))))
+
+(defun techo-sync--tree-folder-p (folder)
+  "Return non-nil when FOLDER is of the session's Techo directory, now.
+That directory by the session's own name for it, which may be a link.
+Else one in it, by its own true name: no link, also none back to that
+directory, nor one reached through a link, and none with a marker or a
+lock file, which is another Techo directory, or is being made one."
+  (let ((name (file-name-as-directory folder))
+        (true (file-name-as-directory (file-truename folder))))
+    (or (equal name (file-name-as-directory (techo-sync--tree-held)))
+        (and (equal true name)
+             (null (file-attributes (techo-tree-marker-file folder)))
+             (null (file-attributes (expand-file-name techo-tree-lock-name folder)))))))
 
 ;;;; The local trash (slice M2d1)
 

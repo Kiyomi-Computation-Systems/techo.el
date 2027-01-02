@@ -46,6 +46,9 @@
 (require 'techo-tags
          (eval-when-compile (expand-file-name "../techo-tags.el"
                                               techo-sync-test-directory)))
+(require 'techo-tree
+         (eval-when-compile (expand-file-name "../techo-tree.el"
+                                              techo-sync-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-sync-test-directory)))
@@ -11900,6 +11903,7 @@ The longest client-wide wait is five minutes, unless the person sets it."
 
 (defmacro techo-sync-test-scoped (&rest body)
   "Run BODY with the fake transport and the data directory `data/', unmade.
+The Techo directory is `techo/', made and empty (slice M5 A3).
 No store is open and nobody is signed in.  In a temporary directory,
 removed after, by name (slice M3d2)."
   (declare (indent 0) (debug t))
@@ -11916,6 +11920,7 @@ removed after, by name (slice M3d2)."
           (techo-sync-server "http://techo.test")
           (techo-sync-allow-plain-http t)
           (techo-data-directory (expand-file-name "data/"))
+          (techo-directory (expand-file-name "techo/"))
           (techo-sync-backoff 0)
           (techo-sync-backoff-most nil)
           ;; No replay (slice M3d5): its specs turn it on.
@@ -11926,6 +11931,7 @@ removed after, by name (slice M3d2)."
           (techo-sync-test-wire nil)
           (techo-sync-test-script nil)
           (techo-sync-test-sent nil))
+     (make-directory techo-directory)
      (techo-sync-reset)
      (unwind-protect (progn ,@body)
        (techo-sync-reset)
@@ -12604,9 +12610,9 @@ auth-source where the backend can; not revoked and still there, its
 user is marked dead.  What a first login opened is closed.  No later
 login reads the key."
   (dolist (case '(account-lost save-lost record-busy record-busy-revoked leave-busy
-                               first-leave-busy))
+                               first-leave-busy first-tree-busy))
     (techo-sync-test-scoped
-      (unless (eq case 'first-leave-busy)
+      (unless (memq case '(first-leave-busy first-tree-busy))
         ;; A scope signed in and out before: the login below is not its first.
         (let ((techo-sync-test-script
                (append (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)
@@ -12622,6 +12628,7 @@ login reads the key."
              (held (symbol-function 'techo-store-lock-held-p))
              (save (symbol-function 'techo-sync--key-save))
              (bind (symbol-function 'techo-sync--bind-account))
+             (tree-bind (symbol-function 'techo-sync--tree-bind))
              (commit (symbol-function 'sqlite-commit))
              (revoke (if (memq case '(save-lost record-busy)) 503 200))
              (script (techo-sync-test-login-script techo-sync-test-k2 "techo_k2_secret"))
@@ -12643,11 +12650,16 @@ login reads the key."
                                ('save-lost (setq lost t))
                                ('record-busy (setq fail 1))
                                ('record-busy-revoked (setq fail 2))))))
-                        ;; A first login's next commit after the bind is the record's.
+                        ;; A first login's next commit after the bind is the Techo
+                        ;; directory's; the one after that, the key's (slice M5 A3).
+                        ((symbol-function 'techo-sync--tree-bind)
+                         (lambda (&rest args)
+                           (prog1 (apply tree-bind args)
+                             (when (eq case 'first-leave-busy) (setq fail 1)))))
                         ((symbol-function 'techo-sync--bind-account)
                          (lambda (account)
                            (prog1 (funcall bind account)
-                             (when (eq case 'first-leave-busy) (setq fail 1)))))
+                             (when (eq case 'first-tree-busy) (setq fail 1)))))
                         ((symbol-function 'sqlite-commit)
                          (lambda (db) (if (> fail 0) (progn (cl-decf fail) nil)
                                         (funcall commit db)))))
@@ -12657,7 +12669,8 @@ login reads the key."
                     (condition-case problem (techo-sync-login "ada@example.com" "pass word")
                       (error (list 'signalled problem)))
                   (advice-remove 'techo-sync--key-drop 'techo-sync-test))))
-             (busy (memq case '(record-busy record-busy-revoked leave-busy first-leave-busy))))
+             (busy (memq case '(record-busy record-busy-revoked leave-busy
+                                    first-leave-busy first-tree-busy))))
         (should (equal (list case outcome) (list case (if busy 'store-failed 'lock-lost))))
         (should (equal (list case (techo-sync-test-paths))
                        (list case (list "/v1/login" "/v1/account"
@@ -12673,7 +12686,7 @@ login reads the key."
                                        (list techo-sync-test-k2)))))
         (when (eq case 'record-busy)
           (should (member techo-sync-test-k2 (techo-sync-field :dead))))
-        (when (eq case 'first-leave-busy)
+        (when (memq case '(first-leave-busy first-tree-busy))
           (should-not techo-sync--store))
         ;; A later session reads no key the store does not name.
         (techo-sync-test-restart)
@@ -12900,7 +12913,7 @@ the sweep removes a leftover there."
       (make-directory "sub")
       (rename-file "n.org" "sub/n.org")
       (make-symbolic-link (expand-file-name "sub/n.org") "n.org")
-      (write-region "x\n" nil "sub/.techo-write-cut" nil 'silent)
+      (write-region "x\n" nil "sub/.techo-write-cutcut" nil 'silent)
       (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
         (techo-sync-test-reopened))
       (should (equal (plist-get (techo-sync-test-record) :file) link))
@@ -12908,7 +12921,7 @@ the sweep removes a leftover there."
                      (list (list (file-truename "sub/n.org")
                                  (file-name-directory (file-truename "sub/n.org"))))))
       (should-not (plist-get (techo-sync-test-record) :intent))
-      (should-not (file-exists-p "sub/.techo-write-cut")))))
+      (should-not (file-exists-p "sub/.techo-write-cutcut")))))
 
 (ert-deftest techo-sync-test-leftover-temporary-files-are-removed-at-open ()
   "The open removes each regular `.techo-write-' file beside an enrolled Note.
@@ -12924,10 +12937,10 @@ the open goes on."
                              (list (file-truename "n.org") remote
                                    (expand-file-name "gone-dir/x.org")))
       (make-directory "sub")
-      (make-directory ".techo-write-d")
-      (dolist (name '(".techo-write-a" ".techo-write-c" "sub/.techo-write-b" "target"))
+      (make-directory ".techo-write-dddddd")
+      (dolist (name '(".techo-write-aaaaaa" ".techo-write-cccccc" "sub/.techo-write-bbbbbb" "target"))
         (write-region "x\n" nil name nil 'silent))
-      (make-symbolic-link (expand-file-name "target") ".techo-write-l")
+      (make-symbolic-link (expand-file-name "target") ".techo-write-llllll")
       (techo-sync-test-restart)
       (advice-add 'directory-files :around
                   (lambda (function dir &rest args)
@@ -12938,7 +12951,7 @@ the open goes on."
       (unwind-protect
           (cl-letf (((symbol-function 'delete-file)
                      (lambda (file &rest args)
-                       (if (string-suffix-p ".techo-write-c" file)
+                       (if (string-suffix-p ".techo-write-cccccc" file)
                            (progn (push file refused)
                                   (signal 'file-error (list "Removing" "refused" file)))
                          (apply real-delete file args)))))
@@ -12949,13 +12962,13 @@ the open goes on."
       (should (member (expand-file-name "gone-dir/") asked))
       (should (techo-sync-test-logged "gone-dir/ was not searched for leftover temporary \
 files: "))
-      (should (equal (list (file-exists-p ".techo-write-a") (file-exists-p ".techo-write-c")
-                           (file-directory-p ".techo-write-d")
-                           (and (file-symlink-p ".techo-write-l") t)
-                           (file-exists-p "target") (file-exists-p "sub/.techo-write-b"))
+      (should (equal (list (file-exists-p ".techo-write-aaaaaa") (file-exists-p ".techo-write-cccccc")
+                           (file-directory-p ".techo-write-dddddd")
+                           (and (file-symlink-p ".techo-write-llllll") t)
+                           (file-exists-p "target") (file-exists-p "sub/.techo-write-bbbbbb"))
                      '(nil t t t t t)))
       (should (= (length refused) 1))
-      (should (techo-sync-test-logged "\\.techo-write-c, left by a write cut short, was \
+      (should (techo-sync-test-logged "\\.techo-write-cccccc, left by a write cut short, was \
 not removed: ")))))
 
 ;;;; Blocked writes across a restart (M1c2)
@@ -13199,7 +13212,7 @@ No store is opened again for the Note's words."
     (let ((opens 0) (open (symbol-function 'techo-sync--open-scope)))
       (cl-letf (((symbol-function 'techo-store-lock-held-p) #'ignore)
                 ((symbol-function 'techo-sync--open-scope)
-                 (lambda (account) (cl-incf opens) (funcall open account))))
+                 (lambda (&rest args) (cl-incf opens) (apply open args))))
         (techo-sync-poll))
       (should (equal (list opens techo-sync--store) '(0 nil))))))
 
@@ -15386,13 +15399,13 @@ A local trash in a directory of its own is never enrolled."
     (techo-sync-test-on-disk)
     (make-directory "t")
     (write-region "x\n" nil "t/n.org_trash" nil 'silent)
-    (write-region "x\n" nil "t/.techo-write-cut" nil 'silent)
+    (write-region "x\n" nil "t/.techo-write-cutcut" nil 'silent)
     (techo-store-put-record techo-sync--store techo-sync-test-id
                             (thread-first (techo-sync-test-record)
                                           (plist-put :file (file-truename "t/n.org_trash"))
                                           (plist-put :trash (list :from (file-truename "n.org")))))
     (techo-sync-test-reopened)
-    (should-not (file-exists-p "t/.techo-write-cut"))))
+    (should-not (file-exists-p "t/.techo-write-cutcut"))))
 
 (ert-deftest techo-sync-test-the-move-is-lost-with-the-lock ()
   "A lock lost before the move's intent ends the session: nothing moves.
@@ -56813,6 +56826,1074 @@ The body, title, tags, parent and props do."
       (should-not (techo-store-image-history techo-sync--store id))
       (should (= 1 (seq-count (lambda (line) (string-search "n.org: no image" (nth 2 line)))
                               techo-sync-log))))))
+
+;;;; The Techo directory a session holds (slice M5 A3)
+
+(defun techo-sync-test-entries (directory)
+  "Return every name in DIRECTORY, sorted; nil when it is not there."
+  (and (file-directory-p directory)
+       (directory-files directory nil directory-files-no-dot-files-regexp)))
+
+(defun techo-sync-test-name-account (directory account)
+  "Make DIRECTORY's marker, or the data directory's account file, name ACCOUNT.
+By DIRECTORY, one of the two.  ACCOUNT may be any text."
+  (make-directory directory t)
+  (techo-sync-test-write-file
+   (expand-file-name (if (equal directory techo-data-directory) "account" ".techo-account")
+                     directory)
+   (concat account "\n")))
+
+(defun techo-sync-test-marker ()
+  "Return the bytes of the Techo directory's marker, or nil for none."
+  (techo-sync-test-bytes-or-nil (expand-file-name ".techo-account" techo-directory)))
+
+(defun techo-sync-test-free-p (take)
+  "Return non-nil when TAKE takes a lock, which is then let go."
+  (pcase (funcall take)
+    ((or `(lock ,lock) (and lock (pred techo-store-lock-p)))
+     (techo-store-lock-release lock)
+     t)))
+
+(defun techo-sync-test-locks-free ()
+  "Return whether the scope's lock and the tree's are free, a list of two.
+This Emacs is refused a lock it holds already."
+  (list (techo-sync-test-free-p (lambda () (techo-store-lock-acquire (techo-sync-test-scope))))
+        (techo-sync-test-free-p (lambda () (techo-tree-lock-take techo-directory)))))
+
+(defun techo-sync-test-as-a-person (command answer)
+  "Run COMMAND as a person does, each question about the directory given ANSWER.
+ANSWER is t, nil or `quit'.  Return (OUTCOME . QUESTIONS).  The email,
+the password and the unencrypted file are answered too, and are in no
+list."
+  (let ((asked nil))
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "ada@example.com"))
+              ((symbol-function 'read-passwd) (lambda (&rest _) (copy-sequence "pass word")))
+              ((symbol-function 'yes-or-no-p)
+               (lambda (prompt)
+                 (cond ((string-search "unencrypted" prompt) t)
+                       (t (push prompt asked)
+                          (if (eq answer 'quit) (signal 'quit nil) answer))))))
+      (let ((outcome (condition-case nil (call-interactively command) (quit 'quit))))
+        (cons outcome (nreverse asked))))))
+
+(defun techo-sync-test-installed-before ()
+  "Leave what an install from before this slice has, and no session.
+A Note enrolled beside the Techo directory, which is not there; a store
+that names none; the key of its login."
+  (techo-sync-test-on-disk)
+  (techo-store-set-field techo-sync--store :tree nil)
+  (techo-sync-test-restart)
+  (delete-directory techo-directory t)
+  (setq techo-sync-log nil))
+
+(defmacro techo-sync-test-on-file-systems (data tree &rest body)
+  "Run BODY with the data directory on a file system of type DATA.
+The Techo directory is on one of type TREE."
+  (declare (indent 2) (debug t))
+  `(cl-letf (((symbol-function 'techo-tree-file-system-type)
+              (lambda (file)
+                (if (techo-tree-inside-p (file-truename file) (file-truename techo-directory))
+                    ,tree ,data))))
+     ,@body))
+
+(ert-deftest techo-sync-test-a-first-login-binds-the-tree ()
+  "The Techo directory is made once the server said whose the login is, not before.
+Its marker names the account after DATA/account does; the session holds
+its lock, and the store records it.  Nothing is asked."
+  (techo-sync-test-scoped
+    (delete-directory techo-directory)
+    (let* ((seen nil) (bound nil)
+           (script (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key))
+           (techo-sync-test-script
+            (list (car script)
+                  (lambda (request)
+                    (setq seen (list (file-exists-p techo-directory)))
+                    (funcall (nth 1 script) request))
+                  (nth 2 script)))
+           (watch (lambda (&rest _) (push (techo-sync--read-account) bound))))
+      (advice-add 'techo-tree-bind-marker :before watch)
+      (unwind-protect
+          (should (equal (techo-sync-test-as-a-person #'techo-sync-login nil) '(signed-in)))
+        (advice-remove 'techo-tree-bind-marker watch))
+      (should (equal seen '(nil)))
+      (should (equal bound (list (list 'account techo-sync-test-account))))
+      (should (equal (techo-sync-test-marker) (concat techo-sync-test-account "\n")))
+      (should (equal (techo-sync-test-locks-free) '(nil nil)))
+      (should (equal (techo-sync-field :tree)
+                     (directory-file-name (file-truename techo-directory)))))
+    (techo-sync-test-restart)
+    (should (equal (techo-sync-test-locks-free) '(t t)))
+    ;; A later open asks and says nothing.
+    (setq techo-sync-log nil)
+    (should (equal (techo-sync-test-start) 'signing-in))
+    (should-not (seq-find (lambda (line) (eq (nth 1 line) 'user)) techo-sync-log))))
+
+(ert-deftest techo-sync-test-the-techo-directory-is-in-the-org-directory ()
+  "With `techo-directory' unset, a first login makes techo/ under `org-directory'."
+  (techo-sync-test-scoped
+    (let ((techo-directory nil) (org-directory "~/org")
+          (techo-sync-test-script
+           (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+      (should (equal (techo-sync-test-bytes "org/techo/.techo-account")
+                     (concat techo-sync-test-account "\n"))))))
+
+(ert-deftest techo-sync-test-another-account-s-tree-sends-nothing ()
+  "A marker that names another account than DATA/account: no login, start or poll.
+No request goes, no password is asked, nothing opens, no file changes."
+  (techo-sync-test-scoped
+    (techo-sync-test-name-account techo-data-directory techo-sync-test-account)
+    (techo-sync-test-name-account techo-directory techo-sync-test-other-account)
+    (cl-letf (((symbol-function 'read-passwd) (lambda (&rest _) (ert-fail "a password asked for"))))
+      (should (equal (list (techo-sync-login "ada@example.com") (techo-start) (techo-sync-poll))
+                     '(tree-account tree-account tree-account))))
+    (should (= 3 (techo-sync-test-count "belongs to another account")))
+    (should-not (or techo-sync-test-sent techo-sync--store))
+    (should (equal (techo-sync-test-marker) (concat techo-sync-test-other-account "\n")))
+    (should (equal (list (techo-sync-test-entries techo-data-directory)
+                         (techo-sync-test-entries techo-directory))
+                   '(("account") (".techo-account"))))))
+
+(ert-deftest techo-sync-test-a-login-answered-for-another-account-than-the-tree-s ()
+  "The marker alone names an account: a login for another opens no scope.
+Its key is revoked with itself, and neither file is written.  So too
+when a sync tool brings the marker while the login waits.  A login for
+the marker's account goes on."
+  (dolist (when '(before during))
+    (techo-sync-test-scoped
+      (let* ((mark (lambda () (techo-sync-test-name-account techo-directory
+                                                            techo-sync-test-other-account)))
+             (script (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key))
+             (techo-sync-test-script
+              (list (car script)
+                    (lambda (request)
+                      (when (eq when 'during) (funcall mark))
+                      (funcall (nth 1 script) request))
+                    (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+        (when (eq when 'before) (funcall mark))
+        (should (equal (list when (techo-sync-login "ada@example.com" "pass word"))
+                       (list when 'tree-account))))
+      (should (equal (techo-sync-test-paths)
+                     (list "/v1/login" "/v1/account"
+                           (format "/v1/keys/%s/revoke" techo-sync-test-k1))))
+      (should (= 1 (techo-sync-test-count "belongs to another account")))
+      (should-not (or techo-sync--store techo-sync--key (file-exists-p "authinfo")))
+      (should (equal (techo-sync-test-entries techo-data-directory) nil))
+      (should (equal (techo-sync-test-marker) (concat techo-sync-test-other-account "\n")))))
+  (techo-sync-test-scoped
+    (techo-sync-test-name-account techo-directory techo-sync-test-account)
+    (let ((techo-sync-test-script
+           (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))))
+
+(ert-deftest techo-sync-test-an-invalid-marker-opens-nothing-till-it-is-repaired ()
+  "With or without an account here: nothing is sent, and the command is named.
+`techo-repair-marker' sets the file aside, its bytes kept, and a login
+goes on."
+  (dolist (bound '(nil t))
+    (techo-sync-test-scoped
+      (techo-sync-test-name-account techo-directory "../../x")
+      (when bound (techo-sync-test-name-account techo-data-directory techo-sync-test-account))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'marker-invalid))
+      (should (techo-sync-test-logged "techo-repair-marker"))
+      (should (eq (techo-start) (if bound 'marker-invalid 'no-scope)))
+      (should-not (or techo-sync-test-sent techo-sync--store))
+      (should (eq (techo-repair-marker) 'repaired))
+      (should-not (or (techo-sync-test-marker) techo-sync-test-sent techo-sync--store))
+      (let ((aside (directory-files techo-directory t "\\`\\.techo-account\\.invalid-")))
+        (should (equal (mapcar #'techo-sync-test-bytes aside) '("../../x\n"))))
+      (let ((techo-sync-test-script
+             (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+      (should (equal (techo-sync-test-marker) (concat techo-sync-test-account "\n"))))))
+
+(ert-deftest techo-sync-test-a-repair-replaces-no-valid-marker ()
+  "One that names an account, this one's or another's, stays; so does none.
+An invalid one stays while another holds the directory."
+  (techo-sync-test-scoped
+    (techo-sync-test-name-account techo-data-directory techo-sync-test-account)
+    (should (eq (techo-repair-marker) 'nothing))
+    (dolist (account (list techo-sync-test-account techo-sync-test-other-account))
+      (techo-sync-test-name-account techo-directory account)
+      (should (eq (techo-repair-marker) 'nothing))
+      (should (equal (techo-sync-test-marker) (concat account "\n"))))
+    (techo-sync-test-name-account techo-directory "torn")
+    (pcase-let ((`(lock ,lock) (techo-tree-lock-take techo-directory)))
+      (unwind-protect (should (eq (techo-repair-marker) 'tree-held))
+        (techo-tree-lock-release lock)))
+    (should (equal (techo-sync-test-marker) "torn\n"))
+    (should (equal (techo-sync-test-entries techo-directory) '(".techo-account" ".techo-lock")))))
+
+(ert-deftest techo-sync-test-a-data-directory-beside-the-tree-alone ()
+  "In the Techo directory, or around it: no login, nothing sent, nothing made."
+  (dolist (case '(("techo/data" "techo") ("techo" "techo") ("data" "data/techo")))
+    (techo-sync-test-scoped
+      (let ((techo-data-directory (expand-file-name (car case)))
+            (techo-directory (expand-file-name (cadr case))))
+        (should (equal (list case (techo-sync-login "ada@example.com" "pass word")
+                             (techo-sync-poll))
+                       (list case 'data-dir 'data-dir)))
+        (should-not (or techo-sync-test-sent (techo-sync-test-entries "techo")
+                        (file-exists-p "data")))
+        (should (= 2 (techo-sync-test-count "Techo directory")))))))
+
+(ert-deftest techo-sync-test-a-network-data-directory-sends-nothing ()
+  "A login, with a password or the stored key, a start and a poll: none goes."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-file-systems "nfs4" "ext4"
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'data-dir))
+      (should-not (or techo-sync-test-sent (file-exists-p techo-data-directory))))
+    (techo-sync-test-on-disk)
+    (techo-sync-test-restart)
+    (techo-sync-test-on-file-systems "nfs4" "ext4"
+      (should (equal (list (techo-sync-login) (techo-start) (techo-sync-poll))
+                     '(data-dir data-dir data-dir)))
+      (should (= 4 (techo-sync-test-count "network file system (nfs4)")))
+      (should-not (or techo-sync-test-sent techo-sync--store)))))
+
+(ert-deftest techo-sync-test-an-unknown-file-system-is-told-once ()
+  "A type in neither list is used, and the person told once for each directory."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-file-systems "oddfs" "strangefs"
+      (techo-sync-test-on-disk)
+      (should (equal (list (techo-sync-test-count "oddfs") (techo-sync-test-count "strangefs"))
+                     '(1 1)))
+      (setq techo-sync-log nil)
+      (should (eq (techo-sync-test-start) 'signing-in))
+      (should-not (techo-sync-test-logged "oddfs\\|strangefs")))))
+
+;; The three questions, each for yes, no and a quit.
+
+(defun techo-sync-test-question (reason prepare usable &optional type)
+  "Hold the question of REASON to its rules: asked by a login, its answer kept.
+PREPARE, a function, leaves what it is asked about, in a session's specs'
+directory with the key of an earlier login.  USABLE, a function, says
+after a yes that the Techo directory is this account's.  TYPE is its file
+system's, ext4 by default.  In each: a start
+and a poll ask nothing; a quit keeps nothing; a no is kept, till
+`techo-adopt' asks again; a yes is asked for once."
+  (let ((whose (lambda () (setq techo-sync-test-script
+                                (list (lambda (_) (techo-sync-test-answer
+                                                   200 `((id . ,techo-sync-test-account)))))))))
+    (dolist (answer '(quit nil t))
+      (techo-sync-test-scoped
+        (techo-sync-test-installed-before)
+        (funcall prepare)
+        (techo-sync-test-on-file-systems "ext4" (or type "ext4")
+          (let ((before (techo-sync-test-entries techo-directory)))
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "asked"))))
+              ;; Neither asks, nor does a login a program runs.
+              (should (equal (list (techo-start) (techo-sync-poll) (techo-sync-login))
+                             (list reason reason reason)))
+              (should (= 3 (techo-sync-test-count "M-x techo-sync-login asks"))))
+            (should-not (or techo-sync-test-sent techo-sync--store))
+            (pcase answer
+              ('t
+               (funcall whose)
+               (let ((got (techo-sync-test-as-a-person #'techo-sync-login t)))
+                 (should (equal (list (car got) (length got)) '(signed-in 2))))
+               (should (funcall usable))
+               (techo-sync-test-restart)
+               (should (eq (techo-start) 'signing-in)))
+              (_
+               (let ((got (techo-sync-test-as-a-person #'techo-sync-login answer)))
+                 (should (equal (list (car got) (length got))
+                                (list (if (eq answer 'quit) 'quit reason) 2))))
+               (should-not (or techo-sync-test-sent techo-sync--store))
+               (should (equal (techo-sync-test-entries techo-directory) before))
+               ;; A no is kept over a restart; a quit is no answer.
+               (techo-sync-reset)
+               (let ((got (techo-sync-test-as-a-person #'techo-sync-login nil)))
+                 (should (equal (list (car got) (length got))
+                                (list reason (if (eq answer 'quit) 2 1)))))
+               (should (techo-sync-test-logged "M-x techo-adopt"))
+               ;; It says whether that command asks: for files it does not.
+               (let ((says (and (techo-sync-test-logged "M-x techo-adopt asks") t))
+                     (got (techo-sync-test-as-a-person #'techo-adopt t)))
+                 (should (equal (list (car got) (length got)) (list 'adopted (if says 2 1)))))
+               (should-not (or techo-sync-test-sent techo-sync--store))
+               (should (funcall usable))
+               (should (eq (techo-start) 'signing-in))))))))))
+
+(ert-deftest techo-sync-test-a-missing-tree-is-asked-about-before-a-login-makes-it ()
+  "Its disk may be away: none is made without the person's word.
+A yes is for now: gone again, it is asked about again."
+  (techo-sync-test-question 'no-tree #'ignore
+                            (lambda () (equal (techo-sync-test-marker)
+                                              (concat techo-sync-test-account "\n"))))
+  (techo-sync-test-scoped
+    (techo-sync-test-installed-before)
+    (should (eq (car (techo-sync-test-as-a-person #'techo-adopt t)) 'adopted))
+    (delete-directory techo-directory t)
+    (should (eq (techo-start) 'no-tree))
+    (should-not (file-exists-p techo-directory))))
+
+(ert-deftest techo-sync-test-a-network-tree-is-asked-about-once ()
+  "Decision P12: used after a yes, and not asked about again."
+  (techo-sync-test-question 'tree-network (lambda () (make-directory techo-directory))
+                            (lambda () (equal (techo-sync-test-marker)
+                                              (concat techo-sync-test-account "\n")))
+                            "nfs4"))
+
+(ert-deftest techo-sync-test-a-tree-of-files-with-no-marker-is-asked-about ()
+  "A bound data directory binds no directory of files without the person's word.
+Techo's own files, all with a dot, are no files of the person's."
+  (techo-sync-test-question
+   'tree-files
+   (lambda ()
+     (make-directory techo-directory)
+     (techo-sync-test-write-file (expand-file-name "mine.org" techo-directory) "Mine\n"))
+   (lambda () (and (equal (techo-sync-test-marker) (concat techo-sync-test-account "\n"))
+                   (equal (techo-sync-test-bytes (expand-file-name "mine.org" techo-directory))
+                          "Mine\n"))))
+  (techo-sync-test-scoped
+    (techo-sync-test-installed-before)
+    (make-directory techo-directory)
+    (techo-sync-test-write-file (expand-file-name ".techo-lock" techo-directory) "")
+    (should (eq (techo-start) 'signing-in))))
+
+(ert-deftest techo-sync-test-an-answer-that-cannot-be-kept-holds-for-the-session ()
+  "The login goes on by the yes just given, and the log says it is not kept.
+Text of another form in the file is no answer, and none of it is evaluated."
+  (should (equal (techo-sync-tree-answers
+                  "(((network . \"/t\") . yes) ((missing . \"/t\") . no))\n")
+                 '(((network . "/t") . yes) ((missing . "/t") . no))))
+  (dolist (text '("" "(" "yes" "(((network . \"/t\") . maybe))" "(((network . /t) . yes))"
+                  "#1=(((network . \"/t\") . yes) . #1#)" "((network . yes))"))
+    (should-not (techo-sync-tree-answers text)))
+  (techo-sync-test-scoped
+    (techo-sync-test-installed-before)
+    (techo-sync-test-on-file-systems "ext4" "nfs4"
+      (make-directory techo-directory)
+      (make-directory (expand-file-name "tree-answers" techo-data-directory))
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer 200 `((id . ,techo-sync-test-account)))))))
+        (should (eq (car (techo-sync-test-as-a-person #'techo-sync-login t)) 'signed-in)))
+      (should (techo-sync-test-logged "this session only"))
+      (techo-sync-reset)
+      (should (eq (techo-start) 'tree-network)))))
+
+(ert-deftest techo-sync-test-an-install-from-before-goes-on-syncing-its-files ()
+  "No Techo directory yet, and a Note enrolled elsewhere.
+A start says what to do and opens nothing.  The login asks one
+question, then the Note syncs where it is, and a later start is quiet."
+  (techo-sync-test-scoped
+    (techo-sync-test-installed-before)
+    (should (eq (techo-start) 'no-tree))
+    (should (= 1 (length (seq-filter (lambda (line) (eq (nth 1 line) 'user)) techo-sync-log))))
+    (should (techo-sync-test-logged "is not there.*M-x techo-sync-login asks"))
+    ;; Saves are not recorded till then, and it says so.
+    (should (techo-sync-test-logged "no save is kept"))
+    (let* ((techo-sync-test-script
+            (list (lambda (_) (techo-sync-test-answer 200 `((id . ,techo-sync-test-account))))))
+           (got (techo-sync-test-as-a-person #'techo-sync-login t)))
+      (should (equal (list (car got) (length got)) '(signed-in 2))))
+    (should (equal (techo-sync-test-entries techo-directory) '(".techo-account" ".techo-lock")))
+    (techo-sync-test-saved-in-a-buffer (techo-sync-test-text nil "* pears\n"))
+    (let ((left 5))
+      (while (and (null (techo-sync-test-puts)) techo-sync-test-wire (> (cl-decf left) 0))
+        (techo-sync-test-read-mark techo-sync-test-m0)))
+    (should (= 1 (length (techo-sync-test-puts))))
+    (should (equal (plist-get (techo-sync-test-record) :file) (file-truename "n.org")))
+    (should (eq (techo-sync-test-start) 'signing-in))
+    (should-not (seq-find (lambda (line) (eq (nth 1 line) 'user)) techo-sync-log))))
+
+;; The lock.
+
+(defun techo-sync-test-other-emacs (data ready)
+  "Start another Emacs that opens a session on DATA and this Techo directory.
+It makes the file READY once it has one, and keeps it till it is killed.
+Return the process."
+  (let* ((deadline (+ (float-time) 60))
+         (proc (make-process
+                :name "techo-sync-test-other" :noquery t :connection-type 'pipe
+                :buffer (generate-new-buffer " *techo-sync-test-other*")
+                :command (list (expand-file-name invocation-name invocation-directory)
+                               "-Q" "--batch" "-L" (expand-file-name ".." techo-sync-test-directory)
+                               "-l" "techo-sync" "--eval"
+                               (prin1-to-string
+                                `(progn (setq techo-data-directory ,data
+                                              techo-directory ,techo-directory)
+                                        (techo-sync--open)
+                                        (write-region "" nil ,ready nil 'silent)
+                                        (sleep-for 300)))))))
+    (while (and (not (file-exists-p ready)) (process-live-p proc) (< (float-time) deadline))
+      (accept-process-output proc 0.05))
+    (unless (file-exists-p ready)
+      (ert-fail (list "the other Emacs opened no session"
+                      (with-current-buffer (process-buffer proc) (buffer-string)))))
+    proc))
+
+(ert-deftest techo-sync-test-two-emacs-on-one-tree ()
+  "The second Emacs to open one Techo directory is told why, and sends nothing.
+With a data directory of its own, as a Flatpak's Emacs has, the
+directory's lock refuses it, and its scope's lock is let go; with the
+same one, the scope's does.  The first killed, the second opens."
+  (dolist (case '(("other" tree-held "syncs the Techo directory")
+                  ("data" not-owner "syncs this account")))
+    (pcase-let ((`(,data ,reason ,words) case))
+      (techo-sync-test-scoped
+        (techo-sync-test-on-disk)
+        (techo-sync-test-restart)
+        (let ((other (file-name-as-directory (expand-file-name data))) (proc nil))
+          (let ((techo-data-directory other))
+            (techo-sync-test-name-account techo-data-directory techo-sync-test-account))
+          (unwind-protect
+              (progn
+                (setq proc (techo-sync-test-other-emacs other (expand-file-name "ready")))
+                (should (equal (list (techo-start) (techo-sync-login)) (list reason reason)))
+                (should (= 2 (techo-sync-test-count words)))
+                (should-not (or techo-sync-test-sent techo-sync--store techo-sync--lock))
+                (should (equal (techo-sync-test-locks-free)
+                               (list (equal data "other") nil)))
+                (signal-process proc 9)
+                (while (process-live-p proc) (accept-process-output proc 0.05))
+                (should (eq (techo-start) 'signing-in)))
+            (when proc
+              (when (process-live-p proc) (signal-process proc 9))
+              (kill-buffer (process-buffer proc)))))))))
+
+(ert-deftest techo-sync-test-a-lock-refused-for-a-moment-is-tried-again ()
+  "Two Emacs started together can both be refused: each tries again, and gives up.
+Four times in all, for the scope's lock and for the directory's, and under
+half a second."
+  (dolist (which '(techo-store-lock-acquire techo-tree-lock-take))
+    (dolist (refusals '(2 100))
+      (techo-sync-test-scoped
+        (techo-sync-test-on-disk)
+        (techo-sync-test-restart)
+        (let ((tries 0) (real (symbol-function which)) (start (float-time)))
+          (cl-letf (((symbol-function which)
+                     (lambda (place)
+                       (if (> (cl-incf tries) refusals) (funcall real place)
+                         (and (eq which 'techo-tree-lock-take) (list 'held-elsewhere place))))))
+            (should (equal (list which refusals (techo-start))
+                           (list which refusals
+                                 (cond ((= refusals 2) 'signing-in)
+                                       ((eq which 'techo-tree-lock-take) 'tree-held)
+                                       (t 'not-owner))))))
+          (should (= tries (if (= refusals 2) 3 4)))
+          (when (= refusals 100)
+            (should (< (- (float-time) start) 2))
+            (should (equal (techo-sync-test-locks-free) '(t t)))))))))
+
+(ert-deftest techo-sync-test-every-end-of-a-session-lets-the-tree-go ()
+  "However a session ends, or fails to open, both locks are free after it."
+  (let ((fail (lambda (&rest _) (error "A stand-in failure"))))
+    (dolist (case
+             `((reset ,(lambda () (techo-sync-reset)))
+               (scope-lock-lost
+                ,(lambda () (cl-letf (((symbol-function 'techo-store-lock-held-p) #'ignore))
+                              (should-error (techo-sync--event #'ignore)
+                                            :type 'techo-sync-not-open))))
+               (tree-lock-lost
+                ,(lambda () (cl-letf (((symbol-function 'techo-tree-lock-held-p) #'ignore))
+                              (should-error (techo-sync--event #'ignore)
+                                            :type 'techo-sync-not-open))))
+               (the-store-s-close-fails
+                ,(lambda () (cl-letf* ((real (symbol-function 'techo-store-close))
+                                       ((symbol-function 'techo-store-close)
+                                        (lambda (store) (funcall real store) (funcall fail))))
+                              (should-error (techo-sync--close)))))
+               ,@(mapcar
+                  (lambda (at)
+                    (list at (lambda ()
+                               (techo-sync-test-restart)
+                               (dolist (how '(error quit))
+                                 (cl-letf (((symbol-function at) (lambda (&rest _) (signal how nil))))
+                                   (should (eq how (condition-case problem (techo-sync--open)
+                                                     ((error quit) (car problem))))))))))
+                  '(techo-sync--restarted techo-sync--recover-intents techo-store-open
+                                          techo-tree-hard-link-refusal))))
+      (techo-sync-test-scoped
+        (techo-sync-test-on-disk)
+        (should (equal (techo-sync-test-locks-free) '(nil nil)))
+        (funcall (cadr case))
+        (should (equal (list (car case) techo-sync--store (techo-sync-test-locks-free))
+                       (list (car case) nil '(t t))))))
+    ;; A first login whose key auth-source cannot store.
+    (techo-sync-test-scoped
+      (let ((auth-sources nil)
+            (techo-sync-test-script
+             (append (seq-take (techo-sync-test-login-script techo-sync-test-k1
+                                                             techo-sync-test-key)
+                               2)
+                     (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'not-stored))
+        (should (equal (techo-sync-test-locks-free) '(t t)))))))
+
+(ert-deftest techo-sync-test-a-logout-keeps-the-tree ()
+  "A logout ends no session: saves are still kept, and both locks held."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+      (should (eq (techo-sync-logout) 'signed-out)))
+    (should (equal (techo-sync-test-locks-free) '(nil nil)))))
+
+(ert-deftest techo-sync-test-a-tree-lock-replaced-ends-the-session ()
+  "Its file deleted from outside, another Emacs can hold the directory.
+The next event writes nothing, and the person is told once."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (eql 0 (call-process "rm" nil nil nil (expand-file-name ".techo-lock" techo-directory))))
+    (let ((ran nil))
+      (should (equal (condition-case problem (techo-sync--event (lambda () (setq ran t)))
+                       (techo-sync-not-open (cadr problem)))
+                     'lock-lost))
+      (should-not (or ran techo-sync--store)))
+    (should (= 1 (techo-sync-test-shown "Techo directory")))))
+
+(ert-deftest techo-sync-test-a-tree-that-cannot-hold-techo-s-files-opens-nothing ()
+  "No hard links: seen under the lock, so a first login's key is revoked.
+Not writable, or no directory: seen before, so a login sends nothing."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script
+           (append (seq-take (techo-sync-test-login-script techo-sync-test-k1
+                                                           techo-sync-test-key)
+                             2)
+                   (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+      (cl-letf (((symbol-function 'techo-tree-hard-link-refusal)
+                 (lambda (_) '(no-hard-links (file-error "Adding new name")))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'tree-unusable)))
+      (should (techo-sync-test-logged "hard links"))
+      (should (techo-sync-test-logged "The new key was revoked"))
+      (should-not (or techo-sync--store (techo-sync-test-marker)
+                      (file-exists-p (expand-file-name "account" techo-data-directory))))))
+  (dolist (case '(("read-only" "writable") ("read-only/techo" "writable")
+                  ("file" "not a directory") ("file/techo" "not a directory")
+                  ("dangling" "symbolic link to")))
+    (techo-sync-test-scoped
+      (make-directory "read-only")
+      (set-file-modes "read-only" #o500)
+      (techo-sync-test-write-file "file" "")
+      (make-symbolic-link (expand-file-name "gone") "dangling")
+      (let ((techo-directory (expand-file-name (car case))))
+        (should (equal (list case (techo-sync-login "ada@example.com" "pass word"))
+                       (list case 'tree-unusable)))
+        (should (techo-sync-test-logged (cadr case)))
+        (should-not techo-sync-test-sent)))))
+
+;; Another tree, and `techo-adopt'.
+
+(ert-deftest techo-sync-test-a-second-tree-waits-for-the-person-to-adopt-it ()
+  "A copy of the directory, its marker too, is not the one the store records.
+Nothing opens till `techo-adopt', which sends nothing, opens no session
+and changes no file of the person's."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-restart)
+    (copy-directory techo-directory "copy")
+    (let ((techo-directory (expand-file-name "copy/")))
+      (techo-sync-test-write-file "copy/mine.org" "Mine\n")
+      (should (equal (list (techo-start) (techo-sync-login) (techo-sync-poll))
+                     '(tree-conflict tree-conflict tree-conflict)))
+      (should (techo-sync-test-logged "M-x techo-adopt"))
+      (should-not (or techo-sync-test-sent techo-sync--store))
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (should (eq (techo-adopt) 'adopted))
+        (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "copy/mine.org")
+                             (techo-sync-test-entries "copy"))
+                       (list bytes "Mine\n" '(".techo-account" ".techo-lock" "mine.org")))))
+      (should-not (or techo-sync-test-sent techo-sync--store))
+      (should (equal (techo-sync-test-locks-free) '(t t)))
+      (should (eq (techo-start) 'signing-in)))
+    ;; The first one is the second now.
+    (techo-sync-test-restart)
+    (should (eq (techo-start) 'tree-conflict))))
+
+(ert-deftest techo-sync-test-an-adopt-takes-no-other-account-s-tree ()
+  "Nor one with no account here yet, an invalid marker, or a session open."
+  (techo-sync-test-scoped
+    (should (eq (techo-adopt) 'no-scope))
+    (should-not (techo-sync-test-entries techo-directory))
+    (techo-sync-test-name-account techo-data-directory techo-sync-test-account)
+    (dolist (case (list (cons techo-sync-test-other-account 'tree-account)
+                        (cons "torn" 'marker-invalid)))
+      (techo-sync-test-name-account techo-directory (car case))
+      (should (eq (techo-adopt) (cdr case)))
+      (should (equal (techo-sync-test-marker) (concat (car case) "\n"))))
+    (delete-file (expand-file-name ".techo-account" techo-directory))
+    (techo-sync--open)
+    (let ((store techo-sync--store))
+      (should (eq (techo-adopt) 'session-open))
+      (should (eq techo-sync--store store)))))
+
+(ert-deftest techo-sync-test-leftovers-go-through-the-tree ()
+  "The open's sweep removes Techo's own temporary files, at any depth.
+A name Techo's own never has is the person's.  No link is followed, no
+folder with a dot is entered, nor one that is another Techo directory."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((default-directory techo-directory)
+          (ours '(".techo-write-aB3xY9" "sub/.techo-write-aB3xY9" "sub/deep/.techo-write-000000"))
+          (kept '(".techo-write-notes.org" ".techo-write-abc" ".techo-write-abcdefg"
+                  ".techo-write-ab-d_f" "sub/techo-write-abcdef" "sub/.techo-write-ab.def"
+                  ".git/.techo-write-aB3xY9" "other/.techo-write-aB3xY9"
+                  "other/in/.techo-write-aB3xY9" "../away/.techo-write-aB3xY9")))
+      (dolist (folder '("sub/deep" ".git" "other/in" "../away")) (make-directory folder t))
+      (make-symbolic-link "../away" "link")
+      (techo-sync-test-write-file "other/.techo-account" (concat techo-sync-test-account "\n"))
+      (dolist (name (append ours kept)) (techo-sync-test-write-file name "x\n"))
+      (techo-sync-test-reopened)
+      (should (equal (list (seq-filter #'file-exists-p ours) (seq-remove #'file-exists-p kept))
+                     '(nil nil))))))
+
+;; The review's round: what is asked, and that each way on leads on.
+
+(defun techo-sync-test-no-question (command)
+  "Run COMMAND as a program does; fail when anything is asked."
+  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "asked")))
+            ((symbol-function 'read-passwd) (lambda (&rest _) (ert-fail "a password asked for"))))
+    (funcall command)))
+
+(defun techo-sync-test-answer-a-login ()
+  "Let the server answer the next login, with the stored key or a password."
+  (setq techo-sync-test-script
+        (if (eq (techo-sync--read-account) 'no-scope)
+            (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)
+          (list (lambda (_) (techo-sync-test-answer 200 `((id . ,techo-sync-test-account))))))))
+
+(defun techo-sync-test-unmounted ()
+  "Leave an empty directory where the session's Techo directory was; end it."
+  (techo-sync-test-restart)
+  (rename-file (directory-file-name techo-directory) "volume")
+  (make-directory techo-directory)
+  (setq techo-sync-log nil))
+
+(ert-deftest techo-sync-test-a-first-login-asks-before-it-takes-files ()
+  "A directory of files with no marker, and no account here: whose is it?
+Asked before the password is, and before anything is sent; so too once
+`techo-repair-marker' set an invalid marker aside.  A login a program
+runs, and a start, ask nothing and bind nothing.  A no is asked about
+again, for no other command could; a yes holds for that login alone."
+  (dolist (torn '(nil t))
+    (techo-sync-test-scoped
+      (techo-sync-test-write-file (expand-file-name "a.org" techo-directory) "Mine\n")
+      (when torn
+        (techo-sync-test-name-account techo-directory "torn")
+        (should (eq (techo-repair-marker) 'repaired)))
+      (should (equal (list (techo-sync-test-no-question
+                            (lambda () (techo-sync-login "ada@example.com" "pass word")))
+                           (techo-sync-test-no-question #'techo-start))
+                     '(tree-files no-scope)))
+      (dotimes (_ 2)
+        (cl-letf (((symbol-function 'techo-sync--login-1) (lambda (&rest _) (ert-fail "sent"))))
+          (let ((got (techo-sync-test-as-a-person #'techo-sync-login nil)))
+            (should (equal (list (car got) (length got)) '(tree-files 2))))))
+      (should-not (or techo-sync-test-sent techo-sync--store (techo-sync-test-marker)))
+      ;; A yes, and the login goes no further: it is asked about again.
+      (cl-letf (((symbol-function 'techo-sync--login-1) (lambda (&rest _) 'lost)))
+        (should (eq (car (techo-sync-test-as-a-person #'techo-sync-login t)) 'lost)))
+      (techo-sync-test-answer-a-login)
+      (let ((got (techo-sync-test-as-a-person #'techo-sync-login t)))
+        (should (equal (list (car got) (length got)) '(signed-in 2))))
+      (should (equal (techo-sync-test-marker) (concat techo-sync-test-account "\n")))
+      (should (equal (techo-sync-test-bytes (expand-file-name "a.org" techo-directory)) "Mine\n")))))
+
+(ert-deftest techo-sync-test-each-command-a-refusal-names-leads-on ()
+  "Run as each message says, answered yes, a person comes to a session.
+In each case a no was given before, where a question is asked."
+  (let ((first-login #'ignore) (files (lambda () (techo-sync-test-write-file
+                                                  (expand-file-name "a.org" techo-directory)
+                                                  "Mine\n")))
+        (torn (lambda () (techo-sync-test-name-account techo-directory "torn"))))
+    (dolist (case
+             `((network ,first-login "nfs4") (files ,files) (torn ,torn)
+               (torn-files ,(lambda () (funcall torn) (funcall files)))
+               (bound-network ,(lambda () (techo-sync-test-installed-before)
+                                 (make-directory techo-directory))
+                              "nfs4")
+               (bound-missing techo-sync-test-installed-before)
+               (bound-files ,(lambda () (techo-sync-test-installed-before)
+                               (make-directory techo-directory) (funcall files)))
+               (bound-torn ,(lambda () (techo-sync-test-on-disk) (techo-sync-test-restart)
+                              (funcall torn)))
+               (unmounted ,(lambda () (techo-sync-test-on-disk) (techo-sync-test-unmounted)))
+               (away ,(lambda () (techo-sync-test-on-disk) (techo-sync-test-unmounted)
+                        (delete-directory techo-directory)))
+               (another ,(lambda () (techo-sync-test-on-disk) (techo-sync-test-restart)
+                           (rename-file (directory-file-name techo-directory) "old")
+                           (techo-sync-test-tree-recorded (expand-file-name "old"))
+                           (make-directory techo-directory)))))
+      (techo-sync-test-scoped
+        (funcall (nth 1 case))
+        (techo-sync-test-on-file-systems "ext4" (or (nth 2 case) "ext4")
+          (let ((outcome (car (techo-sync-test-as-a-person #'techo-sync-login nil)))
+                (command nil) (path nil) (left 5))
+            (should-not (eq outcome 'signed-in))
+            (while (and (not (eq outcome 'signed-in)) (> (cl-decf left) 0))
+              (let ((told (nth 2 (seq-find (lambda (line) (eq (nth 1 line) 'user))
+                                           techo-sync-log))))
+                (setq command (and told (string-match "M-x \\([a-z-]+\\)" told)
+                                   (intern (match-string 1 told))))
+                (push (list outcome command) path)
+                (unless command (ert-fail (list (car case) "no command named" told)))
+                (techo-sync-test-answer-a-login)
+                (setq outcome (car (techo-sync-test-as-a-person command t)))
+                ;; The same refusal by the command it named is no way on.
+                (should-not (equal (list (car case) outcome) (list (car case) (caar path))))))
+            (should (equal (list (car case) outcome path) (list (car case) 'signed-in path)))))))))
+
+(defun techo-sync-test-tree-recorded (tree)
+  "Make the store of the account's scope record TREE, with no session open."
+  (let ((store (techo-store-open (expand-file-name "store.db" (techo-sync-test-scope)))))
+    (techo-store-set-field store :tree (directory-file-name (file-truename tree)))
+    (techo-store-close store)))
+
+(ert-deftest techo-sync-test-an-empty-mount-point-is-never-bound ()
+  "The store records the directory, and there it is with no marker, and empty.
+Its disk may be away.  A start, a poll and a login a program runs put
+nothing in it and open nothing, so no file is called gone.  A login a
+person runs asks, once, and `techo-adopt' too."
+  (dolist (command '(techo-sync-login techo-adopt))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (techo-sync-test-unmounted)
+      (should (equal (mapcar #'techo-sync-test-no-question
+                             '(techo-start techo-sync-poll techo-sync-login))
+                     '(no-tree no-tree no-tree)))
+      (should-not (or techo-sync-test-sent techo-sync--store
+                      (techo-sync-test-entries techo-directory)))
+      (let ((got (techo-sync-test-as-a-person command nil)))
+        (should (equal (list (car got) (length got)) '(no-tree 2))))
+      (should-not (techo-sync-test-entries techo-directory))
+      (should (equal (techo-sync-test-locks-free) '(t t)))
+      (delete-file (expand-file-name ".techo-lock" techo-directory))
+      ;; The disk is back: nothing to ask.
+      (delete-directory techo-directory)
+      (rename-file "volume" (directory-file-name techo-directory))
+      (should (eq (techo-sync-test-no-question #'techo-start) 'signing-in))
+      (techo-sync-test-unmounted)
+      (ignore-errors (delete-file (expand-file-name "tree-answers" techo-data-directory)))
+      (techo-sync-test-answer-a-login)
+      (let ((got (techo-sync-test-as-a-person command t)))
+        (should (equal (list (car got) (length got))
+                       (list (if (eq command 'techo-adopt) 'adopted 'signed-in) 2))))
+      (should (equal (techo-sync-test-marker) (concat techo-sync-test-account "\n"))))))
+
+(ert-deftest techo-sync-test-an-unmounted-directory-is-asked-about-with-no-account-file ()
+  "DATA/account is lost, and the store of the account's scope is not.
+Whose the login is, is known only once it is answered: then it asks.  A
+no binds nothing, and the new key is revoked."
+  (dolist (there '(t nil))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (techo-sync-test-unmounted)
+      (delete-file (expand-file-name "account" techo-data-directory))
+      (unless there (delete-directory techo-directory))
+      (setq techo-sync-test-script
+            (append (seq-take (techo-sync-test-login-script techo-sync-test-k2 "techo_k2_secret") 2)
+                    (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+      (let ((got (techo-sync-test-as-a-person #'techo-sync-login nil)))
+        (should (equal (list there (car got) (length got)) (list there 'no-tree 2))))
+      (should (techo-sync-test-logged "The new key was revoked"))
+      (should (equal (list (file-exists-p techo-directory) (techo-sync-test-entries techo-directory)
+                           (techo-sync--read-account) techo-sync--store)
+                     (list there nil 'no-scope nil))))))
+
+(ert-deftest techo-sync-test-a-conflict-with-no-account-names-no-adopt ()
+  "DATA/account is lost, and the store records another directory.
+`techo-adopt' has no account to adopt for, so it is not named."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-restart)
+    (delete-file (expand-file-name "account" techo-data-directory))
+    (setq techo-sync-log nil)
+    (let ((techo-directory (expand-file-name "new/"))
+          (techo-sync-test-script
+           (append (seq-take (techo-sync-test-login-script techo-sync-test-k2 "techo_k2_secret") 2)
+                   (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'tree-conflict))
+      (should-not (file-exists-p techo-directory)))
+    (should (techo-sync-test-logged "Set it back"))
+    (should-not (techo-sync-test-logged "techo-adopt"))))
+
+(ert-deftest techo-sync-test-an-adopt-leaves-no-file-in-the-old-directory ()
+  "While a Note of the store's is in the old directory, no other is adopted.
+Its name is said, nothing changes, and the message of the conflict names
+no `techo-adopt'.  So too for a file enrolled that has no record yet."
+  (dolist (how '(record enrolled))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (let* ((old techo-directory) (record (techo-sync-test-record))
+             (file (expand-file-name "sub/old.org" (file-truename old))))
+        (make-directory (file-name-directory file))
+        (techo-sync-test-write-file file "Mine\n")
+        (if (eq how 'record)
+            (techo-sync--put-record techo-sync-test-id
+                                    (plist-put (copy-sequence record) :file file))
+          (techo-store-set-field techo-sync--store :enrolled (list file)))
+        (techo-sync-test-restart)
+        (copy-directory old "copy")
+        (delete-file "copy/.techo-lock")
+        (let ((techo-directory (expand-file-name "copy/")))
+          (setq techo-sync-log nil)
+          (should (eq (techo-start) 'tree-conflict))
+          (should-not (techo-sync-test-logged "M-x techo-adopt"))
+          (should (equal (list how (techo-adopt)) (list how 'tree-conflict)))
+          (should (= 2 (techo-sync-test-count "old\\.org")))
+          (should-not (file-exists-p "copy/.techo-lock")))
+        (should (equal (techo-sync-test-locks-free) '(t t)))
+        ;; The old one is the account's still.
+        (should (eq (techo-start) 'signing-in))))))
+
+(ert-deftest techo-sync-test-a-marker-that-comes-late-ends-a-first-login ()
+  "A sync tool brings another account's marker once the locks are taken.
+Before DATA/account is written, or as the marker is made: nothing is
+bound, the marker stays, and the new key is revoked.  A login for the
+marker's account then goes on."
+  (dolist (at '(techo-tree-hard-link-refusal techo-tree-bind-marker))
+    (techo-sync-test-scoped
+      (let ((techo-sync-test-script
+             (append (seq-take (techo-sync-test-login-script techo-sync-test-k1
+                                                             techo-sync-test-key)
+                               2)
+                     (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+            (bound nil) (bind (symbol-function 'techo-sync--bind-account))
+            (real (symbol-function at)))
+        (cl-letf (((symbol-function 'techo-sync--bind-account)
+                   (lambda (account) (setq bound t) (funcall bind account)))
+                  ((symbol-function at)
+                   (lambda (&rest args)
+                     (techo-sync-test-name-account techo-directory techo-sync-test-other-account)
+                     (apply real args))))
+          (should (equal (list at (techo-sync-login "ada@example.com" "pass word"))
+                         (list at 'tree-account))))
+        (should (eq bound (eq at 'techo-tree-bind-marker))))
+      (should (equal (car (last (techo-sync-test-paths)))
+                     (format "/v1/keys/%s/revoke" techo-sync-test-k1)))
+      (should (equal (list at (techo-sync--read-account)) (list at 'no-scope)))
+      (should-not (or techo-sync--store techo-sync--key))
+      (should (equal (techo-sync-test-marker) (concat techo-sync-test-other-account "\n")))
+      (should (equal (techo-sync-test-locks-free) '(t t))))))
+
+(ert-deftest techo-sync-test-the-sweep-stays-in-its-own-tree ()
+  "A folder turned into a link since it was listed is not followed.
+None below the top with a marker or a lock file is entered: it is
+another Techo directory, or one being bound."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((default-directory techo-directory)
+          (kept '("../away/.techo-write-aaaaaa" "../away/in/.techo-write-aaaaaa"
+                  "nested/.techo-write-bbbbbb" "nested/in/.techo-write-bbbbbb"))
+          (real (symbol-function 'techo-sync--tree-folder-swept)))
+      (dolist (folder '("sub/in" "../away/in" "nested/in")) (make-directory folder t))
+      (techo-sync-test-write-file "nested/.techo-lock" "")
+      (dolist (name kept) (techo-sync-test-write-file name "x\n"))
+      (cl-letf (((symbol-function 'techo-sync--tree-folder-swept)
+                 (lambda (folder searched)
+                   (prog1 (funcall real folder searched)
+                     ;; Once `sub', then `sub/in', is listed.
+                     (unless (file-symlink-p "sub")
+                       (when (gethash (file-name-as-directory (file-truename "sub")) searched)
+                         (delete-directory "sub" t) (make-symbolic-link "../away" "sub")))))))
+        (techo-sync-test-reopened))
+      (should (file-symlink-p "sub"))
+      (should-not (seq-remove #'file-exists-p kept)))
+    ;; The folder itself, listed and then replaced.
+    (make-directory "elsewhere")
+    (techo-sync-test-write-file "elsewhere/.techo-write-cccccc" "x\n")
+    (make-symbolic-link (expand-file-name "elsewhere") (expand-file-name "turned" techo-directory))
+    (should-not (techo-sync--tree-folder-swept
+                 (expand-file-name "turned" (file-truename techo-directory))
+                 (make-hash-table :test #'equal)))
+    (should (file-exists-p "elsewhere/.techo-write-cccccc"))))
+
+(ert-deftest techo-sync-test-the-sweep-removes-nothing-once-the-lock-is-lost ()
+  "Another Emacs may hold the directory, and the file be its write's."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((file (expand-file-name ".techo-write-aaaaaa" techo-directory)) (tree techo-directory))
+      (techo-sync-test-write-file file "x\n")
+      (should (eql 0 (call-process "rm" nil nil nil (expand-file-name ".techo-lock" tree))))
+      (should-error (techo-sync--tree-folder-swept tree (make-hash-table :test #'equal))
+                    :type 'techo-sync-not-open)
+      (should (file-exists-p file)))))
+
+(ert-deftest techo-sync-test-a-session-that-ends-badly-lets-both-locks-go ()
+  "An error early in the close, and a quit as the session takes the locks."
+  (dolist (at '(techo-sync--disarm-poll techo-sync--restores-dropped techo-sync--modes-settle
+                                        techo-marks--disarm))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (cl-letf (((symbol-function at) (lambda (&rest _) (error "A stand-in failure"))))
+        (should-error (techo-sync--close)))
+      (should (equal (list at techo-sync--store techo-sync--lock techo-sync--tree-lock
+                           (techo-sync-test-locks-free))
+                     (list at nil nil nil '(t t))))))
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-restart)
+    (cl-letf (((symbol-function 'techo-sync--opened) (lambda (&rest _) (signal 'quit nil))))
+      (should (eq 'quit (condition-case nil (techo-sync--open) (quit 'quit)))))
+    (should (equal (techo-sync-test-locks-free) '(t t)))))
+
+(ert-deftest techo-sync-test-a-quit-as-the-file-systems-are-told-stops-no-start ()
+  "The store is open by then: the start goes on, and says nothing else."
+  (dolist (how '(quit error))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (techo-sync-test-restart)
+      (cl-letf (((symbol-function 'techo-sync--file-systems-told) (lambda () (signal how nil))))
+        (should (equal (list how (techo-start)) (list how 'signing-in))))
+      (should techo-sync--store)
+      (should-not (techo-sync-test-logged "did not start")))))
+
+(ert-deftest techo-sync-test-this-emacs-is-not-called-another ()
+  "A timer runs during the wait for a lock, and wants a session too.
+It opened one: that one is the session, for both.  It is refused, for
+this Emacs is opening one: it is not told that another Emacs syncs."
+  (dolist (case '((techo-store-lock-acquire opened opened)
+                  (techo-tree-lock-take opened not-owner)))
+    (pcase-let ((`(,which ,outer ,inner) case))
+      (techo-sync-test-scoped
+        (techo-sync-test-on-disk)
+        (techo-sync-test-restart)
+        (setq techo-sync-log nil)
+        (let* ((tries 0) (real (symbol-function which)) (within 'not-run)
+               (open (lambda () (techo-sync--command
+                                 (lambda () (and (techo-sync--open) 'opened))))))
+          (cl-letf (((symbol-function which)
+                     (lambda (place)
+                       (if (> (cl-incf tries) 1) (funcall real place)
+                         (run-at-time 0 nil (lambda () (setq within (funcall open))))
+                         (and (eq which 'techo-tree-lock-take) (list 'held-elsewhere place))))))
+            (should (equal (list which (funcall open) within) (list which outer inner))))
+          (should-not (techo-sync-test-logged "Another Emacs"))
+          (should (= (if (eq inner 'opened) 0 1) (techo-sync-test-count "This Emacs")))
+          (should (equal (techo-sync-test-locks-free) '(nil nil))))))))
+
+(ert-deftest techo-sync-test-a-repair-reads-the-marker-again ()
+  "Another Emacs made it good while this one waited for the lock: it stays.
+A good one is left alone while another Emacs holds the directory."
+  (techo-sync-test-scoped
+    (techo-sync-test-name-account techo-directory "torn")
+    (let ((real (symbol-function 'techo-tree-lock-take)))
+      (cl-letf (((symbol-function 'techo-tree-lock-take)
+                 (lambda (tree)
+                   (techo-sync-test-name-account techo-directory techo-sync-test-account)
+                   (funcall real tree))))
+        (should (eq (techo-repair-marker) 'nothing))))
+    (should (equal (techo-sync-test-marker) (concat techo-sync-test-account "\n")))
+    (pcase-let ((`(lock ,lock) (techo-tree-lock-take techo-directory)))
+      (unwind-protect (should (eq (techo-repair-marker) 'nothing))
+        (techo-tree-lock-release lock)))))
+
+(ert-deftest techo-sync-test-the-sweep-ends-where-links-go-round ()
+  "Each real folder is swept, and once, whatever links are in the tree.
+One to the tree itself, one to a folder above it in the tree, and two
+folders that link to each other."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let* ((default-directory (file-name-as-directory (file-truename techo-directory)))
+           (folders '("" "sub/" "sub/deep/" "one/" "two/"))
+           (left (mapcar (lambda (folder) (concat folder ".techo-write-aaaaaa")) folders))
+           (turns 0) (swept nil)
+           (step (symbol-function 'techo-sync--tree-folder-swept))
+           (real (symbol-function 'techo-sync--remove-leftovers-in)))
+      (dolist (folder (cdr folders)) (make-directory folder t))
+      (pcase-dolist (`(,to . ,name) '(("." . "here") (".." . "sub/up") ("../.." . "sub/deep/top")
+                                      ("../two" . "one/other") ("../one" . "two/other")))
+        (make-symbolic-link to name))
+      (dolist (file left) (techo-sync-test-write-file file "x\n"))
+      (cl-letf (((symbol-function 'techo-sync--tree-folder-swept)
+                 ;; Stopped here, or it would never end.
+                 (lambda (&rest args) (and (< (cl-incf turns) 200) (apply step args))))
+                ((symbol-function 'techo-sync--remove-leftovers-in)
+                 (lambda (dir searched)
+                   (when (string-prefix-p default-directory dir) (push dir swept))
+                   (funcall real dir searched))))
+        (techo-sync-test-reopened)
+        (should (< turns 200))
+        (should (equal (sort (copy-sequence swept) #'string<)
+                       (sort (mapcar (lambda (folder) (concat default-directory folder)) folders)
+                             #'string<)))
+        (should-not (seq-filter #'file-exists-p left))
+        ;; One listed twice is entered once.
+        (setq swept nil)
+        (let ((searched (make-hash-table :test #'equal)))
+          (dotimes (_ 2) (techo-sync--tree-folder-swept (expand-file-name "sub") searched)))
+        (should (equal swept (list (expand-file-name "sub/"))))))))
+
+(ert-deftest techo-sync-test-a-start-during-a-login-s-question-asks-nothing ()
+  "A timer's start, or `emacsclient''s, while the login waits for an answer.
+It says what to do, as any start does.  Nor is a yes the login was
+given a yes for the start."
+  (let ((ask (lambda (prepare during)
+               (techo-sync-test-scoped
+                 (funcall prepare)
+                 (let ((asked 0) (start nil))
+                   (cl-letf (((symbol-function 'yes-or-no-p)
+                              (lambda (_)
+                                (when (> (cl-incf asked) 1) (ert-fail "the start asked"))
+                                (when (eq during 'question) (setq start (techo-start)))
+                                (eq during 'after)))
+                             ((symbol-function 'techo-sync--open-or-none)
+                              (let ((real (symbol-function 'techo-sync--open-or-none)))
+                                (lambda (&rest args)
+                                  (when (eq during 'after)
+                                    (delete-directory techo-directory t)
+                                    (setq start (techo-start))
+                                    (signal 'quit nil))
+                                  (apply real args)))))
+                     (condition-case nil (call-interactively #'techo-sync-login) (quit nil)))
+                   (should (equal (list during asked start) (list during 1 'no-tree)))
+                   (should-not (or techo-sync--store (techo-sync-test-entries techo-directory))))))))
+    (funcall ask #'techo-sync-test-installed-before 'question)
+    (funcall ask (lambda () (techo-sync-test-on-disk) (techo-sync-test-unmounted)) 'question)
+    (funcall ask #'techo-sync-test-installed-before 'after)))
+
+(ert-deftest techo-sync-test-a-quit-at-a-late-question-settles-the-key ()
+  "The question of an empty directory comes once the login is answered.
+A quit there ends the login, and the new key is revoked, as for a no."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-unmounted)
+    (delete-file (expand-file-name "account" techo-data-directory))
+    (setq techo-sync-test-sent nil
+          techo-sync-test-script
+          (append (seq-take (techo-sync-test-login-script techo-sync-test-k2 "techo_k2_secret") 2)
+                  (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+    (let ((got (techo-sync-test-as-a-person #'techo-sync-login 'quit)))
+      (should (equal (list (car got) (length got)) '(quit 2))))
+    (should (equal (techo-sync-test-paths)
+                   (list "/v1/login" "/v1/account"
+                         (format "/v1/keys/%s/revoke" techo-sync-test-k2))))
+    (should (techo-sync-test-logged "The new key was revoked"))
+    (should-not (or techo-sync--store techo-sync--key (techo-sync-test-entries techo-directory)))
+    (should (equal (techo-sync--read-account) 'no-scope))
+    (should (equal (techo-sync-test-locks-free) '(t t)))))
+
+(defvar techo-sync-test-remote-looks nil
+  "The file operations asked of the remote directory, newest first.")
+
+(defun techo-sync-test-remote-handler (operation &rest args)
+  "Do OPERATION on ARGS by name alone; note any that would look at the host."
+  (let ((inhibit-file-name-handlers (cons #'techo-sync-test-remote-handler
+                                          inhibit-file-name-handlers))
+        (inhibit-file-name-operation operation))
+    (cond ((eq operation 'file-remote-p) "/ssh:nohost.invalid:")
+          ((memq operation '(expand-file-name file-name-directory file-name-nondirectory
+                                              file-name-as-directory directory-file-name
+                                              substitute-in-file-name abbreviate-file-name))
+           (let ((file-name-handler-alist nil)) (apply operation args)))
+          (t (push operation techo-sync-test-remote-looks)
+             (signal 'file-error (list "No such host" operation))))))
+
+(ert-deftest techo-sync-test-a-remote-data-directory-is-not-looked-at ()
+  "Refused by its name, before DATA/account is read or looked for."
+  (techo-sync-test-scoped
+    (let ((techo-data-directory "/ssh:nohost.invalid:/x/")
+          (techo-sync-test-remote-looks nil)
+          (file-name-handler-alist (cons '("\\`/ssh:nohost" . techo-sync-test-remote-handler)
+                                         file-name-handler-alist)))
+      (dolist (command '(techo-sync-login techo-adopt techo-start techo-sync-poll))
+        (let ((got (if (eq command 'techo-sync-poll) (list (techo-sync-poll))
+                     (techo-sync-test-as-a-person command t))))
+          (should (equal (list command got techo-sync-test-remote-looks)
+                         (list command '(data-dir) nil)))))
+      (should-not techo-sync-test-sent))))
 
 (provide 'techo-sync-test)
 
