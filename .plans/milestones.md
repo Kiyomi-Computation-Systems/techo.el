@@ -1171,7 +1171,9 @@ holds.
 - **Done when:** with 2,000 Notes at rest, a poll, a pump and a save read
   only the records that are not at rest; the package installs into an empty
   home; and an edit saved after a restart is taken with no Techo command
-  given.
+  given. **Met 2027-01-01:** at 2,000 Notes, store on disk, a poll tick
+  takes 0.2 ms, a save from 3.5 ms and a restart 6 to 8 ms; the edit is
+  taken with `(techo-start)` in the init file.
 - **Slices:**
   - G1, the probe and the piece-runner, **done 2027-01-01:** a probe over
     production at 2,000 Notes (poll, pump, save, restart, list, drawing),
@@ -1187,7 +1189,8 @@ holds.
     and 31.1.
   - G4, nodes at rest are skipped, **done 2027-01-01:** the tick, the pump
     and the save ask the store for what is not at rest; lookup by file; the
-    full sweep (P21), at a session's first poll and every tenth after.
+    full sweep (P21), at a session's first poll (since G5, at its open) and
+    every tenth after.
     And what G1 and G2 left to it, done:
     - agreed images are recorded: in the commit that replaces a record's
       agreed base, both the outgoing and the incoming base are in `images`.
@@ -1196,10 +1199,11 @@ holds.
     - file names are looked up in one Unicode form (NFC);
     - a guard may answer `later`, and the piece-runner asks it again: the
       sweep's does, while a transaction is open.
-  - G5, opening a session: the enrolled list read once, the file checks in
-    pieces, `techo-start` (P24), and the version floors checked before a
-    login is sent. The sweep may move from the first poll to the session's
-    open (P21).
+  - G5, opening a session, **done 2027-01-01:** the enrolled list read
+    once; the file checks in pieces after the open, and a file not yet
+    checked takes no write from the server; `techo-start` (P24); the version
+    floors checked before a login is sent (P26). The session's first sweep
+    moved from the first poll to the open (P21).
 
 ### M5a. Bootstrap
 
@@ -1286,7 +1290,7 @@ holds.
   s, opening the store 3.8 s, a small save 0.1 s (one probe run,
   2026-12-31, Emacs 31.1 on the host, the store in memory, no disk flush;
   G1 ran it again in the container). G4 took away the poll's, the pump's
-  and the save's ([figures](local-boundary.md#the-budget-l12)); G5 takes the
+  and the save's ([figures](local-boundary.md#the-budget-l12)); G5 took the
   opening's; the scan's and the pass's pieces are built inside A4 and B1.
 - **Done when** (P5):
   - in the probe, in the pinned container, with 2,000 Notes of 2 KB at
@@ -1308,7 +1312,7 @@ holds.
 ### M5d. Release
 
 - **Delivers:** the small fixes, the user's pages and release 0.1.0. What a
-  release also lacked, and G builds: a main file, an install that was ever
+  release also lacked, and G built: a main file, an install that was ever
   tried, and a start-up entry (after an Emacs restart nothing syncs until a
   Techo command).
 - **Done when:** a person who did not write Techo installs the package on a
@@ -1317,7 +1321,7 @@ holds.
 - **Slices:**
   - D1, the small fixes (P26): `C-c '` refused at opening on a body that is
     not Org; the raw words; `sync` with file names on macOS, if its check
-    fails.
+    fails. P26's other two, the early save and the floors, are G5's, done.
   - D2, the docs: install, start, everyday, trouble and limits, and a check
     that every public command is named.
   - D3, the exit: the walks, a 0.1.0 store kept as a fixture (P25), the
@@ -1343,7 +1347,8 @@ In no slice yet (P2, P23, P27):
 ### The owner's decisions for M5 (2027-01-01)
 
 All as recommended. **Text** marks one that decides whether text can be
-lost, overwritten or sent twice. None is built until its slice is.
+lost, overwritten or sent twice. None is built until its slice is; P21, P24 and two
+of P26's four fixes are marked so.
 
 | # | Decided | Changes |
 |---|---|---|
@@ -1367,12 +1372,12 @@ lost, overwritten or sent twice. None is built until its slice is.
 | P18 | **Text.** Outside changes are sent by themselves, 20 or fewer since the last quiet pass; more are held under one row, with *send them* and *look first* | [store.md](store.md) and [one-note.md](one-note.md#what-a-crash-loses), "not sent by itself"; J4, which counted one pass |
 | P19 | Of two running clients, the one whose session began later stops | Decision 9's prototype, where both stop |
 | P20 | The heartbeat file lives in the Techo directory only; a conflict copy is shown and never holds its note | — |
-| P21 | **Text,** a delay only. A full sweep every tenth poll and at each session's start, so a wrong at-rest mark delays an edit by about ten minutes at worst | — |
+| P21 | **Text,** a delay only. A full sweep every tenth poll and at each session's start, so a wrong at-rest mark delays an edit by about ten minutes at worst. **Built** (G4; G5 put the first one at the open) | — |
 | P22 | A very large Note's work stays at the save, its figure in `docs/` | Item 37's projection off the main thread |
 | P23 | The directory sync is measured on a real disk first, and moved off the main thread only past a median of 10 ms. The mode line counts the nodes that need the person (` Techo:3`) | Item 37 |
-| P24 | `(techo-start)` in the init file opens the store and signs in with the stored key, never with a password; with no key it opens the store only, and says so | M0's "nothing logs in on its own" ([identity.md](identity.md#logging-in)) |
+| P24 | `(techo-start)` in the init file opens the store and signs in with the stored key, never with a password; with no key it opens the store only, and says so. **Built** (G5) | M0's "nothing logs in on its own" ([identity.md](identity.md#logging-in)) |
 | P25 | **Text.** From 0.1.0 every release opens the store of every release before it, held by a test on a kept 0.1.0 store | — |
-| P26 | **Text,** one of four. Fixed before the release: a save before the store opens (P24); `C-c '` on a body that is not Org, which loses what was typed; the floors checked before a login is sent; `sync` on macOS, if its check fails. Other limits go in `docs/limits.md` | — |
+| P26 | **Text,** one of four. Fixed before the release: a save before the store opens (P24), **built** (G5); `C-c '` on a body that is not Org, which loses what was typed; the floors checked before a login is sent, **built** (G5); `sync` on macOS, if its check fails. Other limits go in `docs/limits.md` | — |
 | P27 | Git and a tarball first, MELPA after some weeks. Version 0.1.0, naming the server it needs; one short changelog entry. Linux supported, macOS once the walk passes there, Windows not. The Contact form and `org-capture` after the release | — |
 
 ## Blocked on the server

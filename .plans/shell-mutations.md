@@ -19,10 +19,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1998 mutants: 1994 killed, 4 survived.
+2006 mutants: 2002 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1990 met only the tests the previous record names for them, and one of
+1998 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 8 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -30,7 +30,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 2405 tests.
+Baseline: `shell-ert` 2427 tests.
 
 ## Survivors
 
@@ -330,7 +330,7 @@ Baseline: `shell-ert` 2405 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 97 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 115 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -358,7 +358,7 @@ Baseline: `shell-ert` 2405 tests.
 | `bind-same-account-refused` | `techo-sync.el` | killed | shell-ert: `sync-test-the-account-is-bound-once` (its recorded tests, run alone) |
 | `first-scope-not-bound` | `techo-sync.el` | killed | shell-ert: `sync-test-a-blocked-note-is-named-at-the-open`, `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired` (its recorded tests, run alone) |
 | `scope-directory-public` | `techo-store.el` | killed | shell-ert: `sync-test-a-first-login-makes-the-scope` (its recorded tests, run alone) |
-| `first-login-reads-a-stored-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-first-login-makes-the-scope`, `sync-test-a-login-reads-no-key-the-store-does-not-name`, `sync-test-a-new-key-the-store-cannot-record-is-settled` (its recorded tests, run alone) |
+| `first-login-reads-a-stored-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-reads-no-key-the-store-does-not-name`, `sync-test-a-new-key-the-store-cannot-record-is-settled` (its recorded tests, run alone) |
 | `first-scope-left-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope` (its recorded tests, run alone) |
 | `first-scope-key-not-settled` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope`, `sync-test-a-first-scope-that-does-not-open-says-why` (its recorded tests, run alone) |
 | `unstored-first-scope-left-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope`, `sync-test-a-new-key-the-store-cannot-record-is-settled` (its recorded tests, run alone) |
@@ -414,7 +414,7 @@ Baseline: `shell-ert` 2405 tests.
 | `leftovers-through-a-link` | `techo-sync.el` | killed | shell-ert: `sync-test-leftover-temporary-files-are-removed-at-open` (its recorded tests, run alone) |
 | `leftovers-in-a-remote-directory` | `techo-sync.el` | killed | shell-ert: `sync-test-leftover-temporary-files-are-removed-at-open` (its recorded tests, run alone) |
 | `leftover-failure-escapes` | `techo-sync.el` | killed | shell-ert: `sync-test-leftover-temporary-files-are-removed-at-open` (its recorded tests, run alone) |
-| `leftover-unreadable-directory-escapes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent`, `sync-test-a-later-session-finds-its-scope-offline`, `sync-test-leftover-temporary-files-are-removed-at-open` (its recorded tests, run alone) |
+| `leftover-unreadable-directory-escapes` | `techo-sync.el` | killed | shell-ert: `sync-test-leftover-temporary-files-are-removed-at-open` (its recorded tests, run alone) |
 | `blocked-hard-link-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-blocked-names-each-cause-in-order`, `sync-test-a-block-found-at-the-write-stops-it-before-the-intent`, `sync-test-a-block-is-kept-till-its-cause-is-gone` (its recorded tests, run alone) |
 | `blocked-owner-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-blocked-names-each-cause-in-order`, `sync-test-a-block-found-at-the-write-stops-it-before-the-intent`, `sync-test-a-blocked-write-holds-its-note-before-the-read` (its recorded tests, run alone) |
 | `blocked-read-only-file-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-blocked-names-each-cause-in-order`, `sync-test-a-block-found-at-the-write-stops-it-before-the-intent`, `sync-test-a-blocked-undo-changes-nothing` (its recorded tests, run alone) |
@@ -2039,3 +2039,11 @@ Baseline: `shell-ert` 2405 tests.
 | `replaced-base-s-image-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-base-with-no-image-has-one-when-it-is-replaced` (its recorded tests, run alone) |
 | `sweep-ends-at-a-record-that-fails` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sweep-goes-on-past-a-record-that-fails` (its recorded tests, run alone) |
 | `claimer-skips-a-local-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-name-left-for-a-local-trash-is-taken` (its recorded tests, run alone) |
+| `unchecked-file-written` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-not-checked-is-not-moved`, `sync-test-a-file-not-checked-is-not-re-keyed`, `sync-test-a-file-not-checked-takes-no-write` (its recorded tests, run alone) |
+| `seam-writes-an-unchecked-file` | `techo-sync.el` | killed | shell-ert: `sync-test-the-write-seam-asks-whether-a-file-is-checked` (its recorded tests, run alone) |
+| `checks-ended-early-mark-every-file` | `techo-sync.el` | killed | shell-ert: `sync-test-checks-that-end-early-leave-files-unchecked` (its recorded tests, run alone) |
+| `save-before-the-sign-in-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-before-the-sign-in-is-sent-after-it`, `sync-test-an-archive-made-before-its-create-goes-after-it`, `sync-test-an-archive-not-sent-is-dropped-by-a-refile` (its recorded tests, run alone) |
+| `unchecked-file-s-intent-commits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-not-checked-is-not-re-keyed` (its recorded tests, run alone) |
+| `unchecked-file-moved` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-not-checked-is-not-moved` (its recorded tests, run alone) |
+| `logout-leaves-a-start` | `techo-sync.el` | killed | shell-ert: `sync-test-a-logout-ends-a-start-under-way` (its recorded tests, run alone) |
+| `login-under-a-floor` | `techo-sync.el` | killed | shell-ert: `sync-test-under-a-version-floor-nothing-is-sent` (its recorded tests, run alone) |

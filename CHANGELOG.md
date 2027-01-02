@@ -14,6 +14,12 @@ download of a whole account. Developers can run the round trip against a disposa
 
 - With many notes, Emacs no longer stops for a second or more at each check
   for changes: a check, a save and an idle check no longer read every note.
+- Opening a session no longer blocks Emacs when you have many notes. Your
+  files are checked just after, a little at a time.
+- `(techo-start)` at the end of your init file signs you in when Emacs
+  starts, with the key from your last login. So a save made right after a
+  restart is sent. It never asks for your Techo password.
+- A login on an Emacs or SQLite that is too old sends nothing, and says why.
 - `M-x techo-sync-show-review` shows a review before you choose: a diff
   of your text and the server's. `k` keeps yours, `t` takes the server's,
   `q` decides later. If either side changed since it was shown,

@@ -461,13 +461,14 @@ and `org-id-extra-files` is the person's option; Org rescans the files its
 table names without it. With `org-id-track-globally` nil nothing goes in.
 An error there is logged and stops no save.
 
-At a session's open, each live node whose file is there goes in too, when
+Just after a session's open, in short pieces (M5 slice G5), each live node
+whose file is there goes in too, when
 Org's table has no entry for it or one naming a file that is gone: a node
 enrolled before M4b3, or one Emacs was killed before Org saved. An entry
 naming a file that exists is never replaced: the file may have been
 renamed while Emacs was closed. No file of a node is read, and each is
-looked for once. An error is logged. A quit stops it after the ID under
-way, and the session is open; the next open puts in the rest.
+looked for once. An error is logged. A quit waits for the piece under
+way. If the work fails midway, the next open puts in the rest.
 
 Org's table is loaded only to put an ID in. What is lacking is judged on a
 copy read for that alone: Org saves a loaded table when Emacs exits, over

@@ -128,8 +128,8 @@ MUTANTS = (
      "         (when (plist-get record :in-flight)\n           (techo-sync--log 'step",
      "         (when nil\n           (techo-sync--log 'step",
      'the-round-trip-survives-a-kill-at-every-commit'),
-    (SYNC, 'cursor-replaced-at-login', "  (let ((outcome 'signed-in))\n    (unless (techo-sync-field :cursor)",
-     "  (let ((outcome 'signed-in))\n    (progn", 'a-later-session-keeps-the-store'),
+    (SYNC, 'cursor-replaced-at-login', "  (let ((outcome 'signed-in))\n    (unless (or (techo-sync-field :cursor)\n",
+     "  (let ((outcome 'signed-in))\n    (unless (or nil\n", 'a-later-session-keeps-the-store'),
     # M3d5: re-pointed; the page's reads of links go before its items.
     (SYNC, 'cursor-before-the-items',
      "                         :items (append (alist-get 'items json) nil)))\n"

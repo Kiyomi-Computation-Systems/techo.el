@@ -477,6 +477,10 @@ Soon, but not inside the sign-in: its own requests go first.")
 ;; `account-invalid', `not-owner' or `lock-lost'.
 (define-error 'techo-sync-not-open "Techo has no store open")
 
+;; A write not made, as its callers take any other (slice M5 G5).
+(define-error 'techo-sync-not-checked "The file is not checked since the session opened"
+              'techo-note-error)
+
 ;;;; The session
 
 (defvar techo-sync--store nil
@@ -563,6 +567,25 @@ answered.  In memory only: a new session starts with none.")
 
 (defvar techo-sync--polls 0
   "How many polls this session has made (`techo-sync--sweep-soon').")
+
+(defvar techo-sync--unchecked nil
+  "The records whose file's bytes are not checked since the session opened.
+A hash table of their IDs, or nil with no session
+\(`techo-sync--check-record').")
+
+(defvar techo-sync--enrolled-at-open nil
+  "The files enrolled as the session opened, a hash table, or nil.
+So the list is read once for an open, and not once for each record.")
+
+(defvar techo-sync--searched nil
+  "The directories searched for leftovers since the session opened, a hash table.
+Nil with no session (`techo-sync--remove-leftovers').")
+
+(defvar techo-sync--starting nil
+  "The sign-in `techo-start' has under way, or nil.
+A list (SERVER STORED TOKEN): the address and the key, (USER . SECRET), it
+is for, and its last request's token.  An answer is taken only for the
+list that is here, by `eq': what ends a start sets this.")
 
 (defvar techo-sync--in-event nil
   "Non-nil while an event's transaction is open (`techo-sync--event').")
@@ -660,7 +683,8 @@ restores asked for go from memory; the save hook goes.  The logs stay."
     (when techo-sync--lines-armed (cancel-timer techo-sync--lines-armed))
     ;; The sweep is of this session's records (slice M5 G4).
     (techo-pieces-cancel 'techo-sync-sweep)
-    (setq techo-sync--polls 0)
+    (setq techo-sync--polls 0 techo-sync--unchecked nil techo-sync--enrolled-at-open nil
+          techo-sync--searched nil techo-sync--starting nil)
     ;; A new session starts with no wait (slice M2c2).
     (techo-sync--down-clear)
     (remove-hook 'after-save-hook #'techo-sync--after-save)
@@ -777,8 +801,7 @@ took."
   "Hold STORE, LOCK and ACCOUNT for the session; return STORE.
 A store an earlier session left takes its restart first
 \(`techo-sync--restarted'), then the worker's writes it left are
-decided (`techo-sync--recover-intents') and their temporary files
-removed (`techo-sync--remove-leftovers'), outside any transaction, and
+decided (`techo-sync--recover-intents'), outside any transaction, and
 the person told of a held word found stored
 \(`techo-sync--held-words-told').  If
 that fails, the store is closed again and the lock let go.  Then each
@@ -787,13 +810,16 @@ files, and in each one visited, reverted or put in Org mode again
 while the session is open (`techo-sync--protect', slice M3d2), but
 for Org's export copy of one (`techo-sync--export-unprotected'); and an
 id: link by a node's ID opens (`techo-sync--id-find', slice M4b3).
-Last, Org's ID table gets what it lacks (`techo-sync--ids-to-org')."
+
+What reads every record comes after, in short pieces from a timer
+\(`techo-sync--sweep', slice M5 G5): each file is checked
+\(`techo-sync--check-record'), what a write cut short left beside it
+removed, and Org's ID table given what it lacks."
   (setq techo-sync--store store techo-sync--lock lock techo-sync--scope account)
   (let ((done nil))
     (unwind-protect
         (progn (techo-sync--restarted)
                (techo-sync--recover-intents)
-               (techo-sync--remove-leftovers)
                ;; A held word found stored, not told yet (slice M4a4).
                (techo-sync--held-words-told)
                ;; A line owed before the session (slice M4a2).
@@ -813,12 +839,14 @@ Last, Org's ID table gets what it lacks (`techo-sync--ids-to-org')."
                (techo-sync--protect-all)
                (techo-sync--modes-settle)
                (setq done t)
-               ;; Last: neither an error nor a quit in it ends the session (slice M4b3).
-               (techo-sync--ids-to-org)
+               ;; Last, and later: what reads every record (slice M5 G5).
+               (techo-sync--sweep t)
                store)
       ;; A lock lost meanwhile closed them already.
       (when (and (not done) (eq techo-sync--store store))
-        (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil)
+        (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
+              techo-sync--unchecked nil techo-sync--enrolled-at-open nil
+              techo-sync--searched nil)
         (unwind-protect (techo-store-close store)
           (when lock (techo-store-lock-release lock)))))))
 
@@ -887,17 +915,13 @@ once.  Signal `techo-sync-not-open' with `lock-lost'."
 (defun techo-sync--changed-since-taken-p (record)
   "Return non-nil when the bytes of RECORD's enrolled file are not those it took.
 Its record's `:hash' is that of the last save taken, or of the worker's
-last write.  A file that is gone is not judged here, nor one whose
-record holds a write intent: its recovery decides it
-\(`techo-sync--recover-intent')."
+last write.  A file that is gone is not judged here, nor one not
+enrolled as the session opened (`techo-sync--enrolled-at-open')."
   (let ((file (plist-get record :file)))
     (and file (plist-get record :hash)
-         (not (plist-get record :intent))
          ;; Its file is its new node's (slice M3e2).
          (not (plist-get record :rekeyed))
-         ;; A promotion's writes: its recovery decides them (slice M3c8b).
-         (not (plist-get record :promotion))
-         (member file (techo-store-field techo-sync--store :enrolled))
+         (and techo-sync--enrolled-at-open (gethash file techo-sync--enrolled-at-open))
          (file-exists-p file)
          (not (equal (plist-get (techo-sync--node-read record) :hash) (plist-get record :hash))))))
 
@@ -939,35 +963,32 @@ takes that event, the Note waits on it
 \(`techo-sync--wait'), as does a Note an earlier session left waiting:
 the pump takes the event again once its facts change.  A wait for a
 backoff is over, since no timer of the earlier session runs.  Saves of
-the enrolled files are taken again.  An enrolled file whose bytes are
-not those its record last took is named to the person, to save again:
-a kill may have cut its save before the save's commit.  It is not sent
-by itself; a node its re-key's choice holds is told that holds it, as a
-save of it sends nothing (slice M3e2).  A file whose record holds a
-write intent is not named: a worker's write cut before its
-acknowledgement looks the same, and the
-recovery after the restart decides it (`techo-sync--recover-intents').
+the enrolled files are taken again.
 A Note whose record keeps a cause that blocks the worker's write
 \(`:blocked') is named, in the words it was held back with.  One
-event."
+event, of the records not at rest: no other holds any of these
+\(`techo-sync--restart-takes-p').  No file is read: from here on each is
+one not checked (`techo-sync--check-record', slice M5 G5), but one whose
+record holds a write intent, or a promotion: a worker's write cut before
+its acknowledgement looks as a cut save does, and the recovery decides
+it (`techo-sync--recover-intent')."
+  (setq techo-sync--unchecked (techo-sync--table (techo-store-ids techo-sync--store))
+        techo-sync--enrolled-at-open
+        (techo-sync--table (techo-store-field techo-sync--store :enrolled))
+        techo-sync--searched (techo-sync--table nil))
   (techo-sync--event
    (lambda ()
      (let ((sync (techo-store-sync techo-sync--store)))
        (when (plist-get sync :retry-at)
          (techo-store-put-sync techo-sync--store (plist-put sync :retry-at nil))))
-     (dolist (id (techo-store-ids techo-sync--store))
+     (dolist (id (techo-sync--ids-awake))
        (let ((record (techo-store-record techo-sync--store id)))
          (when (plist-get record :retry-at)
            (techo-sync--put-record id (plist-put record :retry-at nil)))
-         (when (techo-sync--changed-since-taken-p record)
-           (techo-sync--log 'user "%s changed since Techo last took it: a save may have \
-been cut short when the last session ended.  %s"
-                            (techo-sync--name record)
-                            ;; Its re-key's choice holds it: nothing is sent (M3e2).
-                            (if (techo-sync--rekey-held record)
-                                (concat "Save it again to take it, which sends nothing: "
-                                        (techo-sync--choice-words record))
-                              "Save it again to send it")))
+         ;; A write of ours, or a promotion's two (slice M3c8b), cut short: its
+         ;; recovery judges the file, and is its check.
+         (when (or (plist-get record :intent) (plist-get record :promotion))
+           (remhash id techo-sync--unchecked))
          (when (plist-get record :blocked)
            (techo-sync--log 'user "%s" (techo-sync--blocked-words
                                         (plist-get record :file)
@@ -982,8 +1003,116 @@ ended" (techo-sync--name record))
                                       (plist-get record :in-flight))))))
      ;; The renames and removals of tags (slice M4a7).
      (techo-sync--tag-commands-restarted)
-     (when (techo-store-field techo-sync--store :enrolled)
+     (when (< 0 (hash-table-count techo-sync--enrolled-at-open))
        (add-hook 'after-save-hook #'techo-sync--after-save)))))
+
+(defun techo-sync--restart-takes-p (record)
+  "Return non-nil when the next restart has something to do for RECORD.
+See `techo-sync--restarted'.  Pure."
+  (or (plist-get record :retry-at) (plist-get record :blocked) (plist-get record :in-flight)))
+
+(defun techo-sync--table (strings)
+  "Return a hash table with each of STRINGS a key, its value t.  Pure."
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (string strings table) (puthash string t table))))
+
+;;;; Each file checked after the open (slice M5 G5)
+
+;; A file may have changed while no session was open.  As one opens, every
+;; record is one whose file is not checked; the sweep that starts then
+;; checks them in short pieces.  Checked means that Techo looked at the
+;; file and told the person if it changed; it does not mean unchanged.
+;; What keeps a changed file from being written over is the comparison of
+;; its bytes at each write: `techo-sync--file-problem',
+;; `techo-sync--write-problem', and once more in `techo-note-write'.
+;;
+;; The rule: a file not checked takes no write from Techo, so the person
+;; is told of a change first.  Asked before a write's intent commits, where
+;; its buffers are judged (`techo-sync--judge-buffers'), before a move's
+;; (`techo-sync--move'), and by the write seam (`techo-sync--checked').  The
+;; check is one read of one file, so a file whose turn has not come is
+;; checked there and then.  One that cannot be checked is not written.
+;; A restore does not ask: it makes a file where there is none.
+;;
+;; A record is checked by its own check alone, or by a save of its file.  A
+;; sweep that ends early leaves the rest not checked.
+
+(defun techo-sync--check-record (id)
+  "Check node ID's file, unless it was since the session opened.
+An enrolled file whose bytes are not those its record last took
+\(`techo-sync--changed-since-taken-p') is named to the person, to save
+again: a kill may have cut its save before the save's commit.  It is not
+sent by itself; a node its re-key's choice holds is told that holds it,
+as a save of it sends nothing (slice M3e2).  A check that fails leaves
+it not checked, says so once, and stops nothing."
+  (when (and techo-sync--unchecked (gethash id techo-sync--unchecked))
+    (condition-case problem
+        (let ((record (techo-store-record techo-sync--store id)))
+          (when (techo-sync--changed-since-taken-p record)
+            (techo-sync--log 'user "%s changed since Techo last took it: a save may have \
+been cut short when the last session ended.  %s"
+                             (techo-sync--name record)
+                             ;; Its re-key's choice holds it: nothing is sent (M3e2).
+                             (if (techo-sync--rekey-held record)
+                                 (concat "Save it again to take it, which sends nothing: "
+                                         (techo-sync--choice-words record))
+                               "Save it again to send it")))
+          (remhash id techo-sync--unchecked))
+      (error (techo-sync--say-once
+              (cons 'check id) 'user
+              (format "%s was not checked for changes made while Techo was closed (%s): Techo \
+writes nothing into it till it can be"
+                      (or (ignore-errors
+                            (techo-sync--name (techo-store-record techo-sync--store id)))
+                          id)
+                      (error-message-string problem)))))))
+
+(defun techo-sync--unchecked-ids (file)
+  "Return the IDs of FILE's records not checked since the session opened.
+Reads no record once all are.  FILE nil has none."
+  (when (and file techo-sync--unchecked (< 0 (hash-table-count techo-sync--unchecked)))
+    (let ((truename (file-truename file)))
+      (seq-filter (lambda (id)
+                    (and (gethash id techo-sync--unchecked)
+                         (member (plist-get (techo-store-record techo-sync--store id) :file)
+                                 (list file truename))))
+                  (techo-sync--ids-of-file truename (techo-sync--ids-of-file file))))))
+
+(defun techo-sync--check-file (file)
+  "Check FILE now, unless it was since the session opened; return why not, or nil.
+Asked before a write of Techo's into it, and before the intent of one
+commits: a record that holds one is not judged.  What a write cut short
+left beside FILE goes first, for it may be a second name of it, which
+would block the write (`techo-sync--leftovers-gone')."
+  (techo-sync--leftovers-gone file)
+  ;; One read for all the Tasks of a Task file.
+  (let ((techo-sync--file-reads (make-hash-table :test #'equal)))
+    (mapc #'techo-sync--check-record (techo-sync--unchecked-ids file)))
+  (and (techo-sync--unchecked-ids file)
+       (format "%s could not be checked for changes made while Techo was closed"
+               (file-name-nondirectory file))))
+
+(defun techo-sync--leftovers-gone (file)
+  "Remove the leftovers beside FILE, unless its directory was searched already.
+Once a session for each directory (`techo-sync--remove-leftovers')."
+  (when (and file techo-sync--searched)
+    (techo-sync--remove-leftovers file techo-sync--searched)))
+
+(defun techo-sync--checked (file)
+  "Go on only once FILE is checked; else signal `techo-sync-not-checked'.
+The write seam's one question of it (`techo-sync--check-file')."
+  (let ((why (techo-sync--check-file file)))
+    (when why (signal 'techo-sync-not-checked (list why)))))
+
+(defun techo-sync--checked-by-save (file)
+  "Take the save of FILE just taken as its check.
+The save took the file's bytes as they are, whatever changed them."
+  (dolist (id (techo-sync--unchecked-ids file)) (remhash id techo-sync--unchecked)))
+
+(defun techo-sync--checking-p ()
+  "Return non-nil while the files are being checked after the open."
+  (and techo-sync--unchecked (< 0 (hash-table-count techo-sync--unchecked))
+       (techo-pieces-there-p 'techo-sync-sweep)))
 
 (defun techo-sync--bounded (list)
   "Return LIST cut to `techo-sync-log-size' entries."
@@ -1170,7 +1299,10 @@ clock."
          'read)
         ((techo-sync--apply-due-p record) 'merge)
         ((techo-sync--owes-p record) 'owed)
-        ((techo-sync--turn-due-p record) 'due)))
+        ((techo-sync--turn-due-p record) 'due)
+        ;; Looked for as a session opens (slice M5 G5).
+        ((techo-sync--restart-takes-p record) 'restart)
+        ((techo-sync--held-word-to-tell-p record) 'held-word)))
 
 ;;; The sweep (the plan's P21)
 
@@ -1180,14 +1312,20 @@ An edit a wrong mark hides waits for the next sweep to come to its
 record: this many polls, and the time a sweep takes.")
 
 (defun techo-sync--sweep-soon ()
-  "Count a poll; at the session's first, and each tenth after, have a sweep.
-The first, because the marks may be those of another version of Techo."
-  (when (zerop (mod techo-sync--polls techo-sync--sweep-every))
+  "Count a poll; at each tenth have a sweep.
+And at the session's first, unless the one begun at its open
+\(`techo-sync--opened') runs still or ended well, which counts as a poll."
+  (when (and (zerop (mod techo-sync--polls techo-sync--sweep-every))
+             (not (techo-pieces-there-p 'techo-sync-sweep)))
     (techo-sync--sweep))
   (cl-incf techo-sync--polls))
 
-(defun techo-sync--sweep ()
+(defun techo-sync--sweep (&optional opening)
   "Judge every record by the passes' own predicates, mark or no mark.
+First each file not checked since the open is (`techo-sync--check-record').
+OPENING non-nil, the sweep of a session's open, does the rest of what
+the open does for every record too (`techo-sync--opening-item'): one
+pass, and the marks may be those of another version of Techo.
 In short pieces, from a timer (`techo-pieces-start'), a record an item
 \(`techo-sync--swept').  None runs while a transaction is open, and none
 leaves one open.  A record that fails is logged, and the next is judged.
@@ -1195,32 +1333,70 @@ When a record marked at rest was found wanted, the pump goes at the
 end."
   (let ((store techo-sync--store))
     (techo-pieces-start
-     'techo-sync-sweep #'techo-sync--sweep-step '(:begin t)
+     'techo-sync-sweep #'techo-sync--sweep-step (list :begin t :opening opening)
      :guard (lambda ()
               (cond ((not (eq store techo-sync--store)) nil)
                     ((or techo-sync--in-event (techo-store-in-transaction-p store)) 'later)
                     (t t)))
      :end (lambda (why state)
             (pcase why
-              ('done (when (plist-get state :found) (techo-sync--pump-timer)))
+              ('done (setq techo-sync--polls (max 1 techo-sync--polls))
+                     (when (plist-get state :found) (techo-sync--pump-timer)))
               (`(failed . ,problem)
                (techo-sync--log 'step "the sweep of the records ended early: %s"
                                 (error-message-string problem))))))))
 
 (defun techo-sync--sweep-step (state)
   "Do one item of the sweep; return the STATE for the next, or nil at the end.
-\(:ids IDS :awake TABLE :found FOUND): the IDs left, those not at rest as
-the sweep began, and whether a wrong mark was found.  The first item,
-of `:begin', lists them."
-  (let ((ids (plist-get state :ids)) (techo-sync--file-reads nil))
+\(:ids IDS :awake TABLE :found FOUND :opening OPENING): the IDs left,
+those not at rest as the sweep began, whether a wrong mark was found,
+and, for the sweep of an open, what `techo-sync--opening-begun' gave.
+The first item, of `:begin', lists them.  After the last ID of an open,
+:files, the enrolled files no record names, an item each."
+  (let ((ids (plist-get state :ids)) (opening (plist-get state :opening))
+        (files (plist-get state :files)) (found (plist-get state :found))
+        (techo-sync--file-reads nil))
     (cond ((plist-get state :begin)
-           (let ((awake (make-hash-table :test #'equal)))
-             (dolist (id (techo-sync--ids-awake)) (puthash id t awake))
-             (list :ids (techo-store-ids techo-sync--store) :awake awake)))
-          (ids (let ((found (techo-sync--swept (car ids) (gethash (car ids)
+           (let ((awake (techo-sync--table (techo-sync--ids-awake))))
+             (append (list :ids (techo-store-ids techo-sync--store) :awake awake)
+                     (and opening (list :opening (techo-sync--opening-begun))))))
+          (ids (techo-sync--check-record (car ids))
+               (when opening (techo-sync--opening-item (car ids) opening))
+               (let ((wrong (techo-sync--swept (car ids) (gethash (car ids)
                                                                   (plist-get state :awake)))))
                  (list :ids (cdr ids) :awake (plist-get state :awake)
-                       :found (or found (plist-get state :found))))))))
+                       :found (or wrong found) :opening opening)))
+          ((and opening (not (plist-member state :files)))
+           (list :found found :opening opening
+                 :files (seq-remove (lambda (file) (gethash file (plist-get opening :files)))
+                                    (techo-store-field techo-sync--store :enrolled))))
+          (files (techo-sync--remove-leftovers (car files) (plist-get opening :dirs))
+                 (list :found found :opening opening :files (cdr files))))))
+
+(defun techo-sync--opening-begun ()
+  "Return the plist the sweep of an open has from item to item.
+:files and :dirs, tables of the files of the records seen and of the
+directories searched; :org, Org's ID table to look in, or nil
+\(`techo-sync--org-table-to-fill'); :looked, whether each file looked for
+is there."
+  (list :files (techo-sync--table nil) :dirs techo-sync--searched
+        :org (techo-sync--org-table-to-fill) :looked (techo-sync--table nil)))
+
+(defun techo-sync--opening-item (id opening)
+  "Do for node ID what an open does for every record, by OPENING.
+What a write cut short left beside its file goes
+\(`techo-sync--remove-leftovers'), and Org's ID table gets its ID
+\(`techo-sync--id-to-org-lacking').  An error is logged once, and the
+next record goes on."
+  (condition-case problem
+      (let* ((record (techo-store-record techo-sync--store id)) (file (plist-get record :file)))
+        (when file
+          (puthash file t (plist-get opening :files))
+          (techo-sync--remove-leftovers file (plist-get opening :dirs))
+          (techo-sync--id-to-org-lacking id record opening)))
+    (error (techo-sync--log-once (concat "opening " id)
+                                 (format "the open could not look at %s: %s" id
+                                         (error-message-string problem))))))
 
 (defun techo-sync--swept (id awake)
   "Judge node ID's record, read now, for the sweep; return non-nil if mismarked.
@@ -9060,6 +9236,15 @@ As `techo-sync--tags-answered' has it: whole, or not at all."
   (techo-sync--log 'step "%s: the server did not say what its tags are stored as (%s): \
 its version is read without that" id why))
 
+(defun techo-sync--held-word-to-tell-p (record)
+  "Return non-nil when RECORD's hold is to be told of its word, stored now.
+See `techo-sync--held-words-told'.  Reads the store."
+  (let ((hold (techo-sync-precheck-hold record)))
+    (and (techo-sync--held-word-proven-p record) (not (plist-get hold :told))
+         ;; Marked, it is the server's to judge, stored or not.
+         (not (member (plist-get hold :word) (plist-get record :tag-marks)))
+         (not (plist-get record :trash)) (not (techo-sync--rekey-held record)))))
+
 (defun techo-sync--held-words-told ()
   "Tell the person of each held save whose refused word the server has stored.
 After an answer that may prove one, and when a store opens
@@ -9067,13 +9252,10 @@ After an answer that may prove one, and when a store opens
 it (`:told'), and not of a file that is its node's no more: no save of
 that one would send it.  Nothing is taken, lifted or sent here: the
 hold ends by the person's act alone (`techo-sync--held-again')."
-  (dolist (id (techo-store-ids techo-sync--store))
+  (dolist (id (techo-sync--ids-awake))
     (let* ((record (techo-sync-record id)) (hold (techo-sync-precheck-hold record))
            (word (plist-get hold :word)))
-      (when (and (techo-sync--held-word-proven-p record) (not (plist-get hold :told))
-                 ;; Marked, it is the server's to judge, stored or not.
-                 (not (member word (plist-get record :tag-marks)))
-                 (not (plist-get record :trash)) (not (techo-sync--rekey-held record)))
+      (when (techo-sync--held-word-to-tell-p record)
         (techo-sync--event
          (lambda ()
            (techo-sync--put-record
@@ -11166,7 +11348,9 @@ written, which a file node's are the file's.  A heading's are its
 subtree's in TEXT (`techo-sync--node-hash', slice M3c5), never the
 file's.  Signals as `techo-note-replace-and-write' does.  BUFFER keeps
 its bodies that are not Org read-only, written or not
-\(`techo-sync--protect', slice M3d2).  Writes the disk."
+\(`techo-sync--protect', slice M3d2).  FILE is checked first
+\(`techo-sync--checked', slice M5 G5).  Writes the disk."
+  (techo-sync--checked file)
   ;; The shape first: one this build does not sync signals before any write.
   (let* ((shape (techo-sync--node-shape record))
          (receipt (unwind-protect
@@ -11539,8 +11723,9 @@ another program put there since (`techo-note-create').  Else written
 by the guarded write, its one buffer, judged already, taking TEXT
 first, and given up when the file is no longer the version READ read
 \(`techo-note-replace-and-write').  The buffer keeps its bodies that are
-not Org read-only (`techo-sync--protect', slice M3d2).  Writes the
-disk."
+not Org read-only (`techo-sync--protect', slice M3d2).  FILE is checked
+first (`techo-sync--checked', slice M5 G5).  Writes the disk."
+  (techo-sync--checked file)
   (if (plist-get read :missing)
       (techo-note-create file text)
     (let ((buffer (car (techo-note-buffers file))))
@@ -12445,9 +12630,13 @@ check holds."
 
 (defun techo-sync-saved (file)
   "Take a save of FILE, an enrolled Note: capture it, or feed what changed.
-One event, with what it sends (`techo-sync--saved-1')."
+One event, with what it sends (`techo-sync--saved-1').  Taken, FILE is
+checked, when it was not since the session opened
+\(`techo-sync--checked-by-save')."
   (let ((techo-sync--source-contexts (make-hash-table :test #'equal)))
-    (techo-sync--event (lambda () (techo-sync--saved-1 file)))))
+    (prog1 (techo-sync--event (lambda () (techo-sync--saved-1 file)))
+      ;; Once it committed (slice M5 G5).
+      (unless techo-sync--in-event (techo-sync--checked-by-save file)))))
 
 (defun techo-sync--kind-of (record)
   "Return the kind of RECORD's node: the server's, else its latest save's; or nil.
@@ -12592,39 +12781,43 @@ logged and stops nothing."
               (org-id-add-location (or (techo-sync--own-org-id record) id) file)))
         (error (techo-sync--org-table-failed (error-message-string problem)))))))
 
-(defun techo-sync--ids-to-org ()
-  "Put in Org's ID table each live node's Org ID that it lacks, at the open.
-One enrolled before M4b3, or whose table Org had not saved when Emacs was
-killed, opens so.  Only an ID with no entry, or with one naming a file
-not there: any other may be right where the record is not, its file
-renamed while Emacs was closed.  A remote file is not looked for: its
-entry stays.  Nor is one put in for a node whose own file is not there.
-No file is read but Org's table, and each file is looked for once.
-Org's own table is loaded only to put an ID in: Org saves a loaded one as
-Emacs exits, over what another Emacs saved since.  As
-`techo-sync--id-to-org' otherwise.
-Called once the session is whole.  A quit waits till the ID under way is
-in, as one inside Org's load may leave its table half made; then no more
-go in, the next open doing the rest, and it ends the command, never the
-session."
+(defun techo-sync--org-table-to-fill ()
+  "Return Org's ID table to look in as a session opens, or nil for none.
+None with `org-id-track-globally' nil, or while no ID may go in
+\(`techo-sync--org-table'), which is logged.  A quit waits till it is
+read: one inside Org's load may leave its table half made."
   (when org-id-track-globally
     (condition-case problem
-        (let* ((inhibit-quit t) (table (techo-sync--org-table))
-               (ids (techo-store-ids techo-sync--store))
-               (looked (make-hash-table :test 'equal))
-               (there (lambda (file)
-                        (let* ((name (expand-file-name file)) (known (gethash name looked 'no)))
-                          (if (eq known 'no) (puthash name (file-exists-p name) looked) known)))))
-          (if (stringp table) (techo-sync--org-table-failed table)
-            (while (and ids (not quit-flag))
-              (let* ((id (pop ids)) (record (techo-store-record techo-sync--store id))
-                     (file (plist-get record :file))
-                     (org-id (or (techo-sync--own-org-id record) id))
-                     (named (gethash org-id table)))
-                (when (and file (not (techo-sync--retired-p record)) (funcall there file)
-                           (not (and named (or (file-remote-p named) (funcall there named)))))
-                  (org-id-add-location org-id file))))))
-      (error (techo-sync--org-table-failed (error-message-string problem))))))
+        (let* ((inhibit-quit t) (table (techo-sync--org-table)))
+          (if (stringp table) (progn (techo-sync--org-table-failed table) nil)
+            table))
+      (error (techo-sync--org-table-failed (error-message-string problem)) nil))))
+
+(defun techo-sync--id-to-org-lacking (id record opening)
+  "Put node ID's Org ID in Org's ID table, if it lacks it, as a session opens.
+One enrolled before M4b3, or whose table Org had not saved when Emacs was
+killed, opens so.  RECORD is the node's.  Only an ID with no entry, or
+with one naming a file not there: any other may be right where the
+record is not, its file renamed while Emacs was closed.  A remote file is
+not looked for: its entry stays.  Nor is one put in for a node whose own
+file is not there, or that is live no more.  OPENING has the table as the
+open found it, Org's own being loaded only to put an ID in: Org saves a
+loaded one as Emacs exits, over what another Emacs saved since.  Once it
+is loaded, it is the one looked in.  Each file is looked for once.  A
+quit waits till the ID is in."
+  (let* ((table (if (and (hash-table-p org-id-locations)
+                         (< 0 (hash-table-count org-id-locations)))
+                    org-id-locations
+                  (plist-get opening :org)))
+         (file (plist-get record :file)) (looked (plist-get opening :looked))
+         (there (lambda (file)
+                  (let* ((name (expand-file-name file)) (known (gethash name looked 'no)))
+                    (if (eq known 'no) (puthash name (file-exists-p name) looked) known)))))
+    (when (and (plist-get opening :org) (not (techo-sync--retired-p record))
+               (funcall there file))
+      (let ((named (gethash (or (techo-sync--own-org-id record) id) table)))
+        (unless (and named (or (file-remote-p named) (funcall there named)))
+          (let ((inhibit-quit t)) (techo-sync--id-to-org id)))))))
 
 (defun techo-sync--org-table-failed (words)
   "Log WORDS, why Org's ID table takes no ID, unless this session logged them last."
@@ -18938,16 +19131,21 @@ waits for the client-wide wait nor starts it."
       (accept-process-output nil 0.05))
     (or answer (progn (setq techo-sync--out nil) '(:error timeout)))))
 
+(defun techo-sync--account-request ()
+  "Return the request that asks whose the key it is sent with is."
+  (techo-http-make-request "GET" (techo-sync--url "/v1/account") nil nil))
+
+(defun techo-sync--account-of (answer)
+  "Return the account ID in ANSWER, to `techo-sync--account-request'.
+`refused' on a 401; or nil."
+  (cond ((eql (plist-get answer :status) 401) 'refused)
+        ((eql (plist-get answer :status) 200)
+         (let ((id (alist-get 'id (techo-sync--json answer))))
+           (and (techo-sync-account-id-p id) id)))))
+
 (defun techo-sync--account (key)
   "Return the account ID that KEY belongs to; `refused' on a 401; or nil."
-  (let ((answer (techo-sync--call
-                 (techo-http-make-request "GET" (techo-sync--url "/v1/account")
-                                          nil nil)
-                 "account" key)))
-    (cond ((eql (plist-get answer :status) 401) 'refused)
-          ((eql (plist-get answer :status) 200)
-           (let ((id (alist-get 'id (techo-sync--json answer))))
-             (and (techo-sync-account-id-p id) id))))))
+  (techo-sync--account-of (techo-sync--call (techo-sync--account-request) "account" key)))
 
 (defun techo-sync--signed-in (key user account &optional recorded)
   "Hold KEY, stored under USER, for ACCOUNT; take the feed's end if none is kept.
@@ -18982,36 +19180,46 @@ its key was made (`techo-sync--leave-new-key'), is left no more."
 (defun techo-sync--signed-in-1 (key)
   "Sign in with KEY, recorded as the store's; see `techo-sync--signed-in'."
   (let ((outcome 'signed-in))
-    (unless (techo-sync-field :cursor)
-      (let ((position (techo-sync-latest-position
-                       (techo-sync--call (techo-sync-sync-request) "latest" key))))
-        (if position
-            (techo-sync--event
-             (lambda ()
-               (techo-store-set-field techo-sync--store :cursor (car position))
-               (techo-store-set-field techo-sync--store :seq (cdr position))
-               ;; A new store starts at `latest': the replay fills its links
-               ;; up to there (slice M3d5, D6).
-               (techo-store-put-replay techo-sync--store
-                                       (techo-store-replay-from-start (cdr position)))))
-          (setq outcome 'lost))))
+    (unless (or (techo-sync-field :cursor)
+                (techo-sync--latest-kept
+                 (techo-sync--call (techo-sync-sync-request) "latest" key)))
+      (setq outcome 'lost))
     (when (eq outcome 'signed-in)
       (techo-sync--revoke-left key)
-      (techo-sync--event #'techo-sync--resume-refused)
-      (setq techo-sync--key key techo-sync--key-server techo-sync-server)
-      ;; The person's: what the polls told once is told again (slice M2c3).
-      (setq techo-sync--said nil)
-      (techo-sync--arm-poll)
-      ;; And a move the file system refused is tried again (slice M2d1).
-      (setq techo-sync--moves-tried nil)
-      (techo-sync--log 'user "Signed in to %s." techo-sync-server)
-      ;; A sync stalled in an earlier session is shown again, each session.
-      (let ((stall (techo-sync-sync-stop)))
-        (when stall (techo-sync--log 'stop "%s" stall)))
-      ;; The person's: during a wait it tries the server now, as a poll.
-      (techo-sync--ask-now)
-      (techo-sync--pump))
+      (techo-sync--key-held key))
     outcome))
+
+(defun techo-sync--latest-kept (answer)
+  "Keep the feed's end in ANSWER as a new store's cursor; return non-nil then."
+  (let ((position (techo-sync-latest-position answer)))
+    (when position
+      (techo-sync--event
+       (lambda ()
+         (techo-store-set-field techo-sync--store :cursor (car position))
+         (techo-store-set-field techo-sync--store :seq (cdr position))
+         ;; A new store starts at `latest': the replay fills its links
+         ;; up to there (slice M3d5, D6).
+         (techo-store-put-replay techo-sync--store
+                                 (techo-store-replay-from-start (cdr position)))))
+      t)))
+
+(defun techo-sync--key-held (key)
+  "Hold KEY for the session, the feed's end kept, and go on with what waited.
+The last step of a sign-in; asks the server nothing it waits for."
+  (techo-sync--event #'techo-sync--resume-refused)
+  (setq techo-sync--key key techo-sync--key-server techo-sync-server)
+  ;; The person's: what the polls told once is told again (slice M2c3).
+  (setq techo-sync--said nil)
+  (techo-sync--arm-poll)
+  ;; And a move the file system refused is tried again (slice M2d1).
+  (setq techo-sync--moves-tried nil)
+  (techo-sync--log 'user "Signed in to %s." techo-sync-server)
+  ;; A sync stalled in an earlier session is shown again, each session.
+  (let ((stall (techo-sync-sync-stop)))
+    (when stall (techo-sync--log 'stop "%s" stall)))
+  ;; The person's: during a wait it tries the server now, as a poll.
+  (techo-sync--ask-now)
+  (techo-sync--pump))
 
 ;;;; The data directory and the login's wait
 
@@ -19329,21 +19537,38 @@ is sent.  With no scope yet (no login on this data directory), it is
 a password login, and the account's scope is made once the server says
 whose the key is (`techo-sync--first-scope').  When no store can open
 otherwise, or the data directory cannot be used, nothing is sent, and
-the outcome says why \(`techo-sync--command')."
+the outcome says why \(`techo-sync--command').  So it is in an Emacs, or
+with an SQLite, too old to keep a store (`techo-sync--floor-told'): no
+key is made that could not be kept.  A sign-in `techo-start' has under way
+ends: this one is the person's."
   (interactive)
   (let ((problem (techo-sync-server-problem techo-sync-server
                                             techo-sync-allow-plain-http))
-        (interactive (called-interactively-p 'any)))
+        (interactive (called-interactively-p 'any))
+        (dropped (techo-sync--start-dropped)) (done nil))
     (techo-sync--address-changed)
-    (cond (problem (techo-sync--log 'user "Not logged in: %s." problem)
-                   'plain-http)
-          ;; identity.md, step 1.  A login sent with the session's key
-          ;; would end that key on a wrong password.
-          ((techo-sync--session-key)
-           (techo-sync--log 'user "Already logged in.")
-           'already)
-          (t (techo-sync--command
-              (lambda () (techo-sync--login email password interactive)))))))
+    (unwind-protect
+        (prog1 (techo-sync--login-now problem email password interactive)
+          (setq done t))
+      ;; Quit, or an error: else the login said how it ended.
+      (when (and dropped (not done) (not (techo-sync--session-key)))
+        (techo-sync--start-ended "the login that took the start's place did not end")))))
+
+(defun techo-sync--login-now (problem email password interactive)
+  "Log in as `techo-sync-login' does, with EMAIL and PASSWORD; return the outcome.
+PROBLEM is why the server's address may not be used, or nil; INTERACTIVE
+whether the person ran the command."
+  (cond (problem (techo-sync--log 'user "Not logged in: %s." problem)
+                 'plain-http)
+        ;; Before any request, and before a password is asked (slice M5 G5).
+        ((techo-sync--floor-told) 'floor)
+        ;; identity.md, step 1.  A login sent with the session's key
+        ;; would end that key on a wrong password.
+        ((techo-sync--session-key)
+         (techo-sync--log 'user "Already logged in.")
+         'already)
+        (t (techo-sync--command
+            (lambda () (techo-sync--login email password interactive))))))
 
 (defun techo-sync--other-account-p (account)
   "Return non-nil when the store is another account's than ACCOUNT.
@@ -19401,6 +19626,32 @@ out again."
                             (cons key-id (remove key-id (techo-sync-field :revoke))))))
   t)
 
+(defun techo-sync--stored-key (address)
+  "Return (USER . SECRET), the key the open store names, for ADDRESS; or nil.
+ADDRESS is (HOST . PORT).  Read from auth-source, by that user alone."
+  (let* ((user (techo-sync--key-user))
+         (stored (and user
+                      (techo-sync--key-read (car address) (cdr address) user))))
+    ;; Decision I12: a key the server refused is never sent again.
+    (and stored
+         (not (member (car stored) (techo-sync-field :dead)))
+         stored)))
+
+(defun techo-sync--stored-key-refused (stored)
+  "Leave STORED, (USER . SECRET), which the server refused, for revoking."
+  (techo-sync--event
+   (lambda ()
+     (techo-sync--leave-for-revoking (car stored))
+     (when (equal (car stored) (techo-sync--key-user))
+       (techo-store-set-field techo-sync--store :key-id nil)
+       (techo-store-set-field techo-sync--store :key-user nil)))))
+
+(defun techo-sync--floor-told ()
+  "Tell the person when no store can be kept in this Emacs; return non-nil then.
+Its version, or SQLite's, is under what Techo needs."
+  (let ((why (techo-store-floor-problem)))
+    (when why (techo-sync--log 'user "Not logged in, nothing was sent: %s." why))))
+
 (defun techo-sync--login (email password interactive)
   "Sign in with the stored key, else as EMAIL with PASSWORD; return the outcome.
 INTERACTIVE non-nil asks before a key goes to an unencrypted file, and
@@ -19414,13 +19665,7 @@ directory is made first (`techo-sync--make-data-dir')."
                     ;; No scope yet: its directory first, before any request.
                     (progn (techo-sync--make-data-dir) nil)))
          (address (techo-sync--server-address))
-         (user (and scope (techo-sync--key-user)))
-         (stored (and user
-                      (techo-sync--key-read (car address) (cdr address) user)))
-         ;; Decision I12: a key the server refused is never sent again.
-         (stored (and stored
-                      (not (member (car stored) (techo-sync-field :dead)))
-                      stored))
+         (stored (and scope (techo-sync--stored-key address)))
          (account (and stored (techo-sync--account (cdr stored)))))
     (cond
      ((and stored (stringp account) (techo-sync--other-account-p account))
@@ -19433,12 +19678,7 @@ directory is made first (`techo-sync--make-data-dir')."
       'lost)
      (t
       (when stored
-        (techo-sync--event
-         (lambda ()
-           (techo-sync--leave-for-revoking (car stored))
-           (when (equal (car stored) (techo-sync--key-user))
-             (techo-store-set-field techo-sync--store :key-id nil)
-             (techo-store-set-field techo-sync--store :key-user nil))))
+        (techo-sync--stored-key-refused stored)
         (techo-sync--log 'user "%s" (alist-get 'refused techo-sync--login-messages)))
       (if (techo-sync--login-wait address)
           ;; Rule `login-wait': no login until the 429's wait has passed.
@@ -19596,6 +19836,147 @@ store cannot be opened."
       (when outcome (techo-sync--close)))
     outcome))
 
+;;;; The start from the init file (slice M5 G5)
+
+;;;###autoload
+(defun techo-start ()
+  "Open Techo's store, and sign in with the stored key; for the init file.
+Put (techo-start) in it, after what you set of Techo's and
+`auth-sources'.  From then on each save of a synced file is kept, signed
+in or not, and sent once signed in.  Emacs does not wait for the server.
+Never a login with a password, nor a question for one: with no key
+stored, or no login yet on this machine, it says once to run
+\\[techo-sync-login].  A key file that is encrypted may ask for its own
+passphrase.  While another Emacs syncs the account it says so, and does
+nothing else.  Nothing signals out of it: each failure is a message and a
+line of the log.  Return `signing-in', or why not, a symbol."
+  (interactive)
+  (condition-case problem
+      (techo-sync--command #'techo-sync--start)
+    ((error quit)
+     (techo-sync--start-dropped)
+     (techo-sync--log 'user "Techo did not start: %s.  M-x techo-start tries again"
+                      (error-message-string problem))
+     'failed)))
+
+(defun techo-sync--start ()
+  "Open the store, then sign in with the stored key; see `techo-start'."
+  (techo-sync--address-changed)
+  (cond
+   ((techo-sync--session-key) 'already)
+   ((techo-sync--starting-p) 'signing-in)
+   ((techo-sync--floor-told) 'floor)
+   (t
+    (techo-sync--open)
+    (let ((problem (techo-sync-server-problem techo-sync-server techo-sync-allow-plain-http)))
+      (if problem
+          (progn (techo-sync--log 'user "Not logged in: %s.  Saves are kept" problem)
+                 'plain-http)
+        (let ((stored (condition-case nil
+                          (techo-sync--stored-key (techo-sync--server-address))
+                        ;; Its own words may quote the file's.
+                        ((error quit) 'unread))))
+          (pcase stored
+            ('nil (techo-sync--log 'user "Not logged in: no key is stored.  Saves are kept; \
+M-x techo-sync-login sends them")
+                  'no-key)
+            ('unread (techo-sync--log 'user "Not logged in: the stored key could not be read.  \
+Saves are kept; M-x techo-start tries again")
+                     'no-key)
+            (_ (techo-sync--start-send stored) 'signing-in))))))))
+
+(defun techo-sync--starting-p ()
+  "Return non-nil while a start is under way at the server set now."
+  (and techo-sync--starting (equal (car techo-sync--starting) techo-sync-server)))
+
+(defun techo-sync--start-dropped ()
+  "End the start under way, if there is one; return non-nil then.
+No answer to it is taken, one that came and waits for its timer neither."
+  (when techo-sync--starting
+    (when (eql (nth 2 techo-sync--starting) (plist-get techo-sync--out :token))
+      (setq techo-sync--out nil))
+    (setq techo-sync--starting nil)
+    t))
+
+(defun techo-sync--start-ended (why)
+  "End the start under way, and tell the person WHY nobody is logged in."
+  (techo-sync--start-dropped)
+  (techo-sync--log 'user "Not logged in: %s.  Saves are kept; M-x techo-start tries again" why))
+
+(defun techo-sync--start-send (stored)
+  "Ask the server whose STORED, (USER . SECRET), is, and go on once it answers.
+Each request of the start is sent so, and nothing waits for one
+\(`techo-sync--start-ask')."
+  ;; One for another address ends.
+  (techo-sync--start-dropped)
+  (setq techo-sync--starting (list techo-sync-server stored nil))
+  (techo-sync--start-ask techo-sync--starting (techo-sync--account-request) "account"
+                         #'techo-sync--start-account))
+
+(defun techo-sync--start-ask (start request label next)
+  "Send REQUEST, logged as LABEL, with the key of START; then call NEXT.
+NEXT takes START and the answer, from a timer: it may read auth-source,
+which no network callback does."
+  (setf (nth 2 start)
+        (techo-sync--send request label
+                          (lambda (answer _token)
+                            (run-at-time 0 nil #'techo-sync--start-step start next answer))
+                          (cdr (nth 1 start)) nil nil 'command)))
+
+(defun techo-sync--start-step (start next answer)
+  "Call NEXT with START and ANSWER, while START is the one under way.
+For a timer; nothing signals.  What ended START told the person; but the
+server's address set to another one meanwhile, which is told here."
+  (when (eq start techo-sync--starting)
+    (if (not (techo-sync--starting-p))
+        (techo-sync--start-ended "the server address changed while Techo signed in")
+      (condition-case problem (funcall next start answer)
+        ;; Told when it was found.
+        (techo-sync-not-open (techo-sync--start-dropped))
+        ((error quit) (techo-sync--start-ended (error-message-string problem)))))))
+
+(defun techo-sync--start-account (start answer)
+  "Go on with START by ANSWER, the server's of whose its key is."
+  (let ((account (techo-sync--account-of answer)) (stored (nth 1 start)))
+    (cond
+     ((eq account 'refused)
+      (techo-sync--start-dropped)
+      (techo-sync--stored-key-refused stored)
+      (techo-sync--log 'user "%s" (alist-get 'refused techo-sync--login-messages)))
+     ((null account) (techo-sync--start-ended "no answer from the server that Techo can use"))
+     ((techo-sync--other-account-p account)
+      (techo-sync--start-dropped)
+      (techo-sync--log 'user "%s" (alist-get 'other-account techo-sync--login-messages)))
+     (t (techo-sync--record-key (car stored) account)
+        (if (techo-sync-field :cursor)
+            (techo-sync--start-revoke start (techo-sync-field :revoke))
+          (techo-sync--start-ask start (techo-sync-sync-request) "latest"
+                                 #'techo-sync--start-latest))))))
+
+(defun techo-sync--start-latest (start answer)
+  "Go on with START by ANSWER, the server's of where the feed ends."
+  (if (techo-sync--latest-kept answer)
+      (techo-sync--start-revoke start (techo-sync-field :revoke))
+    (techo-sync--start-ended "no answer from the server that Techo can use")))
+
+(defun techo-sync--start-revoke (start users)
+  "Revoke each key left under USERS, one request each, then end START signed in.
+One not answered stays left, and so do the rest: the next sign-in asks."
+  (let ((request (and users (techo-sync--left-request (car users)))))
+    (cond
+     ((null users)
+      (techo-sync--start-dropped)
+      (techo-sync--key-held (cdr (nth 1 start))))
+     (request
+      (techo-sync--start-ask
+       start request "revoke"
+       (lambda (start answer)
+         (let ((status (plist-get answer :status)))
+           (techo-sync--left-revoked (car users) status)
+           (techo-sync--start-revoke start (and status (cdr users)))))))
+     (t (techo-sync--left-revoked (car users) nil)
+        (techo-sync--start-revoke start (cdr users))))))
+
 ;;;; The key's life
 
 (defun techo-sync--key-id-of (user)
@@ -19652,18 +20033,27 @@ A netrc file cannot delete a line, so the entry is read again."
 A key the server revoked, or does not know (a 404), is left no more.
 The store's own key is never revoked here."
   (dolist (user (techo-sync-field :revoke))
-    (let* ((id (techo-sync--key-id-of user))
-           (own (equal id (techo-sync-field :key-id)))
-           (status (and (not own) (techo-sync-account-id-p id)
-                        (plist-get (techo-sync--call (techo-sync--revoke-request id)
-                                                     "revoke" key)
-                                   :status))))
-      (techo-sync--key-drop user)
-      (when (or own (memq status '(200 404)) (not (techo-sync-account-id-p id)))
-        (techo-sync--event
-         (lambda ()
-           (techo-store-set-field techo-sync--store :revoke
-                                  (remove user (techo-sync-field :revoke)))))))))
+    (let ((request (techo-sync--left-request user)))
+      (techo-sync--left-revoked
+       user (and request (plist-get (techo-sync--call request "revoke" key) :status))))))
+
+(defun techo-sync--left-request (user)
+  "Return the request that revokes the key left under USER, or nil for none.
+None for the store's own key, nor for a USER that is no key's ID."
+  (let ((id (techo-sync--key-id-of user)))
+    (and (not (equal id (techo-sync-field :key-id)))
+         (techo-sync-account-id-p id)
+         (techo-sync--revoke-request id))))
+
+(defun techo-sync--left-revoked (user status)
+  "Drop the key left under USER from auth-source; STATUS answered its revoke.
+Revoked, not known to the server, or never to be asked, it is left no more."
+  (techo-sync--key-drop user)
+  (when (or (memq status '(200 404)) (not (techo-sync--left-request user)))
+    (techo-sync--event
+     (lambda ()
+       (techo-store-set-field techo-sync--store :revoke
+                              (remove user (techo-sync-field :revoke)))))))
 
 (defun techo-sync--resume-refused ()
   "Resume the sync and each Note a 401 stalled.  In the event open.
@@ -19710,7 +20100,12 @@ opens, why \(`techo-sync--command')."
   (techo-sync--address-changed)
   (let ((key techo-sync--key) (user (and techo-sync--store (techo-sync--key-user))))
     (if (not key)
-        (progn (techo-sync--log 'user "Not logged in.") 'not-signed-in)
+        (progn
+          (if (techo-sync--start-dropped)
+              (techo-sync--log 'user "Not logged in: the sign-in under way was ended.  The key \
+is still stored, and M-x techo-start, or a start of Emacs, signs in with it")
+            (techo-sync--log 'user "Not logged in."))
+          'not-signed-in)
       ;; First, so that nothing more is sent with it.
       (setq techo-sync--key nil techo-sync--key-server nil)
       (techo-sync--disarm-poll)
@@ -21768,11 +22163,15 @@ a 401 its polls send nothing, but still decide the worker's writes and
 judge the Notes behind.  An interval set without Customize, so that
 the timer no longer repeats at `techo-sync--poll-seconds', is taken
 first: the tick arms the timer again, or disarms it, and polls no
-more (`techo-sync--arm-poll').  An error in the poll is told once and
+more (`techo-sync--arm-poll').  While the files are checked after the
+open (`techo-sync--checking-p') it arms the timer again too, and the
+first poll waits.  An error in the poll is told once and
 goes no further: the next tick polls again."
   (let ((armed (and techo-sync--timer (timer--repeat-delay techo-sync--timer)))
         (seconds (techo-sync--poll-seconds)))
-    (if (and armed (not (and seconds (= seconds armed))))
+    (if (or (and armed (not (and seconds (= seconds armed))))
+            ;; The files are checked first (slice M5 G5).
+            (techo-sync--checking-p))
         (techo-sync--arm-poll)
       (condition-case problem
           (techo-sync--background #'techo-sync--poll)
@@ -22927,11 +23326,15 @@ a minibuffer or a search counts."
   "Return why BUFFERS, those visiting FILE now, keep a server version out; or nil.
 TEXT is what FILE holds; BUSY whether Emacs is in the middle of a
 command.  Judged by `techo-sync-buffer-problem' on each buffer as it
-is now."
-  (and buffers
-       (techo-sync-buffer-problem (file-truename file)
-                                  (mapcar #'techo-sync--buffer-facts buffers)
-                                  text busy)))
+is now.  Every write of Techo's into a file asks this before its intent
+commits, so first it has FILE checked, when it is not since the session
+opened: one that cannot be takes none (`techo-sync--check-file', slice
+M5 G5)."
+  (or (techo-sync--check-file file)
+      (and buffers
+           (techo-sync-buffer-problem (file-truename file)
+                                      (mapcar #'techo-sync--buffer-facts buffers)
+                                      text busy))))
 
 (defun techo-sync--open-buffer-problem (file)
   "Return why the buffers visiting FILE keep a server version out of it, or nil.
@@ -23276,6 +23679,7 @@ the scope's lock checked first (`techo-sync--check-lock').  Then an
 auto-save file newer than the file defers the write (J10), and
 nothing is kept for that: both judged by `techo-sync--write-blocked',
 which every worker's write asks."
+  (techo-sync--leftovers-gone (plist-get record :file))
   (let* ((file (plist-get record :file))
          (reason (techo-note-blocked file)))
     (unless (eq reason (plist-get record :blocked))
@@ -26961,37 +27365,33 @@ told when they do."
     (when changed (techo-sync--put-record id record))
     (techo-sync--log (if changed 'user 'step) "%s" (techo-sync--intent-words record))))
 
-(defun techo-sync--remove-leftovers ()
-  "Delete the temporary files a worker's write cut short left.
-In the directory of each enrolled Note's file, the one a symbolic
-link names, and of each Note's file, a local trash's too, which is not
-enrolled (slice M2d1), each regular file named `.techo-write-*' goes.
-A symbolic link or a directory of that name stays, and a remote
-directory is never looked in.  A failure is logged, never signalled."
-  (let ((non-essential t))
-    (dolist (dir (seq-uniq
-                  (mapcar (lambda (file)
-                            ;; Where a write of it puts its temporary
-                            ;; file: beside what a link names.
-                            (file-name-directory
-                             (if (file-remote-p file) file (file-truename file))))
-                          (append (techo-store-field techo-sync--store :enrolled)
-                                  (delq nil (mapcar (lambda (id)
-                                                      (plist-get (techo-sync-record id) :file))
-                                                    (techo-store-ids techo-sync--store)))))))
-      (unless (file-remote-p dir)
-        (dolist (file (condition-case problem
-                          (directory-files dir t "\\`\\.techo-write-" t)
-                        (error (techo-sync--log 'step "%s was not searched for \
+(defun techo-sync--remove-leftovers (file searched)
+  "Delete the temporary files a worker's write cut short left beside FILE.
+FILE is a record's, a local trash's too, or an enrolled one.  In its
+directory, the one a symbolic link names, each regular file named
+`.techo-write-*' goes.  A symbolic link or a directory of that name
+stays, and a remote directory is never looked in.  SEARCHED is a table
+of the directories searched already, and gets this one.  A failure is
+logged, never signalled."
+  (let* ((non-essential t)
+         ;; Where a write of it puts its temporary file: beside what a
+         ;; link names.
+         (dir (file-name-directory
+               (if (file-remote-p file) file (file-truename file)))))
+    (unless (or (gethash dir searched) (file-remote-p dir))
+      (puthash dir t searched)
+      (dolist (file (condition-case problem
+                        (directory-files dir t "\\`\\.techo-write-" t)
+                      (error (techo-sync--log 'step "%s was not searched for \
 leftover temporary files: %s" dir (error-message-string problem))
-                               nil)))
-          (condition-case problem
-              ;; Its own status, not a link's target's: a regular file.
-              (when (string-prefix-p "-" (file-attribute-modes (file-attributes file)))
-                (delete-file file)
-                (techo-sync--log 'step "%s, left by a write cut short, is removed" file))
-            (error (techo-sync--log 'step "%s, left by a write cut short, was not \
-removed: %s" file (error-message-string problem)))))))))
+                             nil)))
+        (condition-case problem
+            ;; Its own status, not a link's target's: a regular file.
+            (when (string-prefix-p "-" (file-attribute-modes (file-attributes file)))
+              (delete-file file)
+              (techo-sync--log 'step "%s, left by a write cut short, is removed" file))
+          (error (techo-sync--log 'step "%s, left by a write cut short, was not \
+removed: %s" file (error-message-string problem))))))))
 
 ;;;; The local trash (slice M2d1)
 
@@ -27446,7 +27846,8 @@ nothing is written" (techo-sync--name record) (plist-get node :revision))
 (defun techo-sync--move (id direction)
   "Move node ID's file in DIRECTION, `trash' or `untrash', unless it must wait.
 The problem is judged just before the move, on the file system and the
-buffers as they are (`techo-sync-move-problem'), with nothing between
+buffers as they are (`techo-sync-move-problem'), the file checked first
+\(`techo-sync--check-file', slice M5 G5), with nothing between
 that judgement and the move that reads input, runs a timer or takes
 process output; one is told once (`techo-sync--say-once').  Then the
 move's intent, (:move DIRECTION :from FROM :to TO), commits alone, the
@@ -27457,7 +27858,8 @@ decides it.  A move that fails is decided at once as a kill's would be
 \(`techo-sync--recover-move').  Never inside a transaction."
   (let* ((record (techo-sync-record id))
          (facts (techo-sync--move-facts record direction))
-         (problem (techo-sync-move-problem facts))
+         (problem (or (techo-sync--check-file (plist-get facts :from))
+                      (techo-sync-move-problem facts)))
          (from (plist-get facts :from)) (to (plist-get facts :to)))
     (cond
      (problem (techo-sync--say-once (cons 'move id) 'user problem))

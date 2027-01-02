@@ -125,8 +125,10 @@ KILL_BREAKAGES = (
     (SYNC, 'kills-request-out-kept-at-restart',
      "         (when (plist-get record :in-flight)\n           (techo-sync--log 'step",
      "         (when nil\n           (techo-sync--log 'step"),
-    (SYNC, 'kills-cursor-replaced-at-login', "  (let ((outcome 'signed-in))\n    (unless (techo-sync-field :cursor)",
-     "  (let ((outcome 'signed-in))\n    (progn"),
+    # M5g5: re-pointed; the login's steps are functions of their own.
+    (SYNC, 'kills-cursor-replaced-at-login',
+     "  (let ((outcome 'signed-in))\n    (unless (or (techo-sync-field :cursor)\n",
+     "  (let ((outcome 'signed-in))\n    (unless (or nil\n"),
     # M3d9: re-pointed; since M3d5 a page's link reads go before its items.
     (SYNC, 'kills-cursor-before-the-items',
      "                         :items (append (alist-get 'items json) nil)))\n"

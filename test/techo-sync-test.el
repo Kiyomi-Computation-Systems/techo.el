@@ -303,6 +303,25 @@ What no put of its own tells: a fact outside the record changed."
 (advice-add 'techo-sync--ids-awake :before #'techo-sync-test-marks-at-trust)
 (advice-add 'ert-run-test :around #'techo-sync-test-marks-held)
 
+;;;; What an open leaves for later, done at once in every spec (slice M5 G5)
+
+(defvar techo-sync-test-open-whole t
+  "Non-nil: a session's open does its sweep too, before it returns.
+Nil in the specs of what goes on while it runs.")
+
+(defun techo-sync-test-sweep ()
+  "Run the sweep's pieces till it has ended, no quit taken, as in a timer."
+  (let ((left 1000) (inhibit-quit t))
+    (while (and (techo-pieces-there-p 'techo-sync-sweep) (> (cl-decf left) 0))
+      (techo-pieces--timer))
+    (should (> left 0))))
+
+(defun techo-sync-test-opened-whole (&rest _)
+  "Run the sweep that a session's open began, but where a spec does."
+  (when techo-sync-test-open-whole (techo-sync-test-sweep)))
+
+(advice-add 'techo-sync--opened :after #'techo-sync-test-opened-whole)
+
 ;;;; The restore mark
 
 (defconst techo-sync-test-m0 "00000000000000a0"
@@ -32113,6 +32132,8 @@ again writes nothing, takes the save, and the hold ends, nothing sent."
                    (list (techo-sync-test-markdown-text) 'read-only-body)))
     (setq techo-sync-log nil)
     (techo-sync--restarted)
+    (techo-sync--sweep)
+    (techo-sync-test-sweep)
     (should (techo-sync-test-logged "\\`n\\.org changed since Techo last took it"))
     (techo-sync-revert-body "n.org")
     (techo-sync-push)
@@ -54228,12 +54249,11 @@ FILE gives each its file, made here, from its ID."
                                   (list :id id :file name :machine 'upload :state 'idle)))))
     ids))
 
-(ert-deftest techo-sync-test-a-quit-stops-what-org-s-table-gets ()
-  "A quit after the first ID stops the rest; the session is open, and whole.
-The quit reaches the command, and the next open puts in the others."
+(ert-deftest techo-sync-test-a-quit-waits-for-what-org-s-table-gets ()
+  "A quit while IDs are put in waits for the piece: no ID is left half in.
+It is the command's, and the session is open, and whole."
   (techo-sync-test-kept
     (let* ((ids (techo-sync-test-many-records 5 (lambda (id) (concat id ".org"))))
-           (in (lambda () (seq-count (lambda (id) (gethash id org-id-locations)) ids)))
            (quitting (lambda (&rest _) (setq quit-flag t))))
       (advice-add 'org-id-add-location :after quitting)
       (should (eq (unwind-protect
@@ -54242,12 +54262,10 @@ The quit reaches the command, and the next open puts in the others."
                     (advice-remove 'org-id-add-location quitting)
                     (setq quit-flag nil))
                   'quit))
-      (should (= (funcall in) 1))
+      (should (= 5 (seq-count (lambda (id) (gethash id org-id-locations)) ids)))
       (should (and techo-sync--store (techo-store-lock-held-p techo-sync--lock)))
       (should (advice-member-p 'techo-sync--id-find 'org-id-find))
-      (should (equal (seq-difference ids (techo-store-ids techo-sync--store)) nil))
-      (techo-sync-test-again)
-      (should (= (funcall in) 5)))))
+      (should (equal (seq-difference ids (techo-store-ids techo-sync--store)) nil)))))
 
 (ert-deftest techo-sync-test-each-file-is-looked-for-once-for-org-s-table ()
   "Headings of one file cost one look for it, and one for the file entries name.
@@ -54267,7 +54285,9 @@ So with no entry, with one naming that file, and with one naming a file gone."
                      (lambda (file)
                        (when (string-suffix-p ".org" file) (push (file-name-nondirectory file) looked))
                        (funcall exists file))))
-            (techo-sync--ids-to-org))
+            (cl-letf (((symbol-function 'techo-sync--swept) #'ignore))
+              (techo-sync--sweep t)
+              (techo-sync-test-sweep)))
           (should (equal (list named (sort looked #'string<)) (list named wanted))))))))
 
 (ert-deftest techo-sync-test-a-new-session-puts-in-only-live-nodes-there ()
@@ -54325,7 +54345,9 @@ lock held, and its hooks on."
         (unwind-protect
             (progn (advice-add 'insert-file-contents :before count)
                    (advice-add 'insert-file-contents-literally :before count)
-                   (techo-sync-test-again))
+                   ;; What the sweep judges for the marks is not this spec's.
+                   (cl-letf (((symbol-function 'techo-sync--swept) #'ignore))
+                     (techo-sync-test-again)))
           (advice-remove 'insert-file-contents count)
           (advice-remove 'insert-file-contents-literally count)))
       (should (equal (list (length reads) (seq-count (lambda (id) (gethash id org-id-locations)) ids))
@@ -56010,13 +56032,6 @@ again.  Return (READS ROWS)."
   "Return non-nil when node ID, or the Note, is marked at rest in the store."
   (not (member (or id techo-sync-test-id) (techo-store-ids-not-at-rest techo-sync--store))))
 
-(defun techo-sync-test-sweep ()
-  "Run the sweep's pieces till it has ended."
-  (let ((left 100))
-    (while (and (techo-pieces-there-p 'techo-sync-sweep) (> (cl-decf left) 0))
-      (techo-pieces--timer))
-    (should (> left 0))))
-
 (defun techo-sync-test-pending ()
   "Return the Note's record with its title edited, and not sent."
   (let ((record (techo-sync-test-record)))
@@ -56206,7 +56221,9 @@ The sweep and the check of each mark ask no more than this."
                (read :behind (:revision 2))
                (merge :state merging :head ,(with base :revision 2))
                (owed :owed (:op lookup))
-               (due :save ,(with save :title "Errands"))))
+               (due :save ,(with save :title "Errands"))
+               (restart :blocked file-owner)
+               (held-word :prechecked (:rule tag-refused :word "b" :hash ,(plist-get rest :hash)))))
           (should (equal (list want (techo-sync--wanted (apply #'with rest pairs)))
                          (list want want))))))))
 
@@ -56226,15 +56243,14 @@ No file is at it, and the record's own file is the trash's."
       (should-not (techo-sync--taken-p name techo-sync-test-id)))))
 
 (ert-deftest techo-sync-test-the-sweep-marks-what-an-earlier-techo-left ()
-  "A record with no mark, wanted by nothing, is at rest after a session's first poll."
+  "A record with no mark, wanted by nothing, is at rest after a session's open."
   (techo-sync-test-session
     (techo-sync-test-two-notes)
     (techo-store-put-record techo-sync--store techo-sync-test-id (techo-sync-test-record))
     (techo-store-put-record techo-sync--store techo-sync-test-other-id
                             (plist-put (techo-sync-record techo-sync-test-other-id)
                                        :stopped "why"))
-    (techo-sync-test-polled-nothing)
-    (techo-sync-test-sweep)
+    (techo-sync--opened techo-sync--store techo-sync--lock techo-sync--scope)
     (should (techo-sync-test-at-rest-p))
     (should-not (techo-sync-test-at-rest-p techo-sync-test-other-id))
     (should-not (techo-sync-test-logged "a fault"))))
@@ -56253,6 +56269,476 @@ No file is at it, and the record's own file is the trash's."
     (techo-sync--sweep)
     (techo-sync--close)
     (should-not (techo-pieces-there-p 'techo-sync-sweep))))
+
+;;;; Opening a session (slice M5 G5)
+
+(defun techo-sync-test-reopened-later ()
+  "End the session as a kill would, and open its store; its sweep has not run."
+  (techo-sync-test-restart)
+  (setq techo-sync-log nil)
+  (let ((techo-sync-test-open-whole nil)) (techo-sync--open)))
+
+(defun techo-sync-test-unchecked ()
+  "Return the IDs of the records not checked since the session opened."
+  (hash-table-keys techo-sync--unchecked))
+
+(defmacro techo-sync-test-uncheckable (&rest body)
+  "Run BODY while the check of any file fails."
+  (declare (indent 0) (debug t))
+  `(cl-letf (((symbol-function 'techo-sync--changed-since-taken-p)
+              (lambda (_) (error "A stand-in failure"))))
+     ,@body))
+
+(ert-deftest techo-sync-test-an-open-reads-the-enrolled-list-once ()
+  "The list of files is read as many times for 40 records as for 4.
+And the open itself reads no file."
+  (let ((counts nil))
+    (dolist (size '(4 40))
+      (techo-sync-test-kept
+        (let* ((ids (techo-sync-test-many-records size (lambda (id) (concat id ".org"))))
+               (lists 0) (files 0)
+               (list-read (lambda (_store field &rest _) (when (eq field :enrolled) (cl-incf lists))))
+               (file-read (lambda (&rest _) (cl-incf files))))
+          (techo-store-set-field techo-sync--store :enrolled
+                                 (mapcar (lambda (id) (file-truename (concat id ".org"))) ids))
+          (advice-add 'techo-store-field :before list-read)
+          (unwind-protect
+              (progn
+                (advice-add 'techo-sync--file-read :before file-read)
+                (techo-sync-test-reopened-later)
+                (should (= files 0))
+                (should (= size (length (techo-sync-test-unchecked))))
+                (techo-sync-test-sweep)
+                (should-not (techo-sync-test-unchecked)))
+            (advice-remove 'techo-store-field list-read)
+            (advice-remove 'techo-sync--file-read file-read))
+          (push lists counts))))
+    (should (= (car counts) (cadr counts)))))
+
+(ert-deftest techo-sync-test-files-are-checked-in-pieces-after-the-open ()
+  "A file changed while Emacs was closed is named in its turn, not at the open."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (write-region "More\n" nil "n.org" t 'silent)
+    (techo-sync-test-reopened-later)
+    (should-not (techo-sync-test-logged "changed since Techo last took it"))
+    (should (techo-pieces-there-p 'techo-sync-sweep))
+    (techo-sync-test-sweep)
+    (should (= 1 (techo-sync-test-count "changed since Techo last took it")))
+    ;; Its sweep counts for the first poll's.
+    (techo-sync--sweep-soon)
+    (should-not (techo-pieces-there-p 'techo-sync-sweep))))
+
+(ert-deftest techo-sync-test-a-file-not-checked-takes-no-write ()
+  "The server's version waits while the file's check fails, and goes in after.
+Asked before the write's intent commits: none is left.  Its turn not come,
+a file is checked for the write, and the write goes."
+  (dolist (fails '(t nil))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (let ((bytes (techo-sync-test-bytes "n.org"))
+            (polled (lambda ()
+                      (techo-sync-test-key-again)
+                      (techo-sync-poll)
+                      (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+                      (when techo-sync-test-wire
+                        (techo-sync-test-reply (techo-sync-test-read-answer))))))
+        (techo-sync-test-reopened-later)
+        (if (not fails) (funcall polled)
+          (techo-sync-test-uncheckable
+            (funcall polled)
+            (should (equal (techo-sync-test-bytes "n.org") bytes))
+            (should-not (plist-get (techo-sync-test-record) :intent))
+            (should (equal (techo-sync-test-unchecked) (list techo-sync-test-id)))
+            (should (= 1 (techo-sync-test-count "was not checked for changes"))))
+          (techo-sync-test-sweep)
+          (techo-sync-poll)
+          (while techo-sync-test-wire
+            (techo-sync-test-reply
+             (if (string-search "/v1/nodes/" (plist-get (techo-sync-test-request) :url))
+                 (techo-sync-test-read-answer)
+               (techo-sync-test-page 2 2 10)))))
+        (should (equal (list fails (and (string-search "bread" (techo-sync-test-bytes "n.org")) t)
+                             (techo-sync-test-unchecked))
+                       (list fails t nil)))))))
+
+(ert-deftest techo-sync-test-a-file-of-many-tasks-is-read-once-for-its-check ()
+  "A write into a Task file not checked yet checks all its Tasks by one read."
+  (techo-sync-test-kept
+    (let ((ids (techo-sync-test-many-records 5 (lambda (_) "many.org"))) (reads 0)
+          (file (expand-file-name "many.org")))
+      (dolist (id ids)
+        (techo-store-put-record techo-sync--store id
+                                (plist-put (techo-sync-record id) :hash "none") nil file))
+      (techo-store-set-field techo-sync--store :enrolled (list file))
+      (techo-sync-test-reopened-later)
+      (let ((count (lambda (&rest _) (cl-incf reads))))
+        (advice-add 'techo-note-read :before count)
+        (unwind-protect (should-not (techo-sync--check-file file))
+          (advice-remove 'techo-note-read count)))
+      (should (equal (list reads (techo-sync-test-unchecked)) '(1 nil))))))
+
+(ert-deftest techo-sync-test-the-write-seam-asks-whether-a-file-is-checked ()
+  "Each write of a node's text signals for a file not checked, and writes nothing."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (file (file-truename "n.org")))
+      (techo-sync-test-reopened-later)
+      (techo-sync-test-uncheckable
+        (should-error (techo-sync--node-write (techo-sync-test-record) file nil "x" (list :text bytes))
+                      :type 'techo-sync-not-checked)
+        (should-error (techo-sync--promote-write file (list :text bytes) "x")
+                      :type 'techo-sync-not-checked))
+      (should (equal (techo-sync-test-bytes "n.org") bytes)))))
+
+(ert-deftest techo-sync-test-a-file-not-checked-is-not-moved ()
+  "A trash on the server moves no file not checked, and leaves no intent.
+Once it is checked, a poll moves it."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (puthash techo-sync-test-id t techo-sync--unchecked)
+      (techo-sync-test-uncheckable
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+        (should (equal (list (techo-sync-test-bytes-or-nil "n.org") (file-exists-p "n.org_trash")
+                             (plist-get (techo-sync-test-record) :intent))
+                       (list bytes nil nil))))
+      (techo-sync-test-polled-nothing)
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash"))
+                     (list nil bytes))))))
+
+(ert-deftest techo-sync-test-a-file-not-checked-is-not-re-keyed ()
+  "The check is asked before the re-key's intent commits: no mark, no new node."
+  (techo-sync-test-session
+    (techo-sync-test-purged-with-edit 'feed)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (puthash techo-sync-test-id t techo-sync--unchecked)
+      (techo-sync-test-uncheckable (techo-rekey "n.org"))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-new-node)
+                           (plist-get (techo-sync-test-record) :intent))
+                     (list bytes nil nil)))
+      (techo-rekey "n.org")
+      (should (techo-sync-test-new-node)))))
+
+(ert-deftest techo-sync-test-a-leftover-blocks-no-write-before-the-sweep ()
+  "A restore killed inside its write leaves the file a second name, Techo's own.
+It goes before a write into the file is judged: none is held for it."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (let ((real (symbol-function 'delete-file)))
+      (delete-file "n.org")
+      (techo-restore-local-copy "n.org")
+      (catch 'techo-sync-test-killed
+        (cl-letf (((symbol-function 'delete-file)
+                   (lambda (file &rest args)
+                     (if (string-prefix-p ".techo-write-" (file-name-nondirectory file))
+                         (throw 'techo-sync-test-killed t)
+                       (apply real file args)))))
+          (techo-sync-test-reply (techo-sync-test-read-answer)))))
+    (should (= 2 (file-attribute-link-number (file-attributes "n.org"))))
+    (techo-sync-test-reopened-later)
+    (techo-sync-test-key-again)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page 3 3 10))
+    (should-not (plist-get (techo-sync-test-record) :blocked))
+    (should-not (techo-sync-test-logged "second name"))
+    (techo-sync-test-reply
+     (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 3
+                                                       '((body . "* plums\n")))))
+    (should (string-search "plums" (techo-sync-test-bytes "n.org")))
+    (should (techo-pieces-there-p 'techo-sync-sweep))))
+
+(ert-deftest techo-sync-test-checks-that-end-early-leave-files-unchecked ()
+  "A sweep cancelled, or failed, marks no file checked; the next one goes on.
+A check that fails says so once, and the files after it are checked."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-reopened-later)
+    (techo-pieces-cancel 'techo-sync-sweep)
+    (should (equal (techo-sync-test-unchecked) (list techo-sync-test-id)))
+    (techo-sync--sweep t)
+    (cl-letf (((symbol-function 'techo-sync--sweep-step) (lambda (_) (error "Broken"))))
+      (techo-sync-test-sweep))
+    (should (equal (techo-sync-test-unchecked) (list techo-sync-test-id)))
+    (techo-sync--put-record techo-sync-test-other-id
+                            (plist-put (copy-sequence (techo-sync-test-record))
+                                       :id techo-sync-test-other-id))
+    (puthash techo-sync-test-other-id t techo-sync--unchecked)
+    (cl-letf* ((real (symbol-function 'techo-sync--changed-since-taken-p))
+               ((symbol-function 'techo-sync--changed-since-taken-p)
+                (lambda (record)
+                  (if (equal (plist-get record :id) techo-sync-test-id) (error "Broken")
+                    (funcall real record)))))
+      (dotimes (_ 2) (techo-sync--sweep) (techo-sync-test-sweep)))
+    (should (equal (techo-sync-test-unchecked) (list techo-sync-test-id)))
+    ;; Shown once: again it is a line of the log alone.
+    (should (equal (mapcar #'cadr (seq-filter (lambda (line)
+                                                (string-search "was not checked" (nth 2 line)))
+                                              techo-sync-log))
+                   '(step user)))
+    (techo-sync--sweep)
+    (techo-sync-test-sweep)
+    (should-not (techo-sync-test-unchecked))))
+
+(ert-deftest techo-sync-test-a-save-before-its-file-s-check-is-taken ()
+  "A person's save goes, whatever changed the file before, and is its check."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (write-region "More\n" nil "n.org" t 'silent)
+    (techo-sync-test-reopened-later)
+    (techo-sync-test-key-again)
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+    (should (= 1 (length (techo-sync-test-puts))))
+    (should-not (techo-sync-test-unchecked))
+    (techo-sync-test-sweep)
+    (should-not (techo-sync-test-logged "changed since Techo last took it"))))
+
+(ert-deftest techo-sync-test-the-first-poll-waits-for-the-checks ()
+  "The timer's poll asks for nothing while files are left to check, then polls.
+It is armed again each time."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-reopened-later)
+    (techo-sync-test-key-again)
+    (let ((techo-sync-poll-interval 300) (armed 0))
+      (cl-letf (((symbol-function 'techo-sync--arm-poll) (lambda () (cl-incf armed))))
+        (techo-sync--poll-timer)
+        (should (equal (list armed techo-sync-test-sent) '(1 nil)))
+        (techo-sync-test-sweep)
+        (techo-sync--poll-timer)
+        (should (string-search "/v1/changes" (plist-get (techo-sync-test-request) :url)))))))
+
+;;;; The start from the init file (slice M5 G5)
+
+(defun techo-sync-test-start ()
+  "End the session as a restart of Emacs would, then start as an init file does."
+  (techo-sync-test-restart)
+  (setq techo-sync-log nil)
+  (techo-start))
+
+(defun techo-sync-test-whose (status &optional account)
+  "Answer the start's request with STATUS and ACCOUNT, and run what follows."
+  (should (string-suffix-p "/v1/account" (plist-get (techo-sync-test-request) :url)))
+  (techo-sync-test-reply
+   (techo-sync-test-answer status (if (= status 200)
+                                      `((id . ,(or account techo-sync-test-account)))
+                                    '((code . "x")))))
+  (sleep-for 0.01))
+
+(ert-deftest techo-sync-test-a-start-signs-in-with-the-stored-key ()
+  "`techo-start' returns before the server answers, asks no password, and signs in."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (cl-letf (((symbol-function 'read-passwd) (lambda (&rest _) (ert-fail "a password asked for")))
+              ((symbol-function 'read-string) (lambda (&rest _) (ert-fail "a question asked"))))
+      (should (eq (techo-sync-test-start) 'signing-in))
+      (should-not techo-sync--key)
+      ;; Asked for twice, one request goes.
+      (should (eq (techo-start) 'signing-in))
+      (should (= 1 (length techo-sync-test-sent)))
+      (techo-sync-test-whose 200)
+      (should (equal techo-sync--key techo-sync-test-key))
+      (should (eq (techo-start) 'already)))))
+
+(defun techo-sync-test-saved-in-a-buffer (text)
+  "Make TEXT n.org's whole text in a buffer and save it, as a person does."
+  (with-current-buffer (find-file-noselect "n.org")
+    (let ((inhibit-read-only t) (make-backup-files nil))
+      (erase-buffer)
+      (insert text)
+      (save-buffer))
+    (kill-buffer)))
+
+(ert-deftest techo-sync-test-a-save-before-the-sign-in-is-sent-after-it ()
+  "A save made while the start waits for the server is kept, then sent once.
+So is one with a store open and no key."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (eq (techo-sync-test-start) 'signing-in))
+    (techo-sync-test-saved-in-a-buffer (techo-sync-test-text nil "* pears\n"))
+    (should (equal (plist-get (plist-get (techo-sync-test-record) :save) :body) "* pears\n"))
+    (should (= 1 (length techo-sync-test-sent)))
+    (techo-sync-test-whose 200)
+    ;; What a session asks first is answered; then the save goes.
+    (let ((left 5))
+      (while (and (null (techo-sync-test-puts)) techo-sync-test-wire (> (cl-decf left) 0))
+        (techo-sync-test-read-mark techo-sync-test-m0)))
+    (should (= 1 (length (techo-sync-test-puts))))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((body . "* pears\n")))))
+    (should-not (techo-sync-test-puts))
+    (should (= 1 (seq-count (lambda (r) (equal (plist-get r :method) "PUT"))
+                            techo-sync-test-sent)))
+    (delete-file "authinfo")
+    (auth-source-forget-all-cached)
+    (should (eq (techo-sync-test-start) 'no-key))
+    (techo-sync-test-saved-in-a-buffer (techo-sync-test-text nil "* plums\n"))
+    (should (equal (plist-get (plist-get (techo-sync-test-record) :save) :body) "* plums\n"))
+    (should-not techo-sync-test-sent)))
+
+(ert-deftest techo-sync-test-a-start-says-once-what-is-missing ()
+  "No login yet: nothing opens, and it says to log in.  No key: the store opens."
+  (techo-sync-test-scoped
+    (should (eq (techo-start) 'no-scope))
+    (should-not (or techo-sync--store (file-exists-p techo-data-directory)))
+    (should (= 1 (techo-sync-test-count "techo-sync-login")))
+    (let ((techo-data-directory nil))
+      (should (symbolp (techo-start)))
+      (should-not techo-sync-test-sent)))
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (delete-file "authinfo")
+    (auth-source-forget-all-cached)
+    (should (eq (techo-sync-test-start) 'no-key))
+    (should (and techo-sync--store (null techo-sync-test-sent)))
+    (should (= 1 (techo-sync-test-count "techo-sync-login")))))
+
+(ert-deftest techo-sync-test-a-start-while-another-emacs-syncs-does-nothing ()
+  "It says another Emacs syncs the account, sends nothing and opens nothing."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-restart)
+    (setq techo-sync-log nil)
+    (cl-letf (((symbol-function 'techo-store-lock-acquire) #'ignore))
+      (should (eq (techo-start) 'not-owner)))
+    (should-not (or techo-sync--store techo-sync-test-sent))
+    (should (= 1 (length (seq-filter (lambda (line) (eq (nth 1 line) 'user)) techo-sync-log))))))
+
+(ert-deftest techo-sync-test-nothing-signals-out-of-a-start ()
+  "An error, or a quit, anywhere in it is a message and a line of the log."
+  (dolist (failing '(techo-sync--open techo-sync--key-read techo-sync--send))
+    (dolist (how '(error quit))
+      (techo-sync-test-scoped
+        (techo-sync-test-on-disk)
+        (cl-letf (((symbol-function failing)
+                   (lambda (&rest _) (signal how (and (eq how 'error) '("A stand-in failure"))))))
+          (should (equal (list failing how
+                               (and (memq (techo-sync-test-start) '(failed no-key open-failed)) t))
+                         (list failing how t))))
+        (should (seq-find (lambda (line) (eq (nth 1 line) 'user)) techo-sync-log))
+        (should-not techo-sync--key)))))
+
+(ert-deftest techo-sync-test-a-start-not-signed-in-keeps-the-store ()
+  "Each answer that signs nobody in says why, and saves are kept.
+A refused key is left for the next login to revoke, and not sent again."
+  (dolist (case '((503 nil "no answer from the server") (401 nil "refused the stored key\\|stored key")
+                  (200 other "account")))
+    (pcase-let ((`(,status ,whose ,why) case))
+      (techo-sync-test-scoped
+        (techo-sync-test-on-disk)
+        (should (eq (techo-sync-test-start) 'signing-in))
+        (techo-sync-test-whose status (and whose techo-sync-test-other-account))
+        (should (equal (list status techo-sync--key) (list status nil)))
+        (should (techo-sync-test-logged why))
+        (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+        (should (equal (plist-get (plist-get (techo-sync-test-record) :save) :body) "* pears\n"))
+        (when (= status 401)
+          (should (equal (techo-sync-field :revoke) (list techo-sync-test-k1)))
+          (should (eq (techo-start) 'no-key)))
+        (should (= 1 (length techo-sync-test-sent)))))))
+
+(ert-deftest techo-sync-test-a-login-ends-a-start-under-way ()
+  "A login while the start waits for the server goes on, and the late answer is nothing."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (eq (techo-sync-test-start) 'signing-in))
+    (let ((techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer 200 `((id . ,techo-sync-test-account)))))))
+      (should (eq (techo-sync-login) 'signed-in)))
+    (setq techo-sync-log nil)
+    (techo-sync-test-whose 401)
+    (should (equal techo-sync--key techo-sync-test-key))
+    (should-not (or (techo-sync-field :revoke) (techo-sync-test-logged "ogged in")))))
+
+(ert-deftest techo-sync-test-a-logout-ends-a-start-under-way ()
+  "A start's answer signs nobody in after a logout, and no request goes.
+Whether it came before the logout or after.  The key stays stored, and the
+logout says so."
+  (dolist (came '(before after))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (should (eq (techo-sync-test-start) 'signing-in))
+      (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+      (let ((answer (techo-sync-test-answer 200 `((id . ,techo-sync-test-account)))))
+        (when (eq came 'before) (techo-sync-test-reply answer))
+        (should (eq (techo-sync-logout) 'not-signed-in))
+        (should (techo-sync-test-logged "Not logged in.*key is still stored"))
+        (when (eq came 'after) (techo-sync-test-reply answer)))
+      (sleep-for 0.01)
+      (should (equal (list came techo-sync--key (length techo-sync-test-sent)) (list came nil 1)))
+      (should (eq (techo-start) 'signing-in)))))
+
+(ert-deftest techo-sync-test-a-start-never-waits-for-the-server ()
+  "With no cursor kept, and keys left to revoke, each is a request with an answer.
+Nothing of the start blocks on one.  A revoke not answered keeps its key
+left, and the start signs in."
+  (dolist (answered '(t nil))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (techo-store-set-field techo-sync--store :cursor nil)
+      (techo-store-set-field techo-sync--store :revoke (list techo-sync-test-k2))
+      (let ((waited nil))
+        (cl-letf (((symbol-function 'techo-sync--call)
+                   (lambda (&rest _) (setq waited t) '(:error timeout))))
+          (should (eq (techo-sync-test-start) 'signing-in))
+          (techo-sync-test-whose 200)
+          (should-not waited)
+          (should-not techo-sync--key)
+          (should (equal (plist-get (techo-sync-test-request) :url) techo-sync-test-latest))
+          (techo-sync-test-reply (techo-sync-test-answer 200 '((cursor . "c9") (seq . 9))))
+          (sleep-for 0.01)
+          (should (string-suffix-p (format "/v1/keys/%s/revoke" techo-sync-test-k2)
+                                   (plist-get (techo-sync-test-request) :url)))
+          (techo-sync-test-reply (if answered (techo-sync-test-answer 200 '((revoked . 1)))
+                                   '(:error timeout)))
+          (sleep-for 0.01)
+          (should-not waited)))
+      (should (equal (list answered techo-sync--key (techo-sync-field :cursor)
+                           (techo-sync-field :revoke))
+                     (list answered techo-sync-test-key "c9"
+                           (and (not answered) (list techo-sync-test-k2))))))))
+
+(ert-deftest techo-sync-test-a-start-whose-answer-is-dropped-says-so ()
+  "One message says nobody is logged in, and why.
+The server's address changed meanwhile; or a login that ended the start
+was quit itself."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (eq (techo-sync-test-start) 'signing-in))
+    (setq techo-sync-server "http://other.test" techo-sync-log nil)
+    (techo-sync-test-whose 200)
+    (should-not techo-sync--key)
+    (should (= 1 (length techo-sync-log)))
+    (should (techo-sync-test-logged "Not logged in.*address changed")))
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (eq (techo-sync-test-start) 'signing-in))
+    (setq techo-sync-log nil)
+    (cl-letf (((symbol-function 'techo-sync--login) (lambda (&rest _) (signal 'quit nil))))
+      (should (eq (condition-case nil (techo-sync-login) (quit 'quit)) 'quit)))
+    (techo-sync-test-whose 200)
+    (should-not techo-sync--key)
+    (should (= 1 (length techo-sync-log)))
+    (should (techo-sync-test-logged "Not logged in"))))
+
+(ert-deftest techo-sync-test-under-a-version-floor-nothing-is-sent ()
+  "An Emacs or an SQLite too old to keep a store makes no key, asks no password.
+Neither a login with a password, nor one with the stored key, nor a start."
+  (dolist (stored '(nil t))
+    (techo-sync-test-scoped
+      (when stored (techo-sync-test-on-disk) (techo-sync-test-restart))
+      (setq techo-sync-log nil)
+      (cl-letf (((symbol-function 'techo-store-floor-problem) (lambda () "Techo needs Emacs 99"))
+                ((symbol-function 'read-passwd)
+                 (lambda (&rest _) (ert-fail "a password asked for"))))
+        (should (equal (list (if stored (techo-sync-login)
+                               (techo-sync-login "ada@example.com" "pass word"))
+                             (techo-start))
+                       '(floor floor)))
+        (should-not (or techo-sync-test-sent techo-sync--store))
+        (should (eq stored (file-exists-p techo-data-directory)))
+        (should (= 2 (techo-sync-test-count "Emacs 99")))))))
 
 (ert-deftest techo-sync-test-every-agreed-version-has-its-image ()
   "The Note's create, its edit's ack and another device's version: three images.

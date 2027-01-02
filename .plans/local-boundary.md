@@ -423,26 +423,28 @@ and its own are larger ([M5c](milestones.md#m5c-responsiveness)).
 `make probe-responsiveness` ([probe-responsiveness.el](probe-responsiveness.el),
 M5 G1), in the pinned container (Emacs 30.2): 2,000 Notes of 2 KB at rest,
 the store on disk, five runs each, no collection forced. Least to worst, in
-ms, as G1 measured it and after G4, which reads only what is not at rest
-([store.md](store.md)):
+ms, as G1 measured it, after G4, which reads only what is not at rest
+([store.md](store.md)), and after G5, which opens a session at once:
 
-| What blocks Emacs | Before G4 | After G4 |
-|---|---|---|
-| A poll tick, up to its request | 1,438 to 1,476 | 0.2 |
-| The answer to an empty page | 355 to 392 | 0.3 |
-| The pump with nothing due | 351 to 383 | 0.1 |
-| A save, nothing sent | 109 to 142 | 3.4 to 3.7 |
-| A save and its request | 239 to 266 | 4.5 to 4.7 |
-| The status list's rows | 639 to 682 | 655 to 669 |
-| The marks of one Note | 12 to 13 | 12 to 13 |
-| A restart, a store opened | 3,966 to 4,024 | 3,590 to 3,665 |
-| The longest piece of the sweep of every record | none | 30 to 43 |
+| What blocks Emacs | Before G4 | After G4 | After G5 |
+|---|---|---|---|
+| A poll tick, up to its request | 1,438 to 1,476 | 0.2 | 0.2 to 0.3 |
+| The answer to an empty page | 355 to 392 | 0.3 | 0.3 |
+| The pump with nothing due | 351 to 383 | 0.1 | 0.1 |
+| A save, nothing sent | 109 to 142 | 3.4 to 3.7 | 3.5 to 6.6 |
+| A save and its request | 239 to 266 | 4.5 to 4.7 | 4.5 to 4.7 |
+| The status list's rows | 639 to 682 | 655 to 669 | 658 to 675 |
+| The marks of one Note | 12 to 13 | 12 to 13 | 12 to 13 |
+| A restart, a store opened | 3,966 to 4,024 | 3,590 to 3,665 | 5.9 to 7.9 |
+| The longest piece of what a restart leaves for later | none | none | 37 to 46 |
+| The longest piece of the sweep of every record | none | 30 to 43 | 34 to 46 |
 
 The sweep's pieces stop at 15 ms; one garbage collection, 27 to 30 ms, takes
 the longest past it. Before G4, collections were about a third of the poll
-tick. The restart is G5's: it reads the whole enrolled list for each record,
-and before G4 took 2.2 s with short file names (39 characters, not 100; the
-store in memory). The probe's store has no heads or edges. No limit is judged yet: that is M5 slice C3's.
+tick. Before G5 the restart read the whole enrolled list for each record, so
+it took longer the longer the files' names were. Since G5 the open reads no
+file: each is checked after it, in the sweep's pieces. Only the status list
+is still over 50 ms (M5 slice C1). The probe's store has no heads or edges. No limit is judged yet: that is M5 slice C3's.
 
 ## L8: changes made outside Emacs
 
@@ -635,7 +637,8 @@ Each item now has a slice in [milestones.md](milestones.md).
   worker (M5b). The shell's side of a heartbeat decision (adopting a
   counter, refusing) (M5b) is not built. Start-up recovery is in production
   since M1c1 (`techo-sync--recover-intent`): it looks for leftover temporary
-  files beside each enrolled Note's file, not through a tree, and a write
+  files beside each enrolled Note's file, not through a tree (since M5 G5 in
+  pieces after the open, or as a file is first checked), and a write
   that fails before its rename keeps its intent until the next poll.
   Since M2c1 recovery reads the buffers too: a write is not
   acknowledged while a buffer on its file, under any name, has unsaved

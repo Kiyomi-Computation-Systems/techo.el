@@ -21,7 +21,9 @@
 ;; - the status list's rows, none at rest;
 ;; - a drawing of the marks of one Note's buffer;
 ;; - the longest piece of a sweep, which judges every record (slice M5 G4);
-;; - the restart, a store opened that an earlier session left.
+;; - the restart, a store opened that an earlier session left;
+;; - the longest piece of the sweep that restart leaves for later, which
+;;   checks every file (slice M5 G5).
 ;;
 ;; Each is run `techo-probe-pause-runs' times at each size, first with the
 ;; store in memory and the files in the temporary directory (in the
@@ -43,10 +45,9 @@
 ;; machine and the waits for the disk are not in it.  Each is the least
 ;; and the worst of the runs, by itself.
 ;;
-;; The restart takes longer the longer the files' names are: for each
-;; record it reads the whole list of them.  So their length is printed, and
-;; the two tables' restarts differ by it, not by the disk.  TMPDIR sets the
-;; directory of the first table's.
+;; The length of the files' names is printed: till slice M5 G5 the restart
+;; read the whole list of them for each record, and took longer the longer
+;; they were.  TMPDIR sets the directory of the first table's.
 ;;
 ;; Left out: the network, a person's own configuration, native
 ;; compilation, a screen, and a disk cache that is cold.  The bodies are
@@ -81,7 +82,8 @@
 (defconst techo-probe-pause-rows
   '("poll tick, to its request" "answer to an empty page" "pump, nothing due"
     "save, nothing sent" "save, and its request" "status list's rows"
-    "marks of one Note drawn" "sweep's longest piece" "restart, a store opened")
+    "marks of one Note drawn" "sweep's longest piece" "restart, a store opened"
+    "restart's longest piece")
   "The table's rows, in its order.")
 
 (defconst techo-probe-pause-limit 0.05
@@ -374,17 +376,22 @@ TIMES is a hash table, a row's name to its runs."
                "No mark drawn: %S" techo-marks--words)))
         (kill-buffer buffer)))))
 
+(defun techo-probe-pause-longest ()
+  "Run the sweep there to its end, and return the run of its longest piece."
+  (let ((longest nil))
+    (while (techo-pieces-there-p 'techo-sync-sweep)
+      (let ((run (techo-probe-pause-time #'techo-pieces--timer)))
+        (when (or (null longest) (> (car run) (car longest))) (setq longest run))))
+    (techo-probe-pause-check longest "No sweep ran")
+    longest))
+
 (defun techo-probe-pause-sweeps (times)
   "Time the pieces of the sweep of every record; push each sweep's longest on TIMES."
   (dotimes (_ techo-probe-pause-runs)
     ;; The first poll asked for one already.
     (techo-pieces-cancel 'techo-sync-sweep)
     (techo-sync--sweep)
-    (let ((longest nil))
-      (while (techo-pieces-there-p 'techo-sync-sweep)
-        (let ((run (techo-probe-pause-time #'techo-pieces--timer)))
-          (when (or (null longest) (> (car run) (car longest))) (setq longest run))))
-      (push longest (gethash "sweep's longest piece" times)))))
+    (push (techo-probe-pause-longest) (gethash "sweep's longest piece" times))))
 
 (defun techo-probe-pause-restarts (times)
   "Time the restart of the session's store; push each run on TIMES.
@@ -398,6 +405,7 @@ opened (`techo-sync--opened')."
            (if techo-data-directory #'techo-sync--open
              (lambda () (techo-sync--opened techo-sync--store nil nil))))
           (gethash "restart, a store opened" times))
+    (push (techo-probe-pause-longest) (gethash "restart's longest piece" times))
     (let ((told (seq-find (lambda (line) (memq (nth 1 line) '(stop wait refused user)))
                           techo-sync-log)))
       (techo-probe-pause-check (null told) "The restart told the person: %S" told))))

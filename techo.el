@@ -17,7 +17,8 @@
 ;; with a Techo server and keeps a local database for offline work.
 ;;
 ;; Set `techo-sync-server' to your server's URL, then run
-;; `M-x techo-sync-login'.  `docs/' says more.
+;; `M-x techo-sync-login'.  After that, (techo-start) at the end of your
+;; init file signs you in each time Emacs starts.  `docs/' says more.
 
 ;;; Code:
 
