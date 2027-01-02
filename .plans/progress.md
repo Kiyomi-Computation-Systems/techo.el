@@ -28,7 +28,10 @@ close-out under **Close-outs**, newest first.
   is M5, planned 2027-01-01
   ([its groups](milestones.md#m5-bootstrap-and-readiness)): G groundwork,
   A bootstrap, B outside changes, C responsiveness, D release. Group G
-  is done (G1 to G5, 2027-01-01). Next: group A. The design, models and
+  is done (G1 to G5, 2027-01-01). In group A, A1 (the tree and its locks)
+  and A2 (the scan) are done, 2027-01-01, both pure: built side by side and
+  merged as one pull request; nothing in the shell calls them yet. Next: A3,
+  the tree in the shell. The design, models and
   prototypes are under `.plans/`, indexed by the [plan map](README.md) with
   their bounds.
 - **The contracts M0 decided:** one operation queue
@@ -74,6 +77,9 @@ close-out under **Close-outs**, newest first.
 
 ## Next
 
+- **M5 A3, the tree in the shell** ([milestones.md](milestones.md#m5a-bootstrap)):
+  a login takes the lock and the marker, `techo-adopt`, and the questions
+  asked first. Then A4 to A7, in line: all of them edit `techo-sync.el`.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
@@ -324,6 +330,188 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M5 slice A2: the scan, pure (2027-01-01)
+
+- **Built, and nothing calls it yet:** `techo-scan.el`. The rules are in
+  [local-boundary.md](local-boundary.md#the-scan-in-production-m5-a2) and
+  [org-format.md](org-format.md#local-files).
+- **The listing:**
+  - `NAME.org`, `NAME.org_archive` and `NAME.org_trash` are read: a
+    trashed Note's ID is in its `_trash` file;
+  - folders and links to folders are entered: no dot directory, each
+    directory once by identity, 32 deep;
+  - a link to a file is read, outside the tree too;
+  - every skip keeps its reason; an enrolled file is never skipped by
+    name.
+- **The places of IDs** are production's own drawer reading
+  (`techo-note-drawer-ids`). A line that begins as an `ID` or `TECHO_ID`
+  property and holds a node ID that reading does not take is a `line`
+  place. A file that is not text is searched as bytes. One with NUL bytes
+  holds everything, by name.
+- **The result is a fold:** a piece for each file, joined (associative;
+  nil is empty). `techo-scan-verdict` says of an ID:
+
+  | Verdict | Means |
+  |---|---|
+  | nil | nowhere here: free to download |
+  | `place` | in one place |
+  | `twice` | in more than one |
+  | `unread` | in a file that cannot be read, or may be |
+  | `line` | only on an ID line no drawer reading takes |
+  | `skipped` | no place here, but in the bytes of a file the listing skipped: another extension, a conflict copy, a backup |
+  | `pending` | no place here, and such files are not searched yet |
+
+  Skipped files are searched up to 4 MiB. Larger ones are named in
+  `:unsearched`, dead links in `:dangling`.
+- **The name chooser** (P9): the title made safe; then with the last 8
+  characters of the ID; then with the whole ID; then the kind with the ID;
+  else nil, and the node waits and gets a row.
+  - A name is taken by six conditions: m5a.md's five, and a backup.
+  - `techo-scan-name-taken-now` asks all six. `techo-scan-name-claim`
+    keeps two nodes of one batch apart.
+  - `techo-scan-no-file-reason` names why an Org file cannot hold a node.
+  - `techo-scan-file-name` owns the join of a directory and a name: a
+    folder named `~` is not home.
+- **Tests:** 49 specs; its own mutation suite, `check-scan-mutations.py`,
+  36 mutants, all killed.
+- **Found wrong in the brief or the plan:**
+  - Markdown Notes are `.org` files with a source block, so there is no
+    `.md` name;
+  - auto-save and lock files can be kept in another place;
+  - a device's name to Windows with a dot after it (`con.notes`) is not
+    rescued by the ID's end: the kind names the file. `con` alone is.
+- **Said plainly:** the designer wrote the six stub bodies itself, as a
+  reference fill, and the coordinator applied it: no filler ran for A2. A
+  Sonnet agent filled A1's four stubs. Both designers wrote built code
+  before its specs, then proved each spec by a mutant or a breakage by
+  hand.
+- **The review, of A1 and A2 as one change:** one Opus reader, read-only,
+  on a plain copy; one fix round; one re-check. It found nothing that sends
+  text twice, replaces a marker or mixes two accounts.
+- **Found, all by running, and all fixed in the round:**
+  1. an old backup `shopping.org~`, the person's only copy, was replaced by
+     downloaded text at the first save after the chooser picked
+     `shopping.org`. **A flaw in the coordinator's brief and in m5a.md:**
+     their five conditions left backups out;
+  2. a node behind a linked folder, or behind a link not looked behind, was
+     called free;
+  3. so was a node whose file has another extension, or is only a conflict
+     copy or a backup;
+  4. so was an ID on a damaged property line;
+  5. the tree lock was lost while held, when the tree is reached through a
+     link;
+  6. `techo-tree-lock-held-p` said yes after the release;
+  7. a network directory could look local: a mount hidden under a later
+     one, and case on macOS;
+  8. a record under another name of the directory did not take its name;
+  9. smaller ones: the `~` folder; a missing tree read as unbound; a loop
+     of links that signalled; one drawer that names a node twice.
+- **Chosen by the coordinator, put to the owner:**
+  - a dead link does not hold the download: it is reported;
+  - a linked folder is scanned like a folder;
+  - skipped files up to 4 MiB are searched for IDs.
+- **Limits:**
+  - a skipped file that only mentions nodes (an HTML export, an
+    `org-roam.db`) holds each of them that has no place here, by that
+    file's name;
+  - a link to a very large folder is walked whole, in one call;
+  - a quoted or commented ID line, and `#+PROPERTY: ID`, give no place;
+  - a drawer with `ID` A and `TECHO_ID` B leaves A free;
+  - a title of only a zero-width space gives an invisible name;
+  - a `:files` entry that a caller forgets to read is not noticed.
+- **Not run:** macOS, Windows; disk times.
+- **The suite:** 2,855 tests. The shell's mutants are unchanged (2,006).
+- **Agents:** A1's designer, Opus (about 284k tokens in all, 17 minutes and
+  a fix round of 5); A1's filler, Sonnet (about 64k, under a minute); A2's
+  designer, Opus (about 342k in all, 27 minutes and a fix round of 14); the
+  reviewer, Opus (about 189k, 6.5 minutes, before its re-check).
+- **The re-check:** findings 2 to 9 cured, by the reviewer's own probes
+  run again; no new way found to overwrite text. Two things it found
+  were fixed after it, with no further review, each held by a spec seen
+  failing and a mutant: (a) a backup, auto-save or lock kept elsewhere
+  was asked about under one name of the directory only, and with the
+  tree reached through a link the person's only copy in the backup
+  directory was replaced (run to the end): both names are asked now,
+  and a path kept in a file's name is read back; (b) a folder below the
+  root that holds a `.techo-account`, reachable since linked folders
+  are entered, was taken as this tree's text: it is not entered, and is
+  named in `:other-trees`. Left for A4 and A7: a UTF-16 file the
+  listing skips is not searched; a skipped file that mentions a node
+  holds it until the person says otherwise, so a way to download it
+  anyway is owed; a linked folder of copies makes each node in it a
+  double. Narrower than the six conditions read: an auto-save or lock
+  is asked of the name itself, not of its `_trash` and `_archive`
+  names; what is kept elsewhere is not compared in NFC.
+- **The gate:** one gate for A1 and A2. `make check-slice` 2266 s (2,855
+  tests; shell 2006 mutants, 2002 killed, the four known equivalents;
+  store 80 of 80; queue 428 of 429; tree 20 of 20; scan 36 of 36); the
+  round trip 179 s, 986 checks; the 0k and trash kill trips, one point
+  in three, 648 s (one in two until now: the last gate took 61 minutes,
+  and these slices change nothing the shell calls but the store's lock);
+  the tags trip, one in two, 115 s; `check-login-host` 29 of 29. Every
+  part exit 0; 54 minutes in all.
+
+### M5 slice A1: the tree, pure and locks (2027-01-01)
+
+- **Built, and nothing in `techo-sync.el` calls it yet:** `techo-tree.el`.
+  The rules are in [identity.md](identity.md#the-tree-as-built-m5-a1).
+- **`techo-directory`:** nil by default, and then `techo-tree-directory`
+  answers `techo/` under `org-directory`. It makes nothing. The data
+  directory and the tree are judged as a pair: `remote`, `in-tree`,
+  `holds-tree`.
+- **The marker `.techo-account`:** the account ID and a newline, 37 bytes,
+  the same as `DATA/account`.
+  - Bound once: a synced temporary file, then a hard link, which fails if
+    the name is taken.
+  - Anything else at the name is invalid, never absent: CRLF, more text, a
+    directory, a device, a link to nothing, a read error.
+  - A tree that does not exist is `no-tree`, not `no-marker`.
+  - `techo-tree-judge-accounts` (P14) answers `first-login`, `login-as`,
+    `bind-tree`, `open`, `no-tree` or a refusal.
+- **The tree lock:** SQLite's EXCLUSIVE lock on an empty `.techo-lock`,
+  taken by `BEGIN EXCLUSIVE`, then `ROLLBACK`.
+  - Nothing is written. The lock is freed when the connection closes or
+    Emacs dies. So a kill leaves an empty file that locks nothing, and
+    there is no takeover code.
+  - It is taken by the tree's name as given, so the guard covers that name
+    and the true one.
+  - In `techo-store.el`: a take with no token writes nothing; new are
+    `techo-store-lock-acquire-unwritten` and `techo-store-lock-in-place-p`,
+    which is nil once the lock is released or closed.
+- **The mount table:** pure readers of Linux's `/proc/self/mountinfo` and
+  of what macOS's `mount` prints.
+  - The longest mount above a file counts. One hidden under a later mount
+    is passed over (by parent IDs; Linux only). macOS's points are compared
+    without case.
+  - Network types are a named list. The verdicts (P12): allow, allow an
+    unknown type and say so, refuse (the data directory), ask (the tree).
+- **The hard-link trial** leaves nothing behind.
+- **Tests:** 36 specs; its own mutation suite, `check-tree-mutations.py`,
+  20 mutants, all killed.
+- **Found wrong in the prototype:**
+  - it set `journal_mode` after EXCLUSIVE mode, which keeps a SHARED lock,
+    so two Emacs starting together refused each other far more often.
+    Production sets it first, held by a spec
+    ([trap](traps.md#setting-journal_mode-in-exclusive-mode-keeps-a-shared-lock));
+  - it read a link to nothing as no marker.
+- **A trap, reproduced by the coordinator:** [Emacs 30.2 reads only the
+  first 16,384 bytes of a `/proc`
+  file](traps.md#emacs-302-reads-only-the-first-16384-bytes-of-a-proc-file).
+  The mount table is now read in parts, to its end.
+- **Limits:**
+  - the lock is freed unnoticed when its file is opened by another name (a
+    hard link) or as a subprocess's input;
+  - it covers this machine only;
+  - two takes in one instant can both be refused for that moment (the
+    reviewer: 3 of 15 pairs), so A3 tries again after a short random wait;
+  - a `.techo-lock` that is a dangling link is locked at its target;
+  - a mount hidden under another is not seen on macOS;
+  - a tree that is an empty mount point looks new;
+  - the list of network types is from memory.
+- **Not run:** macOS; a real network, FUSE or exFAT mount.
+- **The review, the re-check and the gate** are A2's, above: one review and
+  one gate for the pair. So are the agents.
 
 ### M5 slice G5: opening a session (2027-01-01)
 

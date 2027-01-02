@@ -470,7 +470,8 @@ and older ones by upgrading them" file))
 
 (defconst techo-store-test-package
   '("techo-machine.el" "techo-store.el" "techo-http.el" "techo-note.el" "techo-tags.el"
-    "techo-outside.el" "techo-pieces.el" "techo-sync.el")
+    "techo-outside.el" "techo-pieces.el" "techo-tree.el" "techo-scan.el"
+    "techo-sync.el")
   "The package's Elisp.")
 
 (defun techo-store-test-symbols (form)
@@ -611,8 +612,8 @@ form of every package file but `techo-note.el', which makes them, is
 read and every symbol walked, as for SQLite."
   (should (equal (techo-store-test-shell)
                  '("techo-http.el" "techo-machine.el" "techo-outside.el" "techo-pieces.el"
-                   "techo-queue.el"
-                   "techo-store.el" "techo-sync.el" "techo-tags.el")))
+                   "techo-queue.el" "techo-scan.el"
+                   "techo-store.el" "techo-sync.el" "techo-tags.el" "techo-tree.el")))
   (let ((seam (techo-store-test-seam)))
     (should (memq 'techo-sync--node-read seam))
     (should (memq 'techo-sync--node-at seam))
@@ -622,7 +623,9 @@ read and every symbol walked, as for SQLite."
                                             unless (and (equal file "techo-sync.el")
                                                         (memq (nth 1 use) seam))
                                             collect (cons file use)))
-                   '(("techo-sync.el" defun techo-sync--bytes-hash secure-hash))))))
+                   ;; The scan reads which IDs a file holds, no text (slice M5 A2).
+                   '(("techo-scan.el" defun techo-scan-places techo-note-drawer-ids)
+                     ("techo-sync.el" defun techo-sync--bytes-hash secure-hash))))))
 
 ;;;; A fake Techo server
 

@@ -522,7 +522,20 @@ FILE is created if absent: exclusively, with no Emacs file lock.  Its
 device and inode are read before it is opened and again once it is
 locked: a file replaced in between is let go and tried again, three
 times at most.  Return the lock, guarded, or nil when another holds
-it.  Busy is a refusal; any other error signals."
+it.  Busy is a refusal; any other error signals.
+
+With TOKEN nil nothing is written: no owner row, and the transaction is
+rolled back, which keeps the lock.  A COMMIT would write a header
+\(traps.md).  The journal is kept in memory, or `BEGIN EXCLUSIVE' on an
+empty file makes one beside it.  That setting reads the file, so it
+comes before EXCLUSIVE mode, in which the read's SHARED lock would stay
+and hold every other Emacs off before this one has the lock.
+
+Two Emacs that take it at one moment can still both be refused, with a
+TOKEN or without: each has its SHARED lock on the way to the EXCLUSIVE
+one (3 of 15 pairs started together).  Neither holds anything then, so
+the caller tries again after a short random wait before it says that
+another Emacs has the lock."
   (let ((create-lockfiles nil) (tries 0) (result nil))
     (while (not result)
       (cl-incf tries)
@@ -535,16 +548,18 @@ it.  Busy is a refusal; any other error signals."
           (condition-case err
               (progn
                 (techo-store--set-pragma conn "busy_timeout" techo-store-lock-busy-ms)
+                (unless token (techo-store--set-pragma conn "journal_mode" "memory"))
                 (techo-store--set-pragma conn "locking_mode" "exclusive")
                 ;; First: in EXCLUSIVE mode a read takes a SHARED lock and keeps it.
                 (techo-store--lock-execute conn "BEGIN EXCLUSIVE")
-                (techo-store--exec conn "CREATE TABLE IF NOT EXISTS owner \
+                (when token
+                  (techo-store--exec conn "CREATE TABLE IF NOT EXISTS owner \
 \(token TEXT, pid INTEGER, host TEXT, since REAL)")
-                (techo-store--exec conn "DELETE FROM owner")
-                (techo-store--exec conn "INSERT INTO owner VALUES (?, ?, ?, ?)"
-                                   (list token (emacs-pid) (system-name) (float-time)))
-                ;; EXCLUSIVE mode keeps the lock after the COMMIT.
-                (techo-store--lock-execute conn "COMMIT")
+                  (techo-store--exec conn "DELETE FROM owner")
+                  (techo-store--exec conn "INSERT INTO owner VALUES (?, ?, ?, ?)"
+                                     (list token (emacs-pid) (system-name) (float-time))))
+                ;; EXCLUSIVE mode keeps the lock after either.
+                (techo-store--lock-execute conn (if token "COMMIT" "ROLLBACK"))
                 (if (and before (equal before (techo-store--identity file)))
                     (setq result (techo-store-lock--make :conn conn :file file
                                                          :identity before :token token))
@@ -571,6 +586,33 @@ is held, this Emacs refuses to open the lock file in any other way
     (when problem (signal 'techo-store-floor (list problem))))
   (with-file-modes #o700 (make-directory dir t))
   (techo-store--lock-take (expand-file-name "lock.db" dir) (techo-store--token)))
+
+(defun techo-store-lock-acquire-unwritten (file)
+  "Take the lock of FILE, an empty file made if absent, and write nothing.
+For the lock of a directory that a sync tool may copy: FILE stays empty
+and keeps its time.  Return the lock or nil, as
+`techo-store-lock-acquire' does, guarded alike and released alike.  It
+has no token, so `techo-store-lock-in-place-p' asks about it, not
+`techo-store-lock-held-p'.  FILE's directory must be there."
+  (let ((problem (techo-store-floor-problem)))
+    (when problem (signal 'techo-store-floor (list problem))))
+  (techo-store--lock-take (expand-file-name file) nil))
+
+(defun techo-store-lock-in-place-p (lock)
+  "Return non-nil while LOCK is open and its file the one locked.
+Nil once LOCK is released, or its connection closed in any other way.
+The file is judged by device and inode: one made anew at its name can be
+locked by another Emacs.  A lock freed by a stray close of its file is
+not noticed here: only an owner row shows that
+\(`techo-store-lock-held-p')."
+  (and (condition-case nil
+           ;; A closed connection signals; this reads and changes nothing.
+           (progn (techo-store--lock-execute (techo-store-lock--conn lock)
+                                             "PRAGMA busy_timeout")
+                  t)
+         (error nil))
+       (equal (techo-store-lock--identity lock)
+              (techo-store--identity (techo-store-lock--file lock)))))
 
 (defun techo-store-lock-release (lock)
   "Give up LOCK: take its guard off, then close its connection.

@@ -8,17 +8,37 @@ to it where it decides something.
 
 ## Local files
 
-Each installation has one configurable Techo directory, defaulting to `techo/` under `org-directory`. Note, Project and Journal files live in that tree. Explicitly configured capture files, such as an existing `todos.org` or `contacts.org`, may live outside it. These paths are local to each installation. No option for the Techo directory exists in production yet (noted 2027-01-01): M5 slice A1 builds it.
+Each installation has one configurable Techo directory, defaulting to `techo/` under `org-directory`. Note, Project and Journal files live in that tree. Explicitly configured capture files, such as an existing `todos.org` or `contacts.org`, may live outside it. These paths are local to each installation. The option is `techo-directory` (M5 slice A1, 2027-01-01); nothing in the shell uses it before A3.
 
-A downloaded Note, Project or Journal is named from its title, flat in that directory: `shopping.org`. If the name is taken, `shopping-` and the last 8 characters of the ID (the first ones are a time, which nodes made together share). It is never renamed later ([P9](milestones.md#the-owners-decisions-for-m5-2027-01-01), 2027-01-01; M5 slices A2 and A5). A name is **taken** when any of these holds:
+A downloaded Note, Project or Journal is named from its title, flat in that directory, and never renamed later ([P9](milestones.md#the-owners-decisions-for-m5-2027-01-01), 2027-01-01). A Markdown Note is a `.org` file too. The chooser is built (`techo-scan-name`, M5 slice A2); A5 makes the files. It takes the first of these that is fit and not taken:
 
-- anything is at it, a dangling link too, compared without regard to case;
+1. the title made safe: `shopping.org`;
+2. with the last 8 characters of the ID, `shopping-456789ab.org` (the first ones are a time, which nodes made together share);
+3. with the whole ID;
+4. the kind and the last 8 characters, then the kind and the whole ID, for a title that leaves nothing or is a Windows device's name with a dot (`con.notes`).
+
+When all are taken the node waits, and gets a row.
+
+**Made safe** means: a run of blanks, line ends and controls is one space; each of `/ \ < > : " | ? *` is a hyphen; invisible marks that turn text round go; the name is in NFC. Blanks, dots, `#`, `~` and hyphens go from the start; blanks, dots and `~` from the end. Case, spaces and letters of any script stay.
+
+A name is **taken** when any of these holds, compared without regard to case and in NFC (what is kept in another directory is compared by Emacs's own names, and an auto-save or lock is asked of the name itself, not of its `_trash` and `_archive` names):
+
+- anything is at it, a dangling link too;
 - its `_trash` or `_archive` name exists;
-- a live buffer visits it, saved or not;
-- its auto-save file or its lock link is there;
-- another record or a write intent names it.
+- its auto-save file or its lock link is there, beside it or where Emacs is set to keep them;
+- a backup of it, or of its `_trash` or `_archive` name, is there (`NAME~`, `NAME.~N~`), beside it or where `backup-directory-alist` puts it: the first save would replace it, and it may be the only copy;
+- a live buffer visits it, or its `_trash` or `_archive` name, saved or not;
+- a record or a write intent names it, or its `_trash` or `_archive` name.
 
-A name the scan would skip is never used ([which files](local-boundary.md#l7-l12-l15-the-scan)), nor one with `/` or a control character, one Windows reserves, or one over about 200 bytes. A title that leaves nothing gives the kind and the ID's end.
+A name is **never used** when:
+
+- the scan would skip it ([which files](local-boundary.md#the-scan-in-production-m5-a2));
+- it holds `/`, a control character, or a character Windows or UTF-8 refuses;
+- it starts with a dot, `#`, `~` or a space, or has a dot, `~` or space before `.org`;
+- Windows reserves it, whatever its extension;
+- it is over 200 bytes of UTF-8.
+
+A node an Org file cannot hold gets no file but a reason for its row (`techo-scan-no-file-reason`): a line break in the title, a U+0000, a title line in the body, or a clock, logbook, logged note or clocktable there.
 
 Discovery is limited to this tree and the named capture files. Capture or enrollment marks a participating file or heading with a Techo kind and node ID. Unmarked files and headings remain ordinary Org content. Syncing a heading in a shared file preserves the surrounding content.
 

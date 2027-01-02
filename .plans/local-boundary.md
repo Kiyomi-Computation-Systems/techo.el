@@ -384,6 +384,41 @@ case or twin cell is blank, when a case is not an ERT spec under
   as absent. After a blank line or a keyword Org sees no drawer, and
   neither does the reader.
 
+### The scan in production (M5 A2)
+
+The rules above are the prototype's. `techo-scan.el` is built, 2027-01-01,
+and nothing calls it before A4. Where it differs:
+
+- **Which files.** Read: `NAME.org`, `NAME.org_archive`, and
+  `NAME.org_trash`, which holds a trashed Note's ID. A file Techo syncs
+  already is never skipped by name. Every other file is listed with the
+  reason it was skipped.
+- **Links.** A link to a folder is entered like a folder, and a link to a
+  file is read, outside the tree too: the person put it there. Each
+  directory and each file counts once, by inode and device, its own name
+  before one through a link. No dot directory is entered, and none more
+  than 32 deep.
+- **Not looked behind:** a folder that cannot be read or is too deep, and
+  a link whose target cannot be looked at. Any node may be there, so each
+  holds every node, by name. A dead link holds none: it is listed
+  (`:dangling`) for the person.
+- **Skipped files are searched.** One of another extension, a conflict
+  copy or a backup may hold a person's text, so its bytes are searched for
+  node IDs, up to 4 MiB. A node found there, with no place of its own, is
+  held (`skipped`); until the search is done, every node with no place is
+  (`pending`). A larger or unreadable one is listed (`:unsearched`). Lock
+  links, dot files and auto-save files are not searched.
+- **The IDs in a file** are read by production's own drawer reading. An
+  ID line that reading does not take (after a blank line, twice in a
+  drawer, a word after the ID, an example in a block) gives a `line`
+  place. Nobody can say what node that text is, so the node is held.
+- **A file that is not text** by the contract, or holds git's conflict
+  markers, is searched as bytes: only the nodes found there are held. One
+  that cannot be read, or has a NUL byte, holds every node, by name.
+- **An ID in two places** is held, and each place is named.
+- **The result is a fold:** a piece for each file, joined in any order, so
+  the scan can be cut anywhere.
+
 ### The budget (L12)
 
 Files are read in chunks of 10 with no transaction open, yielding between
@@ -416,7 +451,7 @@ transaction and the routine pass run as one block each, at the cost
 above (J11). A person's own configuration makes garbage collection slower
 than `-Q` does; no chunk size can hide one collection. So M5's 50 ms
 counts Techo's own work, a collection named apart ([P5](milestones.md#the-owners-decisions-for-m5-2027-01-01),
-2027-01-01). These are the prototype's blocks: production has no scan yet,
+2027-01-01). These are the prototype's blocks: production's scan is not called yet,
 and its own are larger ([M5c](milestones.md#m5c-responsiveness)).
 
 **Production, 2027-01-01.** What the production code blocks Emacs for, by
@@ -617,8 +652,8 @@ Each item now has a slice in [milestones.md](milestones.md).
 
 - **body-contract.md's other items for 0i**: what a heading in an archive
   file means, and `org-archive-hook`'s mark (built, M3e6 and M3e7; the prototype
-  scan reads `NAME.org_archive` since M3e0, the production scan is
-  M5a's), `org-id`
+  scan reads `NAME.org_archive` since M3e0, the production scan since
+  M5 A2), `org-id`
   registration and the `TECHO_ID` lookup hook (built, M4b3), the guarded write
   that restores `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block
   (M4a), the read-only source block (M3d), the marks in the buffer (built,
@@ -629,7 +664,8 @@ Each item now has a slice in [milestones.md](milestones.md).
   local-only mark (M3e1, M3e2; the buffer's mark built, M4c4). H2's local trash file is built (M2d1,
   [one-note.md](one-note.md#the-local-trash)).
 - **identity.md's**: the first scan of a new or adopted tree runs the
-  scan above, but not with the lock and marker steps (M5a).
+  scan above, but not with the lock and marker steps (built apart, M5 A1
+  and A2; joined in A3 and A4).
 - **Promotion** checks a modified or stale buffer, not a moved one, two
   buffers on a file, or a buffer's coding, which the incoming apply
   checks (M3c).

@@ -1802,3 +1802,55 @@ rule that avoids it.
   Reproduced 2027-01-01 in the container.
 - **Rule:** a script that waits for timer-driven pieces waits in a loop of
   short sleeps, with a limit on the loop.
+
+## Emacs 30.2 reads only the first 16,384 bytes of a `/proc` file
+
+- **Expected:** `insert-file-contents` of `/proc/self/mountinfo` inserts
+  the whole table, or signals.
+- **Happened:** on Emacs 30.2 it returned the first 16,384 bytes and said
+  nothing. A network mount past that point would have been missed, and the
+  directory taken for a local one. Emacs 31.1 read the same file whole.
+- **See it again:** of `/proc/self/smaps`, the first prints 16384, the
+  second more (20211):
+
+  ```sh
+  scripts/guix-env sh -c 'emacs -Q --batch --eval "(with-temp-buffer (insert-file-contents-literally \"/proc/self/smaps\") (princ (buffer-size)))"; cat /proc/self/smaps | wc -c'
+  ```
+
+  Reproduced 2027-01-01 in the container, Emacs 30.2.
+- **Rule:** read a `/proc` file in parts, by offset, until a part is empty
+  (`techo-tree--read-whole`).
+
+## Setting `journal_mode` in EXCLUSIVE mode keeps a SHARED lock
+
+- **Expected:** setting pragmas before `BEGIN EXCLUSIVE` locks nothing.
+- **Happened:** `PRAGMA journal_mode=MEMORY` reads the file. After
+  `PRAGMA locking_mode=EXCLUSIVE` the SHARED lock of that read stays, and a
+  second Emacs's `BEGIN EXCLUSIVE` failed with "database is locked", though
+  nobody had begun anything. In the other order it was free.
+- **See it again:** put this in a file and load it with
+  `scripts/guix-env emacs -Q --batch -l FILE`, FILE inside the repository.
+  It prints `locked`, then `free`:
+
+  ```elisp
+  (dolist (pragmas '(("locking_mode=exclusive" "journal_mode=memory")
+                     ("journal_mode=memory" "locking_mode=exclusive")))
+    (let* ((file (make-temp-file "lock")) (db (sqlite-open file)))
+      (dolist (pragma pragmas) (sqlite-execute db (concat "PRAGMA " pragma)))
+      (with-temp-buffer
+        (call-process
+         (expand-file-name invocation-name invocation-directory) nil t nil
+         "-Q" "--batch" "--eval"
+         (prin1-to-string
+          `(let ((db (sqlite-open ,file)))
+             (sqlite-execute db "PRAGMA busy_timeout=0")
+             (princ (condition-case nil
+                        (progn (sqlite-execute db "BEGIN EXCLUSIVE") "free")
+                      (error "locked"))))))
+        (message "%s" (buffer-string)))
+      (sqlite-close db)))
+  ```
+
+  Reproduced 2027-01-01 on Emacs 30.2 and SQLite 3.39.3.
+- **Rule:** set `journal_mode` before EXCLUSIVE mode
+  ([identity.md](identity.md#the-owner-locks)).
