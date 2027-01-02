@@ -19,7 +19,8 @@ ROOT = PLANS.parent
 STORE, SYNC = 'techo-store.el', 'techo-sync.el'
 FILES = ('techo-machine.el', 'techo-queue.el', STORE, 'techo-http.el', 'techo-note.el', 'techo-tags.el', SYNC,
          # Its own specs list the package's files.
-         'techo-pieces.el', 'techo-outside.el', 'test/techo-store-test.el',
+         'techo-pieces.el', 'techo-outside.el', 'techo-tree.el', 'techo-scan.el',
+         'test/techo-store-test.el',
          'test/store-schema-2.sqlite')
 ERT = 'store-ert'
 

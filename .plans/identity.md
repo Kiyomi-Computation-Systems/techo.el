@@ -83,7 +83,8 @@ between accounts is keyed by it.
 | The store | `DATA/scopes/ACCOUNT/store.db` | account ID |
 | The scope lock | `DATA/scopes/ACCOUNT/lock.db` | account ID |
 | The tree lock | `.techo-lock` in the Techo directory: empty, never written | the directory |
-| The tree's binding | `.techo-account` in the Techo directory: the account ID and a newline | the directory |
+| The data directory's account | `DATA/account`: the account ID and a newline (P14) | the directory |
+| The tree's binding | `.techo-account` in the Techo directory: the same bytes | the directory |
 | The key's secret | `auth-source`: host, port, user = the key ID | the server's host and port, the key |
 | A 429's wait | `DATA/login-wait`: until when, per server address | the server's address |
 | Key ID and its host, pending revokes, rotation record, the tree's truename, capture files, the last email | the store | account ID |
@@ -113,13 +114,52 @@ login for another account is refused before anything is read or sent.
 ([P14](milestones.md#the-owners-decisions-for-m5-2027-01-01)):
 a data directory holds one account, named in
 `DATA/account`, and the tree's `.techo-account` must agree with it. A second
-account needs a second data directory and a second tree. The cases below are
-the prototype's, where the marker alone names the account. M5 slice A3
-builds them under the new rule.
+account needs a second data directory and a second tree.
 
-The cases:
+### The tree, as built (M5 A1)
 
-- **First login, no scope yet.** No marker: `no-scope`, no lock. Login
+`techo-tree.el`, 2027-01-01. Nothing calls it yet: A3 does.
+
+**The pair of directories** (`techo-tree-pair-refusal`), by true names: a
+remote name is refused unseen; so is a data directory that is the tree or
+inside it (`in-tree`), or that holds the tree (`holds-tree`).
+
+**The marker is read strictly** (`techo-tree-read-marker`):
+
+| At the marker's name | Read as |
+|---|---|
+| An account ID and one newline, 37 bytes, and no more | `(account ID)` |
+| Nothing, and the tree is there | `no-marker` |
+| Nothing, and no directory is at the tree's name, or a link to nothing | `no-tree` |
+| A file with any other bytes: empty, torn, CRLF, more text | `(marker-invalid text)` |
+| A directory, a device, a link to nothing | `(marker-invalid not-a-file)` |
+| What cannot be read or looked for | `(marker-invalid (unreadable PROBLEM))` |
+
+An invalid marker is never taken as none, and never written over.
+`no-tree` is kept apart because the tree's volume may be away. A mount
+point left empty cannot be told from a new tree.
+
+**The two accounts must agree** (P14, `techo-tree-judge-accounts`):
+
+| `DATA/account` | The tree's marker | Answer |
+|---|---|---|
+| none | `no-marker` or `no-tree` | `first-login`: a login may bind both |
+| none | names T | `login-as` T: a login may bind the data directory, if it answers for T |
+| names D | `no-marker` | `bind-tree` D: the scope may open, the tree may be bound |
+| names D | `no-tree` | `no-tree` D: ask before making one |
+| names D | names D | `open` |
+| names D | names T | refused, `other-account` |
+| names no account | any | refused, `account-invalid` |
+| none, or names D | invalid | refused, `marker-invalid` |
+
+A refusal opens nothing, sends nothing and writes neither file.
+
+### The cases
+
+They are the prototype's, corrected for P14 (2027-01-01). A3 builds them.
+
+- **First login, no scope yet.** No `DATA/account` and no marker:
+  `no-scope`, no lock. Login
   gets a key, asks `GET /v1/account`, then takes that account's scope
   lock and the tree's lock, opens its store, binds the tree, records the
   key ID for revoking, and stores the key, in that order. Nothing is
@@ -134,13 +174,15 @@ The cases:
   A login that answers for B is refused, its fresh key revoked with
   itself, and nothing of A's store is read or sent. B's key is never left
   for A's next key to revoke: it would be no key of A's. To use B, point
-  `techo-directory` at another directory.
-- **Offline at start.** The marker names the account, so the locks and the
+  `techo-directory` and `techo-data-directory` at other directories (P14).
+- **Offline at start.** `DATA/account` names the account and the marker
+  agrees, so the locks and the
   store open and local work goes on. The key is read from `auth-source`;
   nothing is sent but `GET /v1/account`, retried with back-off, until it
   answers with the scope's account (`verifying`).
 - **The marker is unreadable or not an account ID** (empty, torn, a path,
-  edited). `marker-invalid`: nothing opens until the user runs
+  edited, a link to nothing). `marker-invalid`, and since A1 for one that
+  cannot be read too, where the prototype's machine has `failed`: nothing opens until the user runs
   `techo-repair-marker`, which sets the file aside as
   `.techo-account.invalid-DATE` and starts again.
 - **A second tree for the same account.** The store records its tree by
@@ -149,6 +191,9 @@ The cases:
   tree instead (`second-tree-is-refused`).
 - **Overlapping trees** of two scopes on this machine are refused, by
   truename, either way round (`tree-overlap`, `techo-id-tree-overlap`).
+  Under P14 a data directory has one scope, so this case is gone within
+  one. Two data directories whose trees overlap but differ are judged by
+  nothing built in A1: each tree has its own lock.
 
 ## Credentials
 
@@ -374,6 +419,27 @@ time unchanged, so a sync tool has nothing to copy
 (`tree-lock-writes-nothing`). A `COMMIT` would write a 4,096-byte header
 ([trap](traps.md)).
 
+**The tree lock's statements, as built** (M5 A1,
+`techo-store-lock-acquire-unwritten`):
+
+```
+create .techo-lock if absent, and read its device and inode
+sqlite-open .techo-lock
+PRAGMA busy_timeout=0
+PRAGMA journal_mode=MEMORY           before EXCLUSIVE mode: it reads the file
+PRAGMA locking_mode=EXCLUSIVE
+BEGIN EXCLUSIVE                      busy: close the connection; refused
+ROLLBACK                             the lock stays, and nothing is written
+read the device and inode again; guard the names
+```
+
+The prototype set `journal_mode` after EXCLUSIVE mode. The SHARED lock of
+that read then stayed, and held off every other Emacs before this one had
+the lock ([trap](traps.md#setting-journal_mode-in-exclusive-mode-keeps-a-shared-lock)).
+Two takes in one instant can still both be refused (3 of 15 pairs started
+together), here and for the scope's lock. Neither then holds anything, so
+the caller tries again after a short random wait.
+
 - **`BEGIN EXCLUSIVE` comes first.** In EXCLUSIVE mode a read takes a
   SHARED lock and keeps it; another process holding one blocks the lock
   though it owns nothing (`reader-first-blocks-the-lock`).
@@ -430,7 +496,10 @@ Two defences:
 - The tree lock has no token: writing one would make a synced file change
   each session. A stray open of `.techo-lock` that the guard does not see
   is noticed by nobody. The scope lock still stops a second worker on the
-  same data directory.
+  same data directory. Since A1 the lock is taken by the tree's name as
+  given, so a tree reached through a link is guarded by that name and by
+  its true one. `techo-tree-lock-held-p` is nil once the lock is released
+  or closed, or its file replaced.
 - Another process reading the file (`cat`, a backup tool, `sqlite3`)
   frees nothing: its descriptors are its own
   (`another-process-reading-keeps-the-lock`).
@@ -875,8 +944,9 @@ byte-compile with no warning.
 - **0k and M1:** 0k built the transport's logging (`key-never-logged`).
   The rest has a slice in [milestones.md](milestones.md): plain `http:`
   (decision I9), `techo-sync-keys`, the refusal message's details (M1b),
-  and a network-filesystem check
-  (M5a; Linux's `/proc/self/mountinfo` could tell; nothing portable can).
+  and a network-filesystem check. Its pure half is built (M5 A1,
+  `techo-tree-network-verdict`, P12), from Linux's `/proc/self/mountinfo`
+  or macOS's `mount`; A3 asks it.
 - **Production differs** still, though less since M1b1: its shell
   revokes or names a fresh key it does not keep (I5), sends the key to
   no other address (I6), refuses plain `http:` off this machine (I9) and

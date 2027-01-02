@@ -219,7 +219,9 @@ MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'machine-mutations.md': 'check-machine-mutations.py',
                     'shell-mutations.md': 'check-shell-mutations.py',
                     'store-mutations.md': 'check-store-mutations.py',
-                    'queue-mutations.md': 'check-queue-mutations.py'}
+                    'queue-mutations.md': 'check-queue-mutations.py',
+                    'tree-mutations.md': 'check-tree-mutations.py',
+                    'scan-mutations.md': 'check-scan-mutations.py'}
 
 def rule_mutation_counts():
     """Each mutation record's own count is the one its suite has now.

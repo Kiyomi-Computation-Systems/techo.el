@@ -118,10 +118,14 @@ modules. All commands in this index run from the **repository root**.
 | [../techo-pieces.el](../techo-pieces.el), [../test/techo-pieces-test.el](../test/techo-pieces-test.el) | The piece-runner (M5 G1): long work run from timers in pieces that stop after 15 ms; part of `make test`. The shell's sweep of every record runs on it (M5 G4), and with it the checks of each file after an open (M5 G5) |
 | [../test/techo-sync-test.el](../test/techo-sync-test.el) | The specs of the shell, `techo-sync.el`; part of `make test`. Loaded, it also checks the mark "surely at rest" in every spec of the run (M5 G4): a record marked at rest that a pass would want fails the spec. It also runs the work an open leaves for later at once, unless a spec turns that off (M5 G5) |
 | [../techo-outside.el](../techo-outside.el), [../test/techo-outside-test.el](../test/techo-outside-test.el) | What a change made outside Emacs is (M5 G2), pure: names a scan skips, conflict copies, git's markers, file status, a changed node's class, the bulk plan; part of `make test`. Nothing in the shell uses it yet |
+| [../techo-tree.el](../techo-tree.el), [../test/techo-tree-test.el](../test/techo-tree-test.el) | The Techo directory (M5 A1): the option, the account marker, the tree lock, the mount table, the hard-link trial; part of `make test`. Nothing in the shell uses it yet |
+| [../techo-scan.el](../techo-scan.el), [../test/techo-scan-test.el](../test/techo-scan-test.el) | What a tree of Org files already holds (M5 A2): the listing, the IDs in each file, the verdict on an ID, a new file's name; part of `make test`. Nothing in the shell uses it yet |
 | [../techo.el](../techo.el) | The package's main file (M5 G3): it loads `techo-sync.el`. `make dist` builds the tarball, `make check-version` and `make check-install` check it (`../scripts/release.el`, `../scripts/check-install`) |
 | [check-queue-mutations.py](check-queue-mutations.py) | Mutates the queue core in scratch copies, against its ERT suites |
 | [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
 | [check-store-mutations.py](check-store-mutations.py) | Mutates the store and the shell's rules on it in scratch copies, against the store's ERT suite |
+| [check-tree-mutations.py](check-tree-mutations.py) | Mutates the tree's rules, and the lock they take from the store, in scratch copies, against the tree's ERT suite |
+| [check-scan-mutations.py](check-scan-mutations.py) | Mutates the scan and the name chooser in scratch copies, against the specs its mutants name |
 | [check-e2e-breakages.py](check-e2e-breakages.py) | Breaks the shell on purpose; `make check-e2e` must fail each (`make check-e2e-breakages`, host) |
 | [../test/check-e2e.py](../test/check-e2e.py), [../test/techo-e2e.el](../test/techo-e2e.el) | The round trip against a disposable server at the pin (`make check-e2e`, host); the round trip killed after each commit (`make check-e2e-kills`, host) |
 | [machine_tables.py](machine_tables.py) | Generates the four tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
@@ -168,6 +172,8 @@ Read their bounds before extending a claim.
 | [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 2,369 shell ERT specifications; 2006 mutants: 2002 killed, 4 survived (each equivalent); forty-four breakages the round trip or the kill sweep fails |
 | [store.md](store.md), [store-mutations.md](store-mutations.md) | 63 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 80 mutants: 80 killed, 0 survived |
 | [operations.md](operations.md#executable-verification), [queue-mutations.md](queue-mutations.md) | 175 queue ERT specifications: all 894 named queue steps replayed through the core, one exception by design (a promotion's counter); 429 mutants: 428 killed, 1 survived (equivalent) |
+| [identity.md](identity.md#the-tree-as-built-m5-a1), [tree-mutations.md](tree-mutations.md) | 36 tree ERT specifications; 20 mutants: 20 killed, 0 survived |
+| [local-boundary.md](local-boundary.md#the-scan-in-production-m5-a2), [scan-mutations.md](scan-mutations.md) | 49 scan ERT specifications; 36 mutants: 36 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and twelve explorations, each state drained; 194 mutants: 194 killed, 0 survived |
@@ -200,7 +206,8 @@ gate took seventeen minutes on 18 cores that day.
 
 - **A slice's gate.** `make check-slice`: the production ERT suites,
   the named protocol cases, the lint, the quick mutation run of the
-  shell, store and queue suites, and the records check. Since M5 G3
+  shell, store, queue, tree and scan suites (the last two since M5 A1
+  and A2), and the records check. Since M5 G3
   it runs `check-version` too (0.2 s). On the host:
   `make check-e2e TRANSPORT=url` and `make check-e2e-kills
   KILL_TRIPS=both TRANSPORT=url`. Then one read-only review.
@@ -355,6 +362,8 @@ python3 -B .plans/check-incoming-write-mutations.py
 python3 -B .plans/check-local-boundary-mutations.py
 python3 -B .plans/check-feed-mutations.py
 python3 -B .plans/check-store-mutations.py
+python3 -B .plans/check-tree-mutations.py
+python3 -B .plans/check-scan-mutations.py
 ```
 
 Server-dependent probes require a sibling `../techo` checkout (or pass

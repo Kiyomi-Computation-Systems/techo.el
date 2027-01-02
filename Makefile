@@ -87,7 +87,7 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-record-rules.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
 	$(PYTHON) -B test/check-kill-sample.py
-	$(BATCH) -l test/techo-machine-test.el -l test/techo-tags-test.el -l test/techo-pieces-test.el -l test/techo-outside-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l test/techo-machine-test.el -l test/techo-tags-test.el -l test/techo-pieces-test.el -l test/techo-outside-test.el -l test/techo-tree-test.el -l test/techo-scan-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
 
 # The M0 prototypes' own specs, out of the gates since 2026-12-19
 # (.plans/README.md, "What gates a merge"): the canary runs them.
@@ -97,12 +97,12 @@ check-prototypes: ## Run the M0 prototypes' ERT specs (tags, incoming writes, lo
 
 checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
 	@scripts/require-tools "$(GOAL)" $(EMACS)
-	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-queue.el techo-store.el techo-http.el techo-note.el techo-tags.el techo-pieces.el techo-outside.el techo-sync.el techo.el test/techo-machine-test.el test/techo-tags-test.el test/techo-pieces-test.el test/techo-outside-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-queue-test.el test/techo-queue-trace-test.el test/techo-e2e.el test/techo-lint.el scripts/release.el scripts/check-install.el
+	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-queue.el techo-store.el techo-http.el techo-note.el techo-tags.el techo-pieces.el techo-outside.el techo-tree.el techo-scan.el techo-sync.el techo.el test/techo-machine-test.el test/techo-tags-test.el test/techo-pieces-test.el test/techo-outside-test.el test/techo-tree-test.el test/techo-scan-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-queue-test.el test/techo-queue-trace-test.el test/techo-e2e.el test/techo-lint.el scripts/release.el scripts/check-install.el
 
 # What the tarball ships, by name: dist fails on any other techo*.el at
 # the root.  A checkout that package-vc installed from also holds the two
 # generated ones, which are not sources.
-PACKAGE_EL = techo.el techo-http.el techo-machine.el techo-note.el techo-outside.el techo-pieces.el techo-queue.el techo-store.el techo-sync.el techo-tags.el
+PACKAGE_EL = techo.el techo-http.el techo-machine.el techo-note.el techo-outside.el techo-pieces.el techo-queue.el techo-scan.el techo-store.el techo-sync.el techo-tags.el techo-tree.el
 STRAY_EL = $(filter-out $(PACKAGE_EL) %-pkg.el %-autoloads.el,$(wildcard techo*.el))
 VERSION = $(shell sed -n 's/^;; Version: *//p' techo.el)
 PKG = techo-$(VERSION)
@@ -176,7 +176,7 @@ probe-responsiveness: ## Print what production blocks Emacs for with 200 and 2,0
 
 # The suites of the M0 prototypes and of the models, each mutant against
 # its whole suite (.plans/mutation_runner.py): out of the gates, run by
-# the canary. The production suites (shell, store, queue) run quick, in
+# the canary. The production suites (shell, store, queue, tree, scan) run quick, in
 # check-slice; a whole run of one is `make mutation-records`, and no gate.
 # The suites that run ERT go first, one after another: some of their
 # specifications measure time, and a loaded machine fails them, which
@@ -206,7 +206,9 @@ mutation-records: ## Rerun every mutant against its whole suite (hours; no gate)
 	  'check-local-boundary-mutations.py --report $(PLANS)/local-boundary-mutations.md' \
 	  'check-shell-mutations.py --report $(PLANS)/shell-mutations.md' \
 	  'check-store-mutations.py --report $(PLANS)/store-mutations.md' \
-	  'check-queue-mutations.py --report $(PLANS)/queue-mutations.md'
+	  'check-queue-mutations.py --report $(PLANS)/queue-mutations.md' \
+	  'check-tree-mutations.py --report $(PLANS)/tree-mutations.md' \
+	  'check-scan-mutations.py --report $(PLANS)/scan-mutations.md'
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  'check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md' \
 	  'check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md' \
@@ -306,8 +308,8 @@ check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, an
 # `make check-e2e TRANSPORT=url` and `make check-e2e-kills KILL_TRIPS=both
 # TRANSPORT=url`; a milestone's exit runs both without the variables, and
 # `make check-e2e-breakages MERGE_TRIP=0`; the canary runs the breakages whole.
-SUITES ?= shell store queue
-check-slice: check-help check-version test checkdoc ## The gate: the specs, the lint, the quick mutation run of SUITES (default: shell store queue), which rewrites their records as quick records, and the records check
+SUITES ?= shell store queue tree scan
+check-slice: check-help check-version test checkdoc ## The gate: the specs, the lint, the quick mutation run of SUITES (default: shell store queue tree scan), which rewrites their records as quick records, and the records check
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
 	  $(foreach s,$(SUITES),'check-$(s)-mutations.py --quick $(PLANS)/$(s)-mutations.md --report $(PLANS)/$(s)-mutations.md')

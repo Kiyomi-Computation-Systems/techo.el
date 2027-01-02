@@ -1211,7 +1211,8 @@ holds.
   node made elsewhere afterwards. The reading half is built: since M3d5
   each new store replays the feed and keeps a head for every node, in every
   state. Missing is the writing half, and the Techo directory itself: no
-  option, marker, tree lock or scan is in production.
+  option, marker, tree lock or scan is in production. (A1 and A2 built
+  them, 2027-01-01; the shell does not call them yet.)
 - **Done when:**
   - a new data directory and an empty tree, after one login, hold every
     node of the server as a file, a heading, or a row that says why not,
@@ -1222,12 +1223,14 @@ holds.
     appears between the choice and the write, or across a kill;
   - a Note made on another device after the download arrives by itself.
 - **Slices:**
-  - A1, the tree, pure, and its locks: `techo-tree.el` with
-    `techo-directory`, the marker, the tree lock, the mount table (network
-    file systems) and the hard-link test.
-  - A2, the scan, pure: `techo-scan.el` with the listing and its filters,
-    the IDs in each file, a raw-byte search, and the file-name chooser. A
-    conflict copy that is read is caught by its ID standing in two files.
+  - A1, the tree, pure, and its locks, **done 2027-01-01:** `techo-tree.el`
+    with `techo-directory`, the marker, the tree lock, the mount table
+    (network file systems) and the hard-link test. Nothing calls it yet.
+  - A2, the scan, pure, **done 2027-01-01:** `techo-scan.el` with the
+    listing and its filters, the IDs in each file, a raw-byte search, and
+    the file-name chooser. A conflict copy that is read is caught by its ID
+    standing in two files; one skipped by name is searched for IDs, and
+    holds a node that has no other place. Built with A1, one pull request.
   - A3, the tree in the shell: a login takes the lock and the marker;
     `techo-adopt`; the questions asked first (P10, P12, P13).
   - A4, text already here: the first scan in pieces, capture files among
