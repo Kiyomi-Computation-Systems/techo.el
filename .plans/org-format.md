@@ -8,7 +8,7 @@ to it where it decides something.
 
 ## Local files
 
-Each installation has one configurable Techo directory, defaulting to `techo/` under `org-directory`. Note, Project and Journal files live in that tree. Explicitly configured capture files, such as an existing `todos.org` or `contacts.org`, may live outside it. These paths are local to each installation. The option is `techo-directory` (M5 slice A1, 2027-01-01); nothing in the shell uses it before A3.
+Each installation has one configurable Techo directory, defaulting to `techo/` under `org-directory`. Note, Project and Journal files live in that tree. Explicitly configured capture files, such as an existing `todos.org` or `contacts.org`, may live outside it. These paths are local to each installation. The option is `techo-directory` (M5 slice A1, 2027-01-01); a session holds that directory since A3. No file is put in it before A5.
 
 A downloaded Note, Project or Journal is named from its title, flat in that directory, and never renamed later ([P9](milestones.md#the-owners-decisions-for-m5-2027-01-01), 2027-01-01). A Markdown Note is a `.org` file too. The chooser is built (`techo-scan-name`, M5 slice A2); A5 makes the files. It takes the first of these that is fit and not taken:
 

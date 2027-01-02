@@ -20,6 +20,20 @@ download of a whole account. Developers can run the round trip against a disposa
   starts, with the key from your last login. So a save made right after a
   restart is sent. It never asks for your Techo password.
 - A login on an Emacs or SQLite that is too old sends nothing, and says why.
+- Techo has a directory of its own, `techo-directory`, by
+  default `techo` in your Org directory. The first login makes it. If you
+  logged in before this change, the next login asks before it makes one:
+  log in soon, for no save is kept for sending until then.
+  Files you already sync stay where they are and go on syncing.
+- A login asks before Techo uses a Techo directory that is on a network file
+  system, or one that holds files and names no account.
+- A Techo directory belongs to one account, and one Emacs on a machine syncs it
+  at a time. A login for another account is refused, and sends none of your text.
+- `M-x techo-adopt` takes a new or copied Techo directory, when no file you
+  sync is in the old one.
+  `M-x techo-repair-marker` sets a damaged `.techo-account` aside.
+- Techo no longer runs with `techo-data-directory` on a network file system,
+  which can damage its store.
 - `M-x techo-sync-show-review` shows a review before you choose: a diff
   of your text and the server's. `k` keeps yours, `t` takes the server's,
   `q` decides later. If either side changed since it was shown,

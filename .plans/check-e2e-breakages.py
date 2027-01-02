@@ -30,7 +30,7 @@ ROOT = PLANS.parent
 SERVER = Path(os.environ.get('TECHO_SERVER', ROOT.parent / 'techo')).resolve()
 SYNC, HTTP, MACHINE, STORE = 'techo-sync.el', 'techo-http.el', 'techo-machine.el', 'techo-store.el'
 TAGS = 'techo-tags.el'
-FILES = ('techo-machine.el', 'techo-queue.el', 'techo-store.el', HTTP, 'techo-note.el', 'techo-pieces.el', 'techo-tags.el', SYNC, 'test/techo-e2e.el',
+FILES = ('techo-machine.el', 'techo-queue.el', 'techo-store.el', HTTP, 'techo-note.el', 'techo-pieces.el', 'techo-tags.el', 'techo-tree.el', SYNC, 'test/techo-e2e.el',
          'test/check-e2e.py',
          '.plans/server_pin.py', '.plans/check-incoming-http.py')
 

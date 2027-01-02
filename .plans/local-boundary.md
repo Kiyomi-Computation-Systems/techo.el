@@ -242,6 +242,14 @@ progress owns is removed (`techo-lb-remove-leftover-temporaries`). A sync
 tool may have carried one to another device already; that device's own
 start-up removes it there.
 
+In production since M5 A3 the sweep after an open walks the Techo directory,
+a folder an item, while the session holds its lock. Each folder is judged at
+its own turn: no link is followed, and no dot folder is entered, nor one that
+holds a `.techo-account` or `.techo-lock`, which is another tree. A file goes
+only when its name is `.techo-write-` and exactly six letters or digits, as
+Emacs makes them. A person's own file of such a name, `.techo-write-backup`
+for one, still goes.
+
 ## L4: an untouched intent is retired
 
 An intent whose node on disk is still its before-image was never written:
@@ -664,8 +672,8 @@ Each item now has a slice in [milestones.md](milestones.md).
   local-only mark (M3e1, M3e2; the buffer's mark built, M4c4). H2's local trash file is built (M2d1,
   [one-note.md](one-note.md#the-local-trash)).
 - **identity.md's**: the first scan of a new or adopted tree runs the
-  scan above, but not with the lock and marker steps (built apart, M5 A1
-  and A2; joined in A3 and A4).
+  scan above, but not with the lock and marker steps (the shell takes those
+  since M5 A3; A4 joins the scan to them).
 - **Promotion** checks a modified or stale buffer, not a moved one, two
   buffers on a file, or a buffer's coding, which the incoming apply
   checks (M3c).
@@ -673,8 +681,9 @@ Each item now has a slice in [milestones.md](milestones.md).
   worker (M5b). The shell's side of a heartbeat decision (adopting a
   counter, refusing) (M5b) is not built. Start-up recovery is in production
   since M1c1 (`techo-sync--recover-intent`): it looks for leftover temporary
-  files beside each enrolled Note's file, not through a tree (since M5 G5 in
-  pieces after the open, or as a file is first checked), and a write
+  files beside each enrolled Note's file (since M5 G5 in pieces after the
+  open, or as a file is first checked), and since M5 A3 through the Techo
+  directory too ([start-up](#l3-l10-the-workers-write)), and a write
   that fails before its rename keeps its intent until the next poll.
   Since M2c1 recovery reads the buffers too: a write is not
   acknowledged while a buffer on its file, under any name, has unsaved

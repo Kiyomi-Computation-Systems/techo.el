@@ -28,10 +28,10 @@ close-out under **Close-outs**, newest first.
   is M5, planned 2027-01-01
   ([its groups](milestones.md#m5-bootstrap-and-readiness)): G groundwork,
   A bootstrap, B outside changes, C responsiveness, D release. Group G
-  is done (G1 to G5, 2027-01-01). In group A, A1 (the tree and its locks)
-  and A2 (the scan) are done, 2027-01-01, both pure: built side by side and
-  merged as one pull request; nothing in the shell calls them yet. Next: A3,
-  the tree in the shell. The design, models and
+  is done (G1 to G5, 2027-01-01). In group A, A1 (the tree and its locks),
+  A2 (the scan, which nothing in the shell calls yet) and A3 (the tree in
+  the shell) are done, 2027-01-01. Next: A4, text already here. The design,
+  models and
   prototypes are under `.plans/`, indexed by the [plan map](README.md) with
   their bounds.
 - **The contracts M0 decided:** one operation queue
@@ -77,9 +77,9 @@ close-out under **Close-outs**, newest first.
 
 ## Next
 
-- **M5 A3, the tree in the shell** ([milestones.md](milestones.md#m5a-bootstrap)):
-  a login takes the lock and the marker, `techo-adopt`, and the questions
-  asked first. Then A4 to A7, in line: all of them edit `techo-sync.el`.
+- **M5 A4, text already here** ([milestones.md](milestones.md#m5a-bootstrap)):
+  the first scan, in pieces, and attach for file nodes. Then A5 to A7, in
+  line: all of them edit `techo-sync.el`.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
@@ -330,6 +330,153 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M5 slice A3: the tree in the shell (2027-01-01)
+
+- **Built:** a session holds the scope lock and the tree's lock. The rules
+  are in [identity.md](identity.md#the-tree-in-the-shell-m5-a3).
+- **Before anything is sent or opened,** the shell judges:
+  - the data directory and the tree as a pair;
+  - the two accounts (P14);
+  - the network (P12): a data directory on a network file system is refused,
+    the tree on one is asked about once.
+- **The order at an open:** the scope lock; the store; the tree lock; the
+  hard-link trial; the directory judged again under its lock;
+  `DATA/account`; the marker. The store opens before the tree lock because
+  it records its directory, and so tells that one from a new one.
+  `DATA/account` is written at a first login only.
+- **A refused lock** is tried three more times, 20 to 80 ms apart: 0.24 s a
+  lock and 0.48 s an open at most.
+- **Both locks are checked at each event.** Every end of a session goes
+  through `techo-sync--let-go`: the store, the tree lock, the scope lock,
+  each also when the one before it fails. A logout, a dead key and a changed
+  server address keep the session and both locks.
+- **The questions.** Only a login a person runs, or `techo-adopt`, asks. A
+  start never does: it stops short and says what to do.
+
+  | Found | Asked | When, at a login |
+  |---|---|---|
+  | The tree is on a network file system | "Use it?" | before the password |
+  | `DATA/account` names an account and the tree is not there | "is not there… Make a new one?" | before the password |
+  | The store records the tree, and it is empty with no marker | "was this account's… Start it anew?" | once the store is open: before the password, but after the server's answer when `DATA/account` is lost |
+  | The tree holds files and no marker | "holds files and names no account. Make it this account's?" | before the password |
+
+  - Answers are kept in `DATA/tree-answers`, by kind and the directory's
+    true name. A quit keeps nothing. Every no is kept.
+  - After a no, `techo-adopt` asks again. With no account here yet, a
+    person's login does.
+  - Two yeses are not kept: to a tree that is missing or empty, and to files
+    when there is no account here yet.
+- **`techo-adopt`** takes `techo-directory` as this account's, in place of
+  the one the store records.
+  - It refuses with a session open, with no account here, for another
+    account's marker or an invalid one, and while a record's file or an
+    enrolled one is inside the old tree (it names up to five).
+  - It sends nothing, changes no file of the person's, and leaves no session
+    open.
+- **`techo-repair-marker`** renames an invalid marker to
+  `.techo-account.invalid-DATE-…`, under the tree lock, and reads it again
+  first. It never replaces a valid marker, and refuses with a session open.
+- **Leftovers:** the sweep after an open now walks the tree too, under its
+  lock.
+  - Each folder is judged at its turn: no link is followed out, no dot
+    folder is entered, nor one that holds a `.techo-account` or
+    `.techo-lock`.
+  - Only `.techo-write-` plus exactly six letters or digits is removed,
+    there and beside each enrolled file.
+- **What an install from before sees:**
+  - A start opens nothing. It says that the directory is not there, that no
+    save is kept for sending until this is settled, and that
+    `M-x techo-sync-login` asks.
+  - The login asks one question, and a yes makes the directory. Files
+    enrolled anywhere go on syncing.
+  - Edits saved before that login are found and named, not sent: saving
+    again sends them (the reviewer ran it: 0 requests, then one).
+  - **So P24's promise, that a save after the start is kept and sent, does
+    not hold for such an install until that first login.**
+- **Tests:** 40 new specs, 23, then 13 in the fix round and 4 after the
+  re-check, one with two real
+  Emacs processes. 17 new shell mutants, 5 and then 12, each killed alone.
+  Seven older mutants re-pointed, four of the shell's and three of the
+  store's. The suite: 2,895 tests; the shell's mutants, 2,023.
+- **Said plainly:**
+  - all 23 first-round specs were seen failing on the old code, some only
+    because a function did not exist;
+  - written after their code: half of one spec (the marker that arrives
+    while the login waits) and one case of an older spec;
+  - in the fix round two specs guard code that already existed, and were
+    seen failing by breaking it.
+- **The review:** one Opus reader, read-only, on a plain copy; one fix round;
+  one re-check. It found no way to lose, overwrite or double-send text, and
+  nothing sent to the wrong account by this slice alone.
+- **Found, by running, and all fixed in the round:**
+  1. a tree of account A's files with a torn or missing marker was bound to
+     account B with no question, when `DATA/account` did not exist. **A gap
+     in the coordinator's brief:** its list of questions named only a bound
+     data directory;
+  2. a no to the network question at a first login could not be undone: the
+     two commands named each other;
+  3. the empty mount point of a disk that is away was bound silently, though
+     the store recorded the tree, and a poll then called its files gone.
+     identity.md and A1 said the two cannot be told apart: true of the
+     marker alone;
+  4. after `techo-adopt` the session went on syncing files in the old tree
+     without that tree's lock;
+  5. the start's message did not say that saves were not kept;
+  6. a marker that arrived in the last gap of a first login left
+     `DATA/account` naming the wrong account;
+  7. the sweep could follow a folder turned into a link, and entered a
+     nested tree; an error early in a close left both locks held.
+- **Held:**
+  - two Emacs on one tree, by either name, with one or two data directories;
+  - 12 pairs started together: exactly one opened each time;
+  - a lock lost mid-session stops the next save before anything is written
+    or sent.
+- **The re-check:** all seven findings cured, by the reviewer's own
+  probes run again; no new way found to lose, overwrite, double or
+  misdirect text. The store open before the tree lock held: two Emacs
+  with two data directories each open only their own store before one
+  is refused, and 12 pairs started together gave one session each
+  time. Four things it found were fixed after it, with no further
+  review, each held by a spec seen failing first: (A) the fix round's
+  sweep never ended where a link in the tree points to the tree itself
+  (12,559 folders in 6 s and going on): only the first folder may be
+  the tree, every other must be its own true name, and none is entered
+  twice; (B) a start run while a login's question was up could ask it:
+  leave to ask is an argument now, not a binding a timer can see; (C) a
+  quit at a question asked after the login is answered left the new key
+  alive: it is revoked as at a no; (D) a login read `DATA/account`
+  before it refused a remote data directory. Left: a quit while the
+  login waits to hear whose the new key is, or during the revoke
+  itself, still leaves that key alive (older than this slice).
+- **Limits:**
+  - a marker that changes mid-session is not noticed (A4 reads it again
+    before a scan);
+  - a renamed tree with synced files in it: `techo-adopt` refuses until it is
+    put back, until A4 and A5 can move files;
+  - an existing empty directory the store does not record is taken without a
+    question;
+  - the carried limit on leftovers is narrowed, not closed: a person's own
+    file is still removed when its name fits, `.techo-write-backup` for one;
+  - on a first login, a file system without hard links is found only after
+    the key is made (then revoked);
+  - a sync tool that replaces `.techo-lock` by a rename ends the session;
+  - the wait for a lock uses `sleep-for`;
+  - with `techo-data-directory` nil there is no tree.
+- **Not run:** macOS, a real network file system or removable disk (the
+  types are stubbed).
+- **Agents:** the builder, Opus (about 270k tokens in all, 69 minutes and a
+  fix round of 47); the reviewer, Opus (about 230k, 9 minutes, before its
+  re-check).
+- **The gate:** `make check-slice` 4695 s (2,895 tests; shell 2023
+  mutants, 2019 killed, the four known equivalents; store 80 of 80;
+  queue 428 of 429; tree 20 of 20; scan 36 of 36); the round trip
+  178 s, 986 checks; the 0k and trash kill trips at one point in three
+  674 s (47 and 54 points); the tags trip 128 s (23 points);
+  `check-login-host` 38 of 38. 95 minutes in all: over the hour. The
+  shell's quick mutation run took 4001 s, not the 1735 s of the gate
+  before: 26 mutants met the whole suite, not 8, as each new mutant
+  does until the record names its tests. The record names them now.
 
 ### M5 slice A2: the scan, pure (2027-01-01)
 

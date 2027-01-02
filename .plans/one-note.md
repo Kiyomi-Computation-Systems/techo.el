@@ -3449,8 +3449,8 @@ M4c. Where the bulk command differs from its model is in
 
 | Decision | The code | Slice |
 |---|---|---|
-| The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | The scope directory and the scope lock (M1b3b). With no Techo directory yet, `DATA/account` names the account where `.techo-account` will: one data directory is one account's. No tree lock, `techo-adopt` or overlap check; a second Emacs is told, and tries again only on a command, not every 60 seconds | M5a, with the tree (the owner, 2026-12-09) |
-| The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are not checked | M5a, with the tree |
+| The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | The scope directory and the scope lock (M1b3b); the tree lock, the marker and `techo-adopt` (M5 A3). `DATA/account` names the account, and the marker must agree (P14): one data directory is one account's. Two data directories whose trees overlap are not refused. A second Emacs is told, and tries again only on a command, not every 60 seconds | None named |
+| The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are checked since M5 A3, and one on a network file system is refused too | Closed (M5 A3) |
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. A read-only buffer, read-only text or a file in another encoding holds the Note back the same way, in words naming the cause, tried again at each poll: the owner accepted this as final (2026-12-17), and no durable review is built | Closed (M2c1) |
 | A purge after a `412` goes again whenever the head is still trashed (the queue core's rebase, [operations.md](operations.md#the-rebase-d)) | The shell drops the wish wherever the base leaves the trash or holds other content than the person was asked of (M3e4); the core is unchanged | None named |
@@ -3728,10 +3728,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 2,369 shell ERT specifications (M5g5): the shell with a fake
+- `make test` runs 2,409 shell ERT specifications (M5a3): the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 2006 mutants: 2002 killed, 4
+- [The mutation record](shell-mutations.md): 2023 mutants: 2019 killed, 4
   survived; it says why under "Survivors". The first slices' share, as
   history: M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

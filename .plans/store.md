@@ -255,8 +255,10 @@ file. A store an earlier session left takes the restart first:
   acknowledgement. The open does not check afresh.
 - **Write intents are decided, and leftover temporary files removed**
   (M1c1), after the steps above; the files since M5 slice G5 by the sweep, or
-  as a file beside them is first checked: each regular `.techo-write-*` file
-  beside an enrolled Note's file, the one a symbolic link names, goes.
+  as a file beside them is first checked: each regular file named
+  `.techo-write-` and six letters or digits, beside an enrolled Note's file,
+  the one a symbolic link names, goes. Since M5 A3 so do those in the Techo
+  directory.
 - Nothing is sent before the login. The login keeps a stored cursor: it does
   not read the feed's end again. A new store's login reads it, and then the
   sync, due since the store holds no mark, reads `GET /v1/changes/latest`
@@ -310,7 +312,8 @@ copies; macOS, where nothing asks for `F_FULLFSYNC`.
 ## Bounds and not done
 
 - **The scope:** the scope directory and its lock are M1b3b's. The tree's
-  lock and `.techo-account` are M5a's.
+  lock and `.techo-account` are in the shell since M5 A3
+  ([identity.md](identity.md#the-tree-in-the-shell-m5-a3)).
 - **The place:** identity.md puts the store under `(xdg-data-home)`, never
   `user-emacs-directory`, which is often a synced git repository. Done in
   M1b3b. A store an earlier build left under `user-emacs-directory` is not
@@ -336,7 +339,8 @@ copies; macOS, where nothing asks for `F_FULLFSYNC`.
     ends; one just after BEGIN is not handled either.
   - The restart has no guard per Note: an error in one Note's restart step
     fails the whole open, and the store is closed again.
-- **The leftover sweep** takes any writer's `.techo-write-*` file in those
-  directories, another account's Emacs's included: there is no tree lock
-  until M5a.
+- **The leftover sweep** takes any writer's file named `.techo-write-` and
+  six letters or digits: a person's own of such a name too. In the Techo
+  directory the lock keeps other Emacs on this machine out (M5 A3); beside a
+  file enrolled outside it, another account's Emacs's may still go.
 - **Not in this slice:** the shell's facts held to the models' traces (M1d).

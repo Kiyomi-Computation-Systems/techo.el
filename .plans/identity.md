@@ -118,7 +118,7 @@ account needs a second data directory and a second tree.
 
 ### The tree, as built (M5 A1)
 
-`techo-tree.el`, 2027-01-01. Nothing calls it yet: A3 does.
+`techo-tree.el`, 2027-01-01. The shell calls it since [A3](#the-tree-in-the-shell-m5-a3).
 
 **The pair of directories** (`techo-tree-pair-refusal`), by true names: a
 remote name is refused unseen; so is a data directory that is the tree or
@@ -136,8 +136,9 @@ inside it (`in-tree`), or that holds the tree (`holds-tree`).
 | What cannot be read or looked for | `(marker-invalid (unreadable PROBLEM))` |
 
 An invalid marker is never taken as none, and never written over.
-`no-tree` is kept apart because the tree's volume may be away. A mount
-point left empty cannot be told from a new tree.
+`no-tree` is kept apart because the tree's volume may be away. By the
+marker alone, a mount point left empty cannot be told from a new tree. The
+store tells them apart: it records the tree bound (A3).
 
 **The two accounts must agree** (P14, `techo-tree-judge-accounts`):
 
@@ -154,17 +155,68 @@ point left empty cannot be told from a new tree.
 
 A refusal opens nothing, sends nothing and writes neither file.
 
+### The tree in the shell (M5 A3)
+
+Built 2027-01-01, in `techo-sync.el`. A session holds both locks.
+
+**Before anything is sent or opened** (`techo-sync--tree-ready`): the pair of
+directories, the two accounts, the network, a tree that is missing or holds
+files, and whether the tree can be written.
+
+**At an open** (`techo-sync--take-scope`, then `techo-sync--opened`):
+
+1. The scope lock.
+2. The store. A tree that is not the one it records is refused
+   (`tree-conflict`). The one it records, empty and with no marker, is taken
+   as not there: its disk may be away.
+3. At a first login, the tree is made if it is not there.
+4. The tree lock, then the hard-link trial.
+5. The directory judged again: a sync tool may have brought a marker.
+6. With `DATA/account` there, the marker, if there is none; then the tree is
+   recorded in the store.
+7. The restart and the recovery of the store.
+
+A lock refused is tried three more times, 20 to 80 ms apart. A refusal lets
+go of all that was taken. Both locks are checked at each event, and one lost
+ends the session. Every end lets go of the store, the tree lock and the scope
+lock, in that order (`techo-sync--let-go`).
+
+**The questions** (`techo-sync--tree-ask`). Only a login a person runs, or
+`techo-adopt`, asks. Any other open, `techo-start` too, says what to do and
+opens nothing.
+
+| Reason | Found | A yes |
+|---|---|---|
+| `tree-network` | the tree is on a network file system (P12) | kept |
+| `no-tree` | not there, with an account here; or empty with no marker, though the store records it | not kept: the disk may be away again another day |
+| `tree-files` | files, and no marker | kept until the marker is made; not kept with no account here yet |
+
+"Files" are names that do not begin with a dot. An answer is kept in
+`DATA/tree-answers`, by kind and the tree's true name. Every no is kept, and
+then `techo-adopt` asks again, or a person's login when there is no account
+here yet. A quit keeps nothing.
+
+**An install from before A3** has an account and mostly no tree: `no-tree`. A
+start opens nothing and keeps no save for sending, and says so, until a login
+has asked and made the tree.
+
 ### The cases
 
-They are the prototype's, corrected for P14 (2027-01-01). A3 builds them.
+They are the prototype's, corrected for P14 and built in A3 (2027-01-01).
 
 - **First login, no scope yet.** No `DATA/account` and no marker:
   `no-scope`, no lock. Login
   gets a key, asks `GET /v1/account`, then takes that account's scope
-  lock and the tree's lock, opens its store, binds the tree, records the
-  key ID for revoking, and stores the key, in that order. Nothing is
-  written before the locks are held, but for the data directory itself,
-  made empty before the login is sent ([location](#location)).
+  lock, opens its store, makes the tree if it is not there, takes its lock,
+  writes `DATA/account`, then the marker, records the
+  key ID for revoking, and stores the key, in that order. Before the scope
+  lock is held only the data directory is made, before the login is sent
+  ([location](#location)), and the scope's in it, and an answer about the
+  tree kept. Nothing is put in the tree before its own lock is held. A tree
+  that holds files is asked about before the password. When the marker
+  cannot be made, `DATA/account` goes again. A refusal this late, a tree
+  held by another Emacs or with no hard links for one, revokes the fresh key
+  with itself.
 - **The address changes, same account.** The marker and the store are the
   account's, so the scope, its cursor and its queue are kept. The stored
   key is for the old host and is never sent to the new one: it is
@@ -173,7 +225,8 @@ They are the prototype's, corrected for P14 (2027-01-01). A3 builds them.
 - **Same address, another account.** The tree's marker names account A.
   A login that answers for B is refused, its fresh key revoked with
   itself, and nothing of A's store is read or sent. B's key is never left
-  for A's next key to revoke: it would be no key of A's. To use B, point
+  for A's next key to revoke: it would be no key of A's. When `DATA/account`
+  already names B, nothing is sent at all (`tree-account`). To use B, point
   `techo-directory` and `techo-data-directory` at other directories (P14).
 - **Offline at start.** `DATA/account` names the account and the marker
   agrees, so the locks and the
@@ -184,16 +237,19 @@ They are the prototype's, corrected for P14 (2027-01-01). A3 builds them.
   edited, a link to nothing). `marker-invalid`, and since A1 for one that
   cannot be read too, where the prototype's machine has `failed`: nothing opens until the user runs
   `techo-repair-marker`, which sets the file aside as
-  `.techo-account.invalid-DATE` and starts again.
+  `.techo-account.invalid-DATE-…`, and then logs in. It never moves a valid
+  marker. A tree of files is then asked about, as any with no marker.
 - **A second tree for the same account.** The store records its tree by
   truename. A tree that is not the recorded one is refused,
   `tree-conflict`, until the user runs `techo-adopt`, which records this
-  tree instead (`second-tree-is-refused`).
+  tree instead (`second-tree-is-refused`). `techo-adopt` refuses while a
+  record's file or an enrolled one is in the recorded tree, and names up to
+  five: that tree's lock would not be held.
 - **Overlapping trees** of two scopes on this machine are refused, by
   truename, either way round (`tree-overlap`, `techo-id-tree-overlap`).
   Under P14 a data directory has one scope, so this case is gone within
   one. Two data directories whose trees overlap but differ are judged by
-  nothing built in A1: each tree has its own lock.
+  nothing: each tree has its own lock.
 
 ## Credentials
 
@@ -207,7 +263,9 @@ is the person asking. It uses the stored key, never a password, and asks for
 none; with no key it opens the store only, and says so. It waits for no
 answer. Offline it does not try again by itself, unlike `verifying` below:
 saves are kept, and the person runs `M-x techo-start`. A login or a logout
-ends a start under way.
+ends a start under way. Where a login would ask about the tree, a start opens
+nothing, and no save is kept for sending
+([the tree in the shell](#the-tree-in-the-shell-m5-a3)).
 
 Before any request of a login, and before a password is asked for, the
 [floors](#the-floor) are checked (M5 slice G5): an Emacs or SQLite too old to
@@ -218,7 +276,9 @@ A login's steps, per the guide's "Log in":
 1. Refuse locally when the client is off, another Emacs owns the scope or
    the tree, it is already signed in, or a 429's wait has not passed. The
    wait is read from `DATA/login-wait` at every start, so neither a
-   restart nor `no-scope` forgets it.
+   restart nor `no-scope` forgets it. The tree is judged here too, and the
+   person asked about it (M5 A3). With no scope yet, another Emacs that
+   owns either lock is found only at step 6.
 2. When the key would be written unencrypted (`auth-sources` starts with
    `~/.authinfo` by default), say which file and ask first (decision I14;
    `techo-shell-plaintext-target`).
@@ -241,8 +301,9 @@ A login's steps, per the guide's "Log in":
    M4b7).
 6. With the key, ask `GET /v1/account`. With a scope, the account must be
    the scope's, or the fresh key is revoked with itself and the login
-   refused. With none, take that account's locks, open its store, bind
-   the tree.
+   refused. With none, the tree's marker must not name another; then take
+   the scope lock, open the store, take the tree lock, write
+   `DATA/account`, and bind the tree.
 7. Record the key ID in the store for revoking, then store the key and read
    it back. A crash between the two leaves a pending revoke, not an
    orphan. Once stored, the key ID is the scope's key, and any key ID it
@@ -554,7 +615,9 @@ answer.
     belief, harmless if absent. A file that is missing, unreadable or of
     another form refuses nothing (slice M4b7);
   - under `Library/CloudStorage/` or `Library/Mobile Documents/`, macOS's
-    own places for synced folders, by the path alone (slice M4b7).
+    own places for synced folders, by the path alone (slice M4b7);
+  - on a network file system, where SQLite's locks are not to be trusted
+    (P12, M5 A3).
 
   This is believed, not verified against the tools. Dropbox's help pages
   speak of a `.dropbox` file in the Dropbox folder, and also say that
@@ -577,8 +640,8 @@ answer.
   folder with no marker, outside `Library/CloudStorage/`, when `info.json`
   is missing, or a Dropbox folder that is the home directory itself, its
   only marker the directory `~/.dropbox`; a Syncthing folder whose
-  `markerName` was changed; network filesystems, where SQLite's locks are
-  not to be trusted; and a backup that restores an old store. The user is told to keep the
+  `markerName` was changed; a network file system of a type Techo does not
+  know (it is used, and the person told once); and a backup that restores an old store. The user is told to keep the
   directory local and unsynced.
 
 ### Busy timeout
@@ -938,7 +1001,7 @@ byte-compile with no warning.
   detection (L8); the transaction wrapper (L1), with every prototype store
   read through a cursor; decision 9's two running clients, by heartbeats
   in the tree. The scan of a new or adopted tree runs the scan there, not
-  yet with the lock and marker steps.
+  yet with the lock and marker steps (A4).
 - **0h:** a new address that is a restored server: the feed's `410` ([incoming.md](incoming.md#after-a-410-starting-again)). A
   database swapped in by hand is outside what the guide promises.
 - **0k and M1:** 0k built the transport's logging (`key-never-logged`).
@@ -946,7 +1009,7 @@ byte-compile with no warning.
   (decision I9), `techo-sync-keys`, the refusal message's details (M1b),
   and a network-filesystem check. Its pure half is built (M5 A1,
   `techo-tree-network-verdict`, P12), from Linux's `/proc/self/mountinfo`
-  or macOS's `mount`; A3 asks it.
+  or macOS's `mount`; the shell asks it since A3.
 - **Production differs** still, though less since M1b1: its shell
   revokes or names a fresh key it does not keep (I5), sends the key to
   no other address (I6), refuses plain `http:` off this machine (I9) and
@@ -959,9 +1022,9 @@ byte-compile with no warning.
   written beside its name and renamed. Since M1b3b it has the scope
   directory, the scope lock with its guard and token, and a save hook
   that never fails a save. It is plain shell code, not this machine's
-  table (the owner, 2026-12-09), and `DATA/account` names the account
-  where `.techo-account` will. The tree lock, the marker,
-  `techo-adopt` and the overlap check go with the tree, in M5a
+  table (the owner, 2026-12-09), and `DATA/account` names the account.
+  The tree lock, the marker and `techo-adopt` are in the shell since M5 A3;
+  the overlap check is not built
   ([one-note.md](one-note.md#production-differs)). Its floor,
   Emacs 30.1, is in the package headers since slice 0l; the check at
   start-up is M1a's.

@@ -30,7 +30,8 @@
 ;;   (`techo-tree-hard-link-refusal').
 ;;
 ;; Each answer is data, never a message, and no question is asked here:
-;; both are the shell's.  Nothing calls this file yet.
+;; both are the shell's, which calls this file at each login and open
+;; (slice M5 A3, `techo-sync--tree-ready', `techo-sync--take-scope').
 
 ;;; Code:
 

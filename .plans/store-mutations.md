@@ -72,7 +72,7 @@ Baseline: `store-ert` 65 tests.
 | `guarded-acquire-signals` | `techo-store.el` | killed | store-ert: `a-second-acquire-in-the-owner-is-refused` (its recorded tests, run alone) |
 | `guard-not-added` | `techo-store.el` | killed | store-ert: `a-stray-open-of-the-lock-file-is-refused` (its recorded tests, run alone) |
 | `guard-is-a-file-error` | `techo-store.el` | killed | store-ert: `a-stray-open-of-the-lock-file-is-refused` (its recorded tests, run alone) |
-| `guard-left-after-release` | `techo-store.el` | killed | store-ert: `a-create-stalled-offline-stays-stalled-in-a-later-session`, `a-later-session-keeps-the-store`, `a-restart-ends-every-backoff` and 9 more |
+| `guard-left-after-release` | `techo-store.el` | killed | store-ert: `a-create-stalled-offline-stays-stalled-in-a-later-session`, `a-later-session-keeps-the-store`, `a-lock-lost-just-before-a-workers-write-writes-no-file` and 11 more |
 | `lock-identity-unchecked` | `techo-store.el` | killed | store-ert: `a-lock-lost-just-before-a-workers-write-writes-no-file`, `a-lock-lost-while-an-answer-is-taken-writes-no-stop`, `a-lost-lock-stops-an-enrol-before-it-writes` (its recorded tests, run alone) |
 | `token-read-from-cache` | `techo-store.el` | killed | store-ert: `a-lock-file-overwritten-in-place-is-noticed`, `a-stray-close-of-the-lock-file-is-noticed` (its recorded tests, run alone) |
 | `token-not-checked` | `techo-store.el` | killed | store-ert: `a-lock-file-overwritten-in-place-is-noticed`, `a-stray-close-of-the-lock-file-is-noticed` (its recorded tests, run alone) |

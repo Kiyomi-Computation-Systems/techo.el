@@ -89,6 +89,9 @@
 (require 'techo-tags
          (eval-when-compile (expand-file-name "../techo-tags.el"
                                               techo-create-trace-test-directory)))
+(require 'techo-tree
+         (eval-when-compile (expand-file-name "../techo-tree.el"
+                                              techo-create-trace-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-create-trace-test-directory)))
